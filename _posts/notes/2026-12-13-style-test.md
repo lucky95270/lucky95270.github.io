@@ -2,7 +2,8 @@
 layout: post
 title: Studio 样式测试
 date: 2026-12-13 09:00:00 +0800
-categories: [notes]
+categories:
+  - notes
 home: false
 toc: true
 ---
