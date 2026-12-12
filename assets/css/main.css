@@ -723,3 +723,12 @@ kbd { border: 1px solid var(--border); border-radius: 4px; padding: 0 0.3rem; fo
   transition: opacity 200ms ease, transform 200ms ease, visibility 200ms ease;
 }
 .toast.show { opacity: 1; visibility: visible; transform: translate(-50%, 0); }
+
+/* ---------- 入场与渐变动效 ---------- */
+.site-main { animation: pageIn 420ms ease both; }
+@keyframes pageIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.hero-accent {
+  background-size: 200% 200%;
+  animation: gradientMove 8s ease-in-out infinite alternate;
+}
+@keyframes gradientMove { from { background-position: 0% 50%; } to { background-position: 100% 50%; } }

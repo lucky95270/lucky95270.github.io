@@ -32,8 +32,11 @@
   }
 
   /* ---------- 主题 ---------- */
+  var THEME_COLORS = { snow: '#ffffff', ivory: '#faf6ec', cream: '#fdf8f0', paper: '#f5efe4', aurora: '#f6f7fb', sky: '#f2f8ff', sakura: '#fff5f8', mint: '#f1fbf7', sunset: '#fff7f0', forest: '#f2f7f2', midnight: '#0b0f1a', graphite: '#17181b', mono: '#ffffff' };
   function applyTheme(theme) {
     root.setAttribute('data-theme', theme);
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta && THEME_COLORS[theme]) meta.setAttribute('content', THEME_COLORS[theme]);
     try { localStorage.setItem('mg-theme', theme); } catch (e) {}
     var icons = { snow: '⬜', ivory: '🟨', cream: '🟡', paper: '📜', aurora: '🌅', sky: '🌤️', sakura: '🌸', mint: '🌿', sunset: '🌇', forest: '🌲', midnight: '🌙', graphite: '🌑', mono: '◻️' };
     $$('[data-theme-icon]').forEach(function (el) { el.textContent = icons[theme] || '🎨'; });
@@ -268,9 +271,12 @@
     if (!headings.length) { var card = toc.closest('.toc-card'); if (card) card.style.display = 'none'; return; }
     headings.forEach(function (h) {
       if (!h.id) h.id = h.textContent.trim().toLowerCase().replace(/\s+/g, '-').replace(/[^\w\u4e00-\u9fa5-]/g, '');
+      var clone = h.cloneNode(true);
+      var anchor = clone.querySelector('.heading-anchor');
+      if (anchor) anchor.remove();
       var a = document.createElement('a');
       a.href = '#' + h.id;
-      a.textContent = h.textContent;
+      a.textContent = clone.textContent.trim();
       if (h.tagName === 'H3') a.className = 'toc-h3';
       toc.appendChild(a);
     });
