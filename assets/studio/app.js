@@ -490,6 +490,7 @@
     }
     if (!document.getElementById('rich-input')) wrap.innerHTML = '<textarea id="rich-input"></textarea>';
     state.initializing = true;
+    window.__initRichCalls = (window.__initRichCalls || 0) + 1;
     tinymce.init({
       selector: '#rich-input',
       license_key: 'gpl',
@@ -527,7 +528,11 @@
       setup: function (ed) {
         ed.on('input change undo redo', onEditorChange);
       }
+    }).then(function (eds) {
+      window.__initRichDone = (window.__initRichDone || 0) + 1;
+      return eds;
     }).catch(function (e) {
+      window.__initRichError = e && e.message;
       console.warn('TinyMCE init failed', e);
       toast('编辑器初始化失败：' + (e && e.message ? e.message : e), 'fail');
     });
