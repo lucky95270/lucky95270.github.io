@@ -85,6 +85,7 @@
       renderList();
       $('#ed-list-panel').hidden = false;
       $('#ed-edit-panel').hidden = false;
+      $('#ed-new-panel').hidden = false;
       status(st, '已加载 ' + posts.length + ' 篇文章', 'ok');
     }).catch(function (err) { status(st, '加载失败：' + err.message, 'err'); });
   }
@@ -208,6 +209,95 @@
       init();
     }).catch(fail);
   }
+  function commitChanges(changes, message) {
+    var branchRef;
+    return api('/repos/' + state.repo + '/git/ref/heads/' + encodeURIComponent(state.branch)).then(function (ref) {
+      branchRef = ref;
+      return api('/repos/' + state.repo + '/git/commits/' + ref.object.sha);
+    }).then(function (commit) {
+      return Promise.all(changes.map(function (c) {
+        return api('/repos/' + state.repo + '/git/blobs', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ content: b64encode(c.content), encoding: 'base64' })
+        }).then(function (blob) { return { c: c, sha: blob.sha }; });
+      })).then(function (blobs) {
+        var tree = blobs.map(function (b) { return { path: b.c.path, mode: '100644', type: 'blob', sha: b.sha }; });
+        return api('/repos/' + state.repo + '/git/trees', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ base_tree: commit.tree.sha, tree: tree })
+        }).then(function (t) { return { tree: t, blobs: blobs }; });
+      });
+    }).then(function (res) {
+      return api('/repos/' + state.repo + '/git/commits', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: message, tree: res.tree.sha, parents: [branchRef.object.sha] })
+      }).then(function (commit) { return { commit: commit, blobs: res.blobs }; });
+    }).then(function (res) {
+      return api('/repos/' + state.repo + '/git/refs/heads/' + encodeURIComponent(state.branch), {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sha: res.commit.sha })
+      }).then(function () { return res; });
+    });
+  }
+
+  function slugify(text) {
+    return text.toLowerCase().replace(/[^a-z0-9\u4e00-\u9fa5]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'post-' + Date.now();
+  }
+
+  function createPost() {
+    var st = $('#ed-new-status');
+    var title = $('#ed-new-title').value.trim();
+    var date = $('#ed-new-date').value || new Date().toISOString().slice(0, 10);
+    var cats = $('#ed-new-cats').value.trim();
+    var desc = $('#ed-new-desc').value.trim();
+    if (!title) return status(st, '请填写标题', 'err');
+    if (!state.token) return status(st, '请先填写 Token 并加载文章', 'err');
+    var slug = slugify(title);
+    var path = '_posts/' + date + '-' + slug + '.md';
+    var front = '---\nlayout: post\ntitle: ' + JSON.stringify(title) + '\ndate: ' + date + ' 10:00:00 +0800\ndescription: ' + JSON.stringify(desc) + '\n';
+    if (cats) front += 'categories: [' + parseList(cats).map(function (c) { return JSON.stringify(c); }).join(', ') + ']\n';
+    front += 'tags: []\ntoc: true\n---\n\n在这里开始写正文。\n';
+    status(st, '创建中…');
+    commitChanges([{ path: path, content: front }], 'editor: 新建文章《' + title + '》').then(function () {
+      status(st, '已创建并提交，正在刷新…', 'ok');
+      setTimeout(loadPosts, 1200);
+    }).catch(function (err) { status(st, '创建失败：' + err.message, 'err'); });
+  }
+
+  function deletePosts() {
+    var st = $('#ed-save-status');
+    if (!state.selected.size) return status(st, '请先选择文章', 'err');
+    if (!confirm('确定删除选中的 ' + state.selected.size + ' 篇文章？')) return;
+    var paths = state.posts.filter(function (p) { return state.selected.has(p.path); }).map(function (p) { return p.path; });
+    status(st, '删除中…');
+    var branchRef;
+    api('/repos/' + state.repo + '/git/ref/heads/' + encodeURIComponent(state.branch)).then(function (ref) {
+      branchRef = ref;
+      return api('/repos/' + state.repo + '/git/commits/' + ref.object.sha);
+    }).then(function (commit) {
+      var tree = paths.map(function (p) { return { path: p, mode: '100644', type: 'blob', sha: null }; });
+      return api('/repos/' + state.repo + '/git/trees', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ base_tree: commit.tree.sha, tree: tree })
+      });
+    }).then(function (t) {
+      return api('/repos/' + state.repo + '/git/commits', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: 'editor: 删除文章（' + paths.length + ' 篇）', tree: t.sha, parents: [branchRef.object.sha] })
+      });
+    }).then(function (commit) {
+      return api('/repos/' + state.repo + '/git/refs/heads/' + encodeURIComponent(state.branch), {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sha: commit.sha })
+      });
+    }).then(function () {
+      state.posts = state.posts.filter(function (p) { return paths.indexOf(p.path) < 0; });
+      state.selected.clear();
+      renderList();
+      status(st, '已删除 ' + paths.length + ' 篇', 'ok');
+    }).catch(function (err) { status(st, '删除失败：' + err.message, 'err'); });
+  }
+
   function init() {
     var load = $('#ed-load');
     if (!load) return;
@@ -223,6 +313,8 @@
       $('#ed-count').textContent = '0 篇已选';
     });
     $('#ed-save').addEventListener('click', save);
+    $('#ed-create').addEventListener('click', createPost);
+    $('#ed-delete').addEventListener('click', deletePosts);
     try {
       var saved = localStorage.getItem('mg-editor-token');
       if (saved) $('#ed-token').value = saved;

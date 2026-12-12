@@ -26,9 +26,24 @@ noindex: true
     <div class="editor-toolbar">
       <button class="btn btn-ghost" type="button" id="ed-select-all">全选</button>
       <button class="btn btn-ghost" type="button" id="ed-select-none">清空</button>
+      <button class="btn btn-ghost" type="button" id="ed-delete">删除选中</button>
       <span class="editor-count" id="ed-count">0 篇已选</span>
     </div>
     <div class="editor-list" id="ed-list"></div>
+  </section>
+
+  <section class="editor-panel" id="ed-new-panel" hidden>
+    <h2 class="editor-h2">新建文章</h2>
+    <div class="editor-grid">
+      <label>标题<input type="text" id="ed-new-title" placeholder="文章标题"></label>
+      <label>日期<input type="date" id="ed-new-date"></label>
+      <label>分类（逗号分隔）<input type="text" id="ed-new-cats" placeholder="ai"></label>
+      <label>简介<textarea id="ed-new-desc" rows="2" placeholder="一句话简介"></textarea></label>
+    </div>
+    <div class="editor-actions">
+      <button class="btn btn-primary" type="button" id="ed-create">创建文章</button>
+      <span class="editor-status" id="ed-new-status" role="status"></span>
+    </div>
   </section>
 
   <section class="editor-panel" id="ed-edit-panel" hidden>
