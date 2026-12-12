@@ -1,9 +1,28 @@
 {
   "folders": [
-    { "id": "ai", "name": "AI 与智能体" },
-    { "id": "design", "name": "交互设计" },
-    { "id": "safety", "name": "安全边界" },
-    { "id": "skills", "name": "技能与教程" },
-    { "id": "notes", "name": "随笔" }
+    {
+      "id": "ai",
+      "name": "AI 与智能体"
+    },
+    {
+      "id": "design",
+      "name": "交互设计"
+    },
+    {
+      "id": "safety",
+      "name": "安全边界"
+    },
+    {
+      "id": "skills",
+      "name": "技能与教程"
+    },
+    {
+      "id": "notes",
+      "name": "随笔"
+    },
+    {
+      "id": "tmp-mobile-folder",
+      "name": "tmp-mobile-folder"
+    }
   ]
 }
