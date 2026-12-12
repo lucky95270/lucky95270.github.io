@@ -1017,6 +1017,8 @@
     $('#ty-leading').value = t.leading;
     $('#ty-width').value = t.width;
     $('#ty-color').value = fm.text_color || '#e7edf4';
+    $('#ty-title-size').value = fm.title_size || 32;
+    $('#ty-title-color').value = fm.title_color || '#e7edf4';
     $('#ty-bg').value = fm.bg_color || '#0b0f14';
     $('#dlg-meta').showModal();
   }
@@ -1042,7 +1044,9 @@
     fm.content_width = parseInt($('#ty-width').value, 10) || undefined;
     fm.text_color = $('#ty-color').value || undefined;
     fm.bg_color = $('#ty-bg').value || undefined;
-    ['description', 'image', 'featured', 'series', 'font', 'font_size', 'line_height', 'content_width'].forEach(function (k) { if (fm[k] === undefined) delete fm[k]; });
+    fm.title_size = parseInt($('#ty-title-size').value, 10) || undefined;
+    fm.title_color = $('#ty-title-color').value || undefined;
+    ['description', 'image', 'featured', 'series', 'font', 'font_size', 'line_height', 'content_width', 'text_color', 'bg_color', 'title_size', 'title_color'].forEach(function (k) { if (fm[k] === undefined) delete fm[k]; });
     state.current.fm = fm;
     state.current.categories = fm.categories;
     state.current.tags = fm.tags;

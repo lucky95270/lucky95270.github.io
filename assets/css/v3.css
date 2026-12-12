@@ -232,3 +232,5 @@ body.v2 .site-footer { border-top-color: var(--v3-line); }
 .post[data-code-theme="light"] .post-content pre { background: #f6f8fa !important; border-color: #d0d7de; }
 .post[data-code-theme="light"] .post-content pre code { color: #24292f !important; }
 .post-body .post-content { background: var(--post-bg, transparent); border-radius: 10px; }
+
+.post-title { font-size: var(--post-title-size, inherit); color: var(--post-title-color, inherit); }
