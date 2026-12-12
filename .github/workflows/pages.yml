@@ -35,7 +35,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p _data
-          gh api "user/repos?affiliation=owner,collaborator,organization_member&per_page=100&sort=pushed" --paginate > /tmp/repos.json
+          gh api "users/lucky95270/repos?per_page=100&sort=pushed" --paginate > /tmp/repos.json
           python3 - <<'PYEOF'
           import json
           s = open('/tmp/repos.json').read()
