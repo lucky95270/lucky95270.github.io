@@ -73,6 +73,7 @@
       .replace(/[\s_]+/g, '-').replace(/[^\w\u4e00-\u9fa5-]+/g, '').replace(/-+/g, '-').replace(/^-|-$/g, '') || 'untitled';
   }
   function today() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function nowStamp() { var d = new Date(); return today() + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') + ':' + String(d.getSeconds()).padStart(2, '0') + ' +0800'; }
   function fmtDate(v) {
     if (!v) return '';
     if (v instanceof Date) return v.toISOString().slice(0, 10);
@@ -675,7 +676,7 @@
     var fm = Object.assign({}, state.current.fm || {});
     fm.layout = fm.layout || 'post';
     fm.title = ($('#ed-title').value || '').trim() || '无标题文档';
-    if (!fm.date) fm.date = today() + ' 09:00:00 +0800';
+    if (!fm.date) fm.date = nowStamp();
     var t = typoOf(fm);
     fm.font = t.font === 'sans' ? 'sans' : undefined;
     fm.font_size = t.size !== 16 ? t.size : undefined;
@@ -723,7 +724,7 @@
     try {
       var md = serializeEditor();
       var fm = collectFm();
-      fm.date = fm.date || today() + ' 09:00:00 +0800';
+      fm.date = fm.date || nowStamp();
       fm.home = fm.home !== false;
       var folder = doc.folder === 'root' ? '' : doc.folder + '/';
       var target = '_posts/' + folder + (fmtDate(fm.date) || today()) + '-' + slugify(fm.title) + '.md';
@@ -753,7 +754,7 @@
     var n = 1;
     while (state.docs.some(function (d) { return d.path === path; })) { path = dir + date + '-' + slug + '-' + (++n) + '.md'; }
     var body = templateBody(template, title);
-    var fm = { layout: 'post', title: title, date: date + ' 09:00:00 +0800', categories: ['notes'], home: true, toc: true };
+    var fm = { layout: 'post', title: title, date: nowStamp(), categories: ['notes'], home: true, toc: true };
     if (folder && folder !== 'root') fm.categories = [folder];
     var content = stringifyDoc(fm, body);
     var res = await putFile(path, content, null, 'studio: 新建《' + title + '》');
@@ -917,7 +918,7 @@
         var n = 1;
         while (state.docs.some(function (d) { return d.path === path; })) { path = dir + date + '-' + slugify(title) + '-' + (++n) + '.md'; }
         if (!fm.layout) fm.layout = 'post';
-        if (!fm.date) fm.date = date + ' 09:00:00 +0800';
+        if (!fm.date) fm.date = nowStamp();
         if (!fm.categories || !fm.categories.length) fm.categories = ['notes'];
         if (fm.home === undefined) fm.home = true;
         if (fm.toc === undefined) fm.toc = true;
@@ -1013,7 +1014,9 @@
     var fm = state.current.fm || {};
     fm.title = ($('#meta-title').value || '').trim() || state.current.title;
     state.current.title = fm.title; $('#ed-title').value = fm.title;
-    fm.date = ($('#meta-date').value || today()) + ' 09:00:00 +0800';
+    var mdInput = $('#meta-date').value || today();
+    var oldDate = String(fm.date || '');
+    fm.date = oldDate.indexOf(mdInput) === 0 ? oldDate : mdInput + ' 09:00:00 +0800';
     fm.categories = splitList($('#meta-categories').value);
     fm.tags = splitList($('#meta-tags').value);
     fm.description = $('#meta-description').value.trim() || undefined;
