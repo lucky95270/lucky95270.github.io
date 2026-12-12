@@ -351,6 +351,7 @@
     el.innerHTML = '<span><b>' + pub.length + '</b> 篇文章</span><span><b>' + Math.round(words / 1000) + 'k</b> 字</span><span><b>' + (state.folders.length - 1) + '</b> 个目录</span><span><b>' + state.docs.filter(function (d) { return d.draft; }).length + '</b> 篇草稿</span>';
   }
   function renderLandingRecent() {
+    renderLandingStats();
     var recent = state.docs.filter(function (d) { return !d.draft; }).sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); }).slice(0, 5);
     var el = $('#landing-recent');
     if (!el) return;
