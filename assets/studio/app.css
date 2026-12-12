@@ -407,3 +407,8 @@ html[data-theme="light"] .toastui-editor-toolbar-group .toastui-editor-toolbar-i
   .ed-title { font-size: 20px; }
   .ed-meta { padding-bottom: 6px; }
 }
+
+@media (max-width: 620px) {
+  .toastui-editor-contents { padding-left: 14px !important; padding-right: 14px !important; }
+  .toastui-editor-ww-container .toastui-editor-contents { padding-top: 4px !important; }
+}
