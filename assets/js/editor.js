@@ -1,4 +1,4 @@
-/* 微光集 · 文章管理（通过 GitHub API 批量修改并提交）
+/* 站点 · 文章管理（通过 GitHub API 批量修改并提交）
    Token 仅保存在本机浏览器 localStorage，只发送给 api.github.com。 */
 (function () {
   'use strict';

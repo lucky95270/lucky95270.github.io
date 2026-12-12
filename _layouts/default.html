@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="{{ site.lang | default: 'zh-CN' }}" data-theme="{{ site.default_theme | default: 'aurora' }}" data-lang="zh">
+<html lang="{{ site.lang | default: 'zh-CN' }}" data-theme="{{ site.default_theme | default: 'ivory' }}" data-lang="zh">
 <head>
   {% include head.html %}
 </head>
-<body class="page-{{ page.layout | default: 'page' }}">
+<body class="v2 page-{{ page.layout | default: 'page' }}">
   <a class="skip-link" href="#main">跳到正文</a>
 
   <div class="bg-layer" aria-hidden="true">
@@ -12,18 +12,27 @@
     <span class="blob blob-3"></span>
     <span class="bg-grid"></span>
   </div>
-
   {% if page.layout == 'home' %}<canvas id="particle-canvas" class="particle-canvas" aria-hidden="true"></canvas>{% endif %}
 
-  {% include header.html %}
-
-  <main id="main" class="site-main">
-    {{ content }}
-  </main>
+  <div class="v2-shell">
+    {% include sidebar.html %}
+    <div class="v2-main">
+      {% include topbar.html %}
+      <main id="main" class="site-main">
+        {{ content }}
+      </main>
+      {% include footer.html %}
+    </div>
+  </div>
 
   <a class="back-top" href="#top" data-back-top aria-label="回到顶部">↑</a>
-
-  {% include footer.html %}
+  <div class="search-overlay" data-search hidden>
+    <div class="search-panel" role="dialog" aria-modal="true" aria-label="Search">
+      <input type="search" class="search-input" placeholder="搜索文章…" data-search-input autocomplete="off">
+      <div class="search-results" data-search-results></div>
+      <div class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> 选择 · <kbd>Enter</kbd> 打开 · <kbd>Esc</kbd> 关闭</div>
+    </div>
+  </div>
   {% if page.layout == 'home' %}<script defer src="{{ '/assets/js/particles.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>{% endif %}
 </body>
 </html>

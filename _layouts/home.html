@@ -1,33 +1,32 @@
 ---
 layout: default
 ---
-<section class="hero">
-  <div class="hero-inner">
-    <p class="hero-kicker" data-i18n="home.kicker">OPEN SOURCE · AI · AUTOMATION</p>
-    <h1 class="hero-title">硅上<span class="hero-accent">微光</span></h1>
-    <p class="hero-tagline">{{ site.tagline }}</p>
-    <p class="hero-desc" data-i18n="home.desc">这里收录我在 GitHub 上的开源项目与工程笔记：AI 智能体、跨平台自动化、K8s 与安全实验。让机器理解目标，也让判断留在人手里。</p>
-    <div class="hero-actions">
-      <a class="btn btn-primary" href="{{ '/archive/' | relative_url }}" data-i18n="home.read">开始阅读</a>
-      <a class="btn btn-ghost" href="{{ '/feed.xml' | relative_url }}" data-i18n="home.rss">RSS 订阅</a>
-    </div>
-    <div class="hero-stats">
-      <span><b>{{ site.data.showcase.repos | size }}</b> 个精选项目</span>
-      <span><b>{{ site.posts | size }}</b> 篇笔记</span>
-      <span><b>{{ site.categories | size }}</b> 个分类</span>
-    </div>
+{% assign home_posts = site.posts | where_exp: "p", "p.home != false" %}
+<section class="v2-hero">
+  <p class="v2-hero-kicker" data-i18n="home.kicker">OPEN SOURCE · AI · AUTOMATION</p>
+  <h1 class="v2-hero-title">{{ site.title }}</h1>
+  <p class="v2-hero-tagline">{{ site.tagline }}</p>
+  <p class="v2-hero-desc" data-i18n="home.desc">这里收录我在 GitHub 上的开源项目与工程笔记：AI 智能体、跨平台自动化、K8s 与安全实验。让机器理解目标，也让判断留在人手里。</p>
+  <div class="v2-hero-actions">
+    <a class="btn btn-primary" href="{{ '/projects/' | relative_url }}">浏览项目</a>
+    <a class="btn btn-ghost" href="{{ '/archive/' | relative_url }}" data-i18n="home.read">阅读笔记</a>
+  </div>
+  <div class="v2-hero-stats">
+    <span><b>{{ site.data.showcase.repos | size }}</b> 精选项目</span>
+    <span><b>{{ site.posts | size }}</b> 篇文章</span>
+    <span><b>{{ site.categories | size }}</b> 个分类</span>
   </div>
 </section>
 
-<section class="projects" id="projects">
-  <div class="section-head">
-    <h2 class="section-title">开源项目</h2>
-    <div class="section-tools">
+<section class="v2-section" id="projects">
+  <div class="v2-section-head">
+    <h2 class="v2-section-title">开源项目</h2>
+    <div class="v2-section-tools">
       <div class="view-toggle" data-view-for="projects">
         <button type="button" data-view="grid" class="active">卡片</button>
         <button type="button" data-view="list">列表</button>
       </div>
-      <a class="section-more" href="{{ '/projects/' | relative_url }}">全部 {{ site.data.showcase.repos | size }} 个 →</a>
+      <a class="v2-more" href="{{ '/projects/' | relative_url }}">全部 {{ site.data.showcase.repos | size }} 个 →</a>
     </div>
   </div>
   <div class="project-grid" data-view-target="projects">
@@ -39,10 +38,10 @@ layout: default
             <span class="project-name">{{ repo.name }}</span>
             {% if repo.stargazers_count and repo.stargazers_count > 0 %}<span class="project-stars">★ {{ repo.stargazers_count }}</span>{% endif %}
           </div>
-          <p class="project-desc">{{ repo.description | default: "暂无描述" | truncate: 84 }}</p>
+          <p class="project-desc">{{ repo.description | default: "暂无描述" | truncate: 88 }}</p>
           <div class="project-meta">
             <span class="project-lang"><span class="lang-dot lang-{{ repo.language | default: 'other' | slugify }}"></span>{{ repo.language | default: "Other" }}</span>
-            <span class="project-pushed">{{ repo.pushed_at | date: "%Y-%m" }} 更新</span>
+            <span class="project-pushed">{{ repo.pushed_at | date: "%Y-%m" }}</span>
           </div>
         </a>
       {% endif %}
@@ -50,66 +49,29 @@ layout: default
   </div>
 </section>
 
-{% assign pinned = site.posts | where: "pinned", true %}
-{% assign featured = pinned.first | default: site.posts.first %}
-{% if featured %}
-<section class="featured-wrap">
-  <a class="featured-card" href="{{ featured.url | relative_url }}">
-    <span class="featured-bg cover-{{ featured.categories.first | default: 'default' }}" aria-hidden="true"></span>
-    <span class="featured-content">
-      <span class="featured-label">精选</span>
-      <h2 class="featured-title">{{ featured.title }}</h2>
-      {% if featured.description %}<p class="featured-desc">{{ featured.description }}</p>{% endif %}
-      <span class="featured-meta">{{ featured.date | date: '%Y-%m-%d' }} · 阅读全文 →</span>
-    </span>
-  </a>
-</section>
-{% endif %}
-
-<section class="home-cats">
-  {% for cat in site.categories %}
-    <a class="home-cat" href="{{ '/categories/' | relative_url }}#{{ cat[0] | slugify }}">
-      <span class="home-cat-name">{{ cat[0] }}</span>
-      <span class="home-cat-count">{{ cat[1] | size }}</span>
-    </a>
-  {% endfor %}
-</section>
-
-<section class="post-list-wrap">
-  <div class="section-head">
-    <h2 class="section-title" data-i18n="home.latest">最新文章</h2>
-    <div class="section-tools">
+<section class="v2-section" id="notes">
+  <div class="v2-section-head">
+    <h2 class="v2-section-title">最新笔记</h2>
+    <div class="v2-section-tools">
       <div class="view-toggle" data-view-for="posts">
         <button type="button" data-view="grid" class="active">卡片</button>
         <button type="button" data-view="list">列表</button>
       </div>
-      <a class="section-more" href="{{ '/archive/' | relative_url }}" data-i18n="home.all">全部文章 →</a>
+      <a class="v2-more" href="{{ '/archive/' | relative_url }}" data-i18n="home.all">全部文章 →</a>
     </div>
   </div>
   <div class="post-list" data-view-target="posts">
-    {% if paginator %}
-      {% for post in paginator.posts %}{% unless post.url == featured.url %}{% include post-card.html post=post %}{% endunless %}{% endfor %}
-    {% else %}
-      {% for post in site.posts limit: 6 %}{% unless post.url == featured.url %}{% include post-card.html post=post %}{% endunless %}{% endfor %}
-    {% endif %}
+    {% for post in home_posts limit: 6 %}
+      {% include post-card.html post=post %}
+    {% endfor %}
   </div>
-
-  {% if paginator and paginator.total_pages > 1 %}
-  <nav class="pagination" aria-label="分页">
-    {% if paginator.previous_page %}<a class="page-btn" href="{{ paginator.previous_page_path | relative_url }}">← 上一页</a>{% else %}<span class="page-btn disabled">← 上一页</span>{% endif %}
-    <span class="page-info">第 {{ paginator.page }} / {{ paginator.total_pages }} 页</span>
-    {% if paginator.next_page %}<a class="page-btn" href="{{ paginator.next_page_path | relative_url }}">下一页 →</a>{% else %}<span class="page-btn disabled">下一页 →</span>{% endif %}
-  </nav>
-  {% endif %}
 </section>
 
-<section class="about-teaser">
-  <div class="about-teaser-card">
-    <span class="about-avatar" aria-hidden="true">微</span>
-    <div class="about-teaser-body">
-      <h2>关于「{{ site.author.name | default: '微光' }}」</h2>
-      <p>跨平台 AI 技能作者，写交互设计、工程实现与安全边界。这里记录如何让 AI 真正操作真实设备，同时保留人的判断。</p>
-      <a class="btn btn-ghost" href="{{ '/about/' | relative_url }}">了解更多 →</a>
-    </div>
+<section class="v2-about-card">
+  <span class="about-avatar" aria-hidden="true">微</span>
+  <div>
+    <h2>关于「{{ site.author.name | default: '微光' }}」</h2>
+    <p>跨平台 AI 技能作者，写交互设计、工程实现与安全边界。这里记录如何让 AI 真正操作真实设备，同时保留人的判断。</p>
+    <a class="v2-more" href="{{ '/about/' | relative_url }}">了解更多 →</a>
   </div>
 </section>
