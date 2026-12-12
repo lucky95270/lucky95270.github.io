@@ -87,6 +87,7 @@
 
   function fmtDate(v) {
     if (!v) return '未定日期';
+    if (Object.prototype.toString.call(v) === '[object Date]') return v.toISOString().slice(0, 10);
     return String(v).slice(0, 10);
   }
 

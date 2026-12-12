@@ -238,3 +238,6 @@ a { color: var(--accent); text-decoration: none; }
 .studio[data-mobile="dashboard"] .sb { display: none; }
 
 [hidden] { display: none !important; }
+
+.studio[data-mobile="dashboard"] .sb.open,
+.studio[data-mobile="editor"] .sb.open { display: flex; transform: none; }
