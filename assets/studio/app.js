@@ -1313,7 +1313,7 @@
     $('#fmt-code-theme').value = fm.code_theme || 'dark';
     $('#fmt-code-wrap').value = fm.code_wrap === 'wrap' ? 'wrap' : 'nowrap';
     $('#fmt-color').value = fm.text_color || '#e7edf4';
-    $('#fmt-bg').value = fm.bg_color || '#4fd1b0';
+    $('#fmt-bg').value = '#ffee00';
     $('#sheet-layer').hidden = false;
     document.body.style.overflow = 'hidden';
   }
@@ -1599,6 +1599,7 @@
     $('#fmt-bg').addEventListener('change', function () { applyTextStyle('bg', this.value); });
     $('#fmt-size').addEventListener('change', function () { if (this.value) applyTextStyle('size', this.value); });
     $('#btn-media-insert').addEventListener('click', function () { closeFormatSheet(); openMediaPicker('insert'); });
+    $('#btn-mobile-image').addEventListener('click', function () { openMediaPicker('insert'); });
     $('#btn-file-insert').addEventListener('click', function () { closeFormatSheet(); $('#file-attach').click(); });
     $('#btn-code-insert').addEventListener('click', insertCodeBlock);
     $$('#sheet-format [data-table-cmd]').forEach(function (b) {
