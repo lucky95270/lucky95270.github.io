@@ -418,7 +418,6 @@
       initialValue: doc.body || '',
       usageStatistics: false,
       hideModeSwitch: true,
-      toolbarItems: ['heading', 'bold', 'italic', 'strike', 'divider', 'hr', 'quote', 'divider', 'ul', 'ol', 'task', 'indent', 'outdent', 'divider', 'table', 'image', 'link', 'divider', 'code', 'codeblock'],
       hooks: {
         addImageBlobHook: async function (blob, callback) {
           try {
@@ -1139,5 +1138,5 @@
 
 /* global error reporter for production diagnostics */
 window.addEventListener('error', function (e) {
-  try { var t = document.getElementById('toast'); if (t) { t.textContent = 'JS 错误：' + (e.message || '未知') + ' @' + (e.lineno || ''); t.className = 'toast show fail'; } } catch (_) {}
+  try { var t = document.getElementById('toast'); if (t) { t.textContent = 'JS 错误：' + (e.message || '未知') + ' @' + (e.filename || '').split('/').pop() + ':' + (e.lineno || '') + ' ' + ((e.error && e.error.stack || '').split('\n')[1] || ''); t.className = 'toast show fail'; } } catch (_) {}
 });
