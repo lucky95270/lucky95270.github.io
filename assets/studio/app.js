@@ -416,6 +416,7 @@
       previewStyle: 'vertical',
       initialValue: doc.body || '',
       usageStatistics: false,
+      autofocus: false,
       hideModeSwitch: true,
       hooks: {
         addImageBlobHook: async function (blob, callback) {

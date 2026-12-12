@@ -397,3 +397,13 @@ html[data-theme="light"] .toastui-editor-toolbar-group .toastui-editor-toolbar-i
 .menu-pop button:hover { background: var(--panel-2); }
 .menu-pop button.danger { color: var(--danger); }
 .menu-sep { height: 1px; margin: 4px 3px; background: var(--line); }
+
+.ed-main { height: 100%; }
+.editor-host { height: 100%; }
+@media (max-width: 620px) {
+  .ed-path { display: none; }
+  .ed-topbar { height: 46px; }
+  .ed-actions { margin-left: auto; }
+  .ed-title { font-size: 20px; }
+  .ed-meta { padding-bottom: 6px; }
+}
