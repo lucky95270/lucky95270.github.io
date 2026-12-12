@@ -978,8 +978,10 @@
   }
 
   function oauthLogin() {
-    var w = window.open(OAUTH + '/auth', 'studio-oauth', 'width=620,height=760');
-    if (!w) { toast('弹窗被拦截，请允许弹窗或直接粘贴 Token', 'fail'); return; }
+    var url = OAUTH + '/auth?redirect=' + encodeURIComponent(location.origin + '/studio/');
+    if (window.innerWidth <= 860) { location.href = url; return; }
+    var w = window.open(url, 'studio-oauth', 'width=620,height=760');
+    if (!w) { location.href = url; return; }
     window.addEventListener('message', function onMsg(e) {
       if (typeof e.data !== 'string') return;
       var prefix = 'authorization:github:success:';
@@ -1259,6 +1261,14 @@
   }
 
   async function init() {
+    try {
+      var m = location.hash.match(/studio_token=([^&]+)/);
+      if (m) {
+        localStorage.setItem(LS.token, decodeURIComponent(m[1]));
+        state.token = decodeURIComponent(m[1]);
+        history.replaceState(null, '', location.pathname);
+      }
+    } catch (e) {}
     applyTheme();
     bindUI();
     syncMobileView();

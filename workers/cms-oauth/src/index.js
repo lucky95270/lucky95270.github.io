@@ -1,12 +1,23 @@
-// Decap CMS GitHub OAuth 服务：/auth 跳转授权，/callback 换 token 并回传编辑器
+// Decap / Studio GitHub OAuth 服务：/auth 跳转授权，/callback 换 token
 function cookie(name, value, maxAge) {
   return `${name}=${value}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
 }
 
-function stateOf(request) {
+function cookieValue(request, name) {
   const raw = request.headers.get("Cookie") || "";
-  const m = raw.match(/(?:^|;\s*)cms_oauth_state=([^;]+)/);
+  const m = raw.match(new RegExp("(?:^|;\\s*)" + name + "=([^;]+)"));
   return m ? m[1] : "";
+}
+
+function safeReturn(value) {
+  if (!value) return "";
+  try {
+    const u = new URL(value);
+    const ok = (u.origin === "https://lucky95270.github.io" || u.origin === "https://lucky95270-blog.pages.dev") && u.pathname === "/studio/";
+    return ok ? u.toString() : "";
+  } catch {
+    return "";
+  }
 }
 
 function html(body, status = 200, extra = {}) {
@@ -29,25 +40,26 @@ export default {
 
     if (url.pathname === "/auth") {
       const state = crypto.randomUUID();
+      const ret = safeReturn(url.searchParams.get("redirect") || "");
       const params = new URLSearchParams({
         client_id: env.GITHUB_CLIENT_ID,
         redirect_uri: `${origin}/callback`,
         scope: "repo,user",
         state,
       });
-      return new Response(null, {
+      const res = new Response(null, {
         status: 302,
-        headers: {
-          Location: `https://github.com/login/oauth/authorize?${params}`,
-          "Set-Cookie": cookie("cms_oauth_state", state, 600),
-        },
+        headers: { Location: `https://github.com/login/oauth/authorize?${params}` },
       });
+      res.headers.append("Set-Cookie", cookie("cms_oauth_state", state, 600));
+      if (ret) res.headers.append("Set-Cookie", cookie("cms_oauth_return", encodeURIComponent(ret), 600));
+      return res;
     }
 
     if (url.pathname === "/callback") {
       const code = url.searchParams.get("code");
       const state = url.searchParams.get("state");
-      if (!code || !state || state !== stateOf(request)) {
+      if (!code || !state || state !== cookieValue(request, "cms_oauth_state")) {
         return html("<p>登录校验失败，请关闭窗口后重试。</p>", 400);
       }
       const tokenRes = await fetch("https://github.com/login/oauth/access_token", {
@@ -65,6 +77,17 @@ export default {
         const msg = (data.error_description || data.error || "unknown").replace(/[<>&]/g, "");
         return html(`<p>获取 Token 失败：${msg}</p>`, 400);
       }
+
+      const ret = safeReturn(decodeURIComponent(cookieValue(request, "cms_oauth_return") || ""));
+      if (ret) {
+        const target = new URL(ret);
+        target.hash = "studio_token=" + encodeURIComponent(data.access_token);
+        const res = new Response(null, { status: 302, headers: { Location: target.toString() } });
+        res.headers.append("Set-Cookie", cookie("cms_oauth_state", "", 0));
+        res.headers.append("Set-Cookie", cookie("cms_oauth_return", "", 0));
+        return res;
+      }
+
       const payload = JSON.stringify({ token: data.access_token, provider: "github" });
       const page = `<!doctype html><meta charset="utf-8"><title>登录成功</title><script>
 (function () {
@@ -73,10 +96,13 @@ export default {
     window.removeEventListener('message', receive, false);
   }
   window.addEventListener('message', receive, false);
-  window.opener.postMessage('authorizing:github', '*');
+  if (window.opener) window.opener.postMessage('authorizing:github', '*');
 })();
 </script><p>登录成功，正在返回编辑器…</p>`;
-      return html(page, 200, { "Set-Cookie": cookie("cms_oauth_state", "", 0) });
+      const res = new Response(page, { status: 200, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
+      res.headers.append("Set-Cookie", cookie("cms_oauth_state", "", 0));
+      res.headers.append("Set-Cookie", cookie("cms_oauth_return", "", 0));
+      return res;
     }
 
     return html("<p>Not Found</p>", 404);
