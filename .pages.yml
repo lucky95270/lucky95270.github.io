@@ -12,7 +12,7 @@ content:
       - { name: tags, label: 标签, type: string, list: true }
       - { name: description, label: 简介, type: text }
       - { name: cover, label: 封面, type: string }
-      - { name: home, label: 首页展示, type: boolean }
+      - { name: home, label: 首页展示, type: boolean, default: true }
       - { name: body, label: 正文, type: rich-text }
   - name: pages
     label: 页面
