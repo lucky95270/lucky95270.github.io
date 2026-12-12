@@ -1,0 +1,5 @@
+/* Halo 主题定制：在后台「外观 → 自定义」中引入 */
+:root {
+  --blog-accent: #9a6b3f;
+}
+.article-content img { border-radius: 12px; }

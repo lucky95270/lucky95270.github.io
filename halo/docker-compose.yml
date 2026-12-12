@@ -1,0 +1,37 @@
+# Halo 2.x + PostgreSQL 生产部署
+# 使用：cp .env.example .env && docker compose up -d
+services:
+  halo:
+    image: halohub/halo:2.27.4
+    container_name: halo
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "8090:8090"
+    volumes:
+      - ./halo-data:/root/.halo2
+    environment:
+      - SPRING_PROFILES_ACTIVE=prod
+      - SPRING_R2DBC_URL=r2dbc:pool:postgresql://postgres:5432/halo
+      - SPRING_R2DBC_USERNAME=halo
+      - SPRING_R2DBC_PASSWORD=${DB_PASSWORD}
+      - HALO_EXTERNAL_URL=${HALO_EXTERNAL_URL}
+      - HALO_SECURITY_INITIALIZER_SUPERADMINUSERNAME=${HALO_ADMIN}
+      - HALO_SECURITY_INITIALIZER_SUPERADMINPASSWORD=${HALO_ADMIN_PASSWORD}
+  postgres:
+    image: postgres:16-alpine
+    container_name: halo-postgres
+    restart: unless-stopped
+    environment:
+      - POSTGRES_DB=halo
+      - POSTGRES_USER=halo
+      - POSTGRES_PASSWORD=${DB_PASSWORD}
+    volumes:
+      - ./pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U halo"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
