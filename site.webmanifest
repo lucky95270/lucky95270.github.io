@@ -1,7 +1,10 @@
+---
+layout: null
+---
 {
-  "name": "硅上微光",
-  "short_name": "硅上微光",
-  "description": "AI 智能体、一句话接口与安全自动化的个人笔记。",
+  "name": {{ site.title | jsonify }},
+  "short_name": {{ site.title | jsonify }},
+  "description": {{ site.description | strip_newlines | jsonify }},
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

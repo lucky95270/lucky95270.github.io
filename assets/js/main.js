@@ -1,4 +1,4 @@
-/* 微光集 · 交互脚本：主题 / 语言 / 菜单 / 搜索 / 阅读进度 / 文章统计 */
+/* 站点 · 交互脚本：主题 / 语言 / 菜单 / 搜索 / 阅读进度 / 文章统计 */
 (function () {
   'use strict';
   var root = document.documentElement;
@@ -85,12 +85,21 @@
   /* ---------- 移动端导航 ---------- */
   function initNav() {
     var toggle = $('[data-nav-toggle]');
-    var nav = $('[data-nav]');
-    if (!toggle || !nav) return;
-    toggle.addEventListener('click', function () {
-      var open = nav.classList.toggle('open');
+    var sidebar = $('[data-sidebar]') || $('[data-nav]');
+    var overlay = $('[data-sidebar-overlay]');
+    if (!toggle || !sidebar) return;
+    function setOpen(open) {
+      sidebar.classList.toggle('open', open);
+      if (overlay) { overlay.hidden = false; overlay.classList.toggle('show', open); }
       toggle.setAttribute('aria-expanded', String(open));
+    }
+    toggle.addEventListener('click', function () { setOpen(!sidebar.classList.contains('open')); });
+    if (overlay) overlay.addEventListener('click', function () {
+      setOpen(false);
+      overlay.hidden = true;
+      overlay.classList.remove('show');
     });
+    $$('.v2-nav a').forEach(function (a) { a.addEventListener('click', function () { if (window.innerWidth <= 1024) setOpen(false); }); });
   }
 
   /* ---------- 搜索 ---------- */
@@ -144,6 +153,20 @@
     document.documentElement.style.fontSize = size + 'px';
     try { localStorage.setItem('mg-font', size); } catch (e) {}
     $$('[data-font]').forEach(function (el) { el.classList.toggle('active', el.getAttribute('data-font') === size); });
+  }
+
+  function initSidebarCollapse() {
+    var btn = $('[data-sidebar-collapse]');
+    if (!btn) return;
+    var collapsed = false;
+    try { collapsed = localStorage.getItem('mg-sidebar') === 'collapsed'; } catch (e) {}
+    var apply = function (v) {
+      document.body.classList.toggle('sidebar-collapsed', v);
+      btn.textContent = v ? '展开侧栏 →' : '收起侧栏 ←';
+      try { localStorage.setItem('mg-sidebar', v ? 'collapsed' : 'open'); } catch (e) {}
+    };
+    apply(collapsed);
+    btn.addEventListener('click', function () { apply(!document.body.classList.contains('sidebar-collapsed')); });
   }
 
   function initBackTop() {
@@ -202,7 +225,7 @@
 
   function initSearch() {
     if (!searchOverlay) return;
-    $('[data-search-open]').addEventListener('click', openSearch);
+    $$('[data-search-open]').forEach(function (btn) { btn.addEventListener('click', openSearch); });
     var input = $('[data-search-input]');
     input.addEventListener('input', function () {
       var q = input.value.trim().toLowerCase();
@@ -485,13 +508,12 @@
     var owner = false;
     try { owner = localStorage.getItem('mg-owner') === '1'; } catch (e) {}
     if (!owner) return;
-    var nav = $('[data-nav]');
+    var nav = $('.v2-nav') || $('[data-nav]');
     if (!nav || $('.nav-admin')) return;
     var a = document.createElement('a');
-    a.className = 'nav-link nav-admin';
+    a.className = 'v2-nav-link nav-admin';
     a.href = '/edit/';
     a.textContent = '编辑';
-    a.setAttribute('data-i18n', 'nav.edit');
     nav.appendChild(a);
   }
 
@@ -509,6 +531,7 @@
     initNav();
     initSearch();
     initFont();
+    initSidebarCollapse();
     initBackTop();
     initShare();
     initOwnerLink();

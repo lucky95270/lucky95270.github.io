@@ -1,0 +1,101 @@
+<aside class="v2-sidebar" id="sidebar" data-nav data-sidebar>
+  <div class="v2-sidebar-inner">
+    <a class="v2-brand" href="{{ '/' | relative_url }}" aria-label="{{ site.title }}">
+      <svg class="brand-logo" viewBox="0 0 40 40" aria-hidden="true">
+        <defs>
+          <linearGradient id="brandGrad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="var(--accent)"/>
+            <stop offset="1" stop-color="var(--accent-2)"/>
+          </linearGradient>
+        </defs>
+        <rect width="40" height="40" rx="12" fill="url(#brandGrad)"/>
+        <path d="M20 8.5l2.9 8.1 8.6 3.4-8.6 3.4-2.9 8.1-2.9-8.1L8.5 20l8.6-3.4z" fill="#fff" opacity=".94"/>
+        <circle cx="20" cy="20" r="2.2" fill="url(#brandGrad)"/>
+      </svg>
+    </a>
+    <h1 class="v2-site-name"><a href="{{ '/' | relative_url }}">{{ site.title }}</a></h1>
+    <p class="v2-tagline">{{ site.tagline }}</p>
+
+    <button class="v2-search-trigger" type="button" data-search-open>
+      <span>搜索文章、项目…</span><kbd>/</kbd>
+    </button>
+
+    <nav class="v2-nav" aria-label="主导航">
+      <a class="v2-nav-link {% if page.url == '/' %}active{% endif %}" href="{{ '/' | relative_url }}" data-i18n="nav.home">首页</a>
+      <a class="v2-nav-link {% if page.url contains '/projects' %}active{% endif %}" href="{{ '/projects/' | relative_url }}">项目</a>
+      <a class="v2-nav-link {% if page.url contains '/archive' %}active{% endif %}" href="{{ '/archive/' | relative_url }}" data-i18n="nav.archive">归档</a>
+      <a class="v2-nav-link {% if page.url contains '/categories' %}active{% endif %}" href="{{ '/categories/' | relative_url }}" data-i18n="nav.categories">分类</a>
+      <a class="v2-nav-link {% if page.url contains '/tags' %}active{% endif %}" href="{{ '/tags/' | relative_url }}" data-i18n="nav.tags">标签</a>
+      <a class="v2-nav-link {% if page.url contains '/about' %}active{% endif %}" href="{{ '/about/' | relative_url }}" data-i18n="nav.about">关于</a>
+    </nav>
+
+    <div class="v2-widget">
+      <div class="v2-widget-title">文章分类</div>
+      <div class="v2-cat-list">
+        {% for cat in site.categories %}
+          <a class="v2-cat" href="{{ '/categories/' | relative_url }}#{{ cat[0] | slugify }}">{{ cat[0] }}<span>{{ cat[1] | size }}</span></a>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="v2-widget">
+      <div class="v2-widget-title">热门标签</div>
+      <div class="v2-tag-list">
+        {% assign tags_sorted = site.tags | sort %}
+        {% for tag in tags_sorted limit: 10 %}
+          <a class="chip chip-sm" href="{{ '/tags/' | relative_url }}#{{ tag[0] | slugify }}">#{{ tag[0] }}</a>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="v2-widget">
+      <div class="v2-widget-title">站点数据</div>
+      <div class="v2-stats">
+        <span><b>{{ site.posts | size }}</b>文章</span>
+        <span><b>{{ site.data.showcase.repos | size }}</b>项目</span>
+        <span><b id="site-visits">—</b>访问</span>
+      </div>
+    </div>
+
+    <div class="v2-widget v2-controls">
+      <div class="dropdown" data-dropdown="theme">
+        <button class="v2-ctrl" type="button" aria-haspopup="true" aria-expanded="false">主题 · <span data-theme-name>象牙白</span><span class="caret">▾</span></button>
+        <div class="menu menu-theme">
+          {% assign theme_groups = site.themes | group_by: "group" %}
+          {% for g in theme_groups %}
+            <div class="menu-group-title">{{ g.name }}</div>
+            {% for t in g.items %}
+              <button type="button" class="menu-item theme-item" data-theme-set="{{ t.id }}"><span class="swatch swatch-{{ t.id }}"></span>{{ t.name }}<span class="check">✓</span></button>
+            {% endfor %}
+          {% endfor %}
+        </div>
+      </div>
+      <div class="dropdown" data-dropdown="lang">
+        <button class="v2-ctrl" type="button" aria-haspopup="true" aria-expanded="false">语言 · <span data-lang-label>中</span><span class="caret">▾</span></button>
+        <div class="menu menu-lang">
+          {% for lang in site.languages %}
+            <button type="button" class="menu-item" data-lang="{{ lang.code }}"><span class="flag">{{ lang.flag }}</span> {{ lang.name }}<span class="check">✓</span></button>
+          {% endfor %}
+        </div>
+      </div>
+      <div class="dropdown" data-dropdown="font">
+        <button class="v2-ctrl" type="button" aria-haspopup="true" aria-expanded="false">字号<span class="caret">▾</span></button>
+        <div class="menu menu-font">
+          <button type="button" class="menu-item" data-font="15">小字</button>
+          <button type="button" class="menu-item" data-font="17">标准</button>
+          <button type="button" class="menu-item" data-font="19">大字</button>
+          <button type="button" class="menu-item" data-font="21">特大</button>
+        </div>
+      </div>
+    </div>
+
+    <button class="v2-collapse" type="button" data-sidebar-collapse>收起侧栏 ←</button>
+
+    <div class="v2-side-footer">
+      <a href="{{ '/feed.xml' | relative_url }}">RSS</a>
+      <a href="https://github.com/{{ site.github_username }}" target="_blank" rel="noopener noreferrer">GitHub</a>
+      <span>© {{ 'now' | date: '%Y' }} {{ site.title }}</span>
+    </div>
+  </div>
+</aside>
+<div class="v2-overlay" data-sidebar-overlay hidden></div>
