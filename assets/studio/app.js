@@ -41,6 +41,7 @@
     selected: new Set(),
     mobilePane: 'list',
     baseline: '',
+    initializing: false,
     confirmResolve: null
   };
 
@@ -410,6 +411,7 @@
     host.innerHTML = '';
     applyTypo(doc.fm);
     state.baseline = doc.body || '';
+    state.initializing = true;
     state.editor = new toastui.Editor({
       el: host,
       height: editorHostHeight() + 'px',
@@ -433,6 +435,7 @@
     state.editor.on('change', onEditorChange);
     applyEditorMode(window.innerWidth <= 620 ? 'wysiwyg' : state.mode);
     updateWordCount();
+    state.initializing = false;
     setDirty(false);
     renderOutline();
   }
@@ -445,6 +448,7 @@
   }
   var autosaveTimer = null;
   function onEditorChange() {
+    if (state.initializing) return;
     setDirty(true);
     var md = updateWordCount();
     clearTimeout(autosaveTimer);
@@ -489,7 +493,7 @@
   async function openDoc(path) {
     var doc = state.docs.filter(function (d) { return d.path === path; })[0];
     if (!doc) return;
-    if (state.current && state.current.path !== path && state.dirty) { await saveDoc(false); }
+    if (state.current && state.current.path !== path && state.dirty) { saveDoc(false); }
     state.current = doc;
     state.selected.clear();
     state.selecting = false;
