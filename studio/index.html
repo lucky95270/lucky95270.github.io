@@ -9,7 +9,6 @@ layout: null
   <meta name="theme-color" content="#0b0f14">
   <meta name="robots" content="noindex,nofollow">
   <title>Studio · 硅上微光</title>
-  <link rel="stylesheet" href="{{ '/assets/studio/vendor/toastui-editor.min.css' | relative_url }}">
   <link rel="stylesheet" href="{{ '/assets/studio/app.css' | relative_url }}">
 </head>
 <body>
@@ -116,7 +115,11 @@ layout: null
               <button class="chip warn" id="chip-restore" type="button" hidden>恢复未保存内容</button>
             </div>
             <div class="editor-host" id="editor-host">
-              <div id="toast-editor"></div>
+              <div class="rich-wrap" id="rich-wrap"><textarea id="rich-input"></textarea></div>
+              <div class="md-editor" id="md-editor" hidden>
+                <textarea id="md-input" class="md-input" spellcheck="false" placeholder="Markdown…"></textarea>
+                <div id="md-preview" class="md-preview prose"></div>
+              </div>
             </div>
           </div>
           <aside class="outline" id="outline">
@@ -365,7 +368,7 @@ layout: null
 <script src="{{ '/assets/studio/vendor/turndown.min.js' | relative_url }}"></script>
 <script src="{{ '/assets/studio/vendor/turndown-gfm.min.js' | relative_url }}"></script>
 <script src="{{ '/assets/studio/vendor/jszip.min.js' | relative_url }}"></script>
-<script src="{{ '/assets/studio/vendor/toastui-editor-all.min.js' | relative_url }}"></script>
+<script src="{{ '/assets/studio/vendor/tinymce/tinymce.min.js' | relative_url }}"></script>
 <script src="{{ '/assets/studio/app.js' | relative_url }}"></script>
 </body>
 </html>

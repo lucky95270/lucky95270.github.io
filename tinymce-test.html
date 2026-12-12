@@ -1,0 +1,6 @@
+<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width"><style>body{background:#11161d;color:#e7edf4;font-family:sans-serif;padding:10px}#ed{background:#11161d;color:#e7edf4;min-height:300px}</style>
+<script src="/assets/studio/vendor/tinymce/tinymce.min.js"></script></head><body>
+<textarea id="ed"></textarea>
+<script>
+tinymce.init({selector:'#ed',license_key:'gpl',base_url:'/assets/studio/vendor/tinymce',suffix:'.min',skin:'oxide-dark',content_css:'dark',height:500,menubar:false,branding:false,promotion:false,plugins:'lists table code codesample image link media autoresize wordcount',toolbar:'undo redo | blocks fontsize forecolor backcolor | bold italic strikethrough | bullist numlist | table image link codesample | removeformat',toolbar_mode:'sliding',content_style:'body{background:#11161d;color:#e7edf4;font-family:serif;font-size:16px;line-height:1.9} a{color:#4fd1b0} pre{background:#161c25;color:#e7edf4;padding:12px;border-radius:8px} table{border-collapse:collapse}td,th{border:1px solid #232b36;padding:5px}',setup:function(ed){ed.on('init',function(){ed.setContent('<h2>样式测试</h2><p><span style="color:#ff6600;background-color:#ffee00;font-size:22px">这段文字用于测试颜色、字号与背景高亮。</span></p>');window.__tinymce=ed;});}});
+</script></body></html>

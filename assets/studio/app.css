@@ -533,3 +533,27 @@ html[data-theme="light"] .toastui-editor-toolbar-group .toastui-editor-toolbar-i
 #editor-host[data-code-theme="light"] .toastui-editor-contents pre code { color: #24292f !important; }
 #editor-host.code-wrap .toastui-editor-contents pre code,
 #editor-host.code-wrap .toastui-editor-contents pre { white-space: pre-wrap !important; word-break: break-word; }
+
+/* TinyMCE rich editor */
+.rich-wrap { height: 100%; min-height: 300px; }
+.rich-wrap .tox-tinymce { height: 100% !important; border: 0 !important; background: var(--panel) !important; }
+.rich-wrap .tox .tox-editor-header { background: var(--panel) !important; border-bottom: 1px solid var(--line) !important; }
+.rich-wrap .tox .tox-toolbar-overlord, .rich-wrap .tox .tox-toolbar { background: var(--panel) !important; }
+.rich-wrap .tox .tox-tbtn { color: var(--text) !important; }
+.rich-wrap .tox .tox-tbtn svg { fill: var(--muted) !important; }
+.rich-wrap .tox .tox-tbtn:hover { background: var(--panel-3) !important; }
+.rich-wrap .tox .tox-editor-container, .rich-wrap .tox .tox-edit-area { background: var(--panel) !important; }
+.rich-wrap .tox .tox-edit-area__iframe { background: var(--panel) !important; }
+.rich-wrap .tox .tox-statusbar { display: none !important; }
+.md-editor { height: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; min-height: 300px; }
+.md-input { width: 100%; height: 100%; min-height: 300px; resize: none; border: 0; outline: 0; background: var(--panel); color: var(--text); font-family: var(--mono); font-size: 13px; line-height: 1.75; padding: 8px 12px; border-radius: 8px; }
+.md-preview { overflow-y: auto; padding: 8px 18px 60px; border-left: 1px solid var(--line); font-family: var(--editor-font, var(--serif)); font-size: var(--editor-size, 16px); line-height: var(--editor-leading, 1.9); color: var(--editor-color, var(--text)); }
+.md-preview img { max-width: 100%; border-radius: 10px; }
+.md-preview pre { background: var(--panel-2); border: 1px solid var(--line); padding: 10px; border-radius: 8px; overflow: auto; }
+.md-preview table { border-collapse: collapse; width: 100%; }
+.md-preview th, .md-preview td { border: 1px solid var(--line); padding: 6px 9px; }
+@media (max-width: 960px) {
+  .rich-wrap .tox .tox-toolbar-overlord { display: none !important; }
+  .md-editor { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
+  .md-preview { border-left: 0; border-top: 1px solid var(--line); }
+}
