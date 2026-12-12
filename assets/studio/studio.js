@@ -15,7 +15,9 @@
     theme: 'studio_theme',
     name: 'studio_commit_name',
     email: 'studio_commit_email',
-    view: 'studio_list_view'
+    view: 'studio_list_view',
+    mode: 'studio_mode',
+    sidebar: 'studio_sidebar'
   };
 
   var $ = function (s, c) { return (c || document).querySelector(s); };
@@ -34,7 +36,7 @@
     query: '',
     selected: {},
     dirty: false,
-    viewMode: 'edit',
+    viewMode: 'rich',
     mediaObjects: [],
     pendingImageMode: 'body',
     loading: false
@@ -564,6 +566,7 @@
     renderPreview();
     setDirty(false);
     $('#save-state').textContent = c.draft ? '草稿' : '已保存';
+    setViewMode(localStorage.getItem(LS.mode) || 'rich');
   }
 
   function folderOptions(selected) {
@@ -592,9 +595,15 @@
     p.style.fontSize = $('#ty-size').value + 'px';
     p.style.lineHeight = $('#ty-leading').value;
     p.style.maxWidth = $('#ty-width').value + 'px';
+    var re = $('#rich-editor');
+    if (re) {
+      re.style.fontFamily = $('#ty-font').value === 'sans' ? 'var(--font)' : 'var(--serif)';
+      re.style.fontSize = $('#ty-size').value + 'px';
+      re.style.lineHeight = $('#ty-leading').value;
+    }
   }
 
-  // ---------- Markdown ----------
+  // ---------- Markdown / 富文本 ----------
   function renderPreview() {
     var body = $('#md-input').value;
     try {
@@ -606,6 +615,88 @@
     var n = body.replace(/\s/g, '').length;
     $('#ed-count').textContent = n + ' 字 · 约 ' + Math.max(1, Math.round(n / 400)) + ' 分钟';
     applyPreviewStyle();
+  }
+
+  function isRich() { return state.viewMode === 'rich'; }
+
+  function turndownService() {
+    var td = new TurndownService({ headingStyle: 'atx', codeBlockStyle: 'fenced', bulletListMarker: '-', emDelimiter: '*', strongDelimiter: '**' });
+    try { if (window.turndownPluginGfm) td.use(turndownPluginGfm.gfm); } catch (e) {}
+    return td;
+  }
+
+  function richFromMarkdown() {
+    var body = $('#md-input').value;
+    var html = marked.parse(body || '', { gfm: true, breaks: false });
+    $('#rich-editor').innerHTML = DOMPurify.sanitize(html);
+    applyPreviewStyle();
+  }
+
+  function markdownFromRich() {
+    var html = $('#rich-editor').innerHTML || '';
+    var md;
+    try { md = turndownService().turndown(html); } catch (e) { md = $('#md-input').value; }
+    $('#md-input').value = md.replace(/\n{3,}/g, '\n\n').replace(/^\n+/, '');
+    renderPreview();
+  }
+
+  function setViewMode(mode) {
+    if (mode !== 'rich' && state.viewMode === 'rich') markdownFromRich();
+    state.viewMode = mode;
+    localStorage.setItem(LS.mode || 'studio_mode', mode);
+    var ws = $('#ed-workspace');
+    ws.classList.toggle('split', mode === 'split');
+    ws.classList.toggle('preview-only', mode === 'preview');
+    ws.classList.toggle('rich', mode === 'rich');
+    $('#rich-editor').hidden = mode !== 'rich';
+    $('#md-input').hidden = mode === 'rich' || mode === 'preview';
+    $('#preview-wrap').hidden = mode !== 'split' && mode !== 'preview';
+    if (mode === 'rich') richFromMarkdown();
+    var mb = $('#btn-mode');
+    if (mb) mb.textContent = mode === 'rich' ? 'Markdown' : '富文本';
+    var pb = $('#btn-preview-toggle');
+    if (pb) pb.textContent = mode === 'preview' ? '编辑' : mode === 'split' ? '分屏' : '预览';
+  }
+
+  function richInsert(html) {
+    var ed = $('#rich-editor');
+    ed.focus();
+    document.execCommand('insertHTML', false, html);
+    setDirty(true);
+  }
+
+  function richCommand(cmd) {
+    var ed = $('#rich-editor');
+    ed.focus();
+    try { document.execCommand('styleWithCSS', false, false); } catch (e) {}
+    switch (cmd) {
+      case 'h2': document.execCommand('formatBlock', false, 'h2'); break;
+      case 'h3': document.execCommand('formatBlock', false, 'h3'); break;
+      case 'bold': document.execCommand('bold'); break;
+      case 'italic': document.execCommand('italic'); break;
+      case 'strike': document.execCommand('strikeThrough'); break;
+      case 'ul': document.execCommand('insertUnorderedList'); break;
+      case 'ol': document.execCommand('insertOrderedList'); break;
+      case 'task': document.execCommand('insertHTML', false, '<ul><li>☐ 待办事项</li></ul>'); break;
+      case 'quote': document.execCommand('formatBlock', false, 'blockquote'); break;
+      case 'code': {
+        var sel = window.getSelection ? window.getSelection().toString() : '';
+        document.execCommand('insertHTML', false, '<code>' + escapeHtml(sel || 'code') + '</code>');
+        break;
+      }
+      case 'codeblock': document.execCommand('insertHTML', false, '<pre><code>console.log("hello")</code></pre>'); break;
+      case 'link': {
+        var url = prompt('链接地址', 'https://');
+        if (url) document.execCommand('createLink', false, url);
+        break;
+      }
+      case 'image': state.pendingImageMode = 'body'; $('#file-image').click(); break;
+      case 'media': openMediaDialog(); break;
+      case 'table': document.execCommand('insertHTML', false, '<table><thead><tr><th>列 1</th><th>列 2</th></tr></thead><tbody><tr><td>内容</td><td>内容</td></tr></tbody></table><p><br></p>'); break;
+      case 'hr': document.execCommand('insertHorizontalRule'); break;
+      case 'template': document.execCommand('insertHTML', false, '<h2>小节</h2><p>写点什么…</p>'); break;
+    }
+    setDirty(true);
   }
 
   function wrapSelection(before, after, placeholder) {
@@ -633,6 +724,10 @@
   }
 
   function insertText(text) {
+    if (isRich()) {
+      try { richInsert(marked.parse(text)); } catch (e) { richInsert('<p>' + escapeHtml(text) + '</p>'); }
+      return;
+    }
     var ta = $('#md-input');
     var s = ta.selectionStart;
     ta.setRangeText(text, s, ta.selectionEnd, 'end');
@@ -646,6 +741,9 @@
   }
 
   function applyCommand(cmd) {
+    if (cmd === 'typography') { var tp = $('#typo-panel'); tp.hidden = !tp.hidden; return; }
+    if (cmd === 'meta') { var mx = $('#ed-extra'); mx.hidden = !mx.hidden; return; }
+    if (isRich()) { richCommand(cmd); return; }
     switch (cmd) {
       case 'h2': prefixLines('## '); break;
       case 'h3': prefixLines('### '); break;
@@ -668,8 +766,6 @@
       case 'table': insertText('\n| 列 1 | 列 2 |\n| --- | --- |\n| 内容 | 内容 |\n'); break;
       case 'hr': insertText('\n---\n'); break;
       case 'template': insertText('\n## 小节\n\n写点什么…\n'); break;
-      case 'typography': { var tp = $('#typo-panel'); tp.hidden = !tp.hidden; break; }
-      case 'meta': { var mx = $('#ed-extra'); mx.hidden = !mx.hidden; break; }
     }
   }
 
@@ -711,6 +807,7 @@
 
   async function saveCurrent(action) {
     if (!state.current) return;
+    if (isRich()) markdownFromRich();
     var fm = collectFrontmatter();
     var body = $('#md-input').value;
     var path = state.current.path;
@@ -1039,9 +1136,100 @@
     $('#btn-theme').textContent = next === 'light' ? '☀' : '◐';
   }
 
+  // ---------- 侧栏抽屉 ----------
+  function openSidebar() {
+    if (window.innerWidth <= 900) {
+      $('.sb').classList.add('open');
+      var ov = $('#sb-overlay');
+      ov.hidden = false;
+      requestAnimationFrame(function () { ov.classList.add('show'); });
+    } else {
+      $('#studio').classList.remove('sb-collapsed');
+      localStorage.setItem(LS.sidebar, 'open');
+    }
+  }
+
+  function closeSidebar() {
+    if (window.innerWidth <= 900) {
+      $('.sb').classList.remove('open');
+      var ov = $('#sb-overlay');
+      ov.classList.remove('show');
+      ov.hidden = true;
+    } else {
+      $('#studio').classList.add('sb-collapsed');
+      localStorage.setItem(LS.sidebar, 'collapsed');
+    }
+  }
+
+  function toggleSidebar() {
+    if (window.innerWidth <= 900) {
+      if ($('.sb').classList.contains('open')) closeSidebar(); else openSidebar();
+    } else {
+      if ($('#studio').classList.contains('sb-collapsed')) openSidebar(); else closeSidebar();
+    }
+  }
+
+  // ---------- 导入 / 导出 ----------
+  async function importFiles(files) {
+    if (!files || !files.length) return;
+    var folder = (state.folder && state.folder !== 'all' && state.folder !== 'drafts') ? state.folder : 'unfiled';
+    var ok = 0;
+    setBusy(true);
+    for (var i = 0; i < files.length; i++) {
+      var file = files[i];
+      if (!/\.(md|markdown)$/i.test(file.name)) continue;
+      try {
+        var text = await file.text();
+        var parsed = parseDocText(text, file.name);
+        var fm = parsed.fm || {};
+        var title = fm.title || file.name.replace(/\.(md|markdown)$/i, '').replace(/^\d{4}-\d{2}-\d{2}-/, '');
+        var date = fm.date ? String(fm.date).slice(0, 10) : today();
+        if (Object.prototype.toString.call(fm.date) === '[object Date]') date = fm.date.toISOString().slice(0, 10);
+        var slug = slugify(title);
+        var path = '_posts/' + (folder === 'unfiled' ? '' : folder + '/') + date + '-' + slug + '.md';
+        var exists = await getFile(path);
+        if (exists) path = path.replace(/\.md$/, '-' + Date.now().toString(36).slice(-4) + '.md');
+        if (!fm.layout) fm.layout = 'post';
+        if (!fm.date) fm.date = date + ' 09:00:00 +0800';
+        if (!fm.categories || !fm.categories.length) fm.categories = ['notes'];
+        if (fm.home === undefined) fm.home = true;
+        if (fm.toc === undefined) fm.toc = true;
+        await putFile(path, stringifyDoc(fm, parsed.body), null, 'studio: 导入《' + title + '》');
+        ok++;
+      } catch (e) {
+        console.warn('导入失败', file.name, e);
+      }
+    }
+    await loadWorkspace();
+    setBusy(false);
+    toast('已导入 ' + ok + ' 个 Markdown 文件');
+  }
+
+  async function exportZip(paths, filename) {
+    if (!window.JSZip) { toast('导出组件未加载', 'fail'); return; }
+    var docs = state.docs.filter(function (d) { return paths.indexOf(d.path) >= 0; });
+    if (!docs.length) { toast('没有可导出的文档', 'fail'); return; }
+    var zip = new JSZip();
+    docs.forEach(function (d) { zip.file(d.path.replace(/^_posts\//, '').replace(/^_drafts\//, 'drafts/'), stringifyDoc(d.fm || {}, d.body || '')); });
+    var blob = await zip.generateAsync({ type: 'blob' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename || 'blog-markdown.zip';
+    a.click();
+    URL.revokeObjectURL(a.href);
+    toast('已导出 ' + docs.length + ' 篇 Markdown');
+  }
+
   function syncMobileView() {
-    if (window.innerWidth > 860) $('#studio').removeAttribute('data-mobile');
-    else if (!$('#studio').getAttribute('data-mobile')) $('#studio').setAttribute('data-mobile', 'list');
+    if (window.innerWidth > 900) {
+      $('#studio').removeAttribute('data-mobile');
+      $('.sb').classList.remove('open');
+      var ov = $('#sb-overlay');
+      ov.classList.remove('show');
+      ov.hidden = true;
+    } else {
+      $('#studio').setAttribute('data-mobile', $('#studio').getAttribute('data-mobile') || 'list');
+    }
   }
 
   // ---------- 事件绑定 ----------
@@ -1049,8 +1237,11 @@
     $('#btn-new').addEventListener('click', function () { openNewDialog(); });
     $('#btn-empty-new').addEventListener('click', function () { openNewDialog(); });
     $('#btn-empty-login').addEventListener('click', function () { oauthLogin(); });
-    $('#btn-menu').addEventListener('click', function () { $('.sb').classList.toggle('open'); });
-    $('#btn-dash-menu').addEventListener('click', function () { $('.sb').classList.toggle('open'); });
+    $('#btn-menu').addEventListener('click', toggleSidebar);
+    $('#btn-dash-menu').addEventListener('click', toggleSidebar);
+    $('#fab-menu').addEventListener('click', openSidebar);
+    $('#btn-sb-close').addEventListener('click', closeSidebar);
+    $('#sb-overlay').addEventListener('click', closeSidebar);
     $('#btn-back').addEventListener('click', function () { $('#studio').setAttribute('data-mobile', 'list'); });
     $('#btn-logout').addEventListener('click', function () { if (confirm('退出当前登录？')) logout(); });
     $('#btn-settings').addEventListener('click', openSettings);
@@ -1070,12 +1261,11 @@
       var el = $('#typo-panel'); el.hidden = !el.hidden;
     });
     $('#btn-preview-toggle').addEventListener('click', function () {
-      state.viewMode = state.viewMode === 'edit' ? 'split' : state.viewMode === 'split' ? 'preview' : 'edit';
-      var ws = $('#ed-workspace');
-      ws.classList.toggle('split', state.viewMode === 'split');
-      ws.classList.toggle('preview-only', state.viewMode === 'preview');
-      $('#preview-wrap').hidden = state.viewMode === 'edit';
-      this.textContent = state.viewMode === 'edit' ? '预览' : state.viewMode === 'split' ? '分屏' : '编辑';
+      var next = state.viewMode === 'split' ? 'preview' : state.viewMode === 'preview' ? 'edit' : 'split';
+      setViewMode(next);
+    });
+    $('#btn-mode').addEventListener('click', function () {
+      setViewMode(state.viewMode === 'rich' ? 'edit' : 'rich');
     });
     $('#btn-more').addEventListener('click', moreMenu);
 
@@ -1145,11 +1335,24 @@
 
     $('#btn-dash-media') && $('#btn-dash-media').addEventListener('click', openMediaDialog);
     $('#dash-all') && $('#dash-all').addEventListener('click', showAllList);
+    $('#dash-import') && $('#dash-import').addEventListener('click', function () { $('#file-import').click(); });
+    $('#dash-export-all') && $('#dash-export-all').addEventListener('click', function () { exportZip(state.docs.map(function (d) { return d.path; }), 'blog-all-markdown.zip'); });
+    $('#file-import').addEventListener('change', function () { importFiles(Array.prototype.slice.call(this.files || [])); this.value = ''; });
+    $('#btn-bulk-export').addEventListener('click', function () {
+      var paths = Object.keys(state.selected);
+      if (!paths.length) { toast('先选择文档', 'fail'); return; }
+      exportZip(paths, 'blog-selected-markdown.zip');
+    });
     $$('.dash-action[data-template]').forEach(function (b) {
       b.addEventListener('click', function () { openNewDialog(b.getAttribute('data-template')); });
     });
 
     // 编辑器输入
+    $('#rich-editor').addEventListener('input', function () {
+      setDirty(true);
+      var n = this.textContent.replace(/\s/g, '').length;
+      $('#ed-count').textContent = n + ' 字 · 约 ' + Math.max(1, Math.round(n / 400)) + ' 分钟';
+    });
     $('#md-input').addEventListener('input', function () {
       renderPreview();
       setDirty(true);
@@ -1287,6 +1490,7 @@
     applyTheme();
     bindUI();
     syncMobileView();
+    if (window.innerWidth > 900 && localStorage.getItem(LS.sidebar) === 'collapsed') $('#studio').classList.add('sb-collapsed');
     if (!state.token) { showLogin(); return; }
     await loadWorkspace();
   }
