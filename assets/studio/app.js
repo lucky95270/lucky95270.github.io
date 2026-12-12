@@ -595,8 +595,13 @@
       var content = stringifyDoc(fm, md);
       await commitAtomic([{ path: target, content: content }], [doc.path], 'studio: 发布《' + fm.title + '》');
       toast('已发布');
-      await loadAll();
+      var f = await getFile(target);
+      var fresh = docFromFile(target, f.text, f.sha);
+      state.docs = state.docs.filter(function (d) { return d.path !== doc.path; });
+      state.docs.push(fresh);
       openDoc(target);
+      renderList();
+      loadAll();
       return true;
     } catch (e) {
       toast('发布失败：' + e.message, 'fail');
@@ -975,8 +980,13 @@
     var content = stringifyDoc(collectFm(), state.editor.getMarkdown());
     try {
       await commitAtomic([{ path: target, content: content }], [doc.path], doc.draft ? 'studio: 发布《' + doc.title + '》' : 'studio: 转为草稿《' + doc.title + '》');
-      await loadAll();
+      var f = await getFile(target);
+      var fresh = docFromFile(target, f.text, f.sha);
+      state.docs = state.docs.filter(function (d) { return d.path !== doc.path; });
+      state.docs.push(fresh);
       openDoc(target);
+      renderList();
+      loadAll();
       toast(doc.draft ? '已发布' : '已转为草稿');
     } catch (e) { toast('操作失败：' + e.message, 'fail'); }
   }
