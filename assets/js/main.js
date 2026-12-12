@@ -588,3 +588,24 @@
     });
   }
 })();
+
+/* 站点访问计数（abacus.jasoncameron.dev，按会话去重，不写 cookie） */
+(function () {
+  var el = document.getElementById('site-visits')
+  if (!el) return
+  var API = 'https://abacus.jasoncameron.dev'
+  var KEY = 'lucky95270/blog'
+  function render(n) { el.textContent = new Intl.NumberFormat('zh-CN').format(n) }
+  try {
+    var seen = sessionStorage.getItem('site-visited') === '1'
+    fetch(API + '/' + (seen ? 'get' : 'hit') + '/' + KEY, { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : Promise.reject(r.status) })
+      .then(function (d) {
+        if (typeof d.value === 'number') {
+          if (!seen) sessionStorage.setItem('site-visited', '1')
+          render(d.value)
+        }
+      })
+      .catch(function () { el.textContent = '—' })
+  } catch (e) { el.textContent = '—' }
+})()

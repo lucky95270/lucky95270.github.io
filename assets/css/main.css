@@ -611,6 +611,7 @@ body.search-open { overflow: hidden; }
 .site-footer-inner p { margin: 0; }
 .site-footer-inner a { color: var(--text-muted); }
 .site-footer-inner a:hover { color: var(--accent); }
+.footer-views { color: var(--text-muted); font-size: 0.78rem; }
 .footer-links { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 .footer-sep { color: var(--border); }
 
