@@ -12,7 +12,7 @@ layout: default
       <a class="btn btn-ghost" href="{{ '/feed.xml' | relative_url }}" data-i18n="home.rss">RSS 订阅</a>
     </div>
     <div class="hero-stats">
-      <span><b>{{ site.data.projects | size }}</b> 个开源项目</span>
+      <span><b>{{ site.data.showcase.repos | size }}</b> 个精选项目</span>
       <span><b>{{ site.posts | size }}</b> 篇笔记</span>
       <span><b>{{ site.categories | size }}</b> 个分类</span>
     </div>
@@ -22,21 +22,30 @@ layout: default
 <section class="projects" id="projects">
   <div class="section-head">
     <h2 class="section-title">开源项目</h2>
-    <a class="section-more" href="{{ '/projects/' | relative_url }}">全部 {{ site.data.projects | size }} 个 →</a>
+    <div class="section-tools">
+      <div class="view-toggle" data-view-for="projects">
+        <button type="button" data-view="grid" class="active">卡片</button>
+        <button type="button" data-view="list">列表</button>
+      </div>
+      <a class="section-more" href="{{ '/projects/' | relative_url }}">全部 {{ site.data.showcase.repos | size }} 个 →</a>
+    </div>
   </div>
-  <div class="project-grid">
-    {% for repo in site.data.projects limit: 9 %}
-      <a class="project-card" href="{{ repo.html_url }}" target="_blank" rel="noopener noreferrer" title="{{ repo.name }}">
-        <div class="project-top">
-          <span class="project-name">{{ repo.name }}</span>
-          {% if repo.stargazers_count and repo.stargazers_count > 0 %}<span class="project-stars">★ {{ repo.stargazers_count }}</span>{% endif %}
-        </div>
-        <p class="project-desc">{{ repo.description | default: "暂无描述" | truncate: 84 }}</p>
-        <div class="project-meta">
-          <span class="project-lang"><span class="lang-dot lang-{{ repo.language | default: 'other' | slugify }}"></span>{{ repo.language | default: "Other" }}</span>
-          <span class="project-pushed">{{ repo.pushed_at | date: "%Y-%m" }} 更新</span>
-        </div>
-      </a>
+  <div class="project-grid" data-view-target="projects">
+    {% for name in site.data.showcase.repos %}
+      {% assign repo = site.data.projects | where: "full_name", name | first %}
+      {% if repo %}
+        <a class="project-card grad-{{ forloop.index0 | modulo: 8 | plus: 1 }}" href="{{ repo.html_url }}" target="_blank" rel="noopener noreferrer" title="{{ repo.name }}">
+          <div class="project-top">
+            <span class="project-name">{{ repo.name }}</span>
+            {% if repo.stargazers_count and repo.stargazers_count > 0 %}<span class="project-stars">★ {{ repo.stargazers_count }}</span>{% endif %}
+          </div>
+          <p class="project-desc">{{ repo.description | default: "暂无描述" | truncate: 84 }}</p>
+          <div class="project-meta">
+            <span class="project-lang"><span class="lang-dot lang-{{ repo.language | default: 'other' | slugify }}"></span>{{ repo.language | default: "Other" }}</span>
+            <span class="project-pushed">{{ repo.pushed_at | date: "%Y-%m" }} 更新</span>
+          </div>
+        </a>
+      {% endif %}
     {% endfor %}
   </div>
 </section>
@@ -69,9 +78,15 @@ layout: default
 <section class="post-list-wrap">
   <div class="section-head">
     <h2 class="section-title" data-i18n="home.latest">最新文章</h2>
-    <a class="section-more" href="{{ '/archive/' | relative_url }}" data-i18n="home.all">全部文章 →</a>
+    <div class="section-tools">
+      <div class="view-toggle" data-view-for="posts">
+        <button type="button" data-view="grid" class="active">卡片</button>
+        <button type="button" data-view="list">列表</button>
+      </div>
+      <a class="section-more" href="{{ '/archive/' | relative_url }}" data-i18n="home.all">全部文章 →</a>
+    </div>
   </div>
-  <div class="post-list">
+  <div class="post-list" data-view-target="posts">
     {% if paginator %}
       {% for post in paginator.posts %}{% unless post.url == featured.url %}{% include post-card.html post=post %}{% endunless %}{% endfor %}
     {% else %}

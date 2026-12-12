@@ -46,6 +46,16 @@ noindex: true
     </div>
   </section>
 
+  <section class="editor-panel" id="ed-showcase-panel" hidden>
+    <h2 class="editor-h2">项目展示（勾选博客中显示的仓库）</h2>
+    <p class="editor-note">仓库列表来自 <code>_data/projects.json</code>，勾选结果保存到 <code>_data/showcase.yml</code>。</p>
+    <div class="editor-list editor-showcase" id="ed-showcase-list"></div>
+    <div class="editor-actions">
+      <button class="btn btn-primary" type="button" id="ed-showcase-save">保存勾选</button>
+      <span class="editor-status" id="ed-showcase-status" role="status"></span>
+    </div>
+  </section>
+
   <section class="editor-panel" id="ed-edit-panel" hidden>
     <h2 class="editor-h2">3. 批量修改</h2>
     <div class="editor-grid">

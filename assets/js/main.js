@@ -300,7 +300,11 @@
     var fab = document.querySelector('[data-toc-fab]');
     var aside = document.querySelector('.post-aside');
     if (!fab || !aside) return;
-    fab.addEventListener('click', function () { aside.classList.toggle('mobile-open'); });
+    fab.addEventListener('click', function () {
+      var body = aside.closest('.post-body');
+      if (body) body.classList.remove('toc-hidden');
+      aside.classList.toggle('mobile-open');
+    });
     aside.addEventListener('click', function (e) { if (e.target.tagName === 'A') aside.classList.remove('mobile-open'); });
   }
 
@@ -424,6 +428,43 @@
   }
 
   /* ---------- 初始化 ---------- */
+  function initViewToggles() {
+    $$('[data-view-for]').forEach(function (group) {
+      var name = group.getAttribute('data-view-for');
+      var target = document.querySelector('[data-view-target="' + name + '"]');
+      if (!target) return;
+      var saved = 'grid';
+      try { saved = localStorage.getItem('mg-view-' + name) || 'grid'; } catch (e) {}
+      apply(saved);
+      group.addEventListener('click', function (e) {
+        var btn = e.target.closest('[data-view]');
+        if (!btn) return;
+        apply(btn.getAttribute('data-view'));
+      });
+      function apply(v) {
+        target.classList.toggle('view-list', v === 'list');
+        $$('[data-view]', group).forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-view') === v); });
+        try { localStorage.setItem('mg-view-' + name, v); } catch (e) {}
+      }
+    });
+  }
+
+  function initTocToggle() {
+    var btn = document.querySelector('[data-toc-toggle]');
+    var body = document.querySelector('.post-body');
+    if (!btn || !body) return;
+    var apply = function (hidden) {
+      body.classList.toggle('toc-hidden', hidden);
+      btn.textContent = hidden ? '显示目录' : '目录';
+      btn.classList.toggle('active', !hidden);
+      try { localStorage.setItem('mg-toc-hidden', hidden ? '1' : '0'); } catch (e) {}
+    };
+    var saved = false;
+    try { saved = localStorage.getItem('mg-toc-hidden') === '1'; } catch (e) {}
+    apply(saved);
+    btn.addEventListener('click', function () { apply(!body.classList.contains('toc-hidden')); });
+  }
+
   function initProjectFilter() {
     var bar = document.querySelector('[data-project-filters]');
     var grid = document.querySelector('[data-project-grid]');
@@ -472,6 +513,8 @@
     initShare();
     initOwnerLink();
     initProjectFilter();
+    initViewToggles();
+    initTocToggle();
     initHeadingAnchors();
     initCodeBlocks();
     initExternalLinks();

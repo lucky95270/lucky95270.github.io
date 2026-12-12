@@ -87,6 +87,7 @@
       $('#ed-edit-panel').hidden = false;
       $('#ed-new-panel').hidden = false;
       status(st, '已加载 ' + posts.length + ' 篇文章', 'ok');
+      loadShowcase().catch(function () {});
     }).catch(function (err) { status(st, '加载失败：' + err.message, 'err'); });
   }
 
@@ -298,6 +299,53 @@
     }).catch(function (err) { status(st, '删除失败：' + err.message, 'err'); });
   }
 
+  function loadShowcase() {
+    return Promise.all([
+      api('/repos/' + state.repo + '/contents/_data/projects.json?ref=' + encodeURIComponent(state.branch)),
+      api('/repos/' + state.repo + '/contents/_data/showcase.yml?ref=' + encodeURIComponent(state.branch)).catch(function () { return null; })
+    ]).then(function (res) {
+      var projects = JSON.parse(b64decode(res[0].content));
+      var checked = {};
+      if (res[1]) {
+        var yml = b64decode(res[1].content);
+        yml.split(/\r?\n/).forEach(function (line) {
+          var m = line.match(/^\s*-\s*(.+?)\s*$/);
+          if (m) checked[m[1].replace(/^["']|["']$/g, '')] = true;
+        });
+      }
+      var list = $('#ed-showcase-list');
+      list.innerHTML = '';
+      projects.forEach(function (p) {
+        var row = document.createElement('label');
+        row.className = 'editor-item';
+        var cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.value = p.full_name;
+        cb.checked = !!checked[p.full_name];
+        var name = document.createElement('span');
+        name.className = 'ed-title';
+        name.textContent = p.full_name;
+        var meta = document.createElement('span');
+        meta.className = 'ed-meta';
+        meta.textContent = p.language || '';
+        row.appendChild(cb); row.appendChild(name); row.appendChild(meta);
+        list.appendChild(row);
+      });
+      $('#ed-showcase-panel').hidden = false;
+    });
+  }
+
+  function saveShowcase() {
+    var st = $('#ed-showcase-status');
+    var names = [];
+    $$('#ed-showcase-list input[type="checkbox"]').forEach(function (cb) { if (cb.checked) names.push(cb.value); });
+    var yml = '# 博客要展示的仓库（在这里增删即可）\nrepos:\n' + names.map(function (n) { return '  - ' + n; }).join('\n') + '\n';
+    status(st, '保存中…');
+    commitChanges([{ path: '_data/showcase.yml', content: yml }], 'editor: 更新博客展示的项目（' + names.length + ' 个）')
+      .then(function () { status(st, '已保存 ' + names.length + ' 个仓库，等待 Pages 构建', 'ok'); })
+      .catch(function (err) { status(st, '保存失败：' + err.message, 'err'); });
+  }
+
   function init() {
     var load = $('#ed-load');
     if (!load) return;
@@ -315,6 +363,7 @@
     $('#ed-save').addEventListener('click', save);
     $('#ed-create').addEventListener('click', createPost);
     $('#ed-delete').addEventListener('click', deletePosts);
+    $('#ed-showcase-save').addEventListener('click', saveShowcase);
     try {
       var saved = localStorage.getItem('mg-editor-token');
       if (saved) $('#ed-token').value = saved;
