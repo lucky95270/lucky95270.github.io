@@ -1144,6 +1144,10 @@
       var ov = $('#sb-overlay');
       ov.hidden = false;
       requestAnimationFrame(function () { ov.classList.add('show'); });
+      setTimeout(function () {
+        var sb = $('.sb'); var cs = getComputedStyle(sb); var r = sb.getBoundingClientRect();
+        $('#list-title').textContent = 'DBG ' + window.innerWidth + ' | ' + sb.className + ' | ' + cs.display + ' | ' + cs.position + ' | ' + cs.transform + ' | ' + cs.visibility + ' | ' + Math.round(r.left) + ',' + Math.round(r.width);
+      }, 80);
     } else {
       $('#studio').classList.remove('sb-collapsed');
       localStorage.setItem(LS.sidebar, 'open');
