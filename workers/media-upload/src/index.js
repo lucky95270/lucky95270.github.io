@@ -86,8 +86,11 @@ export default {
         if (!key.startsWith("blog/")) continue;
         const obj = await env.MEDIA_BUCKET.get(key);
         if (!obj) { results.push({ key, ok: false, error: "not_found" }); continue; }
-        const base = key.split("/").pop();
-        const target = "blog/library/" + (folder ? folder + "/" : "") + base;
+        const parts = key.split("/");
+        const base = parts.pop();
+        const date = /^\d{4}-\d{2}-\d{2}$/.test(parts[parts.length - 1] || "") ? parts.pop() : new Date().toISOString().slice(0, 10);
+        const kind = parts[2] || "file";
+        const target = "blog/library/" + kind + "/" + (folder ? folder + "/" : "") + date + "/" + base;
         await env.MEDIA_BUCKET.put(target, obj.body, { httpMetadata: obj.httpMetadata, customMetadata: obj.customMetadata });
         await env.MEDIA_BUCKET.delete(key);
         results.push({ key, ok: true, newKey: target, url: publicUrl(env, target) });
