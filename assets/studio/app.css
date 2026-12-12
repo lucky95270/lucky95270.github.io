@@ -412,3 +412,18 @@ html[data-theme="light"] .toastui-editor-toolbar-group .toastui-editor-toolbar-i
   .toastui-editor-contents { padding-left: 14px !important; padding-right: 14px !important; }
   .toastui-editor-ww-container .toastui-editor-contents { padding-top: 4px !important; }
 }
+
+/* Toast UI dark theme completeness */
+.toastui-editor-defaultUI-toolbar { background: var(--panel) !important; border-bottom-color: var(--line) !important; }
+.toastui-editor-toolbar { background: var(--panel) !important; }
+.toastui-editor-toolbar-divider { background: var(--line) !important; }
+.toastui-editor-main-container { background: var(--panel) !important; color: var(--text) !important; }
+.toastui-editor-md-container, .toastui-editor-md-container .toastui-editor,
+.toastui-editor-md-container .toastui-editor-md-preview, .toastui-editor-md-preview { background: var(--panel) !important; color: var(--text) !important; }
+.toastui-editor-md-container .toastui-editor { color: var(--text) !important; }
+.toastui-editor-contents p, .toastui-editor-contents li, .toastui-editor-contents ul, .toastui-editor-contents ol,
+.toastui-editor-contents div, .toastui-editor-contents span, .toastui-editor-contents td, .toastui-editor-contents strong, .toastui-editor-contents em { color: var(--text) !important; }
+.toastui-editor-contents blockquote p { color: var(--muted) !important; }
+.toastui-editor-contents a { color: var(--accent) !important; }
+.toastui-editor-contents hr { border-color: var(--line) !important; }
+.toastui-editor-md-container .toastui-editor::-webkit-scrollbar, .toastui-editor-contents::-webkit-scrollbar { width: 8px; }

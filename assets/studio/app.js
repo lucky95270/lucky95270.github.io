@@ -431,7 +431,7 @@
       }
     });
     state.editor.on('change', onEditorChange);
-    applyEditorMode(state.mode);
+    applyEditorMode(window.innerWidth <= 620 ? 'wysiwyg' : state.mode);
     updateWordCount();
     setDirty(false);
     renderOutline();
