@@ -1,10 +1,11 @@
 ---
 layout: page
 title: 文章管理
-description: 在线批量修改文章分类、简介、标签与封面，保存后自动提交到 GitHub
 permalink: /edit/
+sitemap: false
+noindex: true
 ---
-<div class="editor" id="editor">
+<div class="editor" id="editor" data-secret="9baba365ecfd2f31eaf87c9a5ab9093001630d6f7b5d9d5cba6ab8db6cf54431" hidden>
   <section class="editor-panel">
     <h2 class="editor-h2">1. 连接仓库</h2>
     <p class="editor-note">

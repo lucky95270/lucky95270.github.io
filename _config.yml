@@ -105,6 +105,8 @@ analytics:
 edit:
   repo: lucky95270/lucky95270.github.io
   branch: main
+  # 仅站主可进入编辑页：私钥的 SHA-256（页面用 #k=私钥 验证后本机记住）
+  secret_sha256: "9baba365ecfd2f31eaf87c9a5ab9093001630d6f7b5d9d5cba6ab8db6cf54431"
 
 # 文章默认封面与背景
 defaults:

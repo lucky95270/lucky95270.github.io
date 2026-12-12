@@ -67,7 +67,10 @@
     if (!state.token) return status(st, '请先填写 GitHub Token', 'err');
     if (!/^[^/]+\/[^/]+$/.test(state.repo)) return status(st, '仓库格式应为 owner/repo', 'err');
     status(st, '加载中…');
-    api('/repos/' + state.repo + '/git/trees/' + encodeURIComponent(state.branch) + '?recursive=1').then(function (tree) {
+    api('/user').then(function (me) {
+      if (!me || me.login !== 'lucky95270') throw new Error('仅站主账号 lucky95270 可编辑');
+      return api('/repos/' + state.repo + '/git/trees/' + encodeURIComponent(state.branch) + '?recursive=1');
+    }).then(function (tree) {
       var files = (tree.tree || []).filter(function (n) { return n.path.indexOf('_posts/') === 0 && /\.md$/.test(n.path); });
       return Promise.all(files.map(function (f) {
         return api('/repos/' + state.repo + '/git/blobs/' + f.sha).then(function (b) {
@@ -179,6 +182,32 @@
     }).catch(function (err) { status(st, '保存失败：' + err.message, 'err'); });
   }
 
+  function sha256Hex(text) {
+    var enc = new TextEncoder().encode(text);
+    return crypto.subtle.digest('SHA-256', enc).then(function (buf) {
+      return Array.prototype.map.call(new Uint8Array(buf), function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+    });
+  }
+  function authorize() {
+    var el = document.getElementById('editor');
+    if (!el) return;
+    var want = el.getAttribute('data-secret') || '';
+    var key = '';
+    try {
+      var m = location.hash.match(/[#&]k=([a-f0-9]+)/i);
+      if (m) key = m[1];
+      if (!key) key = localStorage.getItem('mg-edit-key') || '';
+    } catch (e) {}
+    var fail = function () { try { location.replace('/'); } catch (e) {} };
+    if (!want || !key) return fail();
+    sha256Hex(key).then(function (hex) {
+      if (hex !== want) return fail();
+      try { localStorage.setItem('mg-edit-key', key); } catch (e) {}
+      if (location.hash) { try { history.replaceState(null, '', location.pathname); } catch (e) {} }
+      el.hidden = false;
+      init();
+    }).catch(fail);
+  }
   function init() {
     var load = $('#ed-load');
     if (!load) return;
@@ -203,6 +232,6 @@
     });
   }
   function $$(sel) { return Array.prototype.slice.call(document.querySelectorAll(sel)); }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
-  else init();
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', authorize);
+  else authorize();
 })();
