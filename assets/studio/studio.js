@@ -1188,9 +1188,13 @@
     });
     $$('#nav-sheet [data-nav-folder]').forEach(function (b) {
       b.addEventListener('click', function () {
-        state.folder = b.getAttribute('data-nav-folder');
+        var fid = b.getAttribute('data-nav-folder');
         $('#dlg-nav').close();
         openList('all');
+        state.folder = fid;
+        $('#list-title').textContent = folderName(fid);
+        renderFolders();
+        renderList();
       });
     });
     $('#dlg-nav').showModal();
