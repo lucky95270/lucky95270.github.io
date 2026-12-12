@@ -239,12 +239,15 @@
     hit('post-' + key).then(function (d) { if (d) setStat('total', d.value); });
     hit('post-' + key + '-' + today).then(function (d) { if (d) setStat('today', d.value); });
     /* 阅读时长：本机累计 + 本次计时 */
+    var base = 0;
+    try { base = parseInt(localStorage.getItem('mg-reading-' + key) || '0', 10) || 0; } catch (e) {}
     var seconds = 0;
     var readingEl = $('[data-stat="reading"]', box);
     function renderReading() {
       if (!readingEl) return;
-      var m = Math.floor(seconds / 60);
-      var s = seconds % 60;
+      var total = base + seconds;
+      var m = Math.floor(total / 60);
+      var s = total % 60;
       readingEl.textContent = m > 0 ? (m + ' ' + t('time.min') + ' ' + s + ' ' + t('time.sec')) : (s + ' ' + t('time.sec'));
     }
     setInterval(function () {
