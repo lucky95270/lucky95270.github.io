@@ -5,7 +5,7 @@
 
   var REPO = 'lucky95270/lucky95270.github.io';
   var BRANCH = 'main';
-  var API = 'https://api.github.com/repos/' + REPO;
+  var API = 'https://blog-github-proxy.gmyyds2022.workers.dev/repos/' + REPO;
   var OAUTH = 'https://blog-cms-oauth.gmyyds2022.workers.dev';
   var MEDIA = 'https://blog-media-upload.gmyyds2022.workers.dev';
   var LS = {
@@ -125,11 +125,8 @@
   // ---------- GitHub API ----------
   async function gh(path, opts) {
     opts = opts || {};
-    var headers = Object.assign({
-      'Accept': 'application/vnd.github+json',
-      'X-GitHub-Api-Version': '2022-11-28'
-    }, opts.headers || {});
-    if (state.token) headers['Authorization'] = 'Bearer ' + state.token;
+    var headers = Object.assign({ 'Accept': 'application/vnd.github+json' }, opts.headers || {});
+    if (state.token) headers['X-GitHub-Token'] = state.token;
     var res = await fetch(API + path, Object.assign({}, opts, { headers: headers }));
     if (res.status === 401) {
       logout();
