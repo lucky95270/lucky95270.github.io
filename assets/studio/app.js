@@ -557,6 +557,8 @@
     scheduleOutline();
   }
   var autosaveTimer = null;
+  var outlineTimer = null;
+  function scheduleOutline() { clearTimeout(outlineTimer); outlineTimer = setTimeout(renderOutline, 350); }
   function autosave(md) {
     if (!state.current) return;
     try { localStorage.setItem('studio_auto_' + state.current.path, JSON.stringify({ body: md, title: $('#ed-title').value, at: Date.now() })); } catch (e) {}
