@@ -55,11 +55,17 @@ jobs:
           print('repos', len(out))
           PYEOF
 
-      - name: Build with Jekyll
-        uses: actions/jekyll-build-pages@v1
+      - name: Setup Ruby
+        uses: ruby/setup-ruby@v1
         with:
-          source: ./
-          destination: ./_site
+          ruby-version: "3.3"
+
+      - name: Build with Jekyll
+        env:
+          JEKYLL_NO_BUNDLER_REQUIRE: "true"
+        run: |
+          gem install jekyll jekyll-feed jekyll-seo-tag jekyll-sitemap jekyll-paginate
+          jekyll build -d _site
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
