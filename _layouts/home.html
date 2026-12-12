@@ -25,7 +25,7 @@ layout: default
     <a class="section-more" href="{{ '/projects/' | relative_url }}">全部 {{ site.data.projects | size }} 个 →</a>
   </div>
   <div class="project-grid">
-    {% for repo in site.data.projects limit: 6 %}
+    {% for repo in site.data.projects limit: 9 %}
       <a class="project-card" href="{{ repo.html_url }}" target="_blank" rel="noopener noreferrer" title="{{ repo.name }}">
         <div class="project-top">
           <span class="project-name">{{ repo.name }}</span>
