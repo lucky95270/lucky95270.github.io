@@ -1,0 +1,44 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#ffffff" id="meta-theme-color">
+
+{%- if page.title and page.title != site.title -%}
+<title>{{ page.title }} · {{ site.title }}</title>
+{%- else -%}
+<title>{{ site.title }} · {{ site.tagline }}</title>
+{%- endif -%}
+
+{%- comment -%}
+  jekyll-seo-tag 自动输出 canonical、og:*、JSON-LD；title=false 避免与上面的自定义 title 重复。
+{%- endcomment -%}
+{% seo title=false %}
+{% feed_meta %}
+
+{%- comment -%}
+  canonical、og:*、twitter:*、JSON-LD 均由 jekyll-seo-tag 在上方自动输出；
+  这里只补充它不负责的图标、订阅索引与主题脚本。
+{%- endcomment -%}
+<link rel="stylesheet" href="{{ '/assets/css/main.css' | relative_url }}">
+<link rel="alternate" type="text/markdown" href="{{ '/llms.txt' | relative_url }}" title="llms.txt">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%233D6FD6'/%3E%3Ccircle cx='16' cy='16' r='5.5' fill='%23ffffff'/%3E%3C/svg%3E" type="image/svg+xml">
+
+<script>
+  /* 防闪烁：在首次绘制前确定主题（localStorage 记忆 > 系统偏好 > 浅色） */
+  (function () {
+    var theme = null;
+    try {
+      theme = window.localStorage.getItem('blog-theme');
+    } catch (e) {
+      theme = null;
+    }
+    if (theme !== 'light' && theme !== 'dark') {
+      theme = (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+    }
+    document.documentElement.setAttribute('data-theme', theme);
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute('content', theme === 'dark' ? '#0d1117' : '#ffffff');
+    }
+  })();
+</script>

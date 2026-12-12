@@ -1,0 +1,22 @@
+{%- assign card_post = include.post -%}
+{%- assign card_chars = card_post.content | strip_html | strip_newlines | size -%}
+{%- assign card_minutes = card_chars | divided_by: 400 -%}
+{%- if card_minutes < 1 -%}{%- assign card_minutes = 1 -%}{%- endif -%}
+<article class="post-card">
+  <h3 class="post-card-title">
+    <a href="{{ card_post.url | relative_url }}">{{ card_post.title }}</a>
+  </h3>
+  <p class="post-card-meta">
+    <time datetime="{{ card_post.date | date_to_xmlschema }}">{{ card_post.date | date: '%Y-%m-%d' }}</time>
+    <span class="meta-sep" aria-hidden="true">·</span>
+    <span>{{ card_minutes }} 分钟阅读</span>
+  </p>
+  <p class="post-card-excerpt">{{ card_post.description | default: card_post.excerpt | strip_html | strip_newlines | truncate: 120 }}</p>
+  {%- if card_post.tags.size > 0 -%}
+  <ul class="post-card-tags">
+    {%- for tag in card_post.tags -%}
+    <li><a class="tag" href="{{ '/tags/' | relative_url }}#tag-{{ tag }}">#{{ tag }}</a></li>
+    {%- endfor -%}
+  </ul>
+  {%- endif -%}
+</article>

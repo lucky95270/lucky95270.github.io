@@ -1,0 +1,39 @@
+{%- comment -%}
+  从已渲染的正文 HTML 中提取 h2/h3 生成目录（不依赖插件）。
+  kramdown 的 auto_ids 会输出 <h2 id="...">，这里按该格式切分。
+{%- endcomment -%}
+{%- assign h2_parts = include.html | split: '<h2 id="' -%}
+{%- assign h2_count = h2_parts | size -%}
+{%- if h2_count > 1 -%}
+<aside class="toc" aria-label="目录">
+  <details class="toc-box" open>
+    <summary class="toc-title">目录</summary>
+    <nav class="toc-nav" id="toc-nav" aria-label="文章目录">
+      <ol class="toc-list">
+        {%- for part in h2_parts offset: 1 -%}
+          {%- assign h2_id = part | split: '">' | first | strip -%}
+          {%- assign h2_after = part | remove_first: h2_id | remove_first: '">' -%}
+          {%- assign h2_title = h2_after | split: '</h2>' | first | strip_html | strip -%}
+          <li class="toc-item toc-item-h2">
+            <a class="toc-link" href="#{{ h2_id }}">{{ h2_title }}</a>
+            {%- assign h3_parts = part | split: '<h3 id="' -%}
+            {%- assign h3_count = h3_parts | size -%}
+            {%- if h3_count > 1 -%}
+            <ol class="toc-sublist">
+              {%- for sub in h3_parts offset: 1 -%}
+                {%- assign h3_id = sub | split: '">' | first | strip -%}
+                {%- assign h3_after = sub | remove_first: h3_id | remove_first: '">' -%}
+                {%- assign h3_title = h3_after | split: '</h3>' | first | strip_html | strip -%}
+              <li class="toc-item toc-item-h3">
+                <a class="toc-link" href="#{{ h3_id }}">{{ h3_title }}</a>
+              </li>
+              {%- endfor -%}
+            </ol>
+            {%- endif -%}
+          </li>
+        {%- endfor -%}
+      </ol>
+    </nav>
+  </details>
+</aside>
+{%- endif -%}

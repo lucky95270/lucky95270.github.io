@@ -1,0 +1,60 @@
+# ============================================================
+#  微光集 · 站点配置
+#  部署目标：https://lucky95270.github.io
+# ============================================================
+
+# ---------- 站点基础 ----------
+title: 微光集
+tagline: 把意图交给 AI，把判断留给自己
+description: >-
+  关于 AI 交互范式、真实设备智能体与安全边界的个人笔记。写交互设计，也写工程实现与边界。
+url: https://lucky95270.github.io
+baseurl: ""
+lang: zh-CN
+timezone: Asia/Shanghai
+github_username: lucky95270
+
+author:
+  name: 微光
+
+# ---------- 构建 ----------
+markdown: kramdown
+highlighter: rouge
+permalink: /:year/:month/:day/:title/
+
+kramdown:
+  input: GFM
+  auto_ids: true
+  syntax_highlighter: rouge
+  toc_levels: 2..3
+
+exclude:
+  - README.md
+  - Gemfile
+  - Gemfile.lock
+  - .github
+  - .bundle
+  - vendor
+  - node_modules
+
+# ---------- 插件（GitHub Pages 白名单内） ----------
+plugins:
+  - jekyll-feed
+  - jekyll-seo-tag
+  - jekyll-sitemap
+
+feed:
+  posts_limit: 20
+
+# ---------- 默认值 ----------
+defaults:
+  - scope:
+      path: ""
+      type: posts
+    values:
+      layout: post
+      toc: true
+  - scope:
+      path: ""
+    values:
+      layout: page

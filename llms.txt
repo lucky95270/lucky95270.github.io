@@ -1,0 +1,19 @@
+# 微光集
+
+> 关于 AI 交互范式、真实设备智能体与安全边界的中文个人博客：写交互设计，也写工程实现与边界。
+
+- 站点：https://lucky95270.github.io
+- 语言：zh-CN
+- RSS：https://lucky95270.github.io/feed.xml
+- 关于：https://lucky95270.github.io/about/
+
+## 文章
+
+- [一句话接口：把意图变成动作](https://lucky95270.github.io/2026/12/12/one-sentence-interface/)：用户只说目标，AI 负责拆解、执行与验收，界面从「控件」退成「一句话」。
+- [让 AI 学会操作真实设备](https://lucky95270.github.io/2026/12/12/agents-on-real-devices/)：读屏、页面地图与可验证性，决定智能体能否真的替你操作手机。
+- [安全边界：AI 帮你点外卖，但不替你付款](https://lucky95270.github.io/2026/12/12/safety-boundaries/)：支付、登录与公开发布必须交还人类，自动化要可中断、可审计。
+
+## 说明
+
+- 本站内容为个人观点，不构成任何产品或安全承诺。
+- 页面无第三方脚本、无外部字体、无追踪，可直接抓取。
