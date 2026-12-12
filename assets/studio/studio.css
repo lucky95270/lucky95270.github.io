@@ -312,3 +312,9 @@ a { color: var(--accent); text-decoration: none; }
   .studio.sb-collapsed .fab { display: grid; }
   .studio:not(.sb-collapsed) .fab { display: none; }
 }
+
+@media (max-width: 900px) {
+  .studio .sb { display: flex !important; visibility: visible !important; width: 252px !important; transform: translateX(-103%) !important; }
+  .studio .sb.open { transform: translateX(0) !important; }
+  .studio.sb-collapsed .sb { transform: translateX(-103%) !important; }
+}
