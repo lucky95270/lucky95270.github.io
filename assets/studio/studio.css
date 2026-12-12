@@ -318,3 +318,7 @@ a { color: var(--accent); text-decoration: none; }
   .studio .sb.open { transform: translateX(0) !important; }
   .studio.sb-collapsed .sb { transform: translateX(-103%) !important; }
 }
+
+@media (max-width: 900px) {
+  .studio .sb.open { display: flex !important; visibility: visible !important; transform: translateX(0) !important; width: 252px !important; left: 0 !important; }
+}

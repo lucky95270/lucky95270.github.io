@@ -1138,6 +1138,7 @@
 
   // ---------- 侧栏抽屉 ----------
   function openSidebar() {
+    $('#studio').classList.remove('sb-collapsed');
     if (window.innerWidth <= 900) {
       $('.sb').classList.add('open');
       var ov = $('#sb-overlay');
