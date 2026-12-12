@@ -472,3 +472,12 @@ html[data-theme="light"] .toastui-editor-toolbar-group .toastui-editor-toolbar-i
 .toastui-editor-popup-body input, .toastui-editor-popup-body select { background: var(--panel-2) !important; border-color: var(--line) !important; color: var(--text) !important; }
 .toastui-editor-popup-body label, .toastui-editor-popup-body span, .toastui-editor-popup-body div { color: var(--text) !important; }
 .toastui-editor-popup .toastui-editor-close-button { color: var(--muted) !important; }
+
+.toastui-editor-contents table th { background: var(--panel-3) !important; color: var(--text) !important; }
+.toastui-editor-contents table td { background: transparent !important; }
+@media (max-width: 620px) {
+  .mode-switch { display: flex; }
+  .mode-switch button { padding: 2px 5px; font-size: 9.5px; }
+  .ed-actions { gap: 2px; }
+  .ed-actions .btn { padding-left: 7px; padding-right: 7px; }
+}
