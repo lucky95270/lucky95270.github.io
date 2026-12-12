@@ -603,6 +603,7 @@
     } finally { state.saving = false; }
   }
   async function createDoc(title, folder, template, draft) {
+    toast('创建中…');
     var date = today();
     var slug = slugify(title);
     var dir = draft ? '_drafts/' : ('_posts/' + (folder === 'root' ? '' : folder + '/'));
