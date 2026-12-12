@@ -471,6 +471,7 @@
     }
     if (state.tinymceLoading) return;
     state.tinymceLoading = true;
+    $('#editor-loading').hidden = false;
     if (!document.getElementById('rich-input')) wrap.innerHTML = '<textarea id="rich-input"></textarea>';
     state.initializing = true;
     window.__initRichCalls = (window.__initRichCalls || 0) + 1;
@@ -497,13 +498,14 @@
       font_size_formats: '12px 14px 16px 18px 20px 24px 28px 32px',
       automatic_uploads: true,
       paste_data_images: true,
-      content_style: 'body{background:#11161d;color:#e7edf4;font-family:Georgia,"Noto Serif SC",serif;font-size:16px;line-height:1.9;padding:0 4px 70px;max-width:760px;margin:0 auto} pre{white-space:pre-wrap;word-break:break-word} body.code-wrap pre,body.code-wrap pre code{white-space:pre-wrap;word-break:break-word} body[data-code-theme="light"] pre{background:#f6f8fa;border-color:#d0d7de} body[data-code-theme="light"] pre code{color:#24292f} a{color:#4fd1b0} pre{background:#161c25;border:1px solid #232b36;border-radius:10px;padding:12px 14px;overflow:auto} code{font-family:ui-monospace,monospace} table{border-collapse:collapse;width:100%} th,td{border:1px solid #232b36;padding:6px 9px} th{background:#1b2230} blockquote{border-left:3px solid #4fd1b0;margin:1em 0;padding:.4em 1em;background:#161c25;color:#93a0b0} img{max-width:100%;border-radius:10px;display:block;margin:1em auto}',
+      content_style: 'body{background:#11161d;color:#e7edf4;font-family:Georgia,"Noto Serif SC",serif;font-size:16px;line-height:1.9;padding:0 4px 70px;max-width:760px;margin:0 auto} pre{white-space:nowrap;word-break:break-word} body.code-wrap pre,body.code-wrap pre code{white-space:pre-wrap;word-break:break-word} body[data-code-theme="light"] pre{background:#f6f8fa;border-color:#d0d7de} body[data-code-theme="light"] pre code{color:#24292f} a{color:#4fd1b0} pre{background:#161c25;border:1px solid #232b36;border-radius:10px;padding:12px 14px;overflow:auto} code{font-family:ui-monospace,monospace} table{border-collapse:collapse;width:100%} th,td{border:1px solid #232b36;padding:6px 9px} th{background:#1b2230} blockquote{border-left:3px solid #4fd1b0;margin:1em 0;padding:.4em 1em;background:#161c25;color:#93a0b0} img{max-width:100%;border-radius:10px;display:block;margin:1em auto}',
       images_upload_handler: function (blobInfo) {
         return uploadBlob(blobInfo.blob(), blobInfo.filename()).then(function (url) { return url; });
       },
       init_instance_callback: function (ed) {
         state.tinymce = ed;
         state.tinymceLoading = false;
+        $('#editor-loading').hidden = true;
         try { ed.setContent(markdownToHtml(md)); } catch (e) {}
         state.initializing = false;
         applyTypo(state.current ? state.current.fm : {});
@@ -519,9 +521,15 @@
       return eds;
     }).catch(function (e) {
       state.tinymceLoading = false;
+      $('#editor-loading').hidden = true;
       window.__initRichError = e && e.message;
       console.warn('TinyMCE init failed', e);
-      toast('编辑器初始化失败：' + (e && e.message ? e.message : e), 'fail');
+      toast('富文本加载失败，已切换为 Markdown 模式', 'fail');
+      state.mode = 'markdown';
+      $('#rich-wrap').hidden = true;
+      $('#md-editor').hidden = false;
+      $('#md-input').value = md || '';
+      renderMdPreview();
     });
   }
   function applyEditorMode(mode) {
@@ -1208,6 +1216,12 @@
     setDirty(true);
     return true;
   }
+  function insertCodeBlock() {
+    var lang = $('#fmt-code-lang').value || 'text';
+    if (state.mode === 'markdown' || !state.tinymce) { insertMarkdownAtCursor('\n```' + lang + '\n\n```\n'); }
+    else { state.tinymce.insertContent('<pre class="language-' + lang + '"><code>// ' + lang + ' code</code></pre><p><br></p>'); setDirty(true); }
+    closeFormatSheet();
+  }
   function openFormatSheet() {
     if (!state.current) return;
     var fm = state.current.fm || {};
@@ -1494,6 +1508,7 @@
     $('#fmt-size').addEventListener('change', function () { if (this.value) applyTextStyle('size', this.value); });
     $('#btn-media-insert').addEventListener('click', function () { closeFormatSheet(); openMediaPicker('insert'); });
     $('#btn-file-insert').addEventListener('click', function () { closeFormatSheet(); $('#file-attach').click(); });
+    $('#btn-code-insert').addEventListener('click', insertCodeBlock);
     $('#fmt-code-theme').addEventListener('change', function () { applyCodeSettings('code_theme', this.value); });
     $('#fmt-code-wrap').addEventListener('change', function () { applyCodeSettings('code_wrap', this.value); });
     $('#btn-sheet-meta').addEventListener('click', function () { closeFormatSheet(); openMeta(); });

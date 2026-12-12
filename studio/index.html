@@ -116,6 +116,7 @@ layout: null
             </div>
             <div class="editor-host" id="editor-host">
               <div class="rich-wrap" id="rich-wrap"><textarea id="rich-input"></textarea></div>
+              <div class="editor-loading" id="editor-loading" hidden>编辑器加载中…</div>
               <div class="md-editor" id="md-editor" hidden>
                 <textarea id="md-input" class="md-input" spellcheck="false" placeholder="Markdown…"></textarea>
                 <div id="md-preview" class="md-preview prose"></div>
@@ -318,8 +319,10 @@ layout: null
       </div>
       <div class="sheet-group"><label>代码块与全文章样式</label>
         <div class="sheet-row">
+          <label class="sheet-mini">代码语言<select id="fmt-code-lang" class="select"><option value="js">JavaScript</option><option value="json">JSON</option><option value="python">Python</option><option value="bash">Bash</option><option value="html">HTML</option><option value="css">CSS</option><option value="sql">SQL</option><option value="markdown">Markdown</option><option value="text">纯文本</option></select></label>
           <label class="sheet-mini">代码主题<select id="fmt-code-theme" class="select"><option value="dark">深色</option><option value="light">浅色</option></select></label>
           <label class="sheet-mini">代码换行<select id="fmt-code-wrap" class="select"><option value="nowrap">不换行</option><option value="wrap">自动换行</option></select></label>
+          <button type="button" class="btn ghost" id="btn-code-insert">插入代码块</button>
           <button type="button" class="btn ghost" id="btn-sheet-meta">文章排版</button>
         </div>
         <p class="hint">代码主题/换行会写入 frontmatter，同步到文章页。</p>

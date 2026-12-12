@@ -557,3 +557,5 @@ html[data-theme="light"] .toastui-editor-toolbar-group .toastui-editor-toolbar-i
   .md-editor { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
   .md-preview { border-left: 0; border-top: 1px solid var(--line); }
 }
+
+.editor-loading { position: absolute; inset: 0; display: grid; place-items: center; background: var(--panel); color: var(--muted); z-index: 5; font-size: 12px; }
