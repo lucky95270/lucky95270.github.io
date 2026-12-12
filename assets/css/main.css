@@ -749,8 +749,10 @@ kbd { border: 1px solid var(--border); border-radius: 4px; padding: 0 0.3rem; fo
   color: var(--muted); font-family: var(--font-mono);
 }
 .icon-btn:hover .btn-label { color: var(--text); }
+.font-toggle { font-family: var(--font-serif); font-size: 0.98rem; color: var(--muted); line-height: 1; }
+.icon-btn:hover .font-toggle { color: var(--text); }
 .theme-dot {
-  width: 10px; height: 10px; border-radius: 50%;
+  width: 9px; height: 9px; border-radius: 50%;
   background: linear-gradient(135deg, var(--accent), var(--accent-2));
   border: 1px solid var(--border);
 }
