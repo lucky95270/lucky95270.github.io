@@ -1,0 +1,24 @@
+# Pages CMS 配置（https://app.pagescms.org）
+media: assets/uploads
+content:
+  - name: posts
+    label: 文章
+    path: _posts
+    type: collection
+    fields:
+      - { name: title, label: 标题, type: string, required: true }
+      - { name: date, label: 日期, type: date, required: true }
+      - { name: categories, label: 分类, type: string, list: true }
+      - { name: tags, label: 标签, type: string, list: true }
+      - { name: description, label: 简介, type: text }
+      - { name: cover, label: 封面, type: string }
+      - { name: home, label: 首页展示, type: boolean }
+      - { name: body, label: 正文, type: rich-text }
+  - name: pages
+    label: 页面
+    path: ''
+    type: collection
+    fields:
+      - { name: title, label: 标题, type: string }
+      - { name: description, label: 简介, type: text }
+      - { name: body, label: 正文, type: rich-text }

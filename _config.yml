@@ -36,6 +36,10 @@ exclude:
   - .bundle
   - vendor
   - node_modules
+  - functions
+  - deploy
+  - halo
+  - docs
 
 # ---------- 插件（GitHub Pages 白名单内） ----------
 plugins:

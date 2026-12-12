@@ -1,0 +1,66 @@
+backend:
+  name: github
+  repo: lucky95270/lucky95270.github.io
+  branch: main
+  base_url: https://BLOG_PAGES_DOMAIN
+  auth_endpoint: api/auth
+  commit_messages:
+    create: "cms: 新建 {{collection}}《{{slug}}》"
+    update: "cms: 更新 {{collection}}《{{slug}}》"
+    delete: "cms: 删除 {{collection}}《{{slug}}》"
+    uploadMedia: "cms: 上传 {{path}}"
+    deleteMedia: "cms: 删除 {{path}}"
+
+media_folder: assets/uploads
+public_folder: /assets/uploads
+
+site_url: https://BLOG_PAGES_DOMAIN
+display_url: https://lucky95270.github.io
+
+collections:
+  - name: posts
+    label: 文章
+    label_singular: 文章
+    folder: _posts
+    create: true
+    slug: "{{year}}-{{month}}-{{day}}-{{slug}}"
+    preview_path: "{{year}}/{{month}}/{{day}}/{{slug}}/"
+    fields:
+      - { label: 标题, name: title, widget: string }
+      - { label: 发布日期, name: date, widget: datetime, date_format: "YYYY-MM-DD", time_format: "HH:mm", format: "YYYY-MM-DD HH:mm:ss +0800" }
+      - { label: 分类, name: categories, widget: list, default: ["ai"] }
+      - { label: 标签, name: tags, widget: list, required: false }
+      - { label: 简介, name: description, widget: text, required: false }
+      - { label: 封面主题, name: cover, widget: select, options: [ai, design, safety, agents], required: false }
+      - { label: 首页展示, name: home, widget: boolean, default: true }
+      - { label: 正文, name: body, widget: markdown }
+
+  - name: pages
+    label: 页面
+    files:
+      - label: 关于
+        name: about
+        file: about.md
+        fields:
+          - { label: 标题, name: title, widget: string }
+          - { label: 简介, name: description, widget: text, required: false }
+          - { label: 正文, name: body, widget: markdown }
+      - label: 项目介绍
+        name: projects
+        file: projects.md
+        fields:
+          - { label: 标题, name: title, widget: string }
+          - { label: 简介, name: description, widget: text, required: false }
+          - { label: 正文, name: body, widget: markdown }
+
+  - name: settings
+    label: 站点设置
+    files:
+      - label: 站点信息
+        name: site
+        file: _config.yml
+        fields:
+          - { label: 站点名称, name: title, widget: string }
+          - { label: 一句话简介, name: tagline, widget: string }
+          - { label: 站点描述, name: description, widget: text }
+          - { label: 作者, name: author, widget: object, fields: [{ label: 笔名, name: name, widget: string }] }
