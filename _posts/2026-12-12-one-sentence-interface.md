@@ -6,6 +6,7 @@ categories: [ai, design]
 tags: [ai, design]
 description: 用户只说目标，AI 负责拆解、执行与验收——一句话接口正在重写我们和软件的相处方式。
 toc: true
+series: 交互范式
 image: https://pub-05868bbe89094e0a9e84d296855153bf.r2.dev/blog/2026-12-12/44ac77b6-cover-design.jpg
 home: false
 ---

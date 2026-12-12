@@ -6,6 +6,7 @@ categories: [ai, agents]
 tags: [ai, agents]
 description: 读屏、页面地图与可验证性，决定智能体能否真的替你操作手机，而不只是演一遍动画。
 toc: true
+series: AI 与真实世界
 image: https://pub-05868bbe89094e0a9e84d296855153bf.r2.dev/blog/2026-12-12/acbb5093-cover-ai.jpg
 featured: true
 ---

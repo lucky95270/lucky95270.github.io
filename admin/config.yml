@@ -59,18 +59,6 @@ collections:
           - { label: 简介, name: description, widget: text, required: false }
           - { label: 正文, name: body, widget: markdown }
 
-  - name: showcase
-    label: 项目展示
-    files:
-      - label: 首页展示仓库
-        name: showcase
-        file: _data/showcase.yml
-        fields:
-          - label: 展示仓库（owner/repo）
-            name: repos
-            widget: list
-            field: { label: 仓库, name: repo, widget: string }
-
   - name: settings
     label: 站点设置
     files:

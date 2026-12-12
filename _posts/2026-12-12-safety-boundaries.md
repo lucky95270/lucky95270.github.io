@@ -6,6 +6,7 @@ categories: [safety]
 tags: [safety, ai]
 description: 能代劳的交给 AI，能负责的留给人：支付、登录与公开发布必须交还人类，自动化要可中断、可审计。
 toc: true
+series: AI 与真实世界
 image: https://pub-05868bbe89094e0a9e84d296855153bf.r2.dev/blog/2026-12-12/a368b85d-cover-safety.jpg
 ---
 

@@ -66,6 +66,8 @@ npx wrangler deploy --config workers/cms-oauth/wrangler.toml
 
 项目展示：Pages CMS 的「项目展示」或 Decap 的「项目展示 → 首页展示仓库」编辑 `_data/showcase.yml` 的 `repos` 列表，增删 `owner/repo` 即可。
 
+系列页：文章填写 `series` 后自动出现在 `/series/`，文章页也会显示系列入口。
+
 封面图流程：`/upload/` 上传 → 复制 URL → 文章「封面图 URL」粘贴 → 保存。没有封面图的文章会继续使用分类渐变封面。
 
 ## 内容搬运

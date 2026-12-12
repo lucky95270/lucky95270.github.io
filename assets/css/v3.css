@@ -216,3 +216,5 @@ body.v2 .site-footer { border-top-color: var(--v3-line); }
 @media (prefers-reduced-motion: reduce) {
   .v3-featured-card, .post-card-cover img, .v3-explore a { transition: none !important; }
 }
+
+.post-series:hover { color: var(--accent); border-color: var(--accent); opacity: 1; }
