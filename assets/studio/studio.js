@@ -656,6 +656,8 @@
       case 'table': insertText('\n| 列 1 | 列 2 |\n| --- | --- |\n| 内容 | 内容 |\n'); break;
       case 'hr': insertText('\n---\n'); break;
       case 'template': insertText('\n## 小节\n\n写点什么…\n'); break;
+      case 'typography': { var tp = $('#typo-panel'); tp.hidden = !tp.hidden; break; }
+      case 'meta': { var mx = $('#ed-extra'); mx.hidden = !mx.hidden; break; }
     }
   }
 

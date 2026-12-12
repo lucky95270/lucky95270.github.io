@@ -68,3 +68,10 @@
 - **Decap**：字段化编辑，适合改元数据
 
 任一处保存都会 commit 到 `main`，触发两个站点自动发布。
+
+## 目录实现与构建
+
+- `_posts/` 的子目录由 `_plugins/nested_posts.rb` 支持；Jekyll 原生会忽略 `_posts` 嵌套目录。
+- 因此 GitHub Pages 工作流已从 `actions/jekyll-build-pages` 改为普通 `jekyll build`（见 `.github/workflows/pages.yml`），Cloudflare 工作流本来就是普通 Jekyll。
+- 不要删除 `_plugins/nested_posts.rb`，也不要把 GitHub Pages 构建切回安全模式，否则子目录文章会消失。
+- 文章 URL 仍由日期 + 文件名决定，目录只影响后台归档，不影响链接。
