@@ -674,7 +674,23 @@
   }
 
   // ---------- media ----------
+  async function compressImage(blob, name) {
+    try {
+      if (!blob.type || blob.type.indexOf('image/') !== 0 || blob.size < 1.6 * 1024 * 1024) return blob;
+      var bmp = await createImageBitmap(blob);
+      var max = 2400, w = bmp.width, h = bmp.height;
+      if (w > max || h > max) { var k = Math.min(max / w, max / h); w = Math.round(w * k); h = Math.round(h * k); }
+      var canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h;
+      var ctx = canvas.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); ctx.drawImage(bmp, 0, 0, w, h);
+      var out = await new Promise(function (resolve) { canvas.toBlob(resolve, 'image/jpeg', 0.9); });
+      if (!out || out.size >= blob.size) return blob;
+      var fname = (name || 'image').replace(/\.[^.]+$/, '') + '.jpg';
+      toast('图片已压缩 ' + Math.round(blob.size / 1024) + 'KB → ' + Math.round(out.size / 1024) + 'KB');
+      return new File([out], fname, { type: 'image/jpeg' });
+    } catch (e) { return blob; }
+  }
   async function uploadBlob(blob, name) {
+    blob = await compressImage(blob, name);
     var token = localStorage.getItem(LS.upload);
     if (!token) {
       var v = prompt('请输入媒体上传令牌（~/.dsh/blog-media/upload-token）');
