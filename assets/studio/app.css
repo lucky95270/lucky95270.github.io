@@ -481,3 +481,5 @@ html[data-theme="light"] .toastui-editor-toolbar-group .toastui-editor-toolbar-i
   .ed-actions { gap: 2px; }
   .ed-actions .btn { padding-left: 7px; padding-right: 7px; }
 }
+
+.doc-cover { width: 42px; height: 42px; border-radius: 7px; object-fit: cover; flex: none; background: var(--panel-3); }

@@ -314,7 +314,7 @@
         var active = state.current && state.current.path === d.path;
         var checked = state.selected.has(d.path) ? ' checked' : '';
         return '<div class="doc-card' + (active ? ' active' : '') + '" data-path="' + esc(d.path) + '" tabindex="0">' +
-          '<div class="doc-card-top"><input class="doc-check" type="checkbox" data-check="' + esc(d.path) + '"' + checked + ' aria-label="选择"><div><h3>' + esc(d.title) + '</h3>' +
+          '<div class="doc-card-top"><input class="doc-check" type="checkbox" data-check="' + esc(d.path) + '"' + checked + ' aria-label="选择">' + (d.fm && d.fm.image ? '<img class="doc-cover" src="' + esc(d.fm.image) + '" alt="" loading="lazy">' : '') + '<div><h3>' + esc(d.title) + '</h3>' +
           '<p class="doc-excerpt">' + esc(d.excerpt || '空白文档') + '</p>' +
           '<div class="doc-meta">' + (d.fm && d.fm.starred ? '<span>★</span>' : '') + '<span' + (d.draft ? ' class="draft"' : '') + '>' + (d.draft ? '草稿' : folderName(d.folder)) + '</span><span class="dot"></span><span>' + esc(d.date) + '</span><span class="dot"></span><span>' + d.words + ' 字</span></div></div></div></div>';
       }).join('');
@@ -633,6 +633,8 @@
       var base = doc.path.split('/').pop();
       var target = (doc.draft ? '_drafts/' : '_posts/' + (folder === 'root' ? '' : folder + '/')) + base;
       if (target === doc.path) continue;
+      var k = 1;
+      while (state.docs.some(function (d) { return d.path === target; })) { target = target.replace(/(-\d+)?\.md$/, '-' + (++k) + '.md'); }
       adds.push({ path: target, content: stringifyDoc(doc.fm, doc.body) });
       deletes.push(doc.path);
     }
@@ -1017,6 +1019,25 @@
     toast('已插入到文末');
   }
 
+  async function addFolder() {
+    var id = prompt('新目录名称（英文/数字，用于 _posts/<目录>/）');
+    if (!id) return;
+    id = id.trim().toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9_-]/g, '');
+    if (!id) { toast('目录名只能包含字母、数字、-、_', 'fail'); return; }
+    var name = prompt('目录显示名称（可留空）', id) || id;
+    if (state.folders.some(function (f) { return f.id === id; })) { toast('目录已存在', 'fail'); return; }
+    try {
+      var f = await getFile('_data/studio.json');
+      var data = jsyaml.load(f.text) || {};
+      data.folders = data.folders || [];
+      data.folders.push({ id: id, name: name });
+      await putFile('_data/studio.json', JSON.stringify(data, null, 2) + '\n', f.sha, 'studio: 新建目录 ' + name);
+      state.folders.push({ id: id, name: name });
+      renderSidebar();
+      toast('目录已创建');
+    } catch (e) { toast('创建目录失败：' + e.message, 'fail'); }
+  }
+
   function bindUI() {
     $$('#side-nav .nav-item').forEach(function (b) { b.addEventListener('click', function () { setView(b.getAttribute('data-view')); }); });
     $('#folders').addEventListener('click', function (e) {
@@ -1187,13 +1208,7 @@
     $('#history-list').addEventListener('click', function (e) {
       var b = e.target.closest('[data-sha]'); if (b) restoreVersion(b.getAttribute('data-sha'));
     });
-    $('#btn-folder').addEventListener('click', function () {
-      var id = prompt('新目录名称（英文/数字，用于 _posts/<目录>/）');
-      if (!id) return;
-      id = id.trim().toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9_-]/g, '');
-      if (!id) { toast('目录名只能包含字母、数字、-、_', 'fail'); return; }
-      if (!state.folders.some(function (f) { return f.id === id; })) { state.folders.push({ id: id, name: id }); renderSidebar(); toast('目录已创建，保存文章时选择它'); }
-    });
+    $('#btn-folder').addEventListener('click', addFolder);
     window.addEventListener('resize', debounce(function () {
       if (state.editor && $('#editorPane').offsetParent) {
         try { state.editor.setHeight(editorHostHeight() + 'px'); } catch (e) {}
