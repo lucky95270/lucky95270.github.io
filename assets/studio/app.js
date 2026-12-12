@@ -320,25 +320,6 @@
           '<div class="doc-meta">' + (d.fm && d.fm.starred ? '<span>★</span>' : '') + '<span' + (d.draft ? ' class="draft"' : '') + '>' + (d.draft ? '草稿' : folderName(d.folder)) + '</span><span class="dot"></span><span>' + esc(d.date) + '</span><span class="dot"></span><span>' + d.words + ' 字</span></div></div></div></div>';
       }).join('');
     }
-    $$('#doc-list .doc-card').forEach(function (card) {
-      card.addEventListener('click', function (e) {
-        if (e.target.closest('[data-check]')) return;
-        var path = card.getAttribute('data-path');
-        if (state.selecting) {
-          if (state.selected.has(path)) state.selected.delete(path); else state.selected.add(path);
-          renderList(); return;
-        }
-        openDoc(path);
-      });
-    });
-    $$('#doc-list .doc-check').forEach(function (cb) {
-      cb.addEventListener('click', function (e) {
-        e.stopPropagation();
-        var p = cb.getAttribute('data-check');
-        if (cb.checked) state.selected.add(p); else state.selected.delete(p);
-        updateSelectBar();
-      });
-    });
     renderSidebar();
     renderLandingRecent();
     updateSelectBar();
@@ -488,6 +469,8 @@
       updateWordCount(); renderOutline();
       return;
     }
+    if (state.tinymceLoading) return;
+    state.tinymceLoading = true;
     if (!document.getElementById('rich-input')) wrap.innerHTML = '<textarea id="rich-input"></textarea>';
     state.initializing = true;
     window.__initRichCalls = (window.__initRichCalls || 0) + 1;
@@ -519,6 +502,7 @@
       },
       init_instance_callback: function (ed) {
         state.tinymce = ed;
+        state.tinymceLoading = false;
         state.initializing = false;
         applyTypo(state.current ? state.current.fm : {});
         setDirty(false);
@@ -532,6 +516,7 @@
       window.__initRichDone = (window.__initRichDone || 0) + 1;
       return eds;
     }).catch(function (e) {
+      state.tinymceLoading = false;
       window.__initRichError = e && e.message;
       console.warn('TinyMCE init failed', e);
       toast('编辑器初始化失败：' + (e && e.message ? e.message : e), 'fail');
@@ -622,6 +607,7 @@
   async function openDoc(path) {
     var doc = state.docs.filter(function (d) { return d.path === path; })[0];
     if (!doc) return;
+    if (state.current && state.current.path === path && state.tinymce) return;
     if (state.current && state.current.path !== path && state.dirty) { saveDoc(false); }
     state.current = doc;
     state.selected.clear();
