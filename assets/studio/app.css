@@ -567,3 +567,14 @@ html[data-theme="light"] .toastui-editor-toolbar-group .toastui-editor-toolbar-i
 .check-icon { width: 18px; flex: none; font-weight: 700; }
 .check-row b { display: block; font-size: 12px; }
 .check-row small { color: var(--muted); font-size: 10.5px; }
+
+.sheet-head-actions { display: flex; align-items: center; gap: 8px; }
+.sheet-head-actions button { border: 1px solid var(--line); border-radius: 7px; background: var(--panel-2); color: var(--muted); font-size: 10.5px; padding: 4px 8px; }
+.sheet-head-actions #sheet-close { border: 0; background: none; font-size: 22px; padding: 0 4px; }
+@media (max-width: 620px) {
+  .mode-switch { display: none !important; }
+  .ed-actions { overflow: hidden; }
+  .ed-actions .btn { padding: 4px 8px; }
+  .ed-actions .icon-btn { width: 30px; height: 30px; }
+  .ed-topbar { gap: 2px; }
+}
