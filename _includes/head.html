@@ -9,6 +9,26 @@
 {% if page.noindex %}<meta name="robots" content="noindex,nofollow,noarchive"><meta name="googlebot" content="noindex,nofollow">{% endif %}
 <link rel="stylesheet" href="{{ '/assets/css/main.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 <link rel="alternate" type="application/atom+xml" title="{{ site.title }}" href="{{ '/feed.xml' | relative_url }}">
+<link rel="manifest" href="{{ '/site.webmanifest' | relative_url }}">
+<meta name="theme-color" content="#faf6ec">
+<link rel="preconnect" href="https://abacus.jasoncameron.dev" crossorigin>
+<link rel="preconnect" href="https://giscus.app" crossorigin>
+{% assign search_url = site.url | append: "/?q={search_term_string}" %}
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebSite",
+  "name": {{ site.title | jsonify }},
+  "url": {{ site.url | jsonify }},
+  "description": {{ site.description | strip_newlines | jsonify }},
+  "author": { "@type": "Person", "name": {{ site.author.name | default: "微光" | jsonify }}, "url": {{ site.url | jsonify }} },
+  "potentialAction": {
+    "@type": "SearchAction",
+    "target": { "@type": "EntryPoint", "urlTemplate": {{ search_url | jsonify }} },
+    "query-input": "required name=search_term_string"
+  }
+}
+</script>
 <script>
   // 在首屏渲染前恢复主题与语言，避免闪烁
   (function () {

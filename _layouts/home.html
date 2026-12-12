@@ -4,15 +4,36 @@ layout: default
 <section class="hero">
   <div class="hero-inner">
     <p class="hero-kicker" data-i18n="home.kicker">AI · 交互 · 安全</p>
-    <h1 class="hero-title">{{ site.title }}</h1>
+    <h1 class="hero-title">微光<span class="hero-accent">集</span></h1>
     <p class="hero-tagline">{{ site.tagline }}</p>
     <p class="hero-desc" data-i18n="home.desc">写 AI 智能体、一句话接口与安全自动化。关于如何让机器理解目标、操作真实设备，并把判断留给人。</p>
     <div class="hero-actions">
       <a class="btn btn-primary" href="{{ '/archive/' | relative_url }}" data-i18n="home.read">开始阅读</a>
       <a class="btn btn-ghost" href="{{ '/feed.xml' | relative_url }}" data-i18n="home.rss">RSS 订阅</a>
     </div>
+    <div class="hero-stats">
+      <span><b>{{ site.posts | size }}</b> 篇文章</span>
+      <span><b>{{ site.categories | size }}</b> 个分类</span>
+      <span><b>{{ site.tags | size }}</b> 个标签</span>
+    </div>
   </div>
 </section>
+
+{% assign pinned = site.posts | where: "pinned", true %}
+{% assign featured = pinned.first | default: site.posts.first %}
+{% if featured %}
+<section class="featured-wrap">
+  <a class="featured-card" href="{{ featured.url | relative_url }}">
+    <span class="featured-bg cover-{{ featured.categories.first | default: 'default' }}" aria-hidden="true"></span>
+    <span class="featured-content">
+      <span class="featured-label">精选</span>
+      <h2 class="featured-title">{{ featured.title }}</h2>
+      {% if featured.description %}<p class="featured-desc">{{ featured.description }}</p>{% endif %}
+      <span class="featured-meta">{{ featured.date | date: '%Y-%m-%d' }} · 阅读全文 →</span>
+    </span>
+  </a>
+</section>
+{% endif %}
 
 <section class="home-cats">
   {% for cat in site.categories %}
@@ -24,34 +45,34 @@ layout: default
 </section>
 
 <section class="post-list-wrap">
-  <h2 class="section-title" data-i18n="home.latest">最新文章</h2>
+  <div class="section-head">
+    <h2 class="section-title" data-i18n="home.latest">最新文章</h2>
+    <a class="section-more" href="{{ '/archive/' | relative_url }}" data-i18n="home.all">全部文章 →</a>
+  </div>
   <div class="post-list">
     {% if paginator %}
-      {% for post in paginator.posts %}
-        {% include post-card.html post=post %}
-      {% endfor %}
+      {% for post in paginator.posts %}{% unless post.url == featured.url %}{% include post-card.html post=post %}{% endunless %}{% endfor %}
     {% else %}
-      {% for post in site.posts limit: 6 %}
-        {% include post-card.html post=post %}
-      {% endfor %}
+      {% for post in site.posts limit: 6 %}{% unless post.url == featured.url %}{% include post-card.html post=post %}{% endunless %}{% endfor %}
     {% endif %}
   </div>
 
   {% if paginator and paginator.total_pages > 1 %}
   <nav class="pagination" aria-label="分页">
-    {% if paginator.previous_page %}
-      <a class="page-btn" href="{{ paginator.previous_page_path | relative_url }}">← 上一页</a>
-    {% else %}
-      <span class="page-btn disabled">← 上一页</span>
-    {% endif %}
+    {% if paginator.previous_page %}<a class="page-btn" href="{{ paginator.previous_page_path | relative_url }}">← 上一页</a>{% else %}<span class="page-btn disabled">← 上一页</span>{% endif %}
     <span class="page-info">第 {{ paginator.page }} / {{ paginator.total_pages }} 页</span>
-    {% if paginator.next_page %}
-      <a class="page-btn" href="{{ paginator.next_page_path | relative_url }}">下一页 →</a>
-    {% else %}
-      <span class="page-btn disabled">下一页 →</span>
-    {% endif %}
+    {% if paginator.next_page %}<a class="page-btn" href="{{ paginator.next_page_path | relative_url }}">下一页 →</a>{% else %}<span class="page-btn disabled">下一页 →</span>{% endif %}
   </nav>
   {% endif %}
+</section>
 
-  <p class="list-more"><a href="{{ '/archive/' | relative_url }}" data-i18n="home.all">全部文章 →</a></p>
+<section class="about-teaser">
+  <div class="about-teaser-card">
+    <span class="about-avatar" aria-hidden="true">微</span>
+    <div class="about-teaser-body">
+      <h2>关于「{{ site.author.name | default: '微光' }}」</h2>
+      <p>跨平台 AI 技能作者，写交互设计、工程实现与安全边界。这里记录如何让 AI 真正操作真实设备，同时保留人的判断。</p>
+      <a class="btn btn-ghost" href="{{ '/about/' | relative_url }}">了解更多 →</a>
+    </div>
+  </div>
 </section>

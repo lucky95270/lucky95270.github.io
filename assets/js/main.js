@@ -157,7 +157,7 @@
         navigator.share(data).catch(function () {});
       } else if (navigator.clipboard) {
         navigator.clipboard.writeText(location.href).then(function () {
-          btn.textContent = '已复制'; setTimeout(function () { btn.textContent = '分享'; }, 1500);
+          btn.textContent = '已复制'; toast('链接已复制'); setTimeout(function () { btn.textContent = '分享'; }, 1500);
         });
       }
     });
@@ -182,6 +182,16 @@
       if (e.target === overlay || e.target.classList.contains('lightbox-close')) overlay.classList.remove('show');
     });
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape') overlay.classList.remove('show'); });
+  }
+
+  var toastTimer = null;
+  function toast(msg) {
+    var el = document.querySelector('.toast');
+    if (!el) { el = document.createElement('div'); el.className = 'toast'; document.body.appendChild(el); }
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.classList.remove('show'); }, 1800);
   }
 
   function initSearch() {
@@ -277,6 +287,14 @@
   }
 
   /* ---------- 文章统计（abacus 计数服务） ---------- */
+  function initTocFab() {
+    var fab = document.querySelector('[data-toc-fab]');
+    var aside = document.querySelector('.post-aside');
+    if (!fab || !aside) return;
+    fab.addEventListener('click', function () { aside.classList.toggle('mobile-open'); });
+    aside.addEventListener('click', function (e) { if (e.target.tagName === 'A') aside.classList.remove('mobile-open'); });
+  }
+
   function initStats() {
     var box = $('[data-post-stats]');
     if (!box) return;
@@ -320,22 +338,62 @@
     });
   }
 
-  /* ---------- 代码复制 ---------- */
-  function initCodeCopy() {
+  /* ---------- 正文增强：标题锚点 / 代码块 / 外链 / 图片 ---------- */
+  function initHeadingAnchors() {
+    $$('.post-content h2[id], .post-content h3[id]').forEach(function (h) {
+      var a = document.createElement('a');
+      a.className = 'heading-anchor';
+      a.href = '#' + h.id;
+      a.textContent = '#';
+      a.setAttribute('aria-hidden', 'true');
+      h.appendChild(a);
+    });
+  }
+
+  function initCodeBlocks() {
     $$('.post-content pre').forEach(function (pre) {
+      var code = pre.querySelector('code') || pre;
+      var cls = (code.className || '') + ' ' + (pre.className || '');
+      var m = cls.match(/language-([a-z0-9+#]+)/i);
+      if (m) {
+        var lang = document.createElement('span');
+        lang.className = 'code-lang';
+        lang.textContent = m[1];
+        pre.appendChild(lang);
+      }
       var btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'copy-btn';
       btn.textContent = '复制';
       btn.addEventListener('click', function () {
-        var code = pre.querySelector('code') || pre;
         if (navigator.clipboard) {
           navigator.clipboard.writeText(code.textContent).then(function () {
-            btn.textContent = '已复制'; setTimeout(function () { btn.textContent = '复制'; }, 1500);
+            btn.textContent = '已复制';
+            toast('代码已复制');
+            setTimeout(function () { btn.textContent = '复制'; }, 1500);
           });
         }
       });
       pre.appendChild(btn);
+    });
+  }
+
+  function initExternalLinks() {
+    var host = location.hostname;
+    $$('.post-content a[href^="http"]').forEach(function (a) {
+      try {
+        if (new URL(a.href).hostname !== host) {
+          a.target = '_blank';
+          a.rel = 'noopener noreferrer';
+        }
+      } catch (e) {}
+    });
+  }
+
+  function initLazyImages() {
+    $$('.post-content img, .featured-card img').forEach(function (img) {
+      img.loading = 'lazy';
+      img.decoding = 'async';
     });
   }
 
@@ -388,11 +446,15 @@
     initBackTop();
     initShare();
     initOwnerLink();
+    initHeadingAnchors();
+    initCodeBlocks();
+    initExternalLinks();
+    initLazyImages();
     initLightbox();
+    initTocFab();
     initProgress();
     initToc();
     initStats();
-    initCodeCopy();
     initSiteVisits();
     updateReadingLabels();
   }

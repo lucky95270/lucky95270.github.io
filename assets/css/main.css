@@ -605,7 +605,21 @@ kbd { border: 1px solid var(--border); border-radius: 4px; padding: 0 0.3rem; fo
   border-radius: 50%; border: 1px solid rgba(255,255,255,0.3); background: rgba(255,255,255,0.12);
   color: #fff; font-size: 1.3rem; cursor: pointer;
 }
+.toc-fab { display: none; }
 @media (max-width: 760px) {
+  .toc-fab {
+    display: inline-flex; align-items: center; gap: 0.3rem;
+    position: fixed; right: 1.1rem; bottom: 4.6rem; z-index: 95;
+    padding: 0.55rem 0.9rem; border-radius: 999px;
+    border: 1px solid var(--border); background: var(--card-solid); color: var(--text);
+    box-shadow: var(--shadow); font: inherit; font-size: 0.85rem; cursor: pointer;
+  }
+  .post-aside.mobile-open {
+    display: block; position: fixed; left: 1rem; right: 1rem; top: 84px; z-index: 150;
+    max-height: 72vh; overflow: auto; padding: 0.6rem;
+    background: var(--card-solid); border: 1px solid var(--border);
+    border-radius: var(--radius); box-shadow: var(--shadow);
+  }
   .post-nav { grid-template-columns: 1fr; }
   .post-nav-item.next { text-align: left; }
 }
@@ -616,3 +630,96 @@ kbd { border: 1px solid var(--border); border-radius: 4px; padding: 0 0.3rem; fo
 .page-btn:hover { border-color: var(--accent); color: var(--accent); opacity: 1; }
 .page-btn.disabled { opacity: 0.4; }
 .page-info { color: var(--faint); font-size: 0.85rem; font-family: var(--font-mono); }
+
+/* ---------- 首页升级 ---------- */
+.hero-accent {
+  background: linear-gradient(120deg, var(--accent), var(--accent-2), var(--accent-3));
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.hero-stats { display: flex; gap: 1.4rem; justify-content: center; margin-top: 1.4rem; color: var(--muted); font-size: 0.85rem; }
+.hero-stats b { color: var(--text); font-family: var(--font-mono); font-size: 1.05rem; }
+.featured-wrap { margin: 0 0 1.6rem; }
+.featured-card {
+  position: relative; display: block; overflow: hidden; border-radius: var(--radius);
+  border: 1px solid var(--border); box-shadow: var(--shadow); color: var(--text);
+  min-height: 230px;
+}
+.featured-bg {
+  position: absolute; inset: 0; opacity: 0.9;
+  background: linear-gradient(120deg, var(--accent), var(--accent-2), var(--accent-3));
+}
+.featured-bg::after {
+  content: ""; position: absolute; inset: 0;
+  background: radial-gradient(circle at 20% 20%, rgba(255,255,255,0.4), transparent 50%),
+              radial-gradient(circle at 80% 80%, rgba(255,255,255,0.25), transparent 50%);
+}
+.featured-content { position: relative; display: block; padding: 1.8rem 1.6rem; color: #fff; }
+.featured-label {
+  display: inline-block; padding: 0.2rem 0.65rem; border-radius: 999px;
+  background: rgba(255,255,255,0.22); border: 1px solid rgba(255,255,255,0.35);
+  font-size: 0.75rem; letter-spacing: 0.08em; margin-bottom: 0.8rem;
+}
+.featured-title { margin: 0 0 0.5rem; font-family: var(--font-serif); font-size: clamp(1.4rem, 3.4vw, 2rem); }
+.featured-desc { margin: 0 0 0.9rem; max-width: 40em; font-size: 0.95rem; opacity: 0.95; }
+.featured-meta { font-size: 0.82rem; opacity: 0.9; font-family: var(--font-mono); }
+.section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; margin: 0 0 1rem; }
+.section-more { color: var(--accent); font-size: 0.85rem; }
+.about-teaser { margin-top: 2.6rem; }
+.about-teaser-card {
+  display: flex; gap: 1.2rem; align-items: center; padding: 1.4rem 1.5rem;
+  border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); box-shadow: var(--shadow);
+}
+.about-avatar, .author-avatar {
+  flex: none; display: grid; place-items: center; border-radius: 50%;
+  background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #fff;
+  font-family: var(--font-serif);
+}
+.about-avatar { width: 56px; height: 56px; font-size: 1.4rem; }
+.about-teaser-body h2 { margin: 0 0 0.4rem; font-family: var(--font-serif); font-size: 1.15rem; }
+.about-teaser-body p { margin: 0 0 0.8rem; color: var(--muted); font-size: 0.92rem; }
+
+/* ---------- 文章页升级 ---------- */
+.post-author-row {
+  display: flex; align-items: center; gap: 0.75rem; justify-content: center;
+  margin-top: 0.9rem; flex-wrap: wrap;
+}
+.author-avatar { width: 40px; height: 40px; font-size: 1rem; }
+.author-meta { display: grid; gap: 0.1rem; text-align: left; }
+.author-name { font-weight: 600; font-size: 0.92rem; }
+.author-sub { display: flex; flex-wrap: wrap; gap: 0.4rem; color: var(--faint); font-size: 0.78rem; font-family: var(--font-mono); }
+.post-cover { position: relative; }
+.post-cover-badge {
+  position: absolute; left: 1rem; bottom: 1rem; padding: 0.25rem 0.75rem;
+  border-radius: 999px; background: rgba(255,255,255,0.24); border: 1px solid rgba(255,255,255,0.4);
+  color: #fff; font-size: 0.78rem; letter-spacing: 0.08em; backdrop-filter: blur(6px);
+}
+.post-footer {
+  max-width: var(--content-width); margin: 2rem auto 0; padding-top: 1.2rem;
+  border-top: 1px dashed var(--border); display: grid; gap: 0.7rem;
+}
+.post-footer-tags { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.post-license { margin: 0; color: var(--faint); font-size: 0.8rem; }
+
+/* ---------- 正文增强 ---------- */
+.prose h2, .prose h3 { position: relative; }
+.prose .heading-anchor {
+  margin-left: 0.45rem; color: var(--faint); opacity: 0; text-decoration: none;
+  font-family: var(--font-mono); font-size: 0.85em;
+}
+.prose h2:hover .heading-anchor, .prose h3:hover .heading-anchor { opacity: 1; }
+.prose pre { position: relative; padding-top: 2.2rem; }
+.code-lang {
+  position: absolute; top: 0.55rem; left: 0.9rem; color: #8b98ab;
+  font-size: 0.7rem; letter-spacing: 0.12em; text-transform: uppercase; font-family: var(--font-mono);
+}
+.prose blockquote { border-left-width: 4px; }
+
+/* ---------- 轻提示 ---------- */
+.toast {
+  position: fixed; left: 50%; bottom: 4.6rem; transform: translate(-50%, 12px);
+  background: var(--card-solid); color: var(--text); border: 1px solid var(--border);
+  padding: 0.55rem 1rem; border-radius: 999px; box-shadow: var(--shadow);
+  font-size: 0.85rem; opacity: 0; visibility: hidden; z-index: 400;
+  transition: opacity 200ms ease, transform 200ms ease, visibility 200ms ease;
+}
+.toast.show { opacity: 1; visibility: visible; transform: translate(-50%, 0); }

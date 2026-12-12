@@ -1,0 +1,11 @@
+{
+  "name": "微光集",
+  "short_name": "微光集",
+  "description": "AI 智能体、一句话接口与安全自动化的个人笔记。",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#faf6ec",
+  "theme_color": "#faf6ec",
+  "lang": "zh-CN"
+}

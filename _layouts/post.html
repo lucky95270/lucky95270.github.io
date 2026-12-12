@@ -14,22 +14,24 @@ layout: default
       {% if cat %}<span aria-hidden="true">/</span><a href="{{ '/categories/' | relative_url }}#{{ cat | slugify }}">{{ cat }}</a>{% endif %}
     </nav>
     <div class="post-cats">
-      {% for c in page.categories %}
-        <a href="{{ '/categories/' | relative_url }}#{{ c | slugify }}" class="chip">{{ c }}</a>
-      {% endfor %}
-      {% for t in page.tags %}
-        <a href="{{ '/tags/' | relative_url }}#{{ t | slugify }}" class="chip chip-ghost">#{{ t }}</a>
-      {% endfor %}
+      {% for c in page.categories %}<a href="{{ '/categories/' | relative_url }}#{{ c | slugify }}" class="chip">{{ c }}</a>{% endfor %}
+      {% for t in page.tags %}<a href="{{ '/tags/' | relative_url }}#{{ t | slugify }}" class="chip chip-ghost">#{{ t }}</a>{% endfor %}
     </div>
     <h1 class="post-title">{{ page.title }}</h1>
     {% if page.description %}<p class="post-desc">{{ page.description }}</p>{% endif %}
-    <div class="post-meta">
-      <time datetime="{{ page.date | date_to_xmlschema }}">{{ page.date | date: '%Y-%m-%d' }}</time>
-      <span class="dot" aria-hidden="true">·</span>
-      <span data-reading-time>—</span>
-      <span class="dot" aria-hidden="true">·</span>
-      <span><span data-word-count="{{ page.content | strip_html | strip_newlines | size }}">—</span> <span data-i18n="post.words">字</span></span>
-      {% if page.updated %}<span class="dot" aria-hidden="true">·</span><span>更新于 {{ page.updated }}</span>{% endif %}
+    <div class="post-author-row">
+      <span class="author-avatar" aria-hidden="true">微</span>
+      <div class="author-meta">
+        <span class="author-name">{{ site.author.name | default: '微光' }}</span>
+        <span class="author-sub">
+          <time datetime="{{ page.date | date_to_xmlschema }}">{{ page.date | date: '%Y-%m-%d' }}</time>
+          <span class="dot" aria-hidden="true">·</span>
+          <span data-reading-time>—</span>
+          <span class="dot" aria-hidden="true">·</span>
+          <span><span data-word-count="{{ page.content | strip_html | strip_newlines | size }}">—</span> <span data-i18n="post.words">字</span></span>
+          {% if page.updated %}<span class="dot" aria-hidden="true">·</span><span>更新于 {{ page.updated }}</span>{% endif %}
+        </span>
+      </div>
       <button class="share-btn" type="button" data-share data-title="{{ page.title | escape }}" aria-label="分享">分享</button>
     </div>
   </header>
@@ -37,7 +39,9 @@ layout: default
   {% if page.background %}
   <div class="post-hero" style="background-image: url('{{ page.background | relative_url }}')" aria-hidden="true"></div>
   {% else %}
-  <div class="post-cover cover-{{ cover_class }}" aria-hidden="true"></div>
+  <div class="post-cover cover-{{ cover_class }}" aria-hidden="true">
+    <span class="post-cover-badge">{{ cat | default: '笔记' }}</span>
+  </div>
   {% endif %}
 
   <div class="post-body">
@@ -60,10 +64,22 @@ layout: default
     {% endif %}
   </div>
 
+  <button class="toc-fab" type="button" data-toc-fab aria-label="打开目录">☰ 目录</button>
+
   {% include post-stats.html %}
 
+  <footer class="post-footer">
+    <div class="post-footer-tags">
+      {% for c in page.categories %}<a class="chip" href="{{ '/categories/' | relative_url }}#{{ c | slugify }}">{{ c }}</a>{% endfor %}
+      {% for t in page.tags %}<a class="chip chip-ghost" href="{{ '/tags/' | relative_url }}#{{ t | slugify }}">#{{ t }}</a>{% endfor %}
+    </div>
+    <p class="post-license">
+      本文以 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh" target="_blank" rel="noopener noreferrer">CC BY-NC-SA 4.0</a> 授权，转载请注明作者与出处。
+    </p>
+  </footer>
+
   {% assign related = site.categories[cat] | default: site.posts %}
-  {% assign related = related | where_exp: "p", "p.url != page.url" | slice: 0, 2 %}
+  {% assign related = related | where_exp: "p", "p.url != page.url" | slice: 0, 3 %}
   {% if related.size > 0 %}
   <section class="related">
     <h2 class="section-title" data-i18n="post.related">相关文章</h2>
@@ -95,3 +111,19 @@ layout: default
 
   {% include comments.html %}
 </article>
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  "headline": {{ page.title | jsonify }},
+  "description": {{ page.description | default: site.description | jsonify }},
+  "datePublished": {{ page.date | date_to_xmlschema | jsonify }},
+  {% if page.updated %}"dateModified": {{ page.updated | jsonify }},{% endif %}
+  "author": { "@type": "Person", "name": {{ site.author.name | default: "微光" | jsonify }} },
+  "publisher": { "@type": "Organization", "name": {{ site.title | jsonify }} },
+  "mainEntityOfPage": { "@type": "WebPage", "@id": {{ page.url | absolute_url | jsonify }} },
+  "url": {{ page.url | absolute_url | jsonify }},
+  "inLanguage": {{ site.lang | default: "zh-CN" | jsonify }}
+}
+</script>
