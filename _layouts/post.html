@@ -17,6 +17,7 @@ layout: default
       {% for c in page.categories %}<a href="{{ '/categories/' | relative_url }}#{{ c | slugify }}" class="chip">{{ c }}</a>{% endfor %}
       {% for t in page.tags %}<a href="{{ '/tags/' | relative_url }}#{{ t | slugify }}" class="chip chip-ghost">#{{ t }}</a>{% endfor %}
     </div>
+    {% if page.series %}<div class="post-series">系列 · {{ page.series }}</div>{% endif %}
     <h1 class="post-title">{{ page.title }}</h1>
     {% if page.description %}<p class="post-desc">{{ page.description }}</p>{% endif %}
     <div class="post-author-row">
@@ -39,6 +40,11 @@ layout: default
 
   {% if page.background %}
   <div class="post-hero" style="background-image: url('{{ page.background | relative_url }}')" aria-hidden="true"></div>
+  {% elsif page.image %}
+  <div class="post-cover post-cover-photo">
+    <img src="{{ page.image }}" alt="{{ page.title | escape }}" loading="eager">
+    <span class="post-cover-badge">{{ cat | default: '笔记' }}</span>
+  </div>
   {% else %}
   <div class="post-cover cover-{{ cover_class }}" aria-hidden="true">
     <span class="post-cover-badge">{{ cat | default: '笔记' }}</span>
@@ -79,18 +85,22 @@ layout: default
     </p>
   </footer>
 
+  <section class="v3-author">
+    <span class="about-avatar" aria-hidden="true">微</span>
+    <div>
+      <b>{{ site.author.name | default: '微光' }}</b>
+      <p>写 AI 智能体、交互设计与安全边界。相信一句话目标的时代，判断仍然属于人。</p>
+      <a class="v3-more" href="{{ '/about/' | relative_url }}">关于作者 →</a>
+    </div>
+  </section>
+
   {% assign related = site.categories[cat] | default: site.posts %}
   {% assign related = related | where_exp: "p", "p.url != page.url" | slice: 0, 3 %}
   {% if related.size > 0 %}
   <section class="related">
     <h2 class="section-title" data-i18n="post.related">相关文章</h2>
-    <div class="related-grid">
-      {% for p in related %}
-        <a class="related-card" href="{{ p.url | relative_url }}">
-          <span class="related-date">{{ p.date | date: '%Y-%m-%d' }}</span>
-          <span class="related-title">{{ p.title }}</span>
-        </a>
-      {% endfor %}
+    <div class="post-list">
+      {% for p in related %}{% include post-card.html post=p %}{% endfor %}
     </div>
   </section>
   {% endif %}

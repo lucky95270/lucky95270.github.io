@@ -6,6 +6,7 @@ categories: [safety]
 tags: [safety, ai]
 description: 能代劳的交给 AI，能负责的留给人：支付、登录与公开发布必须交还人类，自动化要可中断、可审计。
 toc: true
+image: https://pub-05868bbe89094e0a9e84d296855153bf.r2.dev/blog/2026-12-12/a368b85d-cover-safety.jpg
 ---
 
 「帮我点一份外卖」和「帮我付这三十八块钱」，中间隔着的不是技术难度，而是责任归属。前者做错了可以重来，后者做错了要有人承担。自动化系统一旦跨过这条线，能力越强，风险越大。

@@ -11,7 +11,13 @@ content:
       - { name: categories, label: 分类, type: string, list: true }
       - { name: tags, label: 标签, type: string, list: true }
       - { name: description, label: 简介, type: text }
-      - { name: cover, label: 封面, type: string }
+      - { name: image, label: 封面图 URL, type: string }
+      - { name: cover, label: 封面主题, type: string }
+      - { name: featured, label: 首页精选, type: boolean }
+      - { name: series, label: 系列, type: string }
+      - { name: updated, label: 更新日期, type: date }
+      - { name: canonical, label: 原始链接, type: string }
+      - { name: toc, label: 显示目录, type: boolean, default: true }
       - { name: home, label: 首页展示, type: boolean, default: true }
       - { name: body, label: 正文, type: rich-text }
   - name: pages
@@ -22,3 +28,9 @@ content:
       - { name: title, label: 标题, type: string }
       - { name: description, label: 简介, type: text }
       - { name: body, label: 正文, type: rich-text }
+  - name: projects
+    label: 项目展示
+    type: file
+    path: _data/showcase.yml
+    fields:
+      - { name: repos, label: 展示仓库（owner/repo）, type: string, list: true }

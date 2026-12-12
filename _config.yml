@@ -40,6 +40,8 @@ exclude:
   - deploy
   - halo
   - docs
+  - workers
+  - .wrangler
 
 # ---------- 插件（GitHub Pages 白名单内） ----------
 plugins:

@@ -50,3 +50,25 @@ npx wrangler deploy --config workers/cms-oauth/wrangler.toml
 ## 备用说明
 
 `functions/api/*` 是早期为 Pages Functions 写的 OAuth 版本，当前 Decap 已改用独立 Worker；保留作参考，不参与构建。
+
+## 新增内容能力（v3）
+
+两个后台都支持以下文章字段：
+
+| 字段 | 用途 |
+|---|---|
+| 封面图 URL | 粘贴 `/upload/` 上传 R2 后得到的图片链接；首页卡片与文章页会自动显示 |
+| 首页精选 | 打开后成为首页顶部大卡片（同时建议关闭首页展示避免重复） |
+| 系列 | 给文章标注系列名，文章页显示「系列 · xxx」 |
+| 更新日期 | 显示在文章信息区 |
+| 原始链接 | 转载/搬运时保留原文地址 |
+| 显示目录 | 关闭后文章页不显示目录侧栏 |
+
+项目展示：Pages CMS 的「项目展示」或 Decap 的「项目展示 → 首页展示仓库」编辑 `_data/showcase.yml` 的 `repos` 列表，增删 `owner/repo` 即可。
+
+封面图流程：`/upload/` 上传 → 复制 URL → 文章「封面图 URL」粘贴 → 保存。没有封面图的文章会继续使用分类渐变封面。
+
+## 内容搬运
+
+- 从其他平台搬文章：在 Pages CMS / Decap 新建文章后粘贴 Markdown 正文，图片用 `/upload/` 重新上传，避免外链失效。
+- 批量搬运可把 Markdown 文件放进 `_posts/`，frontmatter 至少包含 `title`、`date`、`categories`，提交后自动构建。

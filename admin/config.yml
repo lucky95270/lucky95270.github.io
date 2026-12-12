@@ -31,7 +31,13 @@ collections:
       - { label: 分类, name: categories, widget: list, default: ["ai"] }
       - { label: 标签, name: tags, widget: list, required: false }
       - { label: 简介, name: description, widget: text, required: false }
+      - { label: 封面图 URL, name: image, widget: string, required: false, hint: "可粘贴 /upload/ 上传后得到的 R2 链接" }
       - { label: 封面主题, name: cover, widget: select, options: [ai, design, safety, agents], required: false }
+      - { label: 首页精选, name: featured, widget: boolean, default: false }
+      - { label: 系列, name: series, widget: string, required: false }
+      - { label: 更新日期, name: updated, widget: datetime, required: false, date_format: "YYYY-MM-DD", time_format: false, format: "YYYY-MM-DD" }
+      - { label: 原始链接, name: canonical, widget: string, required: false }
+      - { label: 显示目录, name: toc, widget: boolean, default: true }
       - { label: 首页展示, name: home, widget: boolean, default: true }
       - { label: 正文, name: body, widget: markdown }
 
@@ -52,6 +58,18 @@ collections:
           - { label: 标题, name: title, widget: string }
           - { label: 简介, name: description, widget: text, required: false }
           - { label: 正文, name: body, widget: markdown }
+
+  - name: showcase
+    label: 项目展示
+    files:
+      - label: 首页展示仓库
+        name: showcase
+        file: _data/showcase.yml
+        fields:
+          - label: 展示仓库（owner/repo）
+            name: repos
+            widget: list
+            field: { label: 仓库, name: repo, widget: string }
 
   - name: settings
     label: 站点设置

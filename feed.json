@@ -1,0 +1,25 @@
+---
+layout: null
+permalink: /feed.json
+sitemap: false
+---
+{
+  "version": "https://jsonfeed.org/version/1.1",
+  "title": {{ site.title | jsonify }},
+  "home_page_url": {{ '/' | absolute_url | jsonify }},
+  "feed_url": {{ '/feed.json' | absolute_url | jsonify }},
+  "description": {{ site.description | strip_newlines | jsonify }},
+  "language": "zh-CN",
+  "items": [
+    {% for post in site.posts limit: 20 %}
+    {
+      "id": {{ post.url | absolute_url | jsonify }},
+      "url": {{ post.url | absolute_url | jsonify }},
+      "title": {{ post.title | jsonify }},
+      "summary": {{ post.description | default: post.content | strip_html | normalize_whitespace | truncate: 180 | jsonify }},
+      "date_published": {{ post.date | date_to_xmlschema | jsonify }},
+      "tags": {{ post.tags | jsonify }}
+    }{% unless forloop.last %},{% endunless %}
+    {% endfor %}
+  ]
+}

@@ -6,6 +6,8 @@ categories: [ai, agents]
 tags: [ai, agents]
 description: 读屏、页面地图与可验证性，决定智能体能否真的替你操作手机，而不只是演一遍动画。
 toc: true
+image: https://pub-05868bbe89094e0a9e84d296855153bf.r2.dev/blog/2026-12-12/acbb5093-cover-ai.jpg
+featured: true
 ---
 
 在手机上让 AI 替人做事，听起来只是「点几下屏幕」。真正做过就会发现，最难的不是点击，而是三件事：看懂屏幕、知道下一步在哪、确认自己真的做成了。

@@ -1,14 +1,17 @@
 {% assign post = include.post %}
-<a class="post-card" href="{{ post.url | relative_url }}">
-  <div class="post-card-top">
-    <time class="post-card-date" datetime="{{ post.date | date_to_xmlschema }}">{{ post.date | date: '%Y-%m-%d' }}</time>
-    <span class="post-card-dot" aria-hidden="true">·</span>
-    <span class="post-card-reading" data-reading-for="{{ post.content | strip_html | strip_newlines | size }}">—</span>
-  </div>
-  <h3 class="post-card-title">{{ post.title }}</h3>
-  {% if post.description %}<p class="post-card-desc">{{ post.description }}</p>{% endif %}
-  <div class="post-card-tags">
-    {% for c in post.categories %}<span class="chip chip-sm">{{ c }}</span>{% endfor %}
-    {% for t in post.tags %}<span class="chip chip-sm chip-ghost">#{{ t }}</span>{% endfor %}
+<a class="post-card{% if post.image %} has-cover{% endif %}" href="{{ post.url | relative_url }}">
+  {% if post.image %}<div class="post-card-cover"><img src="{{ post.image }}" alt="" loading="lazy"></div>{% endif %}
+  <div class="post-card-body">
+    <div class="post-card-top">
+      <time class="post-card-date" datetime="{{ post.date | date_to_xmlschema }}">{{ post.date | date: '%Y-%m-%d' }}</time>
+      <span class="post-card-dot" aria-hidden="true">·</span>
+      <span class="post-card-reading" data-reading-for="{{ post.content | strip_html | strip_newlines | size }}">—</span>
+    </div>
+    <h3 class="post-card-title">{{ post.title }}</h3>
+    {% if post.description %}<p class="post-card-desc">{{ post.description }}</p>{% endif %}
+    <div class="post-card-tags">
+      {% for c in post.categories %}<span class="chip chip-sm">{{ c }}</span>{% endfor %}
+      {% for t in post.tags %}<span class="chip chip-sm chip-ghost">#{{ t }}</span>{% endfor %}
+    </div>
   </div>
 </a>
