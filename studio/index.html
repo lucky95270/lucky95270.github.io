@@ -5,7 +5,7 @@ layout: null
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="theme-color" content="#0b0f14">
   <meta name="robots" content="noindex,nofollow">
   <title>Studio · 硅上微光</title>
@@ -231,6 +231,15 @@ layout: null
   </form>
 </dialog>
 
+<dialog class="dlg" id="dlg-resource-move">
+  <form method="dialog" class="dlg-form" id="form-resource-move">
+    <h2>迁移资源到目录</h2>
+    <label>目标目录<select id="resource-move-folder" class="select"></select></label>
+    <p class="hint">迁移会移动 R2 对象，原链接会失效；文章里引用的旧链接需要重新插入。</p>
+    <div class="dlg-actions"><button class="btn ghost" value="cancel" formnovalidate>取消</button><button class="btn primary" type="button" id="btn-resource-move">迁移</button></div>
+  </form>
+</dialog>
+
 <dialog class="dlg" id="dlg-folder">
   <form method="dialog" class="dlg-form" id="form-folder">
     <h2 id="folder-dialog-title">新建目录</h2>
@@ -323,6 +332,20 @@ layout: null
           <label class="sheet-mini">字号<select id="fmt-size" class="select"><option value="">默认</option><option>12</option><option>14</option><option>16</option><option>18</option><option>20</option><option>24</option><option>28</option><option>32</option></select></label>
         </div>
         <p class="hint">先选中文字，再点颜色/字号；保存时会保留内联样式。</p>
+      </div>
+      <div class="sheet-group"><label>对齐与高级</label>
+        <div class="sheet-btns">
+          <button type="button" data-adv="align-left">左对齐</button>
+          <button type="button" data-adv="align-center">居中</button>
+          <button type="button" data-adv="align-right">右对齐</button>
+          <button type="button" data-adv="underline">下划线</button>
+          <button type="button" data-adv="sup">上标</button>
+          <button type="button" data-adv="sub">下标</button>
+          <button type="button" data-adv="task">待办</button>
+          <button type="button" data-adv="details">折叠块</button>
+          <button type="button" data-adv="footnote">脚注</button>
+          <button type="button" data-adv="math">公式</button>
+        </div>
       </div>
       <div class="sheet-group"><label>插入</label>
         <div class="sheet-btns">

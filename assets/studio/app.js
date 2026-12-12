@@ -964,6 +964,24 @@
     var m = String(key || '').match(/^blog\/library\/[^/]+\/(.+?)\/\d{4}-\d{2}-\d{2}\//);
     return m ? m[1] : '未分类';
   }
+  async function aiResourceSearch() {
+    var q = prompt('描述你要找的资源（例如：蓝色科技感封面、蝴蝶照片、PDF 文档）');
+    if (!q) return;
+    var base = (localStorage.getItem('studio_ai_base') || '').replace(/\/$/, '');
+    var key = localStorage.getItem('studio_ai_key') || '';
+    var model = localStorage.getItem('studio_ai_model') || '';
+    if (base && key) {
+      try {
+        var res = await fetch(base + '/chat/completions', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify({ model: model || 'gpt-4o-mini', messages: [{ role: 'system', content: '把用户的资源描述转成 2-5 个用于文件名搜索的关键词，只输出空格分隔关键词，不要解释。' }, { role: 'user', content: q }], temperature: 0.2 }) });
+        var data = await res.json();
+        var out = data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
+        if (out) q = out.trim();
+      } catch (e) { toast('AI 不可用，改用关键词搜索', 'fail'); }
+    }
+    state.libraryQuery = q;
+    renderMedia();
+    toast('搜索：' + q);
+  }
   async function loadMedia() {
     $('#list-title').textContent = '资源库';
     $('#list-sub').textContent = '文档 / 文件 / 视频 / 音频 / 图片';
@@ -995,7 +1013,7 @@
     $('#list-sub').textContent = list.length + ' 个资源 · ' + Object.keys(kinds).length + ' 类';
     var html = '<div class="library-head"><div class="lib-tabs">' + Object.keys(kinds).map(function (k) {
       return '<button class="lib-tab' + (state.libraryKind === k ? ' active' : '') + '" data-lib-kind="' + k + '" type="button">' + kinds[k] + '</button>';
-    }).join('') + '</div><div class="lib-tools"><input id="lib-q" class="lib-search" placeholder="多关键词搜索资源…" value="' + esc(state.libraryQuery || '') + '"><button class="btn primary" id="btn-lib-upload" type="button">上传</button></div>';
+    }).join('') + '</div><div class="lib-tools"><input id="lib-q" class="lib-search" placeholder="多关键词搜索资源…" value="' + esc(state.libraryQuery || '') + '"><button class="btn primary" id="btn-lib-upload" type="button">上传</button><button class="btn ghost" id="btn-lib-ai" type="button">AI 搜</button>' + (state.libraryFolder ? '<button class="btn ghost" id="btn-lib-rename" type="button">重命名目录</button>' : '') + '</div>';
     html += '<div class="lib-folderbar"><button class="lib-folder-chip' + (!state.libraryFolder ? ' active' : '') + '" data-lib-folder="" type="button">全部</button>' + folders.map(function (f) {
       var depth = f.split('/').length - 1;
       return '<button class="lib-folder-chip' + (state.libraryFolder === f ? ' active' : '') + '" data-lib-folder="' + esc(f) + '" type="button" style="padding-left:' + (8 + depth * 9) + 'px">' + esc(f) + '</button>';
@@ -1025,6 +1043,30 @@
     }
     toast('已上传 ' + done + ' 个资源');
     loadMedia();
+  }
+  function openResourceMove() {
+    if (!state.librarySelected.size) { toast('请先勾选资源', 'fail'); return; }
+    var folders = libraryFolders();
+    var opts = ['<option value="">（根目录）</option>'];
+    folders.forEach(function (f) { opts.push('<option value="' + esc(f) + '">' + esc(f) + '</option>'); });
+    $('#resource-move-folder').innerHTML = opts.join('');
+    state.moveResourceKeys = Array.from(state.librarySelected);
+    $('#dlg-resource-move').showModal();
+  }
+  async function renameResourceFolder() {
+    if (!state.libraryFolder || state.libraryFolder === '未分类') { toast('请先选择一个目录', 'fail'); return; }
+    var nn = prompt('目录新名称（可含 /）', state.libraryFolder);
+    if (!nn) return;
+    nn = folderSlug(nn);
+    if (!nn || nn === state.libraryFolder) return;
+    var keys = state.media.filter(function (o) { return resourceFolder(o.key) === state.libraryFolder; }).map(function (o) { return o.key; });
+    var arr = []; try { arr = JSON.parse(localStorage.getItem('studio_library_folders') || '[]'); } catch (e) {}
+    arr = arr.filter(function (f) { return f !== state.libraryFolder; });
+    if (arr.indexOf(nn) < 0) arr.push(nn);
+    localStorage.setItem('studio_library_folders', JSON.stringify(arr));
+    state.libraryFolder = nn;
+    if (keys.length) await moveResources(keys, nn);
+    else { toast('目录已重命名'); renderMedia(); }
   }
   async function moveResources(keys, folder) {
     var token = localStorage.getItem(LS.upload);
@@ -1455,7 +1497,7 @@
       else if (name === 'ordered-list') ed.execCommand('InsertOrderedList');
       else if (name === 'task-list') ed.insertContent('<ul><li>☐ 待办事项</li></ul>');
       else if (name === 'quote') ed.execCommand('mceBlockQuote');
-      else if (name === 'image') ed.execCommand('mceImage');
+      else if (name === 'image') { openMediaPicker('insert'); return true; }
       else if (name === 'table') ed.execCommand('mceInsertTable');
       else if (name === 'link') ed.execCommand('mceLink');
       else if (name === 'codeblock') ed.insertContent('<pre><code>console.log("hello")</code></pre>');
@@ -1463,6 +1505,28 @@
     } catch (e) { toast('操作失败：' + e.message, 'fail'); }
     setDirty(true);
     return true;
+  }
+  function advClick(name) {
+    if (!state.tinymce || state.mode === 'markdown') {
+      var ta = $('#md-input'); var a = ta.selectionStart, b = ta.selectionEnd; var sel = ta.value.slice(a, b) || '内容';
+      var wrap = { underline: ['<u>', '</u>'], sup: ['<sup>', '</sup>'], sub: ['<sub>', '</sub>'], math: ['$', '$'] }[name];
+      var ins = wrap ? wrap[0] + sel + wrap[1] : name === 'task' ? '- [ ] ' + sel : name === 'details' ? '<details><summary>展开</summary>\n\n' + sel + '\n\n</details>' : name === 'footnote' ? sel + '[^1]' : sel;
+      ta.setRangeText(ins, a, b, 'end'); renderMdPreview(); setDirty(true); return;
+    }
+    var ed = state.tinymce;
+    try {
+      if (name === 'align-left') ed.execCommand('JustifyLeft');
+      else if (name === 'align-center') ed.execCommand('JustifyCenter');
+      else if (name === 'align-right') ed.execCommand('JustifyRight');
+      else if (name === 'underline') ed.execCommand('Underline');
+      else if (name === 'sup') ed.execCommand('superscript');
+      else if (name === 'sub') ed.execCommand('subscript');
+      else if (name === 'task') ed.insertContent('<ul><li>☐ 待办事项</li></ul>');
+      else if (name === 'details') ed.insertContent('<details><summary>展开</summary><p>内容</p></details>');
+      else if (name === 'footnote') ed.insertContent('<sup>[1]</sup>');
+      else if (name === 'math') ed.insertContent('<span class="math">E = mc²</span>');
+    } catch (e) { toast('操作失败：' + e.message, 'fail'); }
+    setDirty(true);
   }
   function applyBlockType(value) {
     if (!state.tinymce || state.mode === 'markdown') { toast('切到富文本模式后再设置块类型', 'fail'); return; }
@@ -1523,6 +1587,7 @@
     }
     var ed = state.tinymce;
     ed.focus();
+    if (ed.selection.isCollapsed()) { toast('先选中文字，再点颜色/高亮/字号', 'fail'); return; }
     try {
       if (kind === 'color') ed.formatter.apply('forecolor', { value: value });
       else if (kind === 'bg') ed.formatter.apply('hilitecolor', { value: value });
@@ -1762,6 +1827,8 @@
         var lf = e.target.closest('[data-lib-folder]');
         if (lf) { state.libraryFolder = lf.getAttribute('data-lib-folder'); renderMedia(); return; }
         if (e.target.closest('#btn-lib-upload')) { $('#file-resource').click(); return; }
+        if (e.target.closest('#btn-lib-ai')) { aiResourceSearch(); return; }
+        if (e.target.closest('#btn-lib-rename')) { renameResourceFolder(); return; }
         if (e.target.closest('#btn-lib-folder')) { openFolderDialog('resource'); return; }
         var rcopy = e.target.closest('[data-res-copy]');
         if (rcopy) { copyText(rcopy.getAttribute('data-res-copy')); return; }
@@ -1773,11 +1840,7 @@
           if (rcheck.checked) state.librarySelected.add(rk); else state.librarySelected.delete(rk);
           renderMedia(); return;
         }
-        if (e.target.closest('#btn-lib-move')) {
-          var mf = prompt('迁移到目录（留空为根目录）', state.libraryFolder || '');
-          if (mf !== null) moveResources(Array.from(state.librarySelected), mf);
-          return;
-        }
+        if (e.target.closest('#btn-lib-move')) { openResourceMove(); return; }
         if (e.target.closest('#btn-lib-delete')) { deleteResources(Array.from(state.librarySelected)); return; }
         if (e.target.closest('#btn-lib-clear')) { state.librarySelected.clear(); renderMedia(); return; }
         var rcard = e.target.closest('.resource-card');
@@ -1896,6 +1959,7 @@
     $('#btn-code-insert').addEventListener('click', insertCodeBlock);
     $('#btn-apply-block').addEventListener('click', function () { applyBlockType($('#fmt-block').value); closeFormatSheet(); });
     $('#btn-add-block').addEventListener('click', addBlockType);
+    $$('#sheet-format [data-adv]').forEach(function (b) { b.addEventListener('click', function () { closeFormatSheet(); advClick(b.getAttribute('data-adv')); }); });
     $$('#sheet-format [data-table-cmd]').forEach(function (b) {
       b.addEventListener('click', function () {
         if (!state.tinymce) { toast('切到富文本模式后再编辑表格', 'fail'); return; }
@@ -2003,6 +2067,7 @@
     });
     $('#btn-folder').addEventListener('click', function () { openFolderDialog('article'); });
     $('#btn-folder-create').addEventListener('click', createFolderFromDialog);
+    $('#btn-resource-move').addEventListener('click', function () { var target = $('#resource-move-folder').value; var keys = state.moveResourceKeys || []; $('#dlg-resource-move').close(); if (keys.length) moveResources(keys, target); });
     $('#folder-name').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); createFolderFromDialog(); } });
     $('#btn-new-mobile').addEventListener('click', function () { openNew(); });
     window.addEventListener('resize', debounce(function () {

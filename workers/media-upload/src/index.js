@@ -118,13 +118,11 @@ export default {
     } catch {
       return json({ ok: false, error: "invalid_form" }, 400, origin, env);
     }
-    const file = form.get("file");
+    let file = form.get("file");
     if (!file || typeof file === "string") {
       return json({ ok: false, error: "missing_file" }, 400, origin, env);
     }
-    if (!file.type) {
-      return json({ ok: false, error: "missing_type" }, 415, origin, env);
-    }
+    if (!file.type) file = new File([file], file.name || "file", { type: "application/octet-stream" });
     if (file.size > MAX_BYTES) {
       return json({ ok: false, error: "too_large", max_bytes: MAX_BYTES }, 413, origin, env);
     }
