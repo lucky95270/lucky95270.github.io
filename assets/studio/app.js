@@ -472,6 +472,22 @@
     setDirty(false);
     toast('富文本编辑器不可用，已切换为 Markdown 模式', 'fail');
   }
+  function ensureTinyMCE(cb) {
+    if (window.tinymce) { cb(); return; }
+    state._tinyQueue = state._tinyQueue || [];
+    state._tinyQueue.push(cb);
+    if (state._tinyLoading) return;
+    state._tinyLoading = true;
+    var s = document.createElement('script');
+    s.src = '/assets/studio/vendor/tinymce/tinymce.min.js';
+    s.onload = function () {
+      state._tinyLoading = false;
+      var q = state._tinyQueue || []; state._tinyQueue = [];
+      q.forEach(function (f) { try { f(); } catch (e) { fallbackToMarkdown($('#md-input').value || ''); } });
+    };
+    s.onerror = function () { state._tinyLoading = false; fallbackToMarkdown($('#md-input').value || ''); };
+    document.head.appendChild(s);
+  }
   function initRich(md) {
     var wrap = $('#rich-wrap');
     wrap.hidden = false;
@@ -483,7 +499,7 @@
       return;
     }
     if (state.tinymceLoading) return;
-    if (!window.tinymce) { fallbackToMarkdown(md); return; }
+    if (!window.tinymce) { $('#editor-loading').hidden = false; ensureTinyMCE(function () { initRich(md); }); return; }
     state.tinymceLoading = true;
     $('#editor-loading').hidden = false;
     clearTimeout(window.__editorFallbackTimer);
@@ -492,7 +508,6 @@
     }, 12000);
     if (!document.getElementById('rich-input')) wrap.innerHTML = '<textarea id="rich-input"></textarea>';
     state.initializing = true;
-    window.__initRichCalls = (window.__initRichCalls || 0) + 1;
     try {
     tinymce.init({
       selector: '#rich-input',
@@ -537,14 +552,10 @@
       setup: function (ed) {
         ed.on('input change undo redo', onEditorChange);
       }
-    }).then(function (eds) {
-      window.__initRichDone = (window.__initRichDone || 0) + 1;
-      return eds;
     }).catch(function (e) {
       state.tinymceLoading = false;
       clearTimeout(window.__editorFallbackTimer);
       $('#editor-loading').hidden = true;
-      window.__initRichError = e && e.message;
       console.warn('TinyMCE init failed', e);
       toast('富文本加载失败，已切换为 Markdown 模式', 'fail');
       state.mode = 'markdown';
@@ -1100,7 +1111,7 @@
     var md = serializeEditor();
     var html = state.tinymce && state.mode !== 'markdown' ? state.tinymce.getContent() : markdownToHtml(md);
     var title = ($('#ed-title').value || '').trim();
-    var desc = ($('#meta-description').value || (state.current.fm || {}).description || '').trim();
+    var desc = ((state.current.fm || {}).description || $('#meta-description').value || '').trim();
     var cats = state.current.categories || [];
     var tags = state.current.tags || [];
     var checks = [];
@@ -1530,6 +1541,7 @@
       if (!state.current) return;
       showMenu(this, [
         { label: '保存  Ctrl/⌘+S', action: function () { saveDoc(false); } },
+        { label: '格式与插入面板', action: openFormatSheet },
         { label: '发布前检查', action: openPreflight },
         { label: state.mode === 'markdown' ? '切换到富文本' : '切换到 Markdown', action: function () { applyEditorMode(state.mode === 'markdown' ? 'wysiwyg' : 'markdown'); } },
         { label: '下载 Markdown', action: downloadCurrent },
