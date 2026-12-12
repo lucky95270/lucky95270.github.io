@@ -21,8 +21,8 @@
       var key = el.getAttribute('data-i18n');
       if (key) el.textContent = t(key);
     });
-    var flag = (LANG_META[lang] || {}).flag || '🌐';
-    $$('[data-lang-flag]').forEach(function (el) { el.textContent = flag; });
+    var short = { zh: '中', en: 'EN', ru: 'RU', vi: 'VI', es: 'ES', pt: 'PT', fr: 'FR', de: 'DE', ja: '日', ko: '한' }[lang] || '中';
+    $$('[data-lang-label]').forEach(function (el) { el.textContent = short; });
     $$('[data-lang]').forEach(function (el) { el.classList.toggle('active', el.getAttribute('data-lang') === lang); });
     var input = $('[data-search-input]');
     if (input) input.setAttribute('placeholder', t('search.placeholder'));

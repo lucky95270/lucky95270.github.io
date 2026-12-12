@@ -42,8 +42,9 @@
 
     <div class="site-actions">
       <div class="dropdown" data-dropdown="lang">
-        <button class="icon-btn" type="button" aria-haspopup="true" aria-expanded="false" title="Language">
-          <span class="lang-current" data-lang-flag>🌐</span>
+        <button class="icon-btn" type="button" aria-haspopup="true" aria-expanded="false" title="Language" aria-label="Language">
+          {% include icon.html name='globe' %}
+          <span class="btn-label" data-lang-label>中</span>
         </button>
         <div class="menu menu-lang">
           {% for lang in site.languages %}
@@ -53,8 +54,9 @@
       </div>
 
       <div class="dropdown" data-dropdown="theme">
-        <button class="icon-btn" type="button" aria-haspopup="true" aria-expanded="false" title="Theme">
-          <span data-theme-icon>🎨</span>
+        <button class="icon-btn" type="button" aria-haspopup="true" aria-expanded="false" title="Theme" aria-label="Theme">
+          {% include icon.html name='palette' %}
+          <span class="theme-dot" data-theme-dot aria-hidden="true"></span>
         </button>
         <div class="menu menu-theme">
           {% assign theme_groups = site.themes | group_by: "group" %}
@@ -68,7 +70,7 @@
       </div>
 
       <div class="dropdown" data-dropdown="font">
-        <button class="icon-btn" type="button" aria-haspopup="true" aria-expanded="false" title="字体大小" aria-label="字体大小"><span class="font-icon">Aa</span></button>
+        <button class="icon-btn" type="button" aria-haspopup="true" aria-expanded="false" title="字体大小" aria-label="字体大小">{% include icon.html name='type' %}<span class="btn-label">Aa</span></button>
         <div class="menu menu-font">
           <button type="button" class="menu-item" data-font="15">小字</button>
           <button type="button" class="menu-item" data-font="17">标准</button>
@@ -77,7 +79,7 @@
         </div>
       </div>
 
-      <button class="icon-btn" type="button" data-search-open title="Search" aria-label="Search">🔍</button>
+      <button class="icon-btn" type="button" data-search-open title="Search" aria-label="Search">{% include icon.html name='search' %}</button>
     </div>
   </div>
 </header>
