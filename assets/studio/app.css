@@ -483,3 +483,5 @@ html[data-theme="light"] .toastui-editor-toolbar-group .toastui-editor-toolbar-i
 }
 
 .doc-cover { width: 42px; height: 42px; border-radius: 7px; object-fit: cover; flex: none; background: var(--panel-3); }
+
+.doc-list.drag-over, #doc-list.drag-over { outline: 2px dashed var(--accent); outline-offset: -4px; border-radius: 10px; background: color-mix(in srgb, var(--accent) 6%, transparent); }

@@ -184,6 +184,7 @@
   function hideLogin() { $('#login-layer').hidden = true; $('#app').setAttribute('data-state', 'ready'); }
   function logout(show) {
     state.token = ''; localStorage.removeItem(LS.token); state.user = null;
+    state.docs = []; state.current = null; $('#doc-list').innerHTML = '';
     if (show !== false) showLogin();
   }
   async function verifyToken() {
@@ -1019,6 +1020,25 @@
     toast('已插入到文末');
   }
 
+  async function duplicateDoc() {
+    if (!state.current) return;
+    var doc = state.current;
+    var base = doc.path.split('/').pop().replace(/\.md$/, '') + '-copy.md';
+    var dir = (doc.draft ? '_drafts/' : ('_posts/' + (doc.folder === 'root' ? '' : doc.folder + '/')));
+    var target = dir + base;
+    var n = 1;
+    while (state.docs.some(function (d) { return d.path === target; })) { target = dir + base.replace(/\.md$/, '-' + (++n) + '.md'); }
+    try {
+      var md = state.editor ? state.editor.getMarkdown() : doc.body;
+      var fm = collectFm();
+      fm.title = (fm.title || doc.title) + '（副本）';
+      await putFile(target, stringifyDoc(fm, md), null, 'studio: 创建副本《' + fm.title + '》');
+      toast('副本已创建');
+      await loadAll();
+      openDoc(target);
+    } catch (e) { toast('创建副本失败：' + e.message, 'fail'); }
+  }
+
   async function addFolder() {
     var id = prompt('新目录名称（英文/数字，用于 _posts/<目录>/）');
     if (!id) return;
@@ -1060,6 +1080,16 @@
     $('#btn-side-export').addEventListener('click', function () { exportDocs(state.docs.map(function (d) { return d.path; }), 'blog-all-markdown.zip'); });
     $('#btn-export-all').addEventListener('click', function () { exportDocs(state.docs.map(function (d) { return d.path; }), 'blog-all-markdown.zip'); });
     $('#file-import').addEventListener('change', function () { importFiles(Array.prototype.slice.call(this.files || [])); this.value = ''; });
+    ['dragenter', 'dragover'].forEach(function (ev) {
+      $('#doc-list').addEventListener(ev, function (e) { if (e.dataTransfer && Array.prototype.some.call(e.dataTransfer.types || [], function (t) { return t === 'Files'; })) { e.preventDefault(); this.classList.add('drag-over'); } });
+    });
+    $('#doc-list').addEventListener('dragleave', function () { this.classList.remove('drag-over'); });
+    $('#doc-list').addEventListener('drop', function (e) {
+      this.classList.remove('drag-over');
+      if (!e.dataTransfer || !e.dataTransfer.files) return;
+      e.preventDefault();
+      importFiles(Array.prototype.slice.call(e.dataTransfer.files));
+    });
     $('#q').addEventListener('input', debounce(function () { state.query = this.value; renderList(); }, 120));
     $('#sort').addEventListener('change', function () { state.sort = this.value; renderList(); });
     $('#btn-select').addEventListener('click', function () {
@@ -1113,6 +1143,7 @@
         { label: '保存  Ctrl/⌘+S', action: function () { saveDoc(false); } },
         { label: state.mode === 'markdown' ? '切换到富文本' : '切换到 Markdown', action: function () { applyEditorMode(state.mode === 'markdown' ? 'wysiwyg' : 'markdown'); } },
         { label: '下载 Markdown', action: downloadCurrent },
+        { label: '创建副本', action: duplicateDoc },
         { label: '历史版本', action: openHistory },
         { label: state.current.draft ? '发布到博客' : '转为草稿', action: toggleDraft },
         { label: (state.current.fm && state.current.fm.starred) ? '取消收藏' : '收藏文章', action: toggleStar },
@@ -1217,11 +1248,12 @@
     document.addEventListener('keydown', function (e) {
       var mod = e.metaKey || e.ctrlKey;
       var tag = (e.target && e.target.tagName || '').toLowerCase();
+      var typing = /input|textarea|select/.test(tag) || (e.target && e.target.isContentEditable);
       if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); saveDoc(false); }
       else if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); $('#q').focus(); }
       else if (mod && e.shiftKey && e.key.toLowerCase() === 'p') { e.preventDefault(); openPreview(); }
-      else if (e.key === 'Escape') closeSidebar();
-      else if (!mod && !/input|textarea|select/.test(tag) && e.key.toLowerCase() === 'n') { e.preventDefault(); openNew(); }
+      else if (e.key === 'Escape') { closeSidebar(); $('#app').classList.remove('focus-mode'); }
+      else if (!mod && !typing && !document.querySelector('dialog[open]') && e.key.toLowerCase() === 'n') { e.preventDefault(); openNew(); }
     });
   }
 
@@ -1245,6 +1277,7 @@
     hideLogin();
     await loadAll();
   }
+  window.addEventListener('beforeunload', function (e) { if (state.dirty) { e.preventDefault(); e.returnValue = ''; } });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
 })();
