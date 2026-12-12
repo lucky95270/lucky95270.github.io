@@ -2,8 +2,10 @@
 layout: default
 ---
 {% assign home_posts = site.posts | where_exp: "p", "p.home != false" %}
+{% assign notes = home_posts %}
 {% assign featured = site.posts | where: "featured", true | first %}
 {% if featured == nil %}{% assign featured = home_posts.first %}{% endif %}
+{% if featured %}{% assign notes = home_posts | where_exp: "p", "p.url != featured.url" %}{% endif %}
 
 <section class="v3-hero">
   <div class="v3-hero-main">
@@ -98,7 +100,7 @@ layout: default
     </div>
   </div>
   <div class="post-list" data-view-target="posts">
-    {% for post in home_posts limit: 6 %}
+    {% for post in notes limit: 6 %}
       {% include post-card.html post=post %}
     {% endfor %}
   </div>
