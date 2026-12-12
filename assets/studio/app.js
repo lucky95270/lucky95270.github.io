@@ -257,6 +257,7 @@
   function renderSidebar() {
     $('#count-all').textContent = state.docs.filter(function (d) { return !d.draft; }).length;
     $('#count-drafts').textContent = state.docs.filter(function (d) { return d.draft; }).length;
+    $('#count-starred').textContent = state.docs.filter(function (d) { return d.fm && d.fm.starred; }).length;
     $$('#side-nav .nav-item').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-view') === state.view); });
     var folders = state.folders.slice().sort(function (a, b) { return a.id === 'root' ? -1 : b.id === 'root' ? 1 : a.name.localeCompare(b.name, 'zh'); });
     $('#folders').innerHTML = folders.map(function (f) {
@@ -272,7 +273,8 @@
     var q = state.query.trim().toLowerCase();
     var list = state.docs.filter(function (d) {
       if (state.view === 'drafts' && !d.draft) return false;
-      if (state.view === 'all' && d.draft) return false;
+      if (state.view === 'starred' && !(d.fm && d.fm.starred)) return false;
+      if ((state.view === 'all' || state.view === 'starred') && d.draft) return false;
       if (state.view === 'all' && state.folder !== 'all' && d.folder !== state.folder) return false;
       if (state.tag && (d.tags || []).indexOf(state.tag) < 0) return false;
       if (q) {
@@ -291,6 +293,7 @@
   }
   function currentListTitle() {
     if (state.view === 'drafts') return '草稿';
+    if (state.view === 'starred') return '收藏';
     if (state.view === 'media') return '媒体库';
     if (state.tag) return '#' + state.tag;
     if (state.folder !== 'all') return folderName(state.folder);
@@ -313,7 +316,7 @@
         return '<div class="doc-card' + (active ? ' active' : '') + '" data-path="' + esc(d.path) + '" tabindex="0">' +
           '<div class="doc-card-top"><input class="doc-check" type="checkbox" data-check="' + esc(d.path) + '"' + checked + ' aria-label="选择"><div><h3>' + esc(d.title) + '</h3>' +
           '<p class="doc-excerpt">' + esc(d.excerpt || '空白文档') + '</p>' +
-          '<div class="doc-meta"><span' + (d.draft ? ' class="draft"' : '') + '>' + (d.draft ? '草稿' : folderName(d.folder)) + '</span><span class="dot"></span><span>' + esc(d.date) + '</span><span class="dot"></span><span>' + d.words + ' 字</span></div></div></div></div>';
+          '<div class="doc-meta">' + (d.fm && d.fm.starred ? '<span>★</span>' : '') + '<span' + (d.draft ? ' class="draft"' : '') + '>' + (d.draft ? '草稿' : folderName(d.folder)) + '</span><span class="dot"></span><span>' + esc(d.date) + '</span><span class="dot"></span><span>' + d.words + ' 字</span></div></div></div></div>';
       }).join('');
     }
     $$('#doc-list .doc-card').forEach(function (card) {
@@ -881,6 +884,9 @@
   }
   function openSettings() {
     $('#set-upload-token').value = localStorage.getItem(LS.upload) || '';
+    $('#set-ai-base').value = localStorage.getItem('studio_ai_base') || '';
+    $('#set-ai-model').value = localStorage.getItem('studio_ai_model') || '';
+    $('#set-ai-key').value = localStorage.getItem('studio_ai_key') || '';
     $('#set-theme').value = localStorage.getItem(LS.theme) || 'dark';
     $('#set-default-size').value = localStorage.getItem('studio_default_size') || 16;
     $('#set-default-leading').value = localStorage.getItem('studio_default_leading') || 1.9;
@@ -945,6 +951,72 @@
       toast(doc.draft ? '已发布' : '已转为草稿');
     } catch (e) { toast('操作失败：' + e.message, 'fail'); }
   }
+  async function toggleStar() {
+    if (!state.current) return;
+    var fm = Object.assign({}, state.current.fm || {});
+    if (fm.starred) delete fm.starred; else fm.starred = true;
+    state.current.fm = fm;
+    setDirty(true);
+    await saveDoc(false);
+    renderList();
+  }
+  function toggleFocus() {
+    var on = $('#app').classList.toggle('focus-mode');
+    if (on) toast('专注模式：拖到顶边可退出');
+  }
+  function printDoc() {
+    openPreview();
+    setTimeout(function () { try { window.print(); } catch (e) {} }, 450);
+  }
+  async function runAI() {
+    var action = $('#ai-action').value;
+    var prompt = $('#ai-prompt').value.trim();
+    var key = localStorage.getItem('studio_ai_key') || '';
+    var base = (localStorage.getItem('studio_ai_base') || 'https://api.openai.com/v1').replace(/\/$/, '');
+    var model = localStorage.getItem('studio_ai_model') || 'gpt-4o-mini';
+    if (!key) { toast('请先在设置里填写 AI API Key', 'fail'); return; }
+    if (!state.current || !state.editor) { toast('先打开一篇文章', 'fail'); }
+    var md = state.editor ? state.editor.getMarkdown() : '';
+    var sel = '';
+    try { sel = state.editor.getSelectedText ? state.editor.getSelectedText() : ''; } catch (e) {}
+    var map = {
+      summary: '请用中文总结以下文章的核心观点，输出 Markdown，控制在 300 字以内：\n\n',
+      polish: '请润色以下 Markdown 文本，保留事实、标题层级与代码块，只输出润色后的 Markdown：\n\n',
+      continue: '请基于以下文章继续写 2-3 段，保持原有语气、事实与 Markdown 结构，只输出续写内容：\n\n',
+      'translate-en': 'Translate the following Markdown into natural English, keep headings/code blocks/images, output Markdown only:\n\n',
+      'translate-zh': '把下面的 Markdown 翻译成自然中文，保留标题层级、代码块和图片，只输出 Markdown：\n\n',
+      custom: (prompt || '请处理以下 Markdown：') + '\n\n'
+    };
+    var input = (action === 'polish' && sel) ? sel : md;
+    $('#btn-ai-run').disabled = true; $('#ai-result').value = '生成中…';
+    try {
+      var res = await fetch(base + '/chat/completions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key },
+        body: JSON.stringify({ model: model, temperature: 0.6, messages: [
+          { role: 'system', content: '你是中文技术博客写作助手，输出干净、可发布的 Markdown。' },
+          { role: 'user', content: (map[action] || map.custom) + input }
+        ] })
+      });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      var data = await res.json();
+      var text = data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content || '';
+      $('#ai-result').value = text || '（空结果）';
+      $('#ai-insert').disabled = !text;
+    } catch (e) {
+      $('#ai-result').value = '生成失败：' + e.message + '\n（浏览器直连可能被 CORS 拦截，可改用支持 CORS 的中转地址）';
+    } finally { $('#btn-ai-run').disabled = false; }
+  }
+  function insertAIResult() {
+    var text = $('#ai-result').value.trim();
+    if (!text || !state.editor) return;
+    var md = state.editor.getMarkdown();
+    state.editor.setMarkdown(md.replace(/\s*$/, '') + '\n\n' + text + '\n');
+    setDirty(true);
+    $('#dlg-ai').close();
+    toast('已插入到文末');
+  }
+
   function bindUI() {
     $$('#side-nav .nav-item').forEach(function (b) { b.addEventListener('click', function () { setView(b.getAttribute('data-view')); }); });
     $('#folders').addEventListener('click', function (e) {
@@ -1022,6 +1094,9 @@
         { label: '下载 Markdown', action: downloadCurrent },
         { label: '历史版本', action: openHistory },
         { label: state.current.draft ? '发布到博客' : '转为草稿', action: toggleDraft },
+        { label: (state.current.fm && state.current.fm.starred) ? '取消收藏' : '收藏文章', action: toggleStar },
+        { label: '专注模式', action: toggleFocus },
+        { label: '打印 / 导出 PDF', action: printDoc },
         { label: '在站点打开', action: function () { window.open(articleUrl(state.current), '_blank', 'noopener'); } },
         { label: '复制文章链接', action: function () { copyText(articleUrl(state.current)); } },
         { sep: true },
@@ -1037,6 +1112,10 @@
     $('#btn-theme').addEventListener('click', function () { applyTheme(document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light'); });
     $('#btn-logout').addEventListener('click', function () { logout(true); });
     $('#btn-token-login').addEventListener('click', tokenLogin);
+    $('#btn-ai').addEventListener('click', function () { $('#dlg-ai').showModal(); });
+    $('#btn-ai-close').addEventListener('click', function () { $('#dlg-ai').close(); });
+    $('#btn-ai-run').addEventListener('click', runAI);
+    $('#btn-ai-insert').addEventListener('click', insertAIResult);
     $('#btn-cover-upload').addEventListener('click', function () { $('#file-cover').click(); });
     $('#file-cover').addEventListener('change', async function () {
       var f = this.files && this.files[0]; this.value = '';
@@ -1093,6 +1172,9 @@
       if (e.submitter && e.submitter.value === 'save') {
         var t = $('#set-upload-token').value.trim();
         if (t) localStorage.setItem(LS.upload, t); else localStorage.removeItem(LS.upload);
+        localStorage.setItem('studio_ai_base', $('#set-ai-base').value.trim());
+        localStorage.setItem('studio_ai_model', $('#set-ai-model').value.trim());
+        localStorage.setItem('studio_ai_key', $('#set-ai-key').value.trim());
         applyTheme($('#set-theme').value);
         localStorage.setItem('studio_default_size', $('#set-default-size').value);
         localStorage.setItem('studio_default_leading', $('#set-default-leading').value);

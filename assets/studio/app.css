@@ -443,3 +443,22 @@ html[data-theme="light"] .toastui-editor-toolbar-group .toastui-editor-toolbar-i
   .app[data-pane="editor"] .topbar { display: none; }
   .app[data-pane="editor"] .editor-pane { height: 100dvh; }
 }
+
+/* Focus mode */
+.app.focus-mode { grid-template-columns: 0 minmax(0, 1fr); }
+.app.focus-mode .sidebar, .app.focus-mode .list-pane, .app.focus-mode .outline { display: none !important; }
+.app.focus-mode .topbar { display: none; }
+.app.focus-mode .ed-main { max-width: calc(var(--editor-width) + 120px); margin: 0 auto; width: 100%; }
+.app.focus-mode .editor-pane { border: 0; }
+
+/* Print / PDF */
+@media print {
+  body { background: #fff !important; color: #111 !important; }
+  .app, .login-layer, dialog:not([open]) { display: none !important; }
+  #dlg-preview[open] { position: static !important; display: block !important; border: 0; box-shadow: none; width: 100%; max-height: none; }
+  #dlg-preview[open]::backdrop { display: none; }
+  #dlg-preview[open] .dlg-form { max-height: none; padding: 0; }
+  #dlg-preview[open] .preview-body { max-height: none; overflow: visible; color: #111; }
+  #dlg-preview[open] .preview-body * { color: #111 !important; background: transparent !important; }
+  #dlg-preview[open] .preview-body img { max-width: 100%; }
+}
