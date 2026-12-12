@@ -1,37 +1,30 @@
-# 管理后台方案（静态站 + Cloudflare Pages）
+# 管理后台（已上线）
 
-静态站没有数据库，管理后台采用 **Git 作为内容库**：后台编辑 → 提交到 GitHub → Cloudflare Pages 自动构建发布。
+## 当前可用
 
-## 方案 A：Decap CMS（自托管，推荐，代码已就绪）
+- **博客（Cloudflare Pages）**：https://lucky95270-blog.pages.dev
+- **管理后台（Pages CMS，已登录可用）**：https://app.pagescms.org → 选择 `lucky95270/lucky95270.github.io`
+  - 支持：新增/编辑/删除文章、编辑关于/项目页面、上传媒体
+  - 保存 = 提交到 GitHub main → GitHub Pages 与 Cloudflare Pages 自动重建
+  - 用户：GitHub 仓库协作者拥有写权限即可编辑；权限在 GitHub 仓库 Settings → Collaborators 管理
+- **图片/附件**：Cloudflare R2 桶 `lucky95270-blog` 已创建并开启公开开发 URL；Pages CMS 默认媒体存仓库 `assets/uploads`，大图可放 R2 后在文章里引用公开 URL
 
-- 后台地址：`https://<你的 Cloudflare Pages 域名>/admin/`
-- 登录：GitHub OAuth（Cloudflare Pages Functions 实现，无需服务器）
-- 用户管理：GitHub 仓库 Settings → Collaborators，拥有写权限的人即可登录编辑
-- 媒体：默认上传到仓库 `assets/uploads/`；大文件可改到 R2
+## 自动发布
 
-部署步骤：
-1. Cloudflare Pages 创建项目并连接 GitHub 仓库 `lucky95270/lucky95270.github.io`：
-   - 构建命令：`jekyll build`，输出目录：`_site`
-   - 环境变量：`RUBY_VERSION=3.3`
-2. 在 GitHub 创建 OAuth App：Settings → Developer settings → OAuth Apps：
-   - Homepage URL：`https://<pages域名>`
-   - Callback URL：`https://<pages域名>/api/callback`
-   记下 Client ID / Client Secret。
-3. Cloudflare Pages → 项目 → Settings → Environment variables 添加：
+- `.github/workflows/cloudflare-pages-deploy.yml`：push main → 构建 Jekyll → `wrangler pages deploy` 到 `lucky95270-blog`
+- GitHub Actions 使用 secrets：`CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID`（已配置）
+- GitHub Pages 仍然保留：https://lucky95270.github.io
+
+## 备用：Decap CMS（自托管后台，待接 OAuth）
+
+`admin/` 与 `functions/api/*` 已就绪；若要在自己的域名下用 `/admin/` 登录：
+
+1. GitHub → Settings → Developer settings → OAuth Apps 新建应用：
+   - Homepage URL：`https://<Pages 域名>`
+   - Callback URL：`https://<Pages 域名>/api/callback`
+2. Cloudflare Pages 项目 → Settings → Environment variables：
    - `GITHUB_CLIENT_ID`
    - `GITHUB_CLIENT_SECRET`
-4. 修改 `admin/config.yml` 中两处 `BLOG_PAGES_DOMAIN` 为实际 Pages 域名，提交后自动重新构建。
-5. 打开 `/admin/` 用 GitHub 登录，即可新建/编辑/删除文章、页面和站点设置。
+3. 修改 `admin/config.yml` 中 `BLOG_PAGES_DOMAIN` 为实际域名，重新部署
+4. Cloudflare Pages 需以 Git 集成或 Functions 构建方式部署 `functions/` 目录才能生效
 
-## 方案 B：Pages CMS（零部署，立刻可用）
-
-- 后台地址：<https://app.pagescms.org>
-- 用 GitHub 登录，选择仓库 `lucky95270/lucky95270.github.io`，配置来自根目录 `.pages.yml`
-- 打开即编辑文章/页面，保存即提交，GitHub Pages 自动重建
-- 用户：GitHub 仓库协作者即可访问；团队权限需 Pages CMS Pro
-
-## 媒体与 R2
-
-- 当前媒体目录：`assets/uploads`（随仓库提交，适合小图）
-- 大文件/图片建议放 Cloudflare R2（桶 `lucky95270-blog` 已创建），在文章中用 R2 公开 URL 引用
-- Halo 方案下 R2 由 S3 插件直连；静态站方案可先用仓库媒体，后续再加 R2 上传函数
