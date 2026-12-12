@@ -1025,7 +1025,7 @@
     else html += '<div class="resource-grid">' + list.map(function (o) {
       var name = String(o.key || '').split('/').pop();
       var k = kindOf(o.key);
-      var preview = k === 'image' ? '<img src="' + esc(o.url) + '" loading="lazy" alt="" onerror="this.style.visibility=\'hidden\'">' : '<div class="res-icon">' + (k === 'video' ? '▶' : k === 'audio' ? '♪' : k === 'document' ? '▤' : '▧') + '</div>';
+      var preview = k === 'image' ? '<img src="' + esc(o.url) + '" loading="lazy" alt="" onerror="this.style.display=\'none\';this.parentNode.classList.add(\'no-preview\')">' : '<div class="res-icon">' + (k === 'video' ? '▶' : k === 'audio' ? '♪' : k === 'document' ? '▤' : '▧') + '</div>';
       var checked = state.librarySelected.has(o.key) ? ' checked' : '';
       return '<div class="resource-card" data-res-key="' + esc(o.key) + '" data-res-url="' + esc(o.url) + '" data-res-kind="' + k + '"><label class="res-check"><input type="checkbox" data-lib-check="' + esc(o.key) + '"' + checked + '></label>' + preview + '<div class="res-name" title="' + esc(name) + '">' + esc(name) + '</div><div class="res-meta">' + k + ' · ' + Math.round((o.size || 0) / 1024) + 'KB</div><div class="res-actions"><button class="" data-res-copy="' + esc(o.url) + '" type="button">复制</button><button class="danger" data-res-del="' + esc(o.key) + '" type="button">删除</button></div></div>';
     }).join('') + '</div>';
