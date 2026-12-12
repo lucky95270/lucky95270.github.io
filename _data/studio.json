@@ -1,13 +1,9 @@
 {
   "folders": [
     { "id": "ai", "name": "AI 与智能体" },
-    { "id": "safety", "name": "安全边界" },
     { "id": "design", "name": "交互设计" },
+    { "id": "safety", "name": "安全边界" },
+    { "id": "skills", "name": "技能与教程" },
     { "id": "notes", "name": "随笔" }
-  ],
-  "assignments": {
-    "_posts/2026-12-12-agents-on-real-devices.md": "ai",
-    "_posts/2026-12-12-one-sentence-interface.md": "design",
-    "_posts/2026-12-12-safety-boundaries.md": "safety"
-  }
+  ]
 }

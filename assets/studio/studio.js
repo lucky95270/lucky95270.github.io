@@ -189,6 +189,43 @@
     });
   }
 
+  async function movePaths(moves) {
+    var ref = await ghJson('/git/ref/heads/' + BRANCH);
+    var commit = await ghJson('/git/commits/' + ref.object.sha);
+    var tree = await ghJson('/git/trees/' + commit.tree.sha + '?recursive=1');
+    var map = {};
+    (tree.tree || []).forEach(function (e) { if (e.type === 'blob') map[e.path] = e; });
+    var entries = [];
+    moves.forEach(function (m) {
+      var e = map[m.from];
+      if (!e) throw new Error('找不到文件：' + m.from);
+      entries.push({ path: m.to, mode: e.mode || '100644', type: 'blob', sha: e.sha });
+      entries.push({ path: m.from, mode: e.mode || '100644', type: 'blob', sha: null });
+    });
+    var newTree = await ghJson('/git/trees', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ base_tree: commit.tree.sha, tree: entries })
+    });
+    var meta = commitMeta();
+    var newCommit = await ghJson('/git/commits', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        message: 'studio: 移动 ' + moves.length + ' 篇文档',
+        tree: newTree.sha,
+        parents: [ref.object.sha],
+        author: meta,
+        committer: meta
+      })
+    });
+    await ghJson('/git/refs/heads/' + BRANCH, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sha: newCommit.sha })
+    });
+  }
+
   // ---------- 工作区 ----------
   async function loadWorkspace() {
     if (!state.token) { showLogin(); return; }
@@ -241,7 +278,7 @@
   }
 
   function defaultManifest() {
-    return { folders: [{ id: 'notes', name: '随笔' }], assignments: {} };
+    return { folders: [] };
   }
 
   async function loadManifest() {
@@ -251,8 +288,7 @@
     try {
       var m = JSON.parse(f.text);
       if (!m.folders) m.folders = [];
-      if (!m.assignments) m.assignments = {};
-      return m;
+      return { folders: m.folders };
     } catch (e) {
       return defaultManifest();
     }
@@ -264,12 +300,31 @@
   }
 
   function folderOf(path) {
-    return state.manifest.assignments[path] || 'unfiled';
+    if (path.indexOf('_drafts/') === 0) return 'drafts';
+    if (path.indexOf('_posts/') === 0) {
+      var parts = path.slice(7).split('/');
+      parts.pop();
+      return parts.length ? parts.join('/') : 'unfiled';
+    }
+    return 'unfiled';
+  }
+
+  function allFolders() {
+    var map = {};
+    state.manifest.folders.forEach(function (f) { map[f.id] = f.name; });
+    state.docs.forEach(function (d) {
+      if (d.draft) return;
+      var id = folderOf(d.path);
+      if (id !== 'unfiled' && !map[id]) map[id] = id;
+    });
+    return Object.keys(map).map(function (id) { return { id: id, name: map[id] }; });
   }
 
   function folderName(id) {
     if (id === 'unfiled') return '未分类';
-    var f = state.manifest.folders.filter(function (x) { return x.id === id; })[0];
+    if (id === 'drafts') return '草稿';
+    var all = allFolders();
+    var f = all.filter(function (x) { return x.id === id; })[0];
     return f ? f.name : id;
   }
 
@@ -313,7 +368,7 @@
     html += '<div class="folder-item' + (state.folder === 'all' ? ' active' : '') + '" data-folder="all"><span class="dot" style="background:var(--muted)"></span>全部<em>' + all + '</em></div>';
     var unfiled = state.docs.filter(function (d) { return folderOf(d.path) === 'unfiled'; }).length;
     html += '<div class="folder-item' + (state.folder === 'unfiled' ? ' active' : '') + '" data-folder="unfiled"><span class="dot" style="background:var(--faint)"></span>未分类<em>' + unfiled + '</em></div>';
-    state.manifest.folders.forEach(function (f) {
+    allFolders().forEach(function (f) {
       var n = state.docs.filter(function (d) { return folderOf(d.path) === f.id; }).length;
       html += '<div class="folder-item' + (state.folder === f.id ? ' active' : '') + '" data-folder="' + escapeHtml(f.id) + '"><span class="dot"></span>' + escapeHtml(f.name) + '<em>' + n + '</em><button class="f-del" data-del-folder="' + escapeHtml(f.id) + '" title="删除目录">×</button></div>';
     });
@@ -395,7 +450,7 @@
     $('#dash-stats').innerHTML =
       '<div class="dash-stat"><b>' + total + '</b><span>全部文章</span></div>' +
       '<div class="dash-stat"><b>' + drafts + '</b><span>草稿</span></div>' +
-      '<div class="dash-stat"><b>' + state.manifest.folders.length + '</b><span>目录</span></div>' +
+      '<div class="dash-stat"><b>' + allFolders().length + '</b><span>目录</span></div>' +
       '<div class="dash-stat"><b>' + Math.round(words / 1000) + 'k</b><span>总字数</span></div>';
     $('#dash-recent').innerHTML = latest.length ? latest.map(function (d) {
       return '<div class="recent-row" data-path="' + escapeHtml(d.path) + '"><span style="color:var(--text);font-family:var(--font);font-size:12px">' + escapeHtml(d.title) + '</span><span>' + escapeHtml(fmtDate(d.fm.date)) + '</span></div>';
@@ -500,7 +555,7 @@
 
   function folderOptions(selected) {
     var html = '<option value="unfiled"' + (selected === 'unfiled' ? ' selected' : '') + '>未分类</option>';
-    state.manifest.folders.forEach(function (f) {
+    allFolders().forEach(function (f) {
       html += '<option value="' + escapeHtml(f.id) + '"' + (selected === f.id ? ' selected' : '') + '>' + escapeHtml(f.name) + '</option>';
     });
     return html;
@@ -686,9 +741,6 @@
       if (exists) newPath = '_posts/' + date + '-' + slug + '-' + Date.now().toString(36).slice(-4) + '.md';
       await putFile(newPath, stringifyDoc(fm, body), null, commitMessage('发布', fm.title));
       await deleteFile(state.current.path, state.current.sha, commitMessage('发布并移除草稿', fm.title));
-      state.manifest.assignments[newPath] = state.manifest.assignments[state.current.path] || 'unfiled';
-      delete state.manifest.assignments[state.current.path];
-      await persistManifest('studio: 更新目录');
       toast('已发布');
       state.current = null;
       await loadWorkspace();
@@ -794,7 +846,7 @@
     var name = prompt('新目录名称');
     if (!name) return;
     var id = slugify(name);
-    if (state.manifest.folders.some(function (f) { return f.id === id; })) { toast('目录已存在', 'fail'); return; }
+    if (allFolders().some(function (f) { return f.id === id; })) { toast('目录已存在', 'fail'); return; }
     state.manifest.folders.push({ id: id, name: name.trim() });
     await persistManifest('studio: 新建目录 ' + name);
     renderFolders();
@@ -802,16 +854,31 @@
   }
 
   async function moveDocs(paths, target) {
-    paths.forEach(function (p) { state.manifest.assignments[p] = target; });
-    await persistManifest('studio: 移动 ' + paths.length + ' 篇文档');
-    if (state.current && paths.indexOf(state.current.path) >= 0) {
-      $('#ed-folder').value = target;
+    if (target === 'drafts') { toast('不能直接移动到草稿，请先在文档里转草稿', 'fail'); return; }
+    if (state.current && paths.indexOf(state.current.path) >= 0 && state.dirty) {
+      await saveCurrent('保存');
     }
-    Object.keys(state.selected).forEach(function (k) { delete state.selected[k]; });
-    renderFolders();
-    renderList();
-    renderBulk();
-    toast('已移动 ' + paths.length + ' 篇文档');
+    var moves = [];
+    paths.forEach(function (p) {
+      if (p.indexOf('_drafts/') === 0) { toast('草稿请先发布后再移动', 'fail'); return; }
+      var base = p.split('/').pop();
+      var to = target === 'unfiled' ? '_posts/' + base : '_posts/' + target + '/' + base;
+      if (to !== p) moves.push({ from: p, to: to });
+    });
+    if (!moves.length) return;
+    setBusy(true);
+    try {
+      await movePaths(moves);
+      var movedCurrent = state.current && moves.filter(function (m) { return m.from === state.current.path; })[0];
+      Object.keys(state.selected).forEach(function (k) { delete state.selected[k]; });
+      await loadWorkspace();
+      if (movedCurrent) await openDoc(movedCurrent.to);
+      else { renderFolders(); renderList(); renderBulk(); }
+      toast('已移动 ' + moves.length + ' 篇文档');
+    } catch (e) {
+      toast(e.message || '移动失败', 'fail');
+    }
+    setBusy(false);
   }
 
   async function deleteDocs(paths) {
@@ -822,9 +889,7 @@
         var doc = state.docs.filter(function (d) { return d.path === p; })[0];
         if (!doc) continue;
         await deleteFile(p, doc.sha, commitMessage('删除', doc.title));
-        delete state.manifest.assignments[p];
       }
-      await persistManifest('studio: 清理目录');
       Object.keys(state.selected).forEach(function (k) { delete state.selected[k]; });
       if (state.current && paths.indexOf(state.current.path) >= 0) {
         state.current = null;
@@ -852,7 +917,7 @@
     var dlg = $('#dlg-new');
     $('#new-form').reset();
     $('#new-form [name=date]').value = today();
-    $('#new-folder').innerHTML = folderOptions(state.folder !== 'all' ? state.folder : 'unfiled');
+    $('#new-folder').innerHTML = folderOptions(state.folder !== 'all' && state.folder !== 'drafts' ? state.folder : 'unfiled');
     $('#new-form [name=template]').value = template || 'blank';
     dlg.showModal();
     setTimeout(function () { $('#new-form [name=title]').focus(); }, 30);
@@ -866,7 +931,8 @@
     var template = form.template.value || 'blank';
     var draft = form.draft.checked;
     var slug = slugify(title);
-    var path = draft ? '_drafts/' + slug + '.md' : '_posts/' + date + '-' + slug + '.md';
+    var dir = (!draft && folder && folder !== 'unfiled') ? folder + '/' : '';
+    var path = draft ? '_drafts/' + slug + '.md' : '_posts/' + dir + date + '-' + slug + '.md';
     var fm = {
       layout: 'post',
       title: title,
@@ -881,8 +947,6 @@
       var existing = await getFile(path);
       if (existing) path = path.replace(/\.md$/, '-' + Date.now().toString(36).slice(-4) + '.md');
       await putFile(path, stringifyDoc(fm, TEMPLATES[template] || ''), null, 'studio: 新建《' + title + '》');
-      state.manifest.assignments[path] = folder;
-      await persistManifest('studio: 新建目录记录');
       toast('已创建');
       await loadWorkspace();
       await openDoc(path);
@@ -1176,11 +1240,10 @@
     var fm = collectFrontmatter();
     fm.title = (fm.title || '文档') + ' 副本';
     var body = $('#md-input').value;
-    var path = '_' + (state.current.draft ? 'drafts/' + slugify(fm.title) : 'posts/' + today() + '-' + slugify(fm.title)) + '.md';
+    var dir = state.current.path.indexOf('_posts/') === 0 ? state.current.path.split('/').slice(1, -1).join('/') : '';
+    var path = state.current.draft ? '_drafts/' + slugify(fm.title) + '.md' : '_posts/' + (dir ? dir + '/' : '') + today() + '-' + slugify(fm.title) + '.md';
     try {
       await putFile(path, stringifyDoc(fm, body), null, 'studio: 复制《' + fm.title + '》');
-      state.manifest.assignments[path] = folderOf(state.current.path);
-      await persistManifest('studio: 复制文档');
       await loadWorkspace();
       openDoc(path);
       toast('已复制');
