@@ -585,9 +585,8 @@
     if (state.initializing) return;
     setDirty(true);
     updateWordCount();
-    var md = serializeEditor();
     clearTimeout(autosaveTimer);
-    autosaveTimer = setTimeout(function () { autosave(md); }, 1800);
+    autosaveTimer = setTimeout(function () { autosave(serializeEditor()); }, 1800);
     scheduleOutline();
   }
   var autosaveTimer = null;
