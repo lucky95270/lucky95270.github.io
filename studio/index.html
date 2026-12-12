@@ -317,6 +317,16 @@ layout: null
           <button type="button" data-tui="hr">分割线</button>
         </div>
       </div>
+      <div class="sheet-group"><label>表格编辑（光标在表格内）</label>
+        <div class="sheet-btns">
+          <button type="button" data-table-cmd="mceTableInsertRowAfter">上方加行</button>
+          <button type="button" data-table-cmd="mceTableInsertRowBefore">下方加行</button>
+          <button type="button" data-table-cmd="mceTableDeleteRow">删除行</button>
+          <button type="button" data-table-cmd="mceTableInsertColAfter">右侧加列</button>
+          <button type="button" data-table-cmd="mceTableInsertColBefore">左侧加列</button>
+          <button type="button" data-table-cmd="mceTableDeleteCol">删除列</button>
+        </div>
+      </div>
       <div class="sheet-group"><label>代码块与全文章样式</label>
         <div class="sheet-row">
           <label class="sheet-mini">代码语言<select id="fmt-code-lang" class="select"><option value="js">JavaScript</option><option value="json">JSON</option><option value="python">Python</option><option value="bash">Bash</option><option value="html">HTML</option><option value="css">CSS</option><option value="sql">SQL</option><option value="markdown">Markdown</option><option value="text">纯文本</option></select></label>
@@ -346,6 +356,14 @@ layout: null
     <label class="check"><input type="checkbox" id="table-header" checked> 首行为表头</label>
     <div class="dlg-actions"><button class="btn ghost" value="cancel" formnovalidate>取消</button><button class="btn primary" value="ok">插入</button></div>
   </form>
+</dialog>
+
+<dialog class="dlg wide" id="dlg-check">
+  <div class="dlg-form">
+    <div class="preview-head"><h2>发布前检查</h2><button class="btn ghost" type="button" id="btn-check-close">关闭</button></div>
+    <div id="check-list" class="check-list"></div>
+    <div class="dlg-actions"><button class="btn ghost" id="btn-check-cancel" type="button">继续编辑</button><button class="btn primary" id="btn-check-publish" type="button">仍然发布</button></div>
+  </div>
 </dialog>
 
 <dialog class="dlg" id="dlg-confirm">

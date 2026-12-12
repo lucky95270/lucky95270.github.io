@@ -559,3 +559,11 @@ html[data-theme="light"] .toastui-editor-toolbar-group .toastui-editor-toolbar-i
 }
 
 .editor-loading { position: absolute; inset: 0; display: grid; place-items: center; background: var(--panel); color: var(--muted); z-index: 5; font-size: 12px; }
+
+.check-list { display: flex; flex-direction: column; gap: 6px; max-height: 56dvh; overflow-y: auto; }
+.check-row { display: flex; gap: 9px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel-2); }
+.check-row.ok .check-icon { color: var(--accent); }
+.check-row.warn .check-icon { color: var(--warn); }
+.check-icon { width: 18px; flex: none; font-weight: 700; }
+.check-row b { display: block; font-size: 12px; }
+.check-row small { color: var(--muted); font-size: 10.5px; }

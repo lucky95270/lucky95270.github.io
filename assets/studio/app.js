@@ -1056,6 +1056,34 @@
     $('#set-default-width').value = localStorage.getItem('studio_default_width') || 760;
     $('#dlg-settings').showModal();
   }
+  async function openPreflight() {
+    if (!state.current) return;
+    var md = serializeEditor();
+    var html = state.tinymce && state.mode !== 'markdown' ? state.tinymce.getContent() : markdownToHtml(md);
+    var title = ($('#ed-title').value || '').trim();
+    var desc = ($('#meta-description').value || (state.current.fm || {}).description || '').trim();
+    var cats = state.current.categories || [];
+    var tags = state.current.tags || [];
+    var checks = [];
+    checks.push({ ok: !!title, label: '标题', hint: title ? title : '标题为空' });
+    checks.push({ ok: title.length <= 60, label: '标题长度', hint: title.length + ' 字符（建议 ≤60）' });
+    checks.push({ ok: !!desc, label: '摘要', hint: desc ? desc.slice(0, 50) : '建议补充 description，利于 SEO 与列表展示' });
+    checks.push({ ok: !!(state.current.fm && state.current.fm.image), label: '封面图', hint: (state.current.fm && state.current.fm.image) ? '已设置' : '未设置封面' });
+    checks.push({ ok: cats.length > 0, label: '分类', hint: cats.length ? cats.join(' / ') : '至少添加一个分类' });
+    checks.push({ ok: tags.length > 0, label: '标签', hint: tags.length ? tags.join(' / ') : '建议添加标签' });
+    var words = wordCount(md);
+    checks.push({ ok: words >= 300, label: '正文长度', hint: words + ' 字' });
+    var h1 = (html.match(/<h1[\s>]/gi) || []).length;
+    checks.push({ ok: h1 <= 1, label: '标题层级', hint: h1 > 1 ? '文章内出现多个 H1' : '层级正常' });
+    var imgs = [];
+    try { var doc = new DOMParser().parseFromString(html, 'text/html'); imgs = Array.prototype.slice.call(doc.querySelectorAll('img')); } catch (e) {}
+    var noAlt = imgs.filter(function (i) { return !i.getAttribute('alt'); }).length;
+    checks.push({ ok: noAlt === 0, label: '图片替代文本', hint: imgs.length ? (imgs.length - noAlt) + '/' + imgs.length + ' 张有 alt' : '无图片' });
+    $('#check-list').innerHTML = checks.map(function (c) {
+      return '<div class="check-row ' + (c.ok ? 'ok' : 'warn') + '"><span class="check-icon">' + (c.ok ? '✓' : '⚠') + '</span><div><b>' + esc(c.label) + '</b><small>' + esc(c.hint) + '</small></div></div>';
+    }).join('');
+    $('#dlg-check').showModal();
+  }
   function showMenu(anchor, items) {
     var old = $('.menu-pop'); if (old) old.remove();
     var el = document.createElement('div');
@@ -1451,6 +1479,9 @@
     $$('#mode-switch button').forEach(function (b) { b.addEventListener('click', function () { applyEditorMode(b.getAttribute('data-mode')); }); });
     $('#btn-save').addEventListener('click', function () { saveDoc(false); });
     $('#btn-preview').addEventListener('click', openPreview);
+    $('#btn-check-close').addEventListener('click', function () { $('#dlg-check').close(); });
+    $('#btn-check-cancel').addEventListener('click', function () { $('#dlg-check').close(); });
+    $('#btn-check-publish').addEventListener('click', function () { $('#dlg-check').close(); saveDoc(true); });
     $('#btn-publish').addEventListener('click', function () { saveDoc(true); });
     $('#btn-meta').addEventListener('click', openMeta);
     $('#chip-folder').addEventListener('click', openMeta);
@@ -1459,6 +1490,7 @@
       if (!state.current) return;
       showMenu(this, [
         { label: '保存  Ctrl/⌘+S', action: function () { saveDoc(false); } },
+        { label: '发布前检查', action: openPreflight },
         { label: state.mode === 'markdown' ? '切换到富文本' : '切换到 Markdown', action: function () { applyEditorMode(state.mode === 'markdown' ? 'wysiwyg' : 'markdown'); } },
         { label: '下载 Markdown', action: downloadCurrent },
         { label: '创建副本', action: duplicateDoc },
@@ -1512,6 +1544,13 @@
     $('#btn-media-insert').addEventListener('click', function () { closeFormatSheet(); openMediaPicker('insert'); });
     $('#btn-file-insert').addEventListener('click', function () { closeFormatSheet(); $('#file-attach').click(); });
     $('#btn-code-insert').addEventListener('click', insertCodeBlock);
+    $$('#sheet-format [data-table-cmd]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        if (!state.tinymce) { toast('切到富文本模式后再编辑表格', 'fail'); return; }
+        try { state.tinymce.execCommand(b.getAttribute('data-table-cmd')); } catch (e) { toast('表格操作失败', 'fail'); }
+        closeFormatSheet(); setDirty(true);
+      });
+    });
     $('#fmt-code-theme').addEventListener('change', function () { applyCodeSettings('code_theme', this.value); });
     $('#fmt-code-wrap').addEventListener('change', function () { applyCodeSettings('code_wrap', this.value); });
     $('#btn-sheet-meta').addEventListener('click', function () { closeFormatSheet(); openMeta(); });
