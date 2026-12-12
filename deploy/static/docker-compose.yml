@@ -1,0 +1,9 @@
+services:
+  blog:
+    build:
+      context: ../..
+      dockerfile: deploy/static/Dockerfile
+    image: ghcr.io/lucky95270/lucky95270.github.io/blog-static:latest
+    ports:
+      - "8080:80"
+    restart: unless-stopped

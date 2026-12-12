@@ -1,0 +1,5 @@
+apiVersion: v2
+name: blog-static
+description: 静态博客（Jekyll 构建产物 + Nginx）
+type: application
+version: 0.1.0

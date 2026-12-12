@@ -1,0 +1,6 @@
+apiVersion: v2
+name: halo-blog
+description: 硅上微光博客（Halo 2 + PostgreSQL + Cloudflare Tunnel）
+type: application
+version: 0.1.0
+appVersion: "2.27.4"

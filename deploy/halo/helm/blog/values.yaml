@@ -1,0 +1,42 @@
+image:
+  repository: ghcr.io/lucky95270/lucky95270.github.io/halo
+  tag: latest
+  pullPolicy: IfNotPresent
+
+replicaCount: 1
+externalUrl: https://blog.example.com
+
+admin:
+  username: admin
+  password: change-me
+
+postgres:
+  image: postgres:16-alpine
+  password: change-me
+  storage: 10Gi
+
+persistence:
+  halo: 10Gi
+
+service:
+  port: 8090
+
+cloudflare:
+  enabled: true
+  tunnelToken: ""
+  image: cloudflare/cloudflared:latest
+
+r2:
+  accountId: ""
+  bucket: lucky95270-blog
+  accessKeyId: ""
+  secretAccessKey: ""
+  publicBaseUrl: ""
+
+resources:
+  halo:
+    requests: { cpu: 250m, memory: 512Mi }
+    limits: { cpu: "1", memory: 1Gi }
+  postgres:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { cpu: 500m, memory: 512Mi }

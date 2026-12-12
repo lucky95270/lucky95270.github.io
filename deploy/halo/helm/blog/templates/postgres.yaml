@@ -1,0 +1,65 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "blog.fullname" . }}-postgres
+  labels:
+    {{- include "blog.labels" . | nindent 4 }}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: {{ .Values.postgres.storage }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "blog.fullname" . }}-postgres
+  labels:
+    {{- include "blog.labels" . | nindent 4 }}
+spec:
+  serviceName: {{ include "blog.fullname" . }}-postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app: {{ include "blog.fullname" . }}-postgres
+  template:
+    metadata:
+      labels:
+        app: {{ include "blog.fullname" . }}-postgres
+    spec:
+      containers:
+        - name: postgres
+          image: {{ .Values.postgres.image }}
+          ports: [{ containerPort: 5432 }]
+          env:
+            - name: POSTGRES_DB
+              value: halo
+            - name: POSTGRES_USER
+              value: halo
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "blog.fullname" . }}-secrets
+                  key: db-password
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+          resources:
+            {{- toYaml .Values.resources.postgres | nindent 12 }}
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ include "blog.fullname" . }}-postgres
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "blog.fullname" . }}-postgres
+  labels:
+    {{- include "blog.labels" . | nindent 4 }}
+spec:
+  selector:
+    app: {{ include "blog.fullname" . }}-postgres
+  ports:
+    - port: 5432
+      targetPort: 5432

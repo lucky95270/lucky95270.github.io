@@ -1,0 +1,4 @@
+1. 确认 values.yaml 中 externalUrl / admin / postgres / cloudflare.tunnelToken 已替换。
+2. 安装：helm upgrade --install blog deploy/halo/helm/blog -n blog --create-namespace
+3. 将 Cloudflare Tunnel 的 Public Hostname 指向 http://<release>-halo-blog:8090
+4. 首次访问 https://<域名>/console 完成站点初始化。

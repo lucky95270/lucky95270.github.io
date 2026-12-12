@@ -12,3 +12,4 @@ Gemfile.lock
 Thumbs.db
 .idea/
 .vscode/
+halo/migrate/out/

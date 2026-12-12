@@ -1,0 +1,28 @@
+{{- if .Values.cloudflare.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "blog.fullname" . }}-tunnel
+  labels:
+    {{- include "blog.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: {{ include "blog.fullname" . }}-tunnel
+  template:
+    metadata:
+      labels:
+        app: {{ include "blog.fullname" . }}-tunnel
+    spec:
+      containers:
+        - name: cloudflared
+          image: {{ .Values.cloudflare.image }}
+          args: ["tunnel", "--no-autoupdate", "run"]
+          env:
+            - name: TUNNEL_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "blog.fullname" . }}-secrets
+                  key: cloudflare-tunnel-token
+{{- end }}

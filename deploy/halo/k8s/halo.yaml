@@ -1,0 +1,73 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: halo-data
+  namespace: blog
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: halo
+  namespace: blog
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: halo }
+  template:
+    metadata:
+      labels: { app: halo }
+    spec:
+      containers:
+        - name: halo
+          image: ghcr.io/lucky95270/lucky95270.github.io/halo:latest
+          imagePullPolicy: IfNotPresent
+          ports: [{ containerPort: 8090 }]
+          env:
+            - name: SPRING_PROFILES_ACTIVE
+              value: prod
+            - name: SPRING_R2DBC_URL
+              value: r2dbc:pool:postgresql://postgres:5432/halo
+            - name: SPRING_R2DBC_USERNAME
+              value: halo
+            - name: SPRING_R2DBC_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: halo-secrets, key: db-password }
+            - name: HALO_EXTERNAL_URL
+              value: https://blog.example.com
+            - name: HALO_SECURITY_INITIALIZER_SUPERADMINUSERNAME
+              valueFrom:
+                secretKeyRef: { name: halo-secrets, key: halo-admin }
+            - name: HALO_SECURITY_INITIALIZER_SUPERADMINPASSWORD
+              valueFrom:
+                secretKeyRef: { name: halo-secrets, key: halo-admin-password }
+          volumeMounts:
+            - name: data
+              mountPath: /root/.halo2
+          readinessProbe:
+            httpGet: { path: /actuator/health/readiness, port: 8090 }
+            initialDelaySeconds: 60
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /actuator/health/liveness, port: 8090 }
+            initialDelaySeconds: 120
+            periodSeconds: 20
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: halo-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: halo
+  namespace: blog
+spec:
+  selector: { app: halo }
+  ports:
+    - port: 8090
+      targetPort: 8090

@@ -1,0 +1,57 @@
+# Halo + PostgreSQL + Cloudflare Tunnel
+# 用法：
+#   cp .env.example .env && docker compose up -d
+services:
+  halo:
+    build:
+      context: ../..
+      dockerfile: deploy/halo/Dockerfile
+    image: ghcr.io/lucky95270/lucky95270.github.io/halo:latest
+    container_name: halo
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8090:8090"   # 仅本机，公网走 Cloudflare Tunnel
+    volumes:
+      - halo-data:/root/.halo2
+    environment:
+      - SPRING_PROFILES_ACTIVE=prod
+      - SPRING_R2DBC_URL=r2dbc:pool:postgresql://postgres:5432/halo
+      - SPRING_R2DBC_USERNAME=halo
+      - SPRING_R2DBC_PASSWORD=${DB_PASSWORD}
+      - HALO_EXTERNAL_URL=${HALO_EXTERNAL_URL}
+      - HALO_SECURITY_INITIALIZER_SUPERADMINUSERNAME=${HALO_ADMIN}
+      - HALO_SECURITY_INITIALIZER_SUPERADMINPASSWORD=${HALO_ADMIN_PASSWORD}
+      - TZ=Asia/Shanghai
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: halo-postgres
+    restart: unless-stopped
+    environment:
+      - POSTGRES_DB=halo
+      - POSTGRES_USER=halo
+      - POSTGRES_PASSWORD=${DB_PASSWORD}
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U halo"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: halo-tunnel
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      - TUNNEL_TOKEN=${CLOUDFLARE_TUNNEL_TOKEN}
+    depends_on:
+      - halo
+
+volumes:
+  halo-data:
+  pg-data:

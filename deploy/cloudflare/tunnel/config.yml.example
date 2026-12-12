@@ -1,0 +1,7 @@
+# Cloudflare Tunnel 本地配置（也可用 TUNNEL_TOKEN 方式，无需该文件）
+tunnel: <TUNNEL_UUID>
+credentials-file: /etc/cloudflared/<TUNNEL_UUID>.json
+ingress:
+  - hostname: blog.example.com
+    service: http://halo:8090
+  - service: http_status:404

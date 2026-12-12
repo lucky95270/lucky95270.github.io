@@ -1,0 +1,6 @@
+.git
+.github
+_site
+node_modules
+halo/migrate/out
+*.md

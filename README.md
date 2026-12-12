@@ -55,3 +55,13 @@ comments:
 bundle install
 bundle exec jekyll serve
 ```
+
+## 部署
+
+服务已全部容器化，支持 Docker、Docker Compose、Kubernetes、Helm 四种方式；镜像由 GitHub Actions 构建到 GHCR，公网通过 Cloudflare Tunnel/代理，附件与图片存 Cloudflare R2。
+
+- 部署总览：`deploy/README.md`
+- Halo 服务端：`deploy/halo/`
+- 静态站备用：`deploy/static/`
+- Cloudflare（Tunnel / R2 / Pages）：`deploy/cloudflare/`
+- 内容迁移：`halo/migrate/from-jekyll.mjs`
