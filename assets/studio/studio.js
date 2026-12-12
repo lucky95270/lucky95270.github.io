@@ -5,7 +5,8 @@
 
   var REPO = 'lucky95270/lucky95270.github.io';
   var BRANCH = 'main';
-  var API = 'https://blog-github-proxy.gmyyds2022.workers.dev/repos/' + REPO;
+  var PROXY = 'https://blog-github-proxy.gmyyds2022.workers.dev';
+  var API = PROXY + '/repos/' + REPO;
   var OAUTH = 'https://blog-cms-oauth.gmyyds2022.workers.dev';
   var MEDIA = 'https://blog-media-upload.gmyyds2022.workers.dev';
   var LS = {
@@ -127,7 +128,8 @@
     opts = opts || {};
     var headers = Object.assign({ 'Accept': 'application/vnd.github+json' }, opts.headers || {});
     if (state.token) headers['X-GitHub-Token'] = state.token;
-    var res = await fetch(API + path, Object.assign({}, opts, { headers: headers }));
+    var url = path.indexOf('/user') === 0 ? PROXY + path : API + path;
+    var res = await fetch(url, Object.assign({}, opts, { headers: headers }));
     if (res.status === 401) {
       logout();
       throw new Error('登录已过期，请重新登录');
