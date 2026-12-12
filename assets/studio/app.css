@@ -623,3 +623,5 @@ html[data-theme="light"] .toastui-editor-toolbar-group .toastui-editor-toolbar-i
 .folder-item { padding-left: calc(7px + var(--fdepth, 0) * 10px); }
 .f-arrow { width: 14px; flex: none; color: var(--faint); font-size: 10px; text-align: center; }
 .folder-item .f-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.tox .tox-edit-area__iframe { overflow-y: auto !important; }
