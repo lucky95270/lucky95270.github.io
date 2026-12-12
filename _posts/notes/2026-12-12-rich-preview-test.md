@@ -6,6 +6,9 @@ categories:
   - notes
 home: false
 toc: true
+font_size: 16
+line_height: 1.95
+content_width: 760
 ---
 
 ## 图片应在编辑区直接可见
