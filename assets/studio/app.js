@@ -1355,7 +1355,7 @@
     $('#dlg-media-picker').showModal();
     try {
       var objs = await fetchMediaObjects();
-      if (mode !== 'cover') objs = objs.filter(function (o) { return /\.(png|jpe?g|gif|webp|avif|svg)$/i.test(o.key); });
+      if (mode === 'cover') objs = objs.filter(function (o) { return /\.(png|jpe?g|gif|webp|avif|svg)$/i.test(o.key); });
       $('#media-picker-grid').innerHTML = objs.length ? objs.map(function (o) {
         var name = (o.key || '').split('/').pop();
         return '<div class="media-card pick" data-url="' + esc(o.url) + '" data-name="' + esc(name) + '"><img src="' + esc(o.url) + '" loading="lazy" alt=""><div class="media-name">' + esc(name) + '</div></div>';
@@ -1365,7 +1365,8 @@
   function pickMediaCard(card) {
     var url = card.getAttribute('data-url'), name = card.getAttribute('data-name');
     if (state.mediaPickerMode === 'cover') { $('#meta-image').value = url; setDirty(true); }
-    else { insertImageUrl(url, name); }
+    else if (/\.(png|jpe?g|gif|webp|avif|svg)(\?|$)/i.test(url)) { insertImageUrl(url, name); }
+    else { insertFileLink(url, name); }
     $('#dlg-media-picker').close();
   }
   function insertTable(rows, cols, header) {
