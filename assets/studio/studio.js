@@ -1139,17 +1139,61 @@
   // ---------- 侧栏抽屉 ----------
   function openSidebar() {
     $('#studio').classList.remove('sb-collapsed');
-    if (window.innerWidth <= 900) {
-      var sb = $('.sb');
-      sb.classList.add('open');
-      sb.style.cssText = 'position:fixed;left:0;top:0;bottom:0;width:252px;z-index:999;display:flex;visibility:visible;transform:none;background:var(--bg-soft);border-right:1px solid var(--line);padding:14px 12px;overflow-y:auto;flex-direction:column;gap:10px;';
-      var ov = $('#sb-overlay');
-      ov.hidden = false;
-      requestAnimationFrame(function () { ov.classList.add('show'); });
-    } else {
-      $('#studio').classList.remove('sb-collapsed');
-      localStorage.setItem(LS.sidebar, 'open');
-    }
+    if (window.innerWidth <= 900) { openNavSheet(); return; }
+    localStorage.setItem(LS.sidebar, 'open');
+  }
+
+  function openList(view) {
+    state.view = view;
+    state.folder = 'all';
+    $('#dashboard').hidden = true;
+    $('#empty').hidden = true;
+    $('#editor').hidden = true;
+    $('#list-title').textContent = view === 'drafts' ? '草稿' : view === 'media' ? '媒体库' : '全部文章';
+    syncNav();
+    renderList();
+    if (window.innerWidth <= 900) $('#studio').setAttribute('data-mobile', 'list');
+  }
+
+  function openNavSheet() {
+    var html = '';
+    html += '<button class="ns-item" data-nav="dashboard" type="button">▦ 工作台</button>';
+    html += '<button class="ns-item" data-nav="all" type="button">▤ 全部文章 <em>' + state.docs.length + '</em></button>';
+    html += '<button class="ns-item" data-nav="drafts" type="button">◫ 草稿 <em>' + state.docs.filter(function (d) { return d.draft; }).length + '</em></button>';
+    html += '<button class="ns-item" data-nav="media" type="button">▨ 媒体库</button>';
+    html += '<div class="ns-sep"></div>';
+    allFolders().forEach(function (f) {
+      var n = state.docs.filter(function (d) { return folderOf(d.path) === f.id; }).length;
+      html += '<button class="ns-item" data-nav-folder="' + escapeHtml(f.id) + '" type="button">▸ ' + escapeHtml(f.name) + ' <em>' + n + '</em></button>';
+    });
+    html += '<div class="ns-sep"></div>';
+    html += '<button class="ns-item" data-nav="new" type="button">＋ 新建文档</button>';
+    html += '<button class="ns-item" data-nav="import" type="button">⇧ 导入 Markdown</button>';
+    html += '<button class="ns-item" data-nav="settings" type="button">⚙ 设置</button>';
+    html += '<button class="ns-item" data-nav="logout" type="button">⏻ 退出</button>';
+    $('#nav-sheet').innerHTML = html;
+    $$('#nav-sheet [data-nav]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var act = b.getAttribute('data-nav');
+        $('#dlg-nav').close();
+        if (act === 'dashboard') showDashboard();
+        else if (act === 'all') openList('all');
+        else if (act === 'drafts') openList('drafts');
+        else if (act === 'media') openList('media');
+        else if (act === 'new') openNewDialog();
+        else if (act === 'import') $('#file-import').click();
+        else if (act === 'settings') openSettings();
+        else if (act === 'logout') logout();
+      });
+    });
+    $$('#nav-sheet [data-nav-folder]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        state.folder = b.getAttribute('data-nav-folder');
+        $('#dlg-nav').close();
+        openList('all');
+      });
+    });
+    $('#dlg-nav').showModal();
   }
 
   function closeSidebar() {
@@ -1166,11 +1210,9 @@
   }
 
   function toggleSidebar() {
-    if (window.innerWidth <= 900) {
-      if ($('.sb').classList.contains('open')) closeSidebar(); else openSidebar();
-    } else {
-      if ($('#studio').classList.contains('sb-collapsed')) openSidebar(); else closeSidebar();
-    }
+    if (window.innerWidth <= 900) openNavSheet();
+    else if ($('#studio').classList.contains('sb-collapsed')) openSidebar();
+    else closeSidebar();
   }
 
   // ---------- 导入 / 导出 ----------
