@@ -234,3 +234,7 @@ body.v2 .site-footer { border-top-color: var(--v3-line); }
 .post-body .post-content { background: var(--post-bg, transparent); border-radius: 10px; }
 
 .post-title { font-size: var(--post-title-size, inherit); color: var(--post-title-color, inherit); }
+
+.post-content .callout { border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 10px; padding: 10px 14px; margin: 1em 0; background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.post-content .callout.warn { border-left-color: #e8b45a; background: color-mix(in srgb, #e8b45a 8%, transparent); }
+.post-content .subtitle { color: var(--muted); font-size: 1.1em; font-weight: 500; }

@@ -1,12 +1,12 @@
 // R2 媒体 Worker：私有令牌保护；上传、列表、删除
-const MAX_BYTES = 10 * 1024 * 1024;
+const MAX_BYTES = 50 * 1024 * 1024;
 
 function cors(origin, env) {
   const allowed = (env.ALLOWED_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean);
   const ok = origin && allowed.includes(origin);
   return {
     "Access-Control-Allow-Origin": ok ? origin : allowed[0] || "*",
-    "Access-Control-Allow-Methods": "POST, OPTIONS, GET, DELETE",
+    "Access-Control-Allow-Methods": "POST, OPTIONS, GET, DELETE, PATCH",
     "Access-Control-Allow-Headers": "Authorization, Content-Type, X-Upload-Token",
     "Access-Control-Max-Age": "86400",
     Vary: "Origin",
@@ -74,6 +74,27 @@ export default {
       );
     }
 
+    // 批量迁移/重命名（复制到新目录后删除原对象）
+    if (request.method === "POST" && url.pathname === "/move") {
+      let payload;
+      try { payload = await request.json(); } catch { return json({ ok: false, error: "invalid_json" }, 400, origin, env); }
+      const keys = Array.isArray(payload.keys) ? payload.keys : [];
+      const folder = String(payload.folder || "").replace(/^\/+|\/+$/g, "").replace(/[^a-zA-Z0-9_\-/.]+/g, "-").slice(0, 160);
+      if (!keys.length) return json({ ok: false, error: "missing_keys" }, 400, origin, env);
+      const results = [];
+      for (const key of keys) {
+        if (!key.startsWith("blog/")) continue;
+        const obj = await env.MEDIA_BUCKET.get(key);
+        if (!obj) { results.push({ key, ok: false, error: "not_found" }); continue; }
+        const base = key.split("/").pop();
+        const target = "blog/library/" + (folder ? folder + "/" : "") + base;
+        await env.MEDIA_BUCKET.put(target, obj.body, { httpMetadata: obj.httpMetadata, customMetadata: obj.customMetadata });
+        await env.MEDIA_BUCKET.delete(key);
+        results.push({ key, ok: true, newKey: target, url: publicUrl(env, target) });
+      }
+      return json({ ok: true, results }, 200, origin, env);
+    }
+
     // 删除对象
     if (request.method === "DELETE" && url.pathname === "/object") {
       const key = url.searchParams.get("key") || "";
@@ -98,8 +119,8 @@ export default {
     if (!file || typeof file === "string") {
       return json({ ok: false, error: "missing_file" }, 400, origin, env);
     }
-    if (!file.type || !file.type.startsWith("image/")) {
-      return json({ ok: false, error: "not_image", type: file.type || "" }, 415, origin, env);
+    if (!file.type) {
+      return json({ ok: false, error: "missing_type" }, 415, origin, env);
     }
     if (file.size > MAX_BYTES) {
       return json({ ok: false, error: "too_large", max_bytes: MAX_BYTES }, 413, origin, env);
@@ -108,7 +129,9 @@ export default {
     const day = new Date().toISOString().slice(0, 10);
     const rand = crypto.randomUUID().slice(0, 8);
     const name = `${rand}-${safeName(file.name)}`;
-    const key = `blog/${day}/${name}`;
+    const kind = file.type.startsWith("image/") ? "image" : file.type.startsWith("video/") ? "video" : file.type.startsWith("audio/") ? "audio" : "file";
+    const folder = String(form.get("folder") || "").replace(/^\/+|\/+$/g, "").replace(/[^a-zA-Z0-9_\-/.]+/g, "-").slice(0, 160);
+    const key = `blog/library/${kind}/${folder ? folder + "/" : ""}${day}/${name}`;
 
     await env.MEDIA_BUCKET.put(key, file.stream(), {
       httpMetadata: {

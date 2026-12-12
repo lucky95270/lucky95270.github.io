@@ -578,3 +578,48 @@ html[data-theme="light"] .toastui-editor-toolbar-group .toastui-editor-toolbar-i
   .ed-actions .icon-btn { width: 30px; height: 30px; }
   .ed-topbar { gap: 2px; }
 }
+
+/* Resource library */
+.library-head { display: flex; flex-direction: column; gap: 8px; padding: 4px 8px 12px; position: sticky; top: 0; z-index: 5; background: var(--panel); }
+.lib-tabs { display: flex; gap: 3px; flex-wrap: wrap; }
+.lib-tab { border: 1px solid var(--line); background: transparent; color: var(--muted); border-radius: 999px; font-size: 10.5px; padding: 4px 10px; }
+.lib-tab.active { background: color-mix(in srgb, var(--accent) 15%, var(--panel)); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); color: var(--text); }
+.lib-tools { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
+.lib-search { flex: 1; min-width: 120px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); color: var(--text); padding: 5px 8px; font-size: 11px; outline: 0; }
+.resource-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 8px; padding: 0 8px 70px; }
+.resource-card { position: relative; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); overflow: hidden; }
+.resource-card img { width: 100%; aspect-ratio: 4/3; object-fit: cover; display: block; }
+.res-icon { aspect-ratio: 4/3; display: grid; place-items: center; font-size: 30px; color: var(--accent); background: var(--panel-3); }
+.res-name { padding: 5px 7px 1px; font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.res-meta { padding: 0 7px 5px; font-size: 8.5px; color: var(--faint); text-transform: uppercase; }
+.res-actions { display: flex; gap: 2px; padding: 0 5px 5px; }
+.res-actions button { flex: 1; border: 1px solid var(--line); background: transparent; color: var(--muted); border-radius: 5px; font-size: 9px; padding: 2px 0; }
+.res-actions button.danger { color: var(--danger); }
+.res-check { position: absolute; top: 5px; left: 5px; z-index: 2; background: rgba(0,0,0,.45); border-radius: 4px; padding: 1px 3px; }
+.res-check input { accent-color: var(--accent); margin: 0; }
+.res-batch { position: sticky; bottom: 55px; display: flex; gap: 5px; align-items: center; margin: 0 8px 10px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-3); box-shadow: var(--shadow); }
+.res-batch span { margin-right: auto; font-size: 10.5px; color: var(--muted); }
+.res-batch .btn { min-height: 26px; padding: 2px 8px; font-size: 10.5px; }
+
+/* Back to top */
+.back-top { position: fixed; right: 14px; bottom: 72px; z-index: 145; width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--line); background: var(--panel-3); color: var(--text); box-shadow: var(--shadow); display: none; }
+.back-top.show { display: grid; place-items: center; }
+@media (min-width: 961px) { .back-top { bottom: 22px; } }
+
+/* Outline levels, sidebar scrolling, back top */
+.outline-item { border-left: 2px dashed var(--line); padding-left: 9px; border-radius: 0 5px 5px 0; }
+.outline-item.lv1 { border-left-color: var(--accent); }
+.outline-item.lv2 { border-left-color: #8b7cf6; }
+.outline-item.lv3 { border-left-color: var(--warn); }
+.outline-item.lv4 { border-left-color: #5aa9e6; }
+.sidebar { overflow-y: auto; overscroll-behavior: contain; }
+.folders { max-height: none; }
+
+/* Hierarchical folders */
+.folder-node[data-level="1"] { border-left: 1px dashed color-mix(in srgb, var(--accent) 45%, transparent); margin-left: 4px; padding-left: 4px; }
+.folder-node[data-level="2"] { border-left: 1px dashed color-mix(in srgb, #8b7cf6 45%, transparent); margin-left: 4px; padding-left: 4px; }
+.folder-node[data-level="3"] { border-left: 1px dashed color-mix(in srgb, var(--warn) 45%, transparent); margin-left: 4px; padding-left: 4px; }
+.folder-node[data-level="4"] { border-left: 1px dashed color-mix(in srgb, #5aa9e6 45%, transparent); margin-left: 4px; padding-left: 4px; }
+.folder-item { padding-left: calc(7px + var(--fdepth, 0) * 10px); }
+.f-arrow { width: 14px; flex: none; color: var(--faint); font-size: 10px; text-align: center; }
+.folder-item .f-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

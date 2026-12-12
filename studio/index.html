@@ -14,6 +14,7 @@ layout: null
 <body>
 <div id="app" class="app" data-state="loading" data-view="list">
 
+  <button class="back-top" id="btn-back-top" type="button" title="回到顶部">↑</button>
   <aside class="sidebar" id="sidebar">
     <div class="side-head">
       <a class="brand" href="{{ '/' | relative_url }}" target="_blank" rel="noopener">
@@ -29,7 +30,7 @@ layout: null
       <button class="nav-item active" data-view="all" type="button"><span class="ni">▤</span> 全部文章 <em id="count-all">0</em></button>
       <button class="nav-item" data-view="drafts" type="button"><span class="ni">◫</span> 草稿 <em id="count-drafts">0</em></button>
       <button class="nav-item" data-view="starred" type="button"><span class="ni">★</span> 收藏 <em id="count-starred">0</em></button>
-      <button class="nav-item" data-view="media" type="button"><span class="ni">▨</span> 媒体库</button>
+      <button class="nav-item" data-view="media" type="button"><span class="ni">▨</span> 资源库</button>
       <button class="nav-item" id="btn-side-import" type="button"><span class="ni">⇧</span> 导入 Markdown</button>
       <button class="nav-item" id="btn-side-export" type="button"><span class="ni">⇩</span> 导出全部</button>
     </nav>
@@ -288,6 +289,11 @@ layout: null
     <div class="sheet-head"><b>格式与插入</b><div class="sheet-head-actions"><button type="button" id="btn-sheet-mode">Markdown 模式</button><button type="button" id="sheet-close">×</button></div></div>
     <div class="sheet-body">
       <div class="sheet-group"><label>标题与段落</label>
+        <div class="sheet-row" style="margin-bottom:8px">
+          <label class="sheet-mini">块类型<select id="fmt-block" class="select"><option value="p">正文</option><option value="h1">一级标题 H1</option><option value="h2">二级标题 H2</option><option value="h3">三级标题 H3</option><option value="h4">四级标题 H4</option><option value="h5">五级标题 H5</option><option value="h6">六级标题 H6</option><option value="quote">引用</option><option value="code">代码块</option><option value="callout-info">提示块</option><option value="callout-warn">警告块</option><option value="subtitle">副标题</option></select></label>
+          <button type="button" class="btn ghost" id="btn-apply-block">应用块类型</button>
+          <button type="button" class="btn ghost" id="btn-add-block">自定义类型</button>
+        </div>
         <div class="sheet-btns">
           <button type="button" data-tui="heading">标题</button>
           <button type="button" data-tui="bold"><b>加粗</b></button>
@@ -348,6 +354,7 @@ layout: null
     <div class="preview-head"><h2 id="media-picker-title">选择媒体</h2><button class="btn ghost" type="button" id="btn-media-picker-close">关闭</button></div>
     <div class="media-grid" id="media-picker-grid"></div>
     <p class="hint" id="media-picker-hint"></p>
+    <div class="picker-actions"><button class="btn ghost" type="button" id="btn-picker-upload">本地上传</button><button class="btn ghost" type="button" id="btn-picker-camera">拍照</button></div>
   </div>
 </dialog>
 
@@ -381,6 +388,9 @@ layout: null
 <input type="file" id="file-import" accept=".md,.markdown,.zip,text/markdown,application/zip" multiple hidden>
 <input type="file" id="file-image" accept="image/*" hidden>
 <input type="file" id="file-attach" hidden>
+<input type="file" id="file-picker-upload" accept="image/*" hidden>
+<input type="file" id="file-camera" accept="image/*" capture="environment" hidden>
+<input type="file" id="file-resource" multiple hidden>
 <input type="file" id="file-cover" accept="image/*" hidden>
 
 <div class="toast" id="toast"></div>
