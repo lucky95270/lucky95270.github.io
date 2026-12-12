@@ -218,3 +218,8 @@ body.v2 .site-footer { border-top-color: var(--v3-line); }
 }
 
 .post-series:hover { color: var(--accent); border-color: var(--accent); opacity: 1; }
+
+/* 每篇文章可配置的排版 */
+.post[data-font="sans"] .post-content { font-family: var(--font-sans); }
+.post[data-font="serif"] .post-content { font-family: var(--font-serif); }
+.post .post-content { font-size: var(--post-size, 1.02rem); line-height: var(--post-leading, 1.95); max-width: var(--post-width, 760px); margin-left: auto; margin-right: auto; }

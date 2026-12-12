@@ -5,6 +5,7 @@ User-agent: *
 Disallow: /edit/
 Disallow: /upload/
 Disallow: /admin/
+Disallow: /studio/
 Allow: /
 
 # 给 AI 客户端的站点摘要

@@ -1,4 +1,4 @@
-// R2 图片上传 Worker：私有令牌保护，写入 lucky95270-blog 桶并返回公开 URL
+// R2 媒体 Worker：私有令牌保护；上传、列表、删除
 const MAX_BYTES = 10 * 1024 * 1024;
 
 function cors(origin, env) {
@@ -6,7 +6,7 @@ function cors(origin, env) {
   const ok = origin && allowed.includes(origin);
   return {
     "Access-Control-Allow-Origin": ok ? origin : allowed[0] || "*",
-    "Access-Control-Allow-Methods": "POST, OPTIONS, GET",
+    "Access-Control-Allow-Methods": "POST, OPTIONS, GET, DELETE",
     "Access-Control-Allow-Headers": "Authorization, Content-Type, X-Upload-Token",
     "Access-Control-Max-Age": "86400",
     Vary: "Origin",
@@ -26,11 +26,14 @@ function safeName(name) {
   return cleaned.slice(0, 80) || "image";
 }
 
-function extFor(type, name) {
-  const byType = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif", "image/avif": "avif", "image/svg+xml": "svg" };
-  if (byType[type]) return byType[type];
-  const m = /\.([a-z0-9]{2,5})$/i.exec(name || "");
-  return m ? m[1].toLowerCase() : "bin";
+function authToken(request) {
+  const auth = request.headers.get("Authorization") || "";
+  const headerToken = request.headers.get("X-Upload-Token") || "";
+  return auth.startsWith("Bearer ") ? auth.slice(7).trim() : headerToken.trim();
+}
+
+function publicUrl(env, key) {
+  return `${(env.PUBLIC_BASE || "").replace(/\/$/, "")}/${key}`;
 }
 
 export default {
@@ -43,15 +46,46 @@ export default {
     if (request.method === "GET" && url.pathname === "/health") {
       return json({ ok: true, service: "blog-media-upload" }, 200, origin, env);
     }
-    if (request.method !== "POST") {
-      return json({ ok: false, error: "method_not_allowed" }, 405, origin, env);
-    }
 
-    const auth = request.headers.get("Authorization") || "";
-    const headerToken = request.headers.get("X-Upload-Token") || "";
-    const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : headerToken.trim();
+    const token = authToken(request);
     if (!env.UPLOAD_TOKEN || token !== env.UPLOAD_TOKEN) {
       return json({ ok: false, error: "unauthorized" }, 401, origin, env);
+    }
+
+    // 媒体列表
+    if (request.method === "GET" && url.pathname === "/list") {
+      const prefix = url.searchParams.get("prefix") || "blog/";
+      const limit = Math.min(Number(url.searchParams.get("limit") || 200), 1000);
+      const listed = await env.MEDIA_BUCKET.list({ prefix, limit });
+      return json(
+        {
+          ok: true,
+          objects: listed.objects.map((o) => ({
+            key: o.key,
+            url: publicUrl(env, o.key),
+            size: o.size,
+            uploaded: o.uploaded,
+          })),
+          truncated: listed.truncated,
+        },
+        200,
+        origin,
+        env,
+      );
+    }
+
+    // 删除对象
+    if (request.method === "DELETE" && url.pathname === "/object") {
+      const key = url.searchParams.get("key") || "";
+      if (!key.startsWith("blog/")) {
+        return json({ ok: false, error: "invalid_key" }, 400, origin, env);
+      }
+      await env.MEDIA_BUCKET.delete(key);
+      return json({ ok: true, key }, 200, origin, env);
+    }
+
+    if (request.method !== "POST") {
+      return json({ ok: false, error: "method_not_allowed" }, 405, origin, env);
     }
 
     let form;
@@ -86,13 +120,7 @@ export default {
     });
 
     return json(
-      {
-        ok: true,
-        key,
-        url: `${(env.PUBLIC_BASE || "").replace(/\/$/, "")}/${key}`,
-        size: file.size,
-        type: file.type,
-      },
+      { ok: true, key, url: publicUrl(env, key), size: file.size, type: file.type },
       201,
       origin,
       env,

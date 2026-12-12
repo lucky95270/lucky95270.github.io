@@ -3,7 +3,7 @@ layout: default
 ---
 {% assign cat = page.categories | first %}
 {% assign cover_class = page.cover | default: cat | default: 'default' %}
-<article class="post" data-reading-target data-created="{{ page.date | date_to_xmlschema }}">
+<article class="post" data-reading-target data-created="{{ page.date | date_to_xmlschema }}" data-font="{{ page.font | default: 'serif' }}" style="--post-size: {{ page.font_size | default: 16 }}px; --post-leading: {{ page.line_height | default: 1.95 }}; --post-width: {{ page.content_width | default: 760 }}px;">
   <div class="reading-progress" data-reading-progress aria-hidden="true"></div>
 
   <header class="post-header">

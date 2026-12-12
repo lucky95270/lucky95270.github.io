@@ -1,0 +1,246 @@
+---
+layout: null
+permalink: /studio/
+sitemap: false
+noindex: true
+---
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<title>Studio · {{ site.title }}</title>
+<link rel="stylesheet" href="{{ '/assets/studio/studio.css' | relative_url }}?v={{ site.time | date: '%s' }}">
+</head>
+<body>
+<div id="studio" class="studio" data-state="loading">
+
+  <aside class="sb">
+    <div class="sb-head">
+      <a class="sb-brand" href="{{ '/' | relative_url }}" target="_blank" rel="noopener">
+        <span class="sb-logo">微</span>
+        <span><b>Studio</b><small>{{ site.title }}</small></span>
+      </a>
+      <button class="icon-btn" id="btn-theme" type="button" aria-label="切换明暗">◐</button>
+    </div>
+
+    <button class="new-btn" id="btn-new" type="button"><span>＋</span> 新建文档</button>
+
+    <nav class="sb-nav" id="nav">
+      <button class="nav-item active" data-view="dashboard" type="button"><span>▦</span> 工作台</button>
+      <button class="nav-item" data-view="all" type="button"><span>▤</span> 全部文章 <em id="count-all">0</em></button>
+      <button class="nav-item" data-view="drafts" type="button"><span>◫</span> 草稿 <em id="count-drafts">0</em></button>
+      <button class="nav-item" data-view="media" type="button"><span>▨</span> 媒体库</button>
+    </nav>
+
+    <div class="sb-label">目录 <button class="mini" id="btn-folder" type="button" title="新建目录">＋</button></div>
+    <div class="folders" id="folders"></div>
+
+    <div class="sb-foot">
+      <button class="nav-item" id="btn-settings" type="button"><span>⚙</span> 设置</button>
+      <button class="nav-item" id="btn-logout" type="button"><span>⏻</span> 退出</button>
+      <div class="who" id="who">未登录</div>
+    </div>
+  </aside>
+
+  <section class="list-pane" id="listPane">
+    <header class="list-head">
+      <div class="list-title" id="list-title">全部文章</div>
+      <div class="list-tools">
+        <button class="icon-btn mobile-only" id="btn-menu" type="button" aria-label="目录">☰</button>
+        <input id="search" type="search" placeholder="搜索标题、正文…" autocomplete="off">
+        <button class="icon-btn" id="btn-list-refresh" type="button" title="刷新">↻</button>
+      </div>
+      <div class="bulk-bar" id="bulk-bar" hidden>
+        <label><input type="checkbox" id="select-all"> 全选</label>
+        <span id="sel-count">0 项</span>
+        <button class="btn small" id="btn-bulk-move" type="button">移动到…</button>
+        <button class="btn small danger" id="btn-bulk-delete" type="button">删除</button>
+      </div>
+    </header>
+    <div class="doc-list" id="doc-list"></div>
+  </section>
+
+  <section class="editor-pane" id="editorPane">
+    <div class="empty" id="empty">
+      <div class="empty-mark">微</div>
+      <h1>Studio 写作台</h1>
+      <p>从零写一篇 Markdown，插入图片、设置排版，保存即发布。</p>
+      <div class="empty-actions">
+        <button class="btn primary" id="btn-empty-new" type="button">新建文档</button>
+        <button class="btn" id="btn-empty-login" type="button">GitHub 登录</button>
+      </div>
+      <div class="empty-stats" id="empty-stats"></div>
+    </div>
+
+    <div class="editor" id="editor" hidden>
+      <header class="ed-head">
+        <input class="ed-title" id="ed-title" placeholder="无标题文档" aria-label="标题">
+        <div class="ed-head-actions">
+          <button class="icon-btn mobile-only" id="btn-back" type="button" aria-label="返回列表">←</button>
+          <span class="save-state" id="save-state">未保存</span>
+          <button class="btn small" id="btn-preview-toggle" type="button">预览</button>
+          <button class="btn small" id="btn-save" type="button">保存</button>
+          <button class="btn small primary" id="btn-publish" type="button">发布</button>
+          <button class="icon-btn" id="btn-more" type="button" title="更多">⋯</button>
+        </div>
+      </header>
+
+      <div class="ed-meta">
+        <label>日期 <input type="date" id="ed-date"></label>
+        <label>分类 <input type="text" id="ed-categories" placeholder="ai, design"></label>
+        <label>标签 <input type="text" id="ed-tags" placeholder="ai, 写作"></label>
+        <label>目录 <select id="ed-folder"></select></label>
+        <label class="check"><input type="checkbox" id="ed-featured"> 首页精选</label>
+        <label class="check"><input type="checkbox" id="ed-home" checked> 首页展示</label>
+        <label class="check"><input type="checkbox" id="ed-toc" checked> 显示目录</label>
+        <button class="mini" id="btn-typography" type="button">排版</button>
+        <button class="mini" id="btn-meta-more" type="button">更多字段</button>
+      </div>
+
+      <div class="ed-extra" id="ed-extra" hidden>
+        <label>简介 <textarea id="ed-description" rows="2" placeholder="文章摘要"></textarea></label>
+        <label>封面图 URL <span class="inline"><input type="text" id="ed-image" placeholder="上传或粘贴图片链接"><button class="mini" id="btn-cover-upload" type="button">上传</button></span></label>
+        <label>系列 <input type="text" id="ed-series"></label>
+        <label>更新日期 <input type="date" id="ed-updated"></label>
+        <label>原始链接 <input type="text" id="ed-canonical"></label>
+      </div>
+
+      <div class="typo-panel" id="typo-panel" hidden>
+        <label>正文字体
+          <select id="ty-font"><option value="serif">宋体 / 衬线</option><option value="sans">无衬线</option></select>
+        </label>
+        <label>字号 <input type="range" id="ty-size" min="14" max="22" step="1" value="16"><output id="ty-size-out">16px</output></label>
+        <label>行高 <input type="range" id="ty-leading" min="1.5" max="2.3" step="0.05" value="1.95"><output id="ty-leading-out">1.95</output></label>
+        <label>正文宽度 <select id="ty-width"><option value="680">窄（680）</option><option value="760" selected>标准（760）</option><option value="880">宽（880）</option></select></label>
+      </div>
+
+      <div class="ed-toolbar" id="toolbar">
+        <button data-cmd="h2" type="button" title="二级标题">H2</button>
+        <button data-cmd="h3" type="button" title="三级标题">H3</button>
+        <span class="tb-sep"></span>
+        <button data-cmd="bold" type="button" title="加粗 Ctrl+B"><b>B</b></button>
+        <button data-cmd="italic" type="button" title="斜体 Ctrl+I"><i>I</i></button>
+        <button data-cmd="strike" type="button" title="删除线"><s>S</s></button>
+        <button data-cmd="code" type="button" title="行内代码">&lt;/&gt;</button>
+        <span class="tb-sep"></span>
+        <button data-cmd="ul" type="button" title="无序列表">≡</button>
+        <button data-cmd="ol" type="button" title="有序列表">1.</button>
+        <button data-cmd="task" type="button" title="任务列表">☑</button>
+        <button data-cmd="quote" type="button" title="引用">❝</button>
+        <span class="tb-sep"></span>
+        <button data-cmd="link" type="button" title="链接">🔗</button>
+        <button data-cmd="image" type="button" title="上传图片">🖼</button>
+        <button data-cmd="codeblock" type="button" title="代码块">{ }</button>
+        <button data-cmd="table" type="button" title="表格">▦</button>
+        <button data-cmd="hr" type="button" title="分割线">—</button>
+        <span class="tb-sep"></span>
+        <button data-cmd="template" type="button" title="插入模板">模板</button>
+        <span class="tb-right" id="ed-count">0 字</span>
+      </div>
+
+      <div class="ed-workspace" id="ed-workspace">
+        <textarea id="md-input" class="md-input" spellcheck="false" placeholder="开始写 Markdown…"></textarea>
+        <div class="preview-wrap" id="preview-wrap" hidden>
+          <article class="preview-doc" id="preview"></article>
+        </div>
+      </div>
+
+      <div class="media-tray" id="media-tray" hidden>
+        <div class="tray-head">媒体库 <span class="tray-hint">点击图片插入正文</span><button class="mini" id="tray-close" type="button">关闭</button></div>
+        <div class="tray-grid" id="tray-grid"></div>
+      </div>
+    </div>
+
+    <div class="dashboard" id="dashboard" hidden>
+      <button class="icon-btn mobile-only" id="btn-dash-menu" type="button" aria-label="目录" style="margin-bottom:10px">☰</button>
+      <h1>工作台</h1>
+      <p class="dash-sub">写作、整理、发布，一处完成。</p>
+      <div class="dash-stats" id="dash-stats"></div>
+      <div class="dash-grid">
+        <div class="dash-card"><h3>最近编辑</h3><div id="dash-recent"></div></div>
+        <div class="dash-card"><h3>快速开始</h3>
+          <button class="dash-action" data-template="blank" type="button">空白 Markdown 文档</button>
+          <button class="dash-action" data-template="note" type="button">工程笔记模板</button>
+          <button class="dash-action" data-template="tutorial" type="button">教程模板</button>
+          <button class="dash-action" id="dash-media" type="button">打开媒体库</button>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<dialog id="dlg-new" class="dlg">
+  <form method="dialog" class="dlg-body" id="new-form">
+    <h2>新建文档</h2>
+    <label>标题<input name="title" required placeholder="文档标题"></label>
+    <div class="row">
+      <label>日期<input name="date" type="date" required></label>
+      <label>目录<select name="folder" id="new-folder"></select></label>
+    </div>
+    <label>分类<input name="categories" placeholder="ai, design"></label>
+    <label>模板
+      <select name="template">
+        <option value="blank">空白</option>
+        <option value="note">工程笔记</option>
+        <option value="tutorial">教程</option>
+        <option value="weekly">周报</option>
+      </select>
+    </label>
+    <label class="check"><input type="checkbox" name="draft"> 先存为草稿</label>
+    <div class="dlg-actions">
+      <button class="btn" value="cancel" type="button" data-close>取消</button>
+      <button class="btn primary" value="create" type="submit">创建</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlg-move" class="dlg">
+  <form method="dialog" class="dlg-body" id="move-form">
+    <h2>移动文档</h2>
+    <p class="dlg-hint" id="move-hint"></p>
+    <label>目标目录<select name="folder" id="move-folder"></select></label>
+    <div class="dlg-actions">
+      <button class="btn" value="cancel" type="button" data-close>取消</button>
+      <button class="btn primary" value="move" type="submit">移动</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlg-settings" class="dlg">
+  <form method="dialog" class="dlg-body">
+    <h2>设置</h2>
+    <label>GitHub Token <span class="inline"><input type="password" id="set-token" placeholder="ghp_… 或 OAuth 登录"><button class="mini" id="btn-oauth" type="button">GitHub 登录</button></span></label>
+    <label>媒体上传令牌 <input type="password" id="set-upload-token" placeholder="~/.dsh/blog-media/upload-token"></label>
+    <label>提交作者名 <input type="text" id="set-name" placeholder="lucky95270"></label>
+    <label>提交邮箱 <input type="email" id="set-email" placeholder="actions@github.com"></label>
+    <p class="dlg-hint">Token 只保存在本机浏览器 localStorage；用于 GitHub Contents API 与 R2 上传。</p>
+    <div class="dlg-actions">
+      <button class="btn" value="cancel" type="button" data-close>关闭</button>
+      <button class="btn primary" id="btn-save-settings" type="button">保存设置</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlg-media" class="dlg wide">
+  <div class="dlg-body">
+    <h2>媒体库 <span class="tray-hint">R2 桶 lucky95270-blog</span></h2>
+    <div class="tray-grid" id="media-grid"></div>
+    <div class="dlg-actions">
+      <button class="btn" id="media-upload-btn" type="button">上传图片</button>
+      <button class="btn" type="button" data-close>关闭</button>
+    </div>
+  </div>
+</dialog>
+
+<input type="file" id="file-image" accept="image/*" hidden>
+<input type="file" id="file-import" accept=".md,.markdown,text/markdown" hidden>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<script src="{{ '/assets/studio/vendor/js-yaml.min.js' | relative_url }}"></script>
+<script src="{{ '/assets/studio/vendor/marked.min.js' | relative_url }}"></script>
+<script src="{{ '/assets/studio/vendor/purify.min.js' | relative_url }}"></script>
+<script src="{{ '/assets/studio/studio.js' | relative_url }}?v={{ site.time | date: '%s' }}" defer></script>
+</body>
+</html>
