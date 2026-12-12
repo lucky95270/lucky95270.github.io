@@ -678,3 +678,19 @@ html[data-theme="light"] .toastui-editor-toolbar-group .toastui-editor-toolbar-i
 
 .mobile-bar button small { display: block; font-size: 8px; line-height: 1; color: var(--faint); margin-top: 2px; font-weight: 400; }
 .mobile-bar { padding-top: 8px; }
+
+/* 2026 visual refresh: softer depth and gradients */
+body { background: radial-gradient(900px 500px at 8% -12%, rgba(79, 209, 176, .10), transparent 60%), radial-gradient(800px 500px at 95% 8%, rgba(139, 124, 246, .10), transparent 55%), var(--bg); }
+.sidebar { background: linear-gradient(180deg, #0e151e 0%, #0b1118 100%); }
+.topbar { background: color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter: blur(14px); }
+.list-pane, .editor-pane { background: transparent; }
+.resource-card, .doc-card { transition: transform .16s ease, border-color .16s ease; }
+.resource-card:active, .doc-card:active { transform: scale(.995); }
+.btn.primary { background: linear-gradient(135deg, #4fd1b0, #38b99c); box-shadow: 0 6px 18px rgba(79, 209, 176, .18); }
+.brand-mark { background: linear-gradient(135deg, #4fd1b0, #8b7cf6); }
+.app[data-view="media"] .topbar { grid-template-columns: auto 1fr auto; }
+@media (max-width: 960px) {
+  .sheet { border-radius: 20px 20px 0 0; }
+  .sheet-head { position: sticky; top: -14px; background: var(--panel); z-index: 2; padding-top: 6px; }
+  .dlg { width: calc(100% - 20px); max-width: 560px; }
+}
