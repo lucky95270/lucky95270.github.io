@@ -13,6 +13,8 @@
     <span class="bg-grid"></span>
   </div>
 
+  {% if page.layout == 'home' %}<canvas id="particle-canvas" class="particle-canvas" aria-hidden="true"></canvas>{% endif %}
+
   {% include header.html %}
 
   <main id="main" class="site-main">
@@ -22,5 +24,6 @@
   <a class="back-top" href="#top" data-back-top aria-label="回到顶部">↑</a>
 
   {% include footer.html %}
+  {% if page.layout == 'home' %}<script defer src="{{ '/assets/js/particles.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>{% endif %}
 </body>
 </html>

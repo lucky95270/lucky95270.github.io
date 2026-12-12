@@ -28,6 +28,29 @@ jobs:
         id: pages
         uses: actions/configure-pages@v5
 
+      - name: Fetch public repos
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p _data
+          gh api "users/lucky95270/repos?per_page=100&sort=pushed" --paginate > /tmp/repos.json
+          python3 - <<'PYEOF'
+          import json
+          s = open('/tmp/repos.json').read()
+          dec = json.JSONDecoder(); i = 0; repos = []
+          while i < len(s):
+              while i < len(s) and s[i].isspace(): i += 1
+              if i >= len(s): break
+              obj, j = dec.raw_decode(s, i); repos += obj; i = j
+          out = []
+          for r in repos:
+              if r.get('fork'): continue
+              out.append({k: r.get(k) for k in ['name','description','html_url','language','stargazers_count','forks_count','topics','pushed_at','archived','homepage']})
+          out.sort(key=lambda x: x.get('pushed_at') or '', reverse=True)
+          json.dump(out, open('_data/projects.json','w'), ensure_ascii=False, indent=2)
+          print('repos', len(out))
+          PYEOF
+
       - name: Build with Jekyll
         uses: actions/jekyll-build-pages@v1
         with:

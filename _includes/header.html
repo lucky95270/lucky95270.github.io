@@ -1,30 +1,42 @@
 <header class="site-header" id="top">
   <div class="site-header-inner">
-    <a class="brand" href="{{ '/' | relative_url }}">
-      <span class="brand-mark">硅</span>
-      <span class="brand-name">{{ site.title }}</span>
+    <a class="brand" href="{{ '/' | relative_url }}" aria-label="{{ site.title }}">
+      <svg class="brand-logo" viewBox="0 0 40 40" aria-hidden="true">
+        <defs>
+          <linearGradient id="brandGrad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="var(--accent)"/>
+            <stop offset="1" stop-color="var(--accent-2)"/>
+          </linearGradient>
+        </defs>
+        <rect width="40" height="40" rx="11" fill="url(#brandGrad)"/>
+        <path d="M20 8.5l2.9 8.1 8.6 3.4-8.6 3.4-2.9 8.1-2.9-8.1L8.5 20l8.6-3.4z" fill="#fff" opacity=".94"/>
+        <circle cx="20" cy="20" r="2.2" fill="url(#brandGrad)"/>
+      </svg>
     </a>
 
-    <button class="nav-toggle" type="button" aria-label="Menu" aria-expanded="false" data-nav-toggle>
+    <button class="nav-toggle" type="button" aria-label="菜单" aria-expanded="false" data-nav-toggle>
       <span></span><span></span><span></span>
     </button>
 
     <nav class="site-nav" data-nav aria-label="主导航">
-      <a class="nav-link" href="{{ '/' | relative_url }}" data-i18n="nav.home">首页</a>
+      <a class="nav-link {% if page.url == '/' %}active{% endif %}" href="{{ '/' | relative_url }}" data-i18n="nav.home">首页</a>
+      <a class="nav-link {% if page.url contains '/projects' %}active{% endif %}" href="{{ '/projects/' | relative_url }}">项目</a>
 
       <div class="nav-item has-sub">
-        <button class="nav-link nav-trigger" type="button" aria-expanded="false" data-i18n="nav.categories">分类</button>
+        <button class="nav-link nav-trigger {% if page.url contains '/categories' %}active{% endif %}" type="button" aria-expanded="false" data-i18n="nav.categories">分类</button>
         <div class="submenu">
+          <div class="submenu-title">文章分类</div>
           {% for cat in site.categories %}
-            <a href="{{ site.baseurl }}/categories/#{{ cat[0] | slugify }}" class="submenu-link">{{ cat[0] }} <span class="count">{{ cat[1] | size }}</span></a>
+            <a href="{{ '/categories/' | relative_url }}#{{ cat[0] | slugify }}" class="submenu-link">{{ cat[0] }} <span class="count">{{ cat[1] | size }}</span></a>
           {% endfor %}
           <a href="{{ '/categories/' | relative_url }}" class="submenu-link submenu-all" data-i18n="nav.allCategories">全部分类 →</a>
         </div>
       </div>
 
       <div class="nav-item has-sub">
-        <button class="nav-link nav-trigger" type="button" aria-expanded="false" data-i18n="nav.archive">归档</button>
+        <button class="nav-link nav-trigger {% if page.url contains '/archive' %}active{% endif %}" type="button" aria-expanded="false" data-i18n="nav.archive">归档</button>
         <div class="submenu">
+          <div class="submenu-title">按年份</div>
           {% assign years = "" | split: "" %}
           {% for post in site.posts %}{% assign y = post.date | date: "%Y" %}{% unless years contains y %}{% assign years = years | push: y %}{% endunless %}{% endfor %}
           {% for y in years %}
@@ -36,41 +48,36 @@
         </div>
       </div>
 
-      <a class="nav-link" href="{{ '/tags/' | relative_url }}" data-i18n="nav.tags">标签</a>
-      <a class="nav-link" href="{{ '/about/' | relative_url }}" data-i18n="nav.about">关于</a>
+      <a class="nav-link {% if page.url contains '/tags' %}active{% endif %}" href="{{ '/tags/' | relative_url }}" data-i18n="nav.tags">标签</a>
+      <a class="nav-link {% if page.url contains '/about' %}active{% endif %}" href="{{ '/about/' | relative_url }}" data-i18n="nav.about">关于</a>
     </nav>
 
     <div class="site-actions">
       <div class="dropdown" data-dropdown="lang">
-        <button class="icon-btn" type="button" aria-haspopup="true" aria-expanded="false" title="Language" aria-label="Language">
-          {% include icon.html name='globe' %}
-          <span class="btn-label" data-lang-label>中</span>
-        </button>
+        <button class="action-btn" type="button" aria-haspopup="true" aria-expanded="false">语言<span class="action-value" data-lang-label>中</span><span class="caret">▾</span></button>
         <div class="menu menu-lang">
+          <div class="menu-group-title">界面语言</div>
           {% for lang in site.languages %}
-            <button type="button" class="menu-item" data-lang="{{ lang.code }}"><span class="flag">{{ lang.flag }}</span> {{ lang.name }}</button>
+            <button type="button" class="menu-item" data-lang="{{ lang.code }}"><span class="flag">{{ lang.flag }}</span> {{ lang.name }}<span class="check">✓</span></button>
           {% endfor %}
         </div>
       </div>
 
       <div class="dropdown" data-dropdown="theme">
-        <button class="icon-btn" type="button" aria-haspopup="true" aria-expanded="false" title="Theme" aria-label="Theme">
-          {% include icon.html name='palette' %}
-          <span class="theme-dot" data-theme-dot aria-hidden="true"></span>
-        </button>
+        <button class="action-btn" type="button" aria-haspopup="true" aria-expanded="false">主题<span class="action-value theme-name" data-theme-name>象牙白</span><span class="caret">▾</span></button>
         <div class="menu menu-theme">
           {% assign theme_groups = site.themes | group_by: "group" %}
           {% for g in theme_groups %}
             <div class="menu-group-title">{{ g.name }}</div>
             {% for t in g.items %}
-              <button type="button" class="menu-item theme-item" data-theme-set="{{ t.id }}"><span class="swatch swatch-{{ t.id }}"></span> {{ t.name }}<span class="check">✓</span></button>
+              <button type="button" class="menu-item theme-item" data-theme-set="{{ t.id }}"><span class="swatch swatch-{{ t.id }}"></span>{{ t.name }}<span class="check">✓</span></button>
             {% endfor %}
           {% endfor %}
         </div>
       </div>
 
       <div class="dropdown" data-dropdown="font">
-        <button class="icon-btn font-btn" type="button" aria-haspopup="true" aria-expanded="false" title="字体大小" aria-label="字体大小"><span class="font-toggle">Aa</span></button>
+        <button class="action-btn" type="button" aria-haspopup="true" aria-expanded="false">字号<span class="caret">▾</span></button>
         <div class="menu menu-font">
           <button type="button" class="menu-item" data-font="15">小字</button>
           <button type="button" class="menu-item" data-font="17">标准</button>
@@ -79,7 +86,7 @@
         </div>
       </div>
 
-      <button class="icon-btn" type="button" data-search-open title="Search" aria-label="Search">{% include icon.html name='search' %}</button>
+      <button class="action-btn action-search" type="button" data-search-open>搜索</button>
     </div>
   </div>
 </header>

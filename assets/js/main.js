@@ -32,11 +32,14 @@
   }
 
   /* ---------- 主题 ---------- */
+  var THEME_NAMES = { snow: '纯白', ivory: '象牙白', cream: '米白', paper: '暖纸', aurora: '极光', sky: '天空', sakura: '樱花', mint: '薄荷', sunset: '日落', forest: '森林', midnight: '午夜', graphite: '石墨', mono: '极简' };
   var THEME_COLORS = { snow: '#ffffff', ivory: '#faf6ec', cream: '#fdf8f0', paper: '#f5efe4', aurora: '#f6f7fb', sky: '#f2f8ff', sakura: '#fff5f8', mint: '#f1fbf7', sunset: '#fff7f0', forest: '#f2f7f2', midnight: '#0b0f1a', graphite: '#17181b', mono: '#ffffff' };
   function applyTheme(theme) {
     root.setAttribute('data-theme', theme);
     var meta = document.querySelector('meta[name="theme-color"]');
     if (meta && THEME_COLORS[theme]) meta.setAttribute('content', THEME_COLORS[theme]);
+    $$('[data-theme-name]').forEach(function (el) { el.textContent = THEME_NAMES[theme] || theme; });
+    try { window.dispatchEvent(new Event('mg-theme')); } catch (e) {}
     try { localStorage.setItem('mg-theme', theme); } catch (e) {}
     var icons = { snow: '⬜', ivory: '🟨', cream: '🟡', paper: '📜', aurora: '🌅', sky: '🌤️', sakura: '🌸', mint: '🌿', sunset: '🌇', forest: '🌲', midnight: '🌙', graphite: '🌑', mono: '◻️' };
     $$('[data-theme-icon]').forEach(function (el) { el.textContent = icons[theme] || '🎨'; });
@@ -421,6 +424,22 @@
   }
 
   /* ---------- 初始化 ---------- */
+  function initProjectFilter() {
+    var bar = document.querySelector('[data-project-filters]');
+    var grid = document.querySelector('[data-project-grid]');
+    if (!bar || !grid) return;
+    var cards = $$('.project-card', grid);
+    bar.addEventListener('click', function (e) {
+      var btn = e.target.closest('[data-filter]');
+      if (!btn) return;
+      var f = btn.getAttribute('data-filter');
+      $$('.filter-btn', bar).forEach(function (b) { b.classList.toggle('active', b === btn); });
+      cards.forEach(function (c) {
+        c.style.display = (f === 'all' || c.getAttribute('data-lang') === f) ? '' : 'none';
+      });
+    });
+  }
+
   function initOwnerLink() {
     var owner = false;
     try { owner = localStorage.getItem('mg-owner') === '1'; } catch (e) {}
@@ -452,6 +471,7 @@
     initBackTop();
     initShare();
     initOwnerLink();
+    initProjectFilter();
     initHeadingAnchors();
     initCodeBlocks();
     initExternalLinks();

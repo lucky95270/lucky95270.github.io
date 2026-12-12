@@ -3,19 +3,41 @@ layout: default
 ---
 <section class="hero">
   <div class="hero-inner">
-    <p class="hero-kicker" data-i18n="home.kicker">AI · 交互 · 安全</p>
+    <p class="hero-kicker" data-i18n="home.kicker">OPEN SOURCE · AI · AUTOMATION</p>
     <h1 class="hero-title">硅上<span class="hero-accent">微光</span></h1>
     <p class="hero-tagline">{{ site.tagline }}</p>
-    <p class="hero-desc" data-i18n="home.desc">写 AI 智能体、一句话接口与安全自动化。关于如何让机器理解目标、操作真实设备，并把判断留给人。</p>
+    <p class="hero-desc" data-i18n="home.desc">这里收录我在 GitHub 上的开源项目与工程笔记：AI 智能体、跨平台自动化、K8s 与安全实验。让机器理解目标，也让判断留在人手里。</p>
     <div class="hero-actions">
       <a class="btn btn-primary" href="{{ '/archive/' | relative_url }}" data-i18n="home.read">开始阅读</a>
       <a class="btn btn-ghost" href="{{ '/feed.xml' | relative_url }}" data-i18n="home.rss">RSS 订阅</a>
     </div>
     <div class="hero-stats">
-      <span><b>{{ site.posts | size }}</b> 篇文章</span>
+      <span><b>{{ site.data.projects | size }}</b> 个开源项目</span>
+      <span><b>{{ site.posts | size }}</b> 篇笔记</span>
       <span><b>{{ site.categories | size }}</b> 个分类</span>
-      <span><b>{{ site.tags | size }}</b> 个标签</span>
     </div>
+  </div>
+</section>
+
+<section class="projects" id="projects">
+  <div class="section-head">
+    <h2 class="section-title">开源项目</h2>
+    <a class="section-more" href="{{ '/projects/' | relative_url }}">全部 {{ site.data.projects | size }} 个 →</a>
+  </div>
+  <div class="project-grid">
+    {% for repo in site.data.projects limit: 6 %}
+      <a class="project-card" href="{{ repo.html_url }}" target="_blank" rel="noopener noreferrer">
+        <div class="project-top">
+          <span class="project-name">{{ repo.name }}</span>
+          {% if repo.stargazers_count and repo.stargazers_count > 0 %}<span class="project-stars">★ {{ repo.stargazers_count }}</span>{% endif %}
+        </div>
+        <p class="project-desc">{{ repo.description | default: "暂无描述" | truncate: 84 }}</p>
+        <div class="project-meta">
+          <span class="project-lang"><span class="lang-dot lang-{{ repo.language | default: 'other' | slugify }}"></span>{{ repo.language | default: "Other" }}</span>
+          <span class="project-pushed">{{ repo.pushed_at | date: "%Y-%m" }} 更新</span>
+        </div>
+      </a>
+    {% endfor %}
   </div>
 </section>
 
