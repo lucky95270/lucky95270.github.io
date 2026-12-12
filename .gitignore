@@ -12,3 +12,8 @@ Gemfile.lock
 Thumbs.db
 .idea/
 .vscode/
+
+# Wrangler / Workers 本地缓存
+.wrangler/
+workers/**/.wrangler/
+workers/**/node_modules/

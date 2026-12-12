@@ -1,0 +1,152 @@
+---
+layout: null
+permalink: /upload/
+sitemap: false
+---
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>图片上传 · {{ site.title }}</title>
+<style>
+  :root { color-scheme: light dark; --bg:#faf8f4; --fg:#24211c; --muted:#7a7264; --line:#e2dbcf; --accent:#a36a2f; --card:#fff; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#171614; --fg:#ece7dd; --muted:#a79e8f; --line:#37332c; --accent:#d9a05b; --card:#201e1a; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC",sans-serif; }
+  main { max-width: 640px; margin: 0 auto; padding: 28px 18px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  p.sub { color: var(--muted); margin: 0 0 22px; font-size: 13px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; margin-bottom: 16px; }
+  label { display:block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+  input[type=password], input[type=text] { width:100%; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:transparent; color:var(--fg); font-size:14px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
+  button { appearance:none; border:1px solid var(--line); background:var(--card); color:var(--fg); padding:9px 14px; border-radius:8px; font-size:14px; cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  .drop { border: 1.5px dashed var(--line); border-radius:10px; padding: 26px 14px; text-align:center; color:var(--muted); font-size:14px; cursor:pointer; }
+  .drop.dragover { border-color: var(--accent); color: var(--accent); }
+  #status { font-size: 13px; margin-top: 12px; white-space: pre-wrap; word-break: break-all; }
+  .ok { color:#2e7d32; } .err { color:#c62828; }
+  .result { margin-top: 14px; }
+  .result img { max-width:100%; border-radius:8px; border:1px solid var(--line); display:block; }
+  .out { margin-top:10px; display:flex; gap:8px; }
+  .out input { flex:1; }
+  .hint { color:var(--muted); font-size:12px; margin-top:10px; }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <h1>图片上传</h1>
+  <p class="sub">上传到 Cloudflare R2，返回可粘贴到文章里的链接。仅本机使用，不公开链接。</p>
+
+  <section class="card">
+    <label for="token">上传令牌（只保存在本机浏览器）</label>
+    <input id="token" type="password" autocomplete="off" placeholder="粘贴上传令牌">
+    <div class="row">
+      <button id="saveToken" class="primary" type="button">保存令牌</button>
+      <button id="clearToken" type="button">清除本机令牌</button>
+    </div>
+    <p class="hint">令牌可在服务器 <code>~/.dsh/blog-media/upload-token</code> 找到；更换令牌后在这里重新保存。</p>
+  </section>
+
+  <section class="card">
+    <div id="drop" class="drop">点击选择图片，或拖拽到这里（≤10MB，jpg/png/webp/gif/avif/svg）</div>
+    <input id="file" type="file" accept="image/*" hidden>
+    <div class="row">
+      <button id="upload" class="primary" type="button" disabled>上传</button>
+    </div>
+    <div id="status"></div>
+    <div id="result" class="result" hidden>
+      <img id="preview" alt="上传预览">
+      <div class="out"><input id="url" readonly><button id="copyUrl" type="button">复制 URL</button></div>
+      <div class="out"><input id="md" readonly><button id="copyMd" type="button">复制 Markdown</button></div>
+    </div>
+  </section>
+
+  <p class="hint">上传成功即写入 R2 桶 <code>lucky95270-blog</code>；删除图片需到 Cloudflare R2 控制台操作。</p>
+</main>
+<script>
+(function () {
+  var WORKER = 'https://blog-media-upload.gmyyds2022.workers.dev';
+  var KEY = 'blog_upload_token';
+  var tokenEl = document.getElementById('token');
+  var fileEl = document.getElementById('file');
+  var drop = document.getElementById('drop');
+  var btn = document.getElementById('upload');
+  var statusEl = document.getElementById('status');
+  var result = document.getElementById('result');
+  var selected = null;
+  var objectUrl = null;
+
+  tokenEl.value = localStorage.getItem(KEY) || '';
+
+  function toast(text, ok) {
+    statusEl.textContent = text;
+    statusEl.className = ok ? 'ok' : 'err';
+  }
+
+  document.getElementById('saveToken').onclick = function () {
+    var v = tokenEl.value.trim();
+    if (!v) { toast('请先填写令牌', false); return; }
+    localStorage.setItem(KEY, v);
+    toast('令牌已保存在本机浏览器', true);
+  };
+  document.getElementById('clearToken').onclick = function () {
+    localStorage.removeItem(KEY);
+    tokenEl.value = '';
+    toast('本机令牌已清除', true);
+  };
+
+  function pick(file) {
+    if (!file) return;
+    if (!file.type || file.type.indexOf('image/') !== 0) { toast('请选择图片文件', false); return; }
+    if (file.size > 10 * 1024 * 1024) { toast('图片超过 10MB', false); return; }
+    selected = file;
+    btn.disabled = false;
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
+    objectUrl = URL.createObjectURL(file);
+    toast('已选择：' + file.name + '（' + Math.round(file.size / 1024) + ' KB）', true);
+  }
+
+  drop.onclick = function () { fileEl.click(); };
+  fileEl.onchange = function () { pick(fileEl.files && fileEl.files[0]); };
+  ['dragover', 'dragenter'].forEach(function (e) { drop.addEventListener(e, function (ev) { ev.preventDefault(); drop.classList.add('dragover'); }); });
+  ['dragleave', 'drop'].forEach(function (e) { drop.addEventListener(e, function (ev) { ev.preventDefault(); drop.classList.remove('dragover'); }); });
+  drop.addEventListener('drop', function (ev) { if (ev.dataTransfer && ev.dataTransfer.files) pick(ev.dataTransfer.files[0]); });
+
+  btn.onclick = function () {
+    var token = tokenEl.value.trim() || localStorage.getItem(KEY) || '';
+    if (!token) { toast('请先填写并保存令牌', false); return; }
+    if (!selected) { toast('请先选择图片', false); return; }
+    var fd = new FormData();
+    fd.append('file', selected);
+    btn.disabled = true;
+    toast('上传中…', true);
+    fetch(WORKER + '/upload', { method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: fd })
+      .then(function (res) { return res.json().then(function (body) { return { res: res, body: body }; }); })
+      .then(function (x) {
+        if (!x.res.ok || !x.body.url) throw new Error((x.body && (x.body.error || x.body.error)) || ('HTTP ' + x.res.status));
+        document.getElementById('preview').src = x.body.url;
+        document.getElementById('url').value = x.body.url;
+        document.getElementById('md').value = '![](' + x.body.url + ')';
+        result.hidden = false;
+        toast('上传成功：' + x.body.url, true);
+      })
+      .catch(function (err) { toast('上传失败：' + err.message, false); })
+      .finally(function () { btn.disabled = false; });
+  };
+
+  function copy(inputId, label) {
+    var el = document.getElementById(inputId);
+    if (!el.value) return;
+    navigator.clipboard.writeText(el.value).then(function () { toast(label + ' 已复制', true); }, function () { el.select(); document.execCommand('copy'); toast(label + ' 已复制', true); });
+  }
+  document.getElementById('copyUrl').onclick = function () { copy('url', 'URL'); };
+  document.getElementById('copyMd').onclick = function () { copy('md', 'Markdown'); };
+})();
+</script>
+</body>
+</html>

@@ -3,6 +3,7 @@ layout: null
 ---
 User-agent: *
 Disallow: /edit/
+Disallow: /upload/
 Allow: /
 
 # 给 AI 客户端的站点摘要

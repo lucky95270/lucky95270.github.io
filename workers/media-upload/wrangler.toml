@@ -1,0 +1,12 @@
+name = "blog-media-upload"
+main = "src/index.js"
+compatibility_date = "2025-01-01"
+workers_dev = true
+
+[[r2_buckets]]
+binding = "MEDIA_BUCKET"
+bucket_name = "lucky95270-blog"
+
+[vars]
+PUBLIC_BASE = "https://pub-05868bbe89094e0a9e84d296855153bf.r2.dev"
+ALLOWED_ORIGINS = "https://lucky95270.github.io,https://lucky95270-blog.pages.dev"
