@@ -1727,6 +1727,7 @@
     }
     $('#folder-parent').innerHTML = opts.join('');
     $('#folder-name').value = '';
+    $('#folder-hint').textContent = (state.folderMode === 'article' && state.selected.size) ? '当前选中的 ' + state.selected.size + ' 篇文章会在创建后移动到新目录。' : '支持多级：在名称里用 / 分隔；也可先选上级目录。';
     dlg.showModal();
     setTimeout(function () { $('#folder-name').focus(); }, 60);
   }
@@ -1750,6 +1751,7 @@
     }
     if (state.folders.some(function (f) { return f.id === path; })) { toast('目录已存在', 'fail'); return; }
     var name = raw.split('/').filter(Boolean).pop() || rel;
+    var selected = Array.from(state.selected || []);
     try {
       var f = await getFile('_data/studio.json');
       var data = jsyaml.load(f.text) || {};
@@ -1759,11 +1761,11 @@
       state.folders.push({ id: path, name: name });
       state.folder = path;
       state.view = 'all';
+      state.selecting = false;
       state.tag = '';
       $('#dlg-folder').close();
       closeSidebar();
-      renderSidebar();
-      renderList();
+      if (selected.length) await moveDocs(selected, path); else { renderSidebar(); renderList(); }
       toast('目录已创建并打开：' + name);
     } catch (e) { toast('创建目录失败：' + e.message, 'fail'); }
   }
