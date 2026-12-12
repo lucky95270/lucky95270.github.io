@@ -2,8 +2,8 @@ backend:
   name: github
   repo: lucky95270/lucky95270.github.io
   branch: main
-  base_url: https://BLOG_PAGES_DOMAIN
-  auth_endpoint: api/auth
+  base_url: https://blog-cms-oauth.gmyyds2022.workers.dev
+  auth_endpoint: auth
   commit_messages:
     create: "cms: 新建 {{collection}}《{{slug}}》"
     update: "cms: 更新 {{collection}}《{{slug}}》"
@@ -14,7 +14,7 @@ backend:
 media_folder: assets/uploads
 public_folder: /assets/uploads
 
-site_url: https://BLOG_PAGES_DOMAIN
+site_url: https://lucky95270-blog.pages.dev
 display_url: https://lucky95270.github.io
 
 collections:

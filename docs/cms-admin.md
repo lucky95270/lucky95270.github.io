@@ -1,30 +1,52 @@
-# 管理后台（已上线）
+# 管理后台
 
-## 当前可用
+站点同时提供两个后台，任选其一：
 
-- **博客（Cloudflare Pages）**：https://lucky95270-blog.pages.dev
-- **管理后台（Pages CMS，已登录可用）**：https://app.pagescms.org → 选择 `lucky95270/lucky95270.github.io`
-  - 支持：新增/编辑/删除文章、编辑关于/项目页面、上传媒体
-  - 保存 = 提交到 GitHub main → GitHub Pages 与 Cloudflare Pages 自动重建
-  - 用户：GitHub 仓库协作者拥有写权限即可编辑；权限在 GitHub 仓库 Settings → Collaborators 管理
-- **图片/附件**：Cloudflare R2 桶 `lucky95270-blog` 已创建并开启公开开发 URL；Pages CMS 默认媒体存仓库 `assets/uploads`，大图可放 R2 后在文章里引用公开 URL
+| 入口 | 地址 | 登录方式 | 媒体 |
+|---|---|---|---|
+| Pages CMS | https://app.pagescms.org | GitHub 账号 `lucky95270` | 提交到仓库 `assets/uploads` |
+| 站内 Decap | https://lucky95270-blog.pages.dev/admin/（GitHub Pages 同路径） | GitHub OAuth | 提交到仓库 `assets/uploads` |
 
-## 自动发布
+## 登录账号
 
-- `.github/workflows/cloudflare-pages-deploy.yml`：push main → 构建 Jekyll → `wrangler pages deploy` 到 `lucky95270-blog`
-- GitHub Actions 使用 secrets：`CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID`（已配置）
-- GitHub Pages 仍然保留：https://lucky95270.github.io
+- 账号就是 GitHub 账号 **`lucky95270`**（邮箱 `gmyyds2022@gmail.com`），**没有单独设置的后台密码**；登录走 GitHub 的密码/2FA/通行密钥。忘记密码去 GitHub 重置。
+- 换设备：先在浏览器登录 GitHub，再打开后台点 GitHub 登录即可。
+- 添加/移除编辑者：GitHub 仓库 `lucky95270/lucky95270.github.io` → Settings → Collaborators，有写权限的人才能进后台。
+- `/edit/` 私密编辑器使用带 `#k=` 的专属链接 + GitHub Token，不使用账号密码。
 
-## 备用：Decap CMS（自托管后台，待接 OAuth）
+## 保存后的发布
 
-`admin/` 与 `functions/api/*` 已就绪；若要在自己的域名下用 `/admin/` 登录：
+任一后台保存 = 提交到 GitHub `main` → 触发两个自动构建：
+- GitHub Pages：https://lucky95270.github.io
+- Cloudflare Pages：https://lucky95270-blog.pages.dev
 
-1. GitHub → Settings → Developer settings → OAuth Apps 新建应用：
-   - Homepage URL：`https://<Pages 域名>`
-   - Callback URL：`https://<Pages 域名>/api/callback`
-2. Cloudflare Pages 项目 → Settings → Environment variables：
-   - `GITHUB_CLIENT_ID`
-   - `GITHUB_CLIENT_SECRET`
-3. 修改 `admin/config.yml` 中 `BLOG_PAGES_DOMAIN` 为实际域名，重新部署
-4. Cloudflare Pages 需以 Git 集成或 Functions 构建方式部署 `functions/` 目录才能生效
+## Decap OAuth 维护
 
+站内 `/admin/` 用独立 Worker 完成 GitHub OAuth，不依赖自定义域名。
+
+- OAuth Worker：`https://blog-cms-oauth.gmyyds2022.workers.dev`（`/auth`、`/callback`、`/health`）
+- Worker 源码：`workers/cms-oauth/`
+- GitHub OAuth App 名称：`lucky95270-blog-cms`
+  - Homepage：`https://lucky95270-blog.pages.dev`
+  - Callback：`https://blog-cms-oauth.gmyyds2022.workers.dev/callback`
+- `admin/config.yml` 的 `base_url` 指向该 Worker，`auth_endpoint: auth`
+
+凭据存放（不进仓库，600 权限）：
+- `~/.dsh/blog-media/oauth-client-id`
+- `~/.dsh/blog-media/oauth-client-secret`
+
+更新 client secret 后：
+
+```bash
+cd /root/workspace/blog
+cat ~/.dsh/blog-media/oauth-client-secret | npx wrangler secret put GITHUB_CLIENT_SECRET --config workers/cms-oauth/wrangler.toml
+npx wrangler deploy --config workers/cms-oauth/wrangler.toml
+```
+
+## R2 图片上传
+
+后台本身仍把图片提交到仓库；大图建议走 `/upload/` 私有页直传 R2，再复制 URL 粘贴到文章。详见 [media-r2.md](media-r2.md)。
+
+## 备用说明
+
+`functions/api/*` 是早期为 Pages Functions 写的 OAuth 版本，当前 Decap 已改用独立 Worker；保留作参考，不参与构建。

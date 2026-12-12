@@ -1,0 +1,8 @@
+name = "blog-cms-oauth"
+main = "src/index.js"
+compatibility_date = "2025-01-01"
+workers_dev = true
+
+[vars]
+GITHUB_CLIENT_ID = "Ov23liPhjJeYocF7aPdT"
+SITE_URL = "https://lucky95270-blog.pages.dev"
