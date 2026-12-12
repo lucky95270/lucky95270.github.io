@@ -305,9 +305,22 @@ img { max-width: 100%; height: auto; border-radius: var(--radius-sm); }
 .post-desc { margin: 0 auto 0.8rem; max-width: 40em; color: var(--muted); }
 .post-meta { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: center; color: var(--faint); font-size: 0.85rem; font-family: var(--font-mono); }
 .post-cover {
-  max-width: var(--content-width); height: 8px; margin: 1.2rem auto 2rem;
-  border-radius: 999px; background: linear-gradient(90deg, var(--accent), var(--accent-2), var(--accent-3));
-  opacity: 0.85;
+  max-width: var(--content-width); height: 150px; margin: 1.2rem auto 2rem;
+  border-radius: var(--radius); background: linear-gradient(120deg, var(--accent), var(--accent-2), var(--accent-3));
+  opacity: 0.9; position: relative; overflow: hidden;
+  box-shadow: var(--shadow);
+}
+.post-cover::after {
+  content: ""; position: absolute; inset: 0;
+  background-image: radial-gradient(circle at 20% 30%, rgba(255,255,255,0.35), transparent 45%),
+                    radial-gradient(circle at 80% 70%, rgba(255,255,255,0.22), transparent 50%);
+  animation: coverShift 14s ease-in-out infinite alternate;
+}
+@keyframes coverShift { from { transform: translate3d(-3%, 0, 0) scale(1); } to { transform: translate3d(3%, 0, 0) scale(1.08); } }
+.post-hero {
+  max-width: var(--content-width); height: 300px; margin: 1.2rem auto 2rem;
+  border-radius: var(--radius); background-size: cover; background-position: center;
+  box-shadow: var(--shadow); border: 1px solid var(--border);
 }
 .cover-ai { background: linear-gradient(90deg, #5b5bd6, #7be0d4); }
 .cover-design { background: linear-gradient(90deg, #d9487c, #e0a300); }

@@ -26,7 +26,11 @@ layout: default
     </div>
   </header>
 
+  {% if page.background %}
+  <div class="post-hero" style="background-image: url('{{ page.background | relative_url }}')" aria-hidden="true"></div>
+  {% else %}
   <div class="post-cover cover-{{ cover_class }}" aria-hidden="true"></div>
+  {% endif %}
 
   <div class="post-body">
     <div class="post-content prose">
