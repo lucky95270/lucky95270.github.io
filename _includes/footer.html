@@ -5,13 +5,15 @@
       <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh" target="_blank" rel="noopener noreferrer">CC BY-NC-SA 4.0</a>
       授权
     </p>
-    <p class="footer-views">本站访问 <span id="site-visits">—</span> 次</p>
     <p class="footer-links">
-      <a href="{{ '/feed.xml' | relative_url }}">RSS 订阅</a>
+      <a href="{{ '/feed.xml' | relative_url }}">RSS</a>
       <span class="footer-sep" aria-hidden="true">·</span>
       <a href="https://github.com/{{ site.github_username }}" target="_blank" rel="noopener noreferrer">GitHub</a>
       <span class="footer-sep" aria-hidden="true">·</span>
-      <a href="https://jekyllrb.com/" target="_blank" rel="noopener noreferrer">Powered by Jekyll</a>
+      <a href="{{ '/edit/' | relative_url }}" data-i18n="nav.edit">编辑</a>
+      <span class="footer-sep" aria-hidden="true">·</span>
+      <span data-i18n="footer.built">Powered by Jekyll</span>
     </p>
+    <p class="footer-views"><span data-i18n="footer.visits">本站访问</span> <span id="site-visits">—</span> <span data-i18n="footer.times">次</span></p>
   </div>
 </footer>

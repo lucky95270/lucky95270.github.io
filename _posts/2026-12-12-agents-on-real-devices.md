@@ -2,6 +2,7 @@
 layout: post
 title: 让 AI 学会操作真实设备
 date: 2026-12-12 11:05:00 +0800
+categories: [ai, agents]
 tags: [ai, agents]
 description: 读屏、页面地图与可验证性，决定智能体能否真的替你操作手机，而不只是演一遍动画。
 toc: true

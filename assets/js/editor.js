@@ -1,0 +1,208 @@
+/* 微光集 · 文章管理（通过 GitHub API 批量修改并提交）
+   Token 仅保存在本机浏览器 localStorage，只发送给 api.github.com。 */
+(function () {
+  'use strict';
+  var API = 'https://api.github.com';
+  var $ = function (s) { return document.querySelector(s); };
+  var state = { token: '', repo: '', branch: 'main', posts: [], selected: new Set() };
+
+  function status(el, msg, cls) {
+    if (!el) return;
+    el.textContent = msg;
+    el.className = 'editor-status' + (cls ? ' ' + cls : '');
+  }
+  function api(path, opts) {
+    opts = opts || {};
+    opts.headers = Object.assign({
+      Accept: 'application/vnd.github+json',
+      Authorization: 'Bearer ' + state.token,
+      'User-Agent': 'weiguang-editor'
+    }, opts.headers || {});
+    return fetch(API + path, opts).then(function (r) {
+      return r.json().then(function (data) {
+        if (!r.ok) throw new Error((data && data.message) || ('HTTP ' + r.status));
+        return data;
+      });
+    });
+  }
+  function b64decode(s) { return decodeURIComponent(escape(atob(s.replace(/\n/g, '')))); }
+  function b64encode(s) { return btoa(unescape(encodeURIComponent(s))); }
+
+  function splitFrontMatter(text) {
+    var m = text.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
+    if (!m) return { front: '', body: text, fields: {} };
+    var front = m[1];
+    var body = text.slice(m[0].length);
+    var fields = {};
+    front.split(/\r?\n/).forEach(function (line) {
+      var mm = line.match(/^([A-Za-z0-9_-]+):\s*(.*)$/);
+      if (mm) fields[mm[1]] = mm[2].replace(/^["']|["']$/g, '');
+    });
+    return { front: front, body: body, fields: fields };
+  }
+  function parseList(v) {
+    if (v == null || v === '') return [];
+    v = String(v).trim();
+    if (v[0] === '[') return v.replace(/^\[|\]$/g, '').split(',').map(function (s) { return s.trim().replace(/^["']|["']$/g, ''); }).filter(Boolean);
+    return v.split(',').map(function (s) { return s.trim().replace(/^["']|["']$/g, ''); }).filter(Boolean);
+  }
+  function setList(front, key, list) {
+    var re = new RegExp('^' + key + ':\\s*.*$', 'm');
+    var val = '[' + list.map(function (x) { return JSON.stringify(x); }).join(', ') + ']';
+    if (re.test(front)) return front.replace(re, key + ': ' + val);
+    return front + '\n' + key + ': ' + val;
+  }
+  function setScalar(front, key, value) {
+    var re = new RegExp('^' + key + ':\\s*.*$', 'm');
+    var val = value === '' ? '""' : JSON.stringify(value);
+    if (re.test(front)) return front.replace(re, key + ': ' + val);
+    return front + '\n' + key + ': ' + val;
+  }
+
+  function loadPosts() {
+    var st = $('#ed-status');
+    state.token = $('#ed-token').value.trim();
+    state.repo = $('#ed-repo').value.trim();
+    state.branch = $('#ed-branch').value.trim() || 'main';
+    if (!state.token) return status(st, '请先填写 GitHub Token', 'err');
+    if (!/^[^/]+\/[^/]+$/.test(state.repo)) return status(st, '仓库格式应为 owner/repo', 'err');
+    status(st, '加载中…');
+    api('/repos/' + state.repo + '/git/trees/' + encodeURIComponent(state.branch) + '?recursive=1').then(function (tree) {
+      var files = (tree.tree || []).filter(function (n) { return n.path.indexOf('_posts/') === 0 && /\.md$/.test(n.path); });
+      return Promise.all(files.map(function (f) {
+        return api('/repos/' + state.repo + '/git/blobs/' + f.sha).then(function (b) {
+          var text = b64decode(b.content);
+          var fm = splitFrontMatter(text);
+          return { path: f.path, sha: f.sha, text: text, front: fm.front, body: fm.body, fields: fm.fields };
+        });
+      }));
+    }).then(function (posts) {
+      state.posts = posts.sort(function (a, b) { return String(b.fields.date || '').localeCompare(String(a.fields.date || '')); });
+      state.selected.clear();
+      renderList();
+      $('#ed-list-panel').hidden = false;
+      $('#ed-edit-panel').hidden = false;
+      status(st, '已加载 ' + posts.length + ' 篇文章', 'ok');
+    }).catch(function (err) { status(st, '加载失败：' + err.message, 'err'); });
+  }
+
+  function renderList() {
+    var list = $('#ed-list');
+    list.innerHTML = '';
+    state.posts.forEach(function (p) {
+      var row = document.createElement('label');
+      row.className = 'editor-item';
+      var cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = state.selected.has(p.path);
+      cb.addEventListener('change', function () {
+        if (cb.checked) state.selected.add(p.path); else state.selected.delete(p.path);
+        $('#ed-count').textContent = state.selected.size + ' 篇已选';
+      });
+      var title = document.createElement('span');
+      title.className = 'ed-title';
+      title.textContent = p.fields.title || p.path.split('/').pop();
+      var meta = document.createElement('span');
+      meta.className = 'ed-meta';
+      meta.textContent = (p.fields.date || '').slice(0, 10) + ' · ' + (p.fields.categories || '未分类');
+      row.appendChild(cb); row.appendChild(title); row.appendChild(meta);
+      list.appendChild(row);
+    });
+    $('#ed-count').textContent = state.selected.size + ' 篇已选';
+  }
+
+  function updateFront(p) {
+    var front = p.front;
+    var cats = $('#ed-cats').value.trim();
+    var add = $('#ed-cats-add').value.trim();
+    var del = $('#ed-cats-del').value.trim();
+    var tags = $('#ed-tags').value.trim();
+    var desc = $('#ed-desc').value.trim();
+    var cover = $('#ed-cover').value;
+    var list = parseList(p.fields.categories);
+    if (cats !== '') list = parseList(cats);
+    if (add) list = list.concat(parseList(add).filter(function (x) { return list.indexOf(x) < 0; }));
+    if (del) { var d = parseList(del); list = list.filter(function (x) { return d.indexOf(x) < 0; }); }
+    if (cats !== '' || add || del) front = setList(front, 'categories', list);
+    if (tags !== '') front = setList(front, 'tags', parseList(tags));
+    if (desc !== '') front = setScalar(front, 'description', desc);
+    if (cover !== '') front = setScalar(front, 'cover', cover);
+    return '---\n' + front + '\n---\n' + p.body;
+  }
+
+  function save() {
+    var st = $('#ed-save-status');
+    if (!state.selected.size) return status(st, '请先选择文章', 'err');
+    if (!state.token) return status(st, '请先填写 Token 并加载文章', 'err');
+    status(st, '提交中…');
+    var changes = state.posts.filter(function (p) { return state.selected.has(p.path); }).map(function (p) {
+      return { post: p, content: updateFront(p) };
+    }).filter(function (c) { return c.content !== c.post.text; });
+    if (!changes.length) return status(st, '没有需要保存的改动', 'err');
+
+    var branchRef;
+    api('/repos/' + state.repo + '/git/ref/heads/' + encodeURIComponent(state.branch)).then(function (ref) {
+      branchRef = ref;
+      return api('/repos/' + state.repo + '/git/commits/' + ref.object.sha);
+    }).then(function (commit) {
+      var baseTree = commit.tree.sha;
+      return Promise.all(changes.map(function (c) {
+        return api('/repos/' + state.repo + '/git/blobs', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ content: b64encode(c.content), encoding: 'base64' })
+        }).then(function (blob) { return { path: c.post.path, sha: blob.sha, post: c.post, content: c.content }; });
+      })).then(function (blobs) {
+        var tree = blobs.map(function (b) { return { path: b.path, mode: '100644', type: 'blob', sha: b.sha }; });
+        return api('/repos/' + state.repo + '/git/trees', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ base_tree: baseTree, tree: tree })
+        }).then(function (t) { return { tree: t, blobs: blobs }; });
+      });
+    }).then(function (res) {
+      return api('/repos/' + state.repo + '/git/commits', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: 'editor: 批量更新文章分类/标签/简介/封面（' + changes.length + ' 篇）', tree: res.tree.sha, parents: [branchRef.object.sha] })
+      }).then(function (commit) { return { commit: commit, blobs: res.blobs }; });
+    }).then(function (res) {
+      return api('/repos/' + state.repo + '/git/refs/heads/' + encodeURIComponent(state.branch), {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sha: res.commit.sha })
+      }).then(function () { return res; });
+    }).then(function (res) {
+      res.blobs.forEach(function (b) {
+        b.post.text = b.content;
+        var fm = splitFrontMatter(b.content);
+        b.post.front = fm.front; b.post.body = fm.body; b.post.fields = fm.fields;
+      });
+      renderList();
+      status(st, '已保存并提交 ' + res.blobs.length + ' 篇（' + res.commit.sha.slice(0, 7) + '）', 'ok');
+    }).catch(function (err) { status(st, '保存失败：' + err.message, 'err'); });
+  }
+
+  function init() {
+    var load = $('#ed-load');
+    if (!load) return;
+    load.addEventListener('click', loadPosts);
+    $('#ed-select-all').addEventListener('click', function () {
+      state.posts.forEach(function (p) { state.selected.add(p.path); });
+      $$('#ed-list input[type="checkbox"]').forEach(function (cb) { cb.checked = true; });
+      $('#ed-count').textContent = state.selected.size + ' 篇已选';
+    });
+    $('#ed-select-none').addEventListener('click', function () {
+      state.selected.clear();
+      $$('#ed-list input[type="checkbox"]').forEach(function (cb) { cb.checked = false; });
+      $('#ed-count').textContent = '0 篇已选';
+    });
+    $('#ed-save').addEventListener('click', save);
+    try {
+      var saved = localStorage.getItem('mg-editor-token');
+      if (saved) $('#ed-token').value = saved;
+    } catch (e) {}
+    $('#ed-token').addEventListener('change', function () {
+      try { localStorage.setItem('mg-editor-token', $('#ed-token').value.trim()); } catch (e) {}
+    });
+  }
+  function $$(sel) { return Array.prototype.slice.call(document.querySelectorAll(sel)); }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();

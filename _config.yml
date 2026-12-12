@@ -58,3 +58,63 @@ defaults:
       path: ""
     values:
       layout: page
+
+# ---------- 主题 / 语言 / 评论 / 统计 ----------
+themes:
+  - id: aurora
+    name: 极光
+  - id: midnight
+    name: 午夜
+  - id: sunset
+    name: 日落
+  - id: forest
+    name: 森林
+  - id: mono
+    name: 极简
+default_theme: aurora
+
+languages:
+  - { code: zh, flag: "🇨🇳", name: 中文 }
+  - { code: en, flag: "🇺🇸", name: English }
+  - { code: ru, flag: "🇷🇺", name: Русский }
+  - { code: vi, flag: "🇻🇳", name: Tiếng Việt }
+  - { code: es, flag: "🇪🇸", name: Español }
+  - { code: pt, flag: "🇵🇹", name: Português }
+  - { code: fr, flag: "🇫🇷", name: Français }
+  - { code: de, flag: "🇩🇪", name: Deutsch }
+  - { code: ja, flag: "🇯🇵", name: 日本語 }
+  - { code: ko, flag: "🇰🇷", name: 한국어 }
+
+# giscus 评论：填好 repo / category id 后自动启用；留空则不加载
+comments:
+  enabled: false
+  provider: giscus
+  repo: lucky95270/blog-comments
+  repo_id: ""
+  category: Announcements
+  category_id: ""
+  mapping: pathname
+
+# 访问统计（abacus 计数服务，静态站可用）
+analytics:
+  enabled: true
+  namespace: lucky95270
+
+# 编辑页（/edit/）使用 GitHub API，默认仓库
+edit:
+  repo: lucky95270/lucky95270.github.io
+  branch: main
+
+# 文章默认封面与背景
+defaults:
+  - scope:
+      path: ""
+      type: posts
+    values:
+      layout: post
+      toc: true
+      cover: ""          # 空则按分类自动配色
+  - scope:
+      path: ""
+    values:
+      layout: page

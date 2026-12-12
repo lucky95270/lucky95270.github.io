@@ -1,44 +1,33 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#ffffff" id="meta-theme-color">
-
-{%- if page.title and page.title != site.title -%}
-<title>{{ page.title }} · {{ site.title }}</title>
-{%- else -%}
-<title>{{ site.title }} · {{ site.tagline }}</title>
+{%- assign page_title = page.title | default: site.title -%}
+{%- if page.title -%}
+  {%- assign page_title = page.title | append: " · " | append: site.title -%}
 {%- endif -%}
-
-{%- comment -%}
-  jekyll-seo-tag 自动输出 canonical、og:*、JSON-LD；title=false 避免与上面的自定义 title 重复。
-{%- endcomment -%}
+<title>{{ page_title }}</title>
 {% seo title=false %}
-{% feed_meta %}
-
-{%- comment -%}
-  canonical、og:*、twitter:*、JSON-LD 均由 jekyll-seo-tag 在上方自动输出；
-  这里只补充它不负责的图标、订阅索引与主题脚本。
-{%- endcomment -%}
 <link rel="stylesheet" href="{{ '/assets/css/main.css' | relative_url }}">
-<link rel="alternate" type="text/markdown" href="{{ '/llms.txt' | relative_url }}" title="llms.txt">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%233D6FD6'/%3E%3Ccircle cx='16' cy='16' r='5.5' fill='%23ffffff'/%3E%3C/svg%3E" type="image/svg+xml">
-
+<link rel="alternate" type="application/atom+xml" title="{{ site.title }}" href="{{ '/feed.xml' | relative_url }}">
 <script>
-  /* 防闪烁：在首次绘制前确定主题（localStorage 记忆 > 系统偏好 > 浅色） */
+  // 在首屏渲染前恢复主题与语言，避免闪烁
   (function () {
-    var theme = null;
     try {
-      theme = window.localStorage.getItem('blog-theme');
-    } catch (e) {
-      theme = null;
-    }
-    if (theme !== 'light' && theme !== 'dark') {
-      theme = (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
-    }
-    document.documentElement.setAttribute('data-theme', theme);
-    var meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) {
-      meta.setAttribute('content', theme === 'dark' ? '#0d1117' : '#ffffff');
-    }
+      var root = document.documentElement;
+      var theme = localStorage.getItem('mg-theme');
+      if (!theme) {
+        theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'midnight' : '{{ site.default_theme | default: "aurora" }}';
+      }
+      root.setAttribute('data-theme', theme);
+      var lang = localStorage.getItem('mg-lang');
+      if (!lang) {
+        var nav = (navigator.language || 'zh').toLowerCase();
+        var map = [['zh','zh'],['ru','ru'],['vi','vi'],['es','es'],['pt','pt'],['fr','fr'],['de','de'],['ja','ja'],['ko','ko'],['en','en']];
+        for (var i = 0; i < map.length; i++) { if (nav.indexOf(map[i][0]) === 0) { lang = map[i][1]; break; } }
+      }
+      if (lang) root.setAttribute('lang', lang === 'zh' ? 'zh-CN' : lang);
+      root.setAttribute('data-lang', lang || 'zh');
+    } catch (e) {}
   })();
 </script>
+<script defer src="{{ '/assets/js/i18n.js' | relative_url }}"></script>
+<script defer src="{{ '/assets/js/main.js' | relative_url }}"></script>

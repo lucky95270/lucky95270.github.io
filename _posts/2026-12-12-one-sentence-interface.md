@@ -2,6 +2,7 @@
 layout: post
 title: 一句话接口：把意图变成动作
 date: 2026-12-12 14:40:00 +0800
+categories: [ai, design]
 tags: [ai, design]
 description: 用户只说目标，AI 负责拆解、执行与验收——一句话接口正在重写我们和软件的相处方式。
 toc: true

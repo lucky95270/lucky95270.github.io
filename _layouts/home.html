@@ -2,49 +2,33 @@
 layout: default
 ---
 <section class="hero">
-  <p class="hero-kicker">关于 AI 与交互的个人笔记</p>
-  <h1 class="hero-title">{{ site.title }}</h1>
-  <p class="hero-tagline">{{ site.tagline }}</p>
-  <p class="hero-desc">{{ site.description }}</p>
-  <nav class="hero-actions" aria-label="站点入口">
-    <a class="btn" href="https://github.com/{{ site.github_username }}" target="_blank" rel="noopener noreferrer">GitHub</a>
-    <a class="btn" href="{{ '/feed.xml' | relative_url }}">RSS</a>
-    <a class="btn" href="{{ '/about/' | relative_url }}">关于</a>
-  </nav>
+  <div class="hero-inner">
+    <p class="hero-kicker" data-i18n="home.kicker">AI · 交互 · 安全</p>
+    <h1 class="hero-title">{{ site.title }}</h1>
+    <p class="hero-tagline">{{ site.tagline }}</p>
+    <p class="hero-desc" data-i18n="home.desc">写 AI 智能体、一句话接口与安全自动化。关于如何让机器理解目标、操作真实设备，并把判断留给人。</p>
+    <div class="hero-actions">
+      <a class="btn btn-primary" href="{{ '/archive/' | relative_url }}" data-i18n="home.read">开始阅读</a>
+      <a class="btn btn-ghost" href="{{ '/feed.xml' | relative_url }}" data-i18n="home.rss">RSS 订阅</a>
+    </div>
+  </div>
 </section>
 
-<section class="home-section" id="posts">
-  <div class="section-head">
-    <h2 class="section-title">最新文章</h2>
-    <a class="section-more" href="{{ '/tags/' | relative_url }}">按标签浏览 →</a>
-  </div>
+<section class="home-cats">
+  {% for cat in site.categories %}
+    <a class="home-cat" href="{{ '/categories/' | relative_url }}#{{ cat[0] | slugify }}">
+      <span class="home-cat-name">{{ cat[0] }}</span>
+      <span class="home-cat-count">{{ cat[1] | size }}</span>
+    </a>
+  {% endfor %}
+</section>
 
+<section class="post-list-wrap">
+  <h2 class="section-title" data-i18n="home.latest">最新文章</h2>
   <div class="post-list">
-    {%- for post in site.posts -%}
-      {%- include post-card.html post=post -%}
-    {%- endfor -%}
+    {% for post in site.posts limit: 10 %}
+      {% include post-card.html post=post %}
+    {% endfor %}
   </div>
-</section>
-
-{%- assign tag_list = site.tags | sort -%}
-{%- if tag_list.size > 0 -%}
-<section class="home-section" id="tags">
-  <div class="section-head">
-    <h2 class="section-title">标签</h2>
-    <a class="section-more" href="{{ '/tags/' | relative_url }}">全部标签 →</a>
-  </div>
-  <ul class="tag-cloud">
-    {%- for tag in tag_list -%}
-    <li>
-      <a class="tag tag-cloud-item" href="{{ '/tags/' | relative_url }}#tag-{{ tag[0] }}">#{{ tag[0] }}<span class="tag-count">{{ tag[1] | size }}</span></a>
-    </li>
-    {%- endfor -%}
-  </ul>
-</section>
-{%- endif -%}
-
-<section class="subscribe">
-  <h2 class="subscribe-title">订阅更新</h2>
-  <p class="subscribe-text">用任意 RSS 阅读器订阅，新文章会自动送达——没有邮件列表，也没有追踪脚本。</p>
-  <a class="btn btn-primary" href="{{ '/feed.xml' | relative_url }}">订阅 RSS</a>
+  <p class="list-more"><a href="{{ '/archive/' | relative_url }}" data-i18n="home.all">全部文章 →</a></p>
 </section>

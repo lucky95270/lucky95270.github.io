@@ -1,0 +1,25 @@
+<div class="post-stats" data-post-stats
+     data-slug="{{ page.url | relative_url }}"
+     data-namespace="{{ site.analytics.namespace | default: 'lucky95270' }}"
+     data-enabled="{{ site.analytics.enabled | default: true }}">
+  <div class="stat">
+    <span class="stat-label" data-i18n="stats.created">创建时间</span>
+    <span class="stat-value" data-stat="created">{{ page.date | date: '%Y-%m-%d' }}</span>
+  </div>
+  <div class="stat">
+    <span class="stat-label" data-i18n="stats.today">今日访问</span>
+    <span class="stat-value" data-stat="today">—</span>
+  </div>
+  <div class="stat">
+    <span class="stat-label" data-i18n="stats.total">总访问</span>
+    <span class="stat-value" data-stat="total">—</span>
+  </div>
+  <div class="stat">
+    <span class="stat-label" data-i18n="stats.last">最近访问</span>
+    <span class="stat-value" data-stat="last">—</span>
+  </div>
+  <div class="stat">
+    <span class="stat-label" data-i18n="stats.reading">阅读时长</span>
+    <span class="stat-value" data-stat="reading">0 秒</span>
+  </div>
+</div>

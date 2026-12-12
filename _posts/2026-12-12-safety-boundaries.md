@@ -2,6 +2,7 @@
 layout: post
 title: 安全边界：AI 帮你点外卖，但不替你付款
 date: 2026-12-12 08:20:00 +0800
+categories: [safety]
 tags: [safety, ai]
 description: 能代劳的交给 AI，能负责的留给人：支付、登录与公开发布必须交还人类，自动化要可中断、可审计。
 toc: true
