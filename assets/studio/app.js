@@ -343,6 +343,13 @@
     renderLandingRecent();
     updateSelectBar();
   }
+  function renderLandingStats() {
+    var el = $('#landing-stats');
+    if (!el) return;
+    var pub = state.docs.filter(function (d) { return !d.draft; });
+    var words = pub.reduce(function (n, d) { return n + (d.words || 0); }, 0);
+    el.innerHTML = '<span><b>' + pub.length + '</b> 篇文章</span><span><b>' + Math.round(words / 1000) + 'k</b> 字</span><span><b>' + (state.folders.length - 1) + '</b> 个目录</span><span><b>' + state.docs.filter(function (d) { return d.draft; }).length + '</b> 篇草稿</span>';
+  }
   function renderLandingRecent() {
     var recent = state.docs.filter(function (d) { return !d.draft; }).sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); }).slice(0, 5);
     var el = $('#landing-recent');
@@ -562,7 +569,7 @@
         setDirty(false);
         renderList();
       }
-      if (publish) toast('已保存并发布');
+      if (publish) toast('已保存并发布'); else toast('已保存');
       return true;
     } catch (e) {
       toast('保存失败：' + e.message, 'fail');
@@ -886,6 +893,7 @@
     } catch (e) { toast('读取版本失败：' + e.message, 'fail'); }
   }
   function openSettings() {
+    $('#set-gh-token').value = state.token || '';
     $('#set-upload-token').value = localStorage.getItem(LS.upload) || '';
     $('#set-ai-base').value = localStorage.getItem('studio_ai_base') || '';
     $('#set-ai-model').value = localStorage.getItem('studio_ai_model') || '';
@@ -1222,7 +1230,10 @@
     $('#form-settings').addEventListener('submit', function (e) {
       e.preventDefault();
       if (e.submitter && e.submitter.value === 'save') {
+        var gh = $('#set-gh-token').value.trim();
         var t = $('#set-upload-token').value.trim();
+        if (gh && gh !== state.token) { state.token = gh; localStorage.setItem(LS.token, gh); state.docs = []; hideLogin(); loadAll(); }
+        else if (!gh) { state.token = ''; localStorage.removeItem(LS.token); showLogin(); }
         if (t) localStorage.setItem(LS.upload, t); else localStorage.removeItem(LS.upload);
         localStorage.setItem('studio_ai_base', $('#set-ai-base').value.trim());
         localStorage.setItem('studio_ai_model', $('#set-ai-model').value.trim());
