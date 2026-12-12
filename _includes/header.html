@@ -57,9 +57,23 @@
           <span data-theme-icon>🎨</span>
         </button>
         <div class="menu menu-theme">
-          {% for t in site.themes %}
-            <button type="button" class="menu-item theme-item" data-theme-set="{{ t.id }}"><span class="swatch swatch-{{ t.id }}"></span> {{ t.name }}</button>
+          {% assign theme_groups = site.themes | group_by: "group" %}
+          {% for g in theme_groups %}
+            <div class="menu-group-title">{{ g.name }}</div>
+            {% for t in g.items %}
+              <button type="button" class="menu-item theme-item" data-theme-set="{{ t.id }}"><span class="swatch swatch-{{ t.id }}"></span> {{ t.name }}<span class="check">✓</span></button>
+            {% endfor %}
           {% endfor %}
+        </div>
+      </div>
+
+      <div class="dropdown" data-dropdown="font">
+        <button class="icon-btn" type="button" aria-haspopup="true" aria-expanded="false" title="字体大小" aria-label="字体大小"><span class="font-icon">Aa</span></button>
+        <div class="menu menu-font">
+          <button type="button" class="menu-item" data-font="15">小字</button>
+          <button type="button" class="menu-item" data-font="17">标准</button>
+          <button type="button" class="menu-item" data-font="19">大字</button>
+          <button type="button" class="menu-item" data-font="21">特大</button>
         </div>
       </div>
 

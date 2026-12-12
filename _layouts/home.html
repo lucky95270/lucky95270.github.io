@@ -26,9 +26,32 @@ layout: default
 <section class="post-list-wrap">
   <h2 class="section-title" data-i18n="home.latest">最新文章</h2>
   <div class="post-list">
-    {% for post in site.posts limit: 10 %}
-      {% include post-card.html post=post %}
-    {% endfor %}
+    {% if paginator %}
+      {% for post in paginator.posts %}
+        {% include post-card.html post=post %}
+      {% endfor %}
+    {% else %}
+      {% for post in site.posts limit: 6 %}
+        {% include post-card.html post=post %}
+      {% endfor %}
+    {% endif %}
   </div>
+
+  {% if paginator and paginator.total_pages > 1 %}
+  <nav class="pagination" aria-label="分页">
+    {% if paginator.previous_page %}
+      <a class="page-btn" href="{{ paginator.previous_page_path | relative_url }}">← 上一页</a>
+    {% else %}
+      <span class="page-btn disabled">← 上一页</span>
+    {% endif %}
+    <span class="page-info">第 {{ paginator.page }} / {{ paginator.total_pages }} 页</span>
+    {% if paginator.next_page %}
+      <a class="page-btn" href="{{ paginator.next_page_path | relative_url }}">下一页 →</a>
+    {% else %}
+      <span class="page-btn disabled">下一页 →</span>
+    {% endif %}
+  </nav>
+  {% endif %}
+
   <p class="list-more"><a href="{{ '/archive/' | relative_url }}" data-i18n="home.all">全部文章 →</a></p>
 </section>

@@ -7,6 +7,12 @@ layout: default
   <div class="reading-progress" data-reading-progress aria-hidden="true"></div>
 
   <header class="post-header">
+    <nav class="breadcrumbs" aria-label="面包屑">
+      <a href="{{ '/' | relative_url }}">首页</a>
+      <span aria-hidden="true">/</span>
+      <a href="{{ '/categories/' | relative_url }}">分类</a>
+      {% if cat %}<span aria-hidden="true">/</span><a href="{{ '/categories/' | relative_url }}#{{ cat | slugify }}">{{ cat }}</a>{% endif %}
+    </nav>
     <div class="post-cats">
       {% for c in page.categories %}
         <a href="{{ '/categories/' | relative_url }}#{{ c | slugify }}" class="chip">{{ c }}</a>
@@ -23,6 +29,8 @@ layout: default
       <span data-reading-time>—</span>
       <span class="dot" aria-hidden="true">·</span>
       <span><span data-word-count="{{ page.content | strip_html | strip_newlines | size }}">—</span> <span data-i18n="post.words">字</span></span>
+      {% if page.updated %}<span class="dot" aria-hidden="true">·</span><span>更新于 {{ page.updated }}</span>{% endif %}
+      <button class="share-btn" type="button" data-share data-title="{{ page.title | escape }}" aria-label="分享">分享</button>
     </div>
   </header>
 
@@ -69,6 +77,21 @@ layout: default
     </div>
   </section>
   {% endif %}
+
+  <nav class="post-nav" aria-label="上一篇/下一篇">
+    {% if page.previous %}
+      <a class="post-nav-item prev" href="{{ page.previous.url | relative_url }}">
+        <span class="post-nav-label">← 上一篇</span>
+        <span class="post-nav-title">{{ page.previous.title }}</span>
+      </a>
+    {% endif %}
+    {% if page.next %}
+      <a class="post-nav-item next" href="{{ page.next.url | relative_url }}">
+        <span class="post-nav-label">下一篇 →</span>
+        <span class="post-nav-title">{{ page.next.title }}</span>
+      </a>
+    {% endif %}
+  </nav>
 
   {% include comments.html %}
 </article>

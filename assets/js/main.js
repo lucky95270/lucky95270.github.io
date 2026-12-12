@@ -35,7 +35,7 @@
   function applyTheme(theme) {
     root.setAttribute('data-theme', theme);
     try { localStorage.setItem('mg-theme', theme); } catch (e) {}
-    var icons = { aurora: '🌅', midnight: '🌙', sunset: '🌇', forest: '🌿', mono: '◻️' };
+    var icons = { snow: '⬜', ivory: '🟨', cream: '🟡', paper: '📜', aurora: '🌅', sky: '🌤️', sakura: '🌸', mint: '🌿', sunset: '🌇', forest: '🌲', midnight: '🌙', graphite: '🌑', mono: '◻️' };
     $$('[data-theme-icon]').forEach(function (el) { el.textContent = icons[theme] || '🎨'; });
     $$('[data-theme-set]').forEach(function (el) { el.classList.toggle('active', el.getAttribute('data-theme-set') === theme); });
     var frame = $('iframe.giscus-frame');
@@ -125,6 +125,65 @@
   function escapeHtml(s) {
     return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; });
   }
+  function initFont() {
+    var saved = '17';
+    try { saved = localStorage.getItem('mg-font') || '17'; } catch (e) {}
+    applyFont(saved);
+    $$('[data-font]').forEach(function (el) {
+      el.addEventListener('click', function () { applyFont(el.getAttribute('data-font')); closeMenus(); });
+    });
+  }
+  function applyFont(size) {
+    if (!/^1[5-9]$|^2[0-1]$/.test(size)) size = '17';
+    document.documentElement.style.fontSize = size + 'px';
+    try { localStorage.setItem('mg-font', size); } catch (e) {}
+    $$('[data-font]').forEach(function (el) { el.classList.toggle('active', el.getAttribute('data-font') === size); });
+  }
+
+  function initBackTop() {
+    var btn = $('[data-back-top]');
+    if (!btn) return;
+    var toggle = function () { btn.classList.toggle('show', window.scrollY > 500); };
+    window.addEventListener('scroll', toggle, { passive: true });
+    toggle();
+  }
+
+  function initShare() {
+    var btn = $('[data-share]');
+    if (!btn) return;
+    btn.addEventListener('click', function () {
+      var data = { title: btn.getAttribute('data-title') || document.title, url: location.href };
+      if (navigator.share) {
+        navigator.share(data).catch(function () {});
+      } else if (navigator.clipboard) {
+        navigator.clipboard.writeText(location.href).then(function () {
+          btn.textContent = '已复制'; setTimeout(function () { btn.textContent = '分享'; }, 1500);
+        });
+      }
+    });
+  }
+
+  function initLightbox() {
+    var imgs = $$('.post-content img');
+    if (!imgs.length) return;
+    var overlay = document.createElement('div');
+    overlay.className = 'lightbox';
+    overlay.innerHTML = '<img alt="" data-lb-img><button type="button" class="lightbox-close" aria-label="关闭">×</button>';
+    document.body.appendChild(overlay);
+    var lbImg = overlay.querySelector('[data-lb-img]');
+    imgs.forEach(function (img) {
+      img.addEventListener('click', function () {
+        lbImg.src = img.src;
+        lbImg.alt = img.alt || '';
+        overlay.classList.add('show');
+      });
+    });
+    overlay.addEventListener('click', function (e) {
+      if (e.target === overlay || e.target.classList.contains('lightbox-close')) overlay.classList.remove('show');
+    });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') overlay.classList.remove('show'); });
+  }
+
   function initSearch() {
     if (!searchOverlay) return;
     $('[data-search-open]').addEventListener('click', openSearch);
@@ -298,6 +357,20 @@
   }
 
   /* ---------- 初始化 ---------- */
+  function initOwnerLink() {
+    var owner = false;
+    try { owner = localStorage.getItem('mg-owner') === '1'; } catch (e) {}
+    if (!owner) return;
+    var nav = $('[data-nav]');
+    if (!nav || $('.nav-admin')) return;
+    var a = document.createElement('a');
+    a.className = 'nav-link nav-admin';
+    a.href = '/edit/';
+    a.textContent = '编辑';
+    a.setAttribute('data-i18n', 'nav.edit');
+    nav.appendChild(a);
+  }
+
   function init() {
     var lang = root.getAttribute('data-lang') || 'zh';
     applyLang(lang);
@@ -311,6 +384,11 @@
     initDropdowns();
     initNav();
     initSearch();
+    initFont();
+    initBackTop();
+    initShare();
+    initOwnerLink();
+    initLightbox();
     initProgress();
     initToc();
     initStats();

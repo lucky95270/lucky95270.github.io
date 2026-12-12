@@ -42,6 +42,10 @@ plugins:
   - jekyll-feed
   - jekyll-seo-tag
   - jekyll-sitemap
+  - jekyll-paginate
+
+paginate: 6
+paginate_path: "/page/:num/"
 
 feed:
   posts_limit: 20
@@ -61,17 +65,20 @@ defaults:
 
 # ---------- 主题 / 语言 / 评论 / 统计 ----------
 themes:
-  - id: aurora
-    name: 极光
-  - id: midnight
-    name: 午夜
-  - id: sunset
-    name: 日落
-  - id: forest
-    name: 森林
-  - id: mono
-    name: 极简
-default_theme: aurora
+  - { id: snow,      name: 纯白,   group: 白色系 }
+  - { id: ivory,     name: 象牙白, group: 白色系 }
+  - { id: cream,     name: 米白,   group: 白色系 }
+  - { id: paper,     name: 暖纸,   group: 白色系 }
+  - { id: aurora,    name: 极光,   group: 浅色系 }
+  - { id: sky,       name: 天空,   group: 浅色系 }
+  - { id: sakura,    name: 樱花,   group: 浅色系 }
+  - { id: mint,      name: 薄荷,   group: 浅色系 }
+  - { id: sunset,    name: 日落,   group: 浅色系 }
+  - { id: forest,    name: 森林,   group: 浅色系 }
+  - { id: midnight,  name: 午夜,   group: 深色系 }
+  - { id: graphite,  name: 石墨,   group: 深色系 }
+  - { id: mono,      name: 极简,   group: 极简 }
+default_theme: ivory
 
 languages:
   - { code: zh, flag: "🇨🇳", name: 中文 }

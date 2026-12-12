@@ -202,7 +202,7 @@
     if (!want || !key) return fail();
     sha256Hex(key).then(function (hex) {
       if (hex !== want) return fail();
-      try { localStorage.setItem('mg-edit-key', key); } catch (e) {}
+      try { localStorage.setItem('mg-edit-key', key); localStorage.setItem('mg-owner', '1'); } catch (e) {}
       if (location.hash) { try { history.replaceState(null, '', location.pathname); } catch (e) {} }
       el.hidden = false;
       init();

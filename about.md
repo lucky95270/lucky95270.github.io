@@ -17,7 +17,7 @@ description: 跨平台 AI 技能作者，做让 AI 操作真实设备的事。�
 
 ## 这个站
 
-纯静态站点，用 Jekyll 构建并托管在 GitHub Pages。没有外部字体、没有第三方脚本、没有追踪；支持暗色模式、全文搜索、RSS 订阅与标签浏览。内容以 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh) 授权。
+纯静态站点，用 Jekyll 构建并托管在 GitHub Pages。没有外部字体、没有第三方脚本、没有追踪；支持 13 套配色主题、10 种界面语言自动切换、全文搜索、RSS 订阅、标签与归档浏览、阅读进度与文章统计。内容以 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh) 授权。
 
 ## 联系
 
