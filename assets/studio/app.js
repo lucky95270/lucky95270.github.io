@@ -459,6 +459,18 @@
     try { $('#md-preview').innerHTML = DOMPurify.sanitize(marked.parse(md, { gfm: true, breaks: false }), { ADD_ATTR: ['target'] }); } catch (e) {}
     $('#md-preview').style.fontFamily = ($('#ty-font') && $('#ty-font').value === 'sans') ? 'var(--font)' : 'var(--serif)';
   }
+  function fallbackToMarkdown(md) {
+    state.tinymce = null;
+    state.tinymceLoading = false;
+    state.mode = 'markdown';
+    $('#editor-loading').hidden = true;
+    $('#rich-wrap').hidden = true;
+    $('#md-editor').hidden = false;
+    $('#md-input').value = md || '';
+    renderMdPreview();
+    setDirty(false);
+    toast('富文本编辑器不可用，已切换为 Markdown 模式', 'fail');
+  }
   function initRich(md) {
     var wrap = $('#rich-wrap');
     wrap.hidden = false;
@@ -470,11 +482,17 @@
       return;
     }
     if (state.tinymceLoading) return;
+    if (!window.tinymce) { fallbackToMarkdown(md); return; }
     state.tinymceLoading = true;
     $('#editor-loading').hidden = false;
+    clearTimeout(window.__editorFallbackTimer);
+    window.__editorFallbackTimer = setTimeout(function () {
+      if (!state.tinymce && state.tinymceLoading) fallbackToMarkdown(md);
+    }, 12000);
     if (!document.getElementById('rich-input')) wrap.innerHTML = '<textarea id="rich-input"></textarea>';
     state.initializing = true;
     window.__initRichCalls = (window.__initRichCalls || 0) + 1;
+    try {
     tinymce.init({
       selector: '#rich-input',
       license_key: 'gpl',
@@ -492,7 +510,7 @@
       elementpath: false,
       resize: false,
       toolbar_mode: window.innerWidth <= 960 ? 'sliding' : 'wrap',
-      plugins: 'autolink lists table code codesample image link autoresize wordcount fullscreen preview searchreplace media advlist',
+      plugins: 'autolink lists table code codesample image link autoresize wordcount fullscreen advlist',
       toolbar: 'undo redo | blocks | bold italic strikethrough | forecolor backcolor | fontsize | bullist numlist | table image link codesample | alignleft aligncenter alignright | removeformat | fullscreen',
       block_formats: '正文=p; 标题 2=h2; 标题 3=h3; 标题 4=h4',
       font_size_formats: '12px 14px 16px 18px 20px 24px 28px 32px',
@@ -505,6 +523,7 @@
       init_instance_callback: function (ed) {
         state.tinymce = ed;
         state.tinymceLoading = false;
+        clearTimeout(window.__editorFallbackTimer);
         $('#editor-loading').hidden = true;
         if (window.innerWidth <= 960) { try { var hdr = ed.getContainer().querySelector('.tox-editor-header'); if (hdr) hdr.style.display = 'none'; } catch (e) {} }
         try { ed.setContent(markdownToHtml(md)); } catch (e) {}
@@ -522,6 +541,7 @@
       return eds;
     }).catch(function (e) {
       state.tinymceLoading = false;
+      clearTimeout(window.__editorFallbackTimer);
       $('#editor-loading').hidden = true;
       window.__initRichError = e && e.message;
       console.warn('TinyMCE init failed', e);
@@ -532,6 +552,7 @@
       $('#md-input').value = md || '';
       renderMdPreview();
     });
+    } catch (e) { fallbackToMarkdown(md); }
   }
   function applyEditorMode(mode) {
     state.mode = mode === 'markdown' ? 'markdown' : 'wysiwyg';
@@ -863,6 +884,21 @@
   // ---------- import / export ----------
   async function importFiles(files) {
     if (!files || !files.length) return;
+    var zip = Array.prototype.filter.call(files, function (f) { return /\.zip$/i.test(f.name); })[0];
+    if (zip && window.JSZip) {
+      try {
+        var z = await JSZip.loadAsync(zip);
+        var mdFiles = [];
+        var names = Object.keys(z.files);
+        for (var i = 0; i < names.length; i++) {
+          var name = names[i];
+          if (!/\.(md|markdown)$/i.test(name) || z.files[name].dir) continue;
+          var text = await z.files[name].async('string');
+          mdFiles.push(new File([text], name.split('/').pop(), { type: 'text/markdown' }));
+        }
+        if (mdFiles.length) { await importFiles(mdFiles); toast('ZIP 内导入 ' + mdFiles.length + ' 篇'); return; }
+      } catch (e) { toast('ZIP 解析失败：' + e.message, 'fail'); return; }
+    }
     var folder = (state.folder && state.folder !== 'all') ? state.folder : 'root';
     var draft = state.view === 'drafts';
     var ok = 0;
