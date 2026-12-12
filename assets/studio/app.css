@@ -465,3 +465,10 @@ html[data-theme="light"] .toastui-editor-toolbar-group .toastui-editor-toolbar-i
 
 .toastui-editor-defaultUI-toolbar { position: relative; z-index: 20; }
 .toastui-editor-toolbar { position: relative; z-index: 21; }
+
+/* Toast UI popups (image/link/table) dark theme */
+.toastui-editor-popup, .toastui-editor-popup-body, .toastui-editor-popup-add-image,
+.toastui-editor-popup-add-link, .toastui-editor-popup-add-table { background: var(--panel) !important; color: var(--text) !important; }
+.toastui-editor-popup-body input, .toastui-editor-popup-body select { background: var(--panel-2) !important; border-color: var(--line) !important; color: var(--text) !important; }
+.toastui-editor-popup-body label, .toastui-editor-popup-body span, .toastui-editor-popup-body div { color: var(--text) !important; }
+.toastui-editor-popup .toastui-editor-close-button { color: var(--muted) !important; }
