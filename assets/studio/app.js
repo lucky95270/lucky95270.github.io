@@ -516,17 +516,20 @@
       images_upload_handler: function (blobInfo) {
         return uploadBlob(blobInfo.blob(), blobInfo.filename()).then(function (url) { return url; });
       },
+      init_instance_callback: function (ed) {
+        state.tinymce = ed;
+        state.initializing = false;
+        applyTypo(state.current ? state.current.fm : {});
+        setDirty(false);
+        updateWordCount();
+        renderOutline();
+      },
       setup: function (ed) {
-        ed.on('init', function () {
-          state.tinymce = ed;
-          state.initializing = false;
-          applyTypo(state.current ? state.current.fm : {});
-          setDirty(false);
-          updateWordCount();
-          renderOutline();
-        });
         ed.on('input change undo redo', onEditorChange);
       }
+    }).catch(function (e) {
+      console.warn('TinyMCE init failed', e);
+      toast('编辑器初始化失败：' + (e && e.message ? e.message : e), 'fail');
     });
   }
   function applyEditorMode(mode) {
