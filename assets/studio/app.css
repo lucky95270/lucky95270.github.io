@@ -488,3 +488,48 @@ html[data-theme="light"] .toastui-editor-toolbar-group .toastui-editor-toolbar-i
 
 .landing-stats { display: flex; gap: 17px; margin-top: 18px; color: var(--faint); font-size: 11px; }
 .landing-stats b { display: block; font-family: var(--serif); font-size: 20px; color: var(--text); font-weight: 600; }
+
+/* Mobile editing bar + format sheet */
+.mobile-bar { display: none; }
+.sheet-layer { position: fixed; inset: 0; z-index: 220; display: flex; align-items: flex-end; justify-content: center; background: rgba(3,6,10,.55); backdrop-filter: blur(3px); }
+.sheet { width: min(560px, 100%); max-height: 78dvh; overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 18px 18px 0 0; box-shadow: var(--shadow); padding: 14px 16px calc(16px + env(safe-area-inset-bottom)); }
+.sheet-head { display: flex; align-items: center; justify-content: space-between; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.sheet-head button { border: 0; background: none; color: var(--muted); font-size: 22px; line-height: 1; }
+.sheet-group { padding: 12px 0; border-bottom: 1px solid var(--line-soft); }
+.sheet-group > label { display: block; color: var(--faint); font-size: 10px; letter-spacing: .1em; margin-bottom: 8px; text-transform: uppercase; }
+.sheet-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+.sheet-btns button { border: 1px solid var(--line); background: var(--panel-2); color: var(--text); border-radius: 8px; padding: 7px 10px; font-size: 12px; }
+.sheet-btns button:active { background: var(--panel-3); }
+.sheet-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.sheet-mini { display: flex; flex-direction: column; gap: 3px; font-size: 10px; color: var(--muted); }
+.sheet-mini input[type=color] { width: 40px; height: 28px; padding: 1px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2); }
+.sheet-mini select { padding: 3px 5px; }
+.sheet .hint { margin: 8px 0 0; }
+@media (max-width: 960px) {
+  .toastui-editor-toolbar, .toastui-editor-defaultUI-toolbar { display: none !important; }
+  .mobile-bar {
+    display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 150;
+    height: 54px; padding: 0 4px env(safe-area-inset-bottom); background: var(--panel);
+    border-top: 1px solid var(--line); align-items: center; justify-content: space-around;
+  }
+  .mobile-bar button { display: grid; place-items: center; width: 44px; height: 42px; border: 0; background: transparent; color: var(--text); border-radius: 9px; font-size: 15px; }
+  .mobile-bar button:active { background: var(--panel-3); }
+  .mobile-bar .mb-more { font-size: 12px; color: var(--accent); }
+  .ed-main { padding-bottom: 62px; }
+  .ed-body { padding-bottom: 0; }
+  .toastui-editor-main-container { padding-bottom: 0; }
+}
+
+#editor-host .toastui-editor-contents p,
+#editor-host .toastui-editor-contents li,
+#editor-host .toastui-editor-contents div,
+#editor-host .toastui-editor-contents span,
+#editor-host .toastui-editor-contents td,
+#editor-host .toastui-editor-contents strong,
+#editor-host .toastui-editor-contents em { color: var(--editor-color, var(--text)) !important; }
+#editor-host .toastui-editor-ww-container,
+#editor-host .toastui-editor-md-container { background: var(--editor-bg, var(--panel)) !important; }
+#editor-host[data-code-theme="light"] .toastui-editor-contents pre { background: #f6f8fa !important; border-color: #d0d7de; }
+#editor-host[data-code-theme="light"] .toastui-editor-contents pre code { color: #24292f !important; }
+#editor-host.code-wrap .toastui-editor-contents pre code,
+#editor-host.code-wrap .toastui-editor-contents pre { white-space: pre-wrap !important; word-break: break-word; }

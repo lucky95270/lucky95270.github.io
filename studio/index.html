@@ -124,6 +124,14 @@ layout: null
             <div class="outline-list" id="outline-list"></div>
           </aside>
         </div>
+        <div class="mobile-bar" id="mobile-bar">
+          <button type="button" data-tui="heading" title="标题">H</button>
+          <button type="button" data-tui="bold" title="加粗"><b>B</b></button>
+          <button type="button" data-tui="italic" title="斜体"><i>I</i></button>
+          <button type="button" data-tui="bullet-list" title="列表">≡</button>
+          <button type="button" data-tui="image" title="图片">图</button>
+          <button type="button" id="btn-mobile-format" class="mb-more">格式</button>
+        </div>
       </section>
 
       <section class="landing" id="landing">
@@ -177,14 +185,15 @@ layout: null
 <dialog class="dlg wide" id="dlg-meta">
   <form method="dialog" class="dlg-form" id="form-meta">
     <h2>文章设置</h2>
+    <label>标题<input id="meta-title" placeholder="文章标题"></label>
     <div class="grid2">
       <label>日期<input type="date" id="meta-date"></label>
       <label>目录<select id="meta-folder" class="select"></select></label>
-      <label>分类（逗号分隔）<input id="meta-categories" placeholder="notes"></label>
-      <label>标签（逗号分隔）<input id="meta-tags" placeholder="ai, 写作"></label>
+      <label>分类（逗号分隔，输入新分类会自动创建）<input id="meta-categories" list="cat-list" placeholder="notes"></label>
+      <label>标签（逗号分隔，输入新标签会自动创建）<input id="meta-tags" list="tag-list" placeholder="ai, 写作"></label>
     </div>
     <label>摘要<textarea id="meta-description" rows="2" placeholder="用于列表和 SEO"></textarea></label>
-    <label>封面图 URL<div class="row"><input id="meta-image" placeholder="https://…"><button class="btn ghost" type="button" id="btn-cover-upload">上传</button></div></label>
+    <label>封面图<div class="row"><input id="meta-image" placeholder="https://…"><button class="btn ghost" type="button" id="btn-cover-upload">上传</button><button class="btn ghost" type="button" id="btn-cover-media">媒体库</button></div></label>
     <div class="grid3">
       <label class="check"><input type="checkbox" id="meta-featured"> 首页精选</label>
       <label class="check"><input type="checkbox" id="meta-home"> 显示在首页</label>
@@ -198,6 +207,8 @@ layout: null
         <label>字号<input type="number" id="ty-size" min="14" max="22" step="1" value="16"></label>
         <label>行高<input type="number" id="ty-leading" min="1.4" max="2.4" step="0.05" value="1.9"></label>
         <label>宽度<input type="number" id="ty-width" min="560" max="960" step="20" value="760"></label>
+        <label>文字颜色<input type="color" id="ty-color" value="#e7edf4"></label>
+        <label>背景色<input type="color" id="ty-bg" value="#0b0f14"></label>
       </div>
     </details>
     <div class="dlg-actions"><button class="btn ghost" value="cancel" formnovalidate>取消</button><button class="btn primary" value="save">保存设置</button></div>
@@ -266,6 +277,71 @@ layout: null
   </div>
 </dialog>
 
+<div class="sheet-layer" id="sheet-layer" hidden>
+  <div class="sheet" id="sheet-format">
+    <div class="sheet-head"><b>格式与插入</b><button type="button" id="sheet-close">×</button></div>
+    <div class="sheet-body">
+      <div class="sheet-group"><label>标题与段落</label>
+        <div class="sheet-btns">
+          <button type="button" data-tui="heading">标题</button>
+          <button type="button" data-tui="bold"><b>加粗</b></button>
+          <button type="button" data-tui="italic"><i>斜体</i></button>
+          <button type="button" data-tui="strike"><s>删除线</s></button>
+          <button type="button" data-tui="bullet-list">无序列表</button>
+          <button type="button" data-tui="ordered-list">有序列表</button>
+          <button type="button" data-tui="task-list">任务</button>
+          <button type="button" data-tui="quote">引用</button>
+        </div>
+      </div>
+      <div class="sheet-group"><label>文字颜色 / 高亮 / 字号</label>
+        <div class="sheet-row">
+          <label class="sheet-mini">颜色<input type="color" id="fmt-color" value="#e7edf4"></label>
+          <label class="sheet-mini">高亮<input type="color" id="fmt-bg" value="#4fd1b0"></label>
+          <label class="sheet-mini">字号<select id="fmt-size" class="select"><option value="">默认</option><option>12</option><option>14</option><option>16</option><option>18</option><option>20</option><option>24</option><option>28</option><option>32</option></select></label>
+        </div>
+        <p class="hint">先选中文字，再点颜色/字号；保存时会保留内联样式。</p>
+      </div>
+      <div class="sheet-group"><label>插入</label>
+        <div class="sheet-btns">
+          <button type="button" data-tui="image">图片</button>
+          <button type="button" id="btn-media-insert">媒体库图片</button>
+          <button type="button" id="btn-file-insert">文件 / 附件</button>
+          <button type="button" data-tui="table">表格</button>
+          <button type="button" id="btn-table-custom">自定义表格</button>
+          <button type="button" data-tui="codeblock">代码块</button>
+          <button type="button" data-tui="link">链接</button>
+          <button type="button" data-tui="hr">分割线</button>
+        </div>
+      </div>
+      <div class="sheet-group"><label>代码块与全文章样式</label>
+        <div class="sheet-row">
+          <label class="sheet-mini">代码主题<select id="fmt-code-theme" class="select"><option value="dark">深色</option><option value="light">浅色</option></select></label>
+          <label class="sheet-mini">代码换行<select id="fmt-code-wrap" class="select"><option value="nowrap">不换行</option><option value="wrap">自动换行</option></select></label>
+          <button type="button" class="btn ghost" id="btn-sheet-meta">文章排版</button>
+        </div>
+        <p class="hint">代码主题/换行会写入 frontmatter，同步到文章页。</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<dialog class="dlg wide" id="dlg-media-picker">
+  <div class="dlg-form">
+    <div class="preview-head"><h2 id="media-picker-title">选择媒体</h2><button class="btn ghost" type="button" id="btn-media-picker-close">关闭</button></div>
+    <div class="media-grid" id="media-picker-grid"></div>
+    <p class="hint" id="media-picker-hint"></p>
+  </div>
+</dialog>
+
+<dialog class="dlg" id="dlg-table">
+  <form method="dialog" class="dlg-form" id="form-table">
+    <h2>插入表格</h2>
+    <div class="grid2"><label>行数<input type="number" id="table-rows" min="2" max="30" value="2"></label><label>列数<input type="number" id="table-cols" min="2" max="12" value="2"></label></div>
+    <label class="check"><input type="checkbox" id="table-header" checked> 首行为表头</label>
+    <div class="dlg-actions"><button class="btn ghost" value="cancel" formnovalidate>取消</button><button class="btn primary" value="ok">插入</button></div>
+  </form>
+</dialog>
+
 <dialog class="dlg" id="dlg-confirm">
   <form method="dialog" class="dlg-form" id="form-confirm">
     <h2 id="confirm-title">确认</h2>
@@ -274,8 +350,11 @@ layout: null
   </form>
 </dialog>
 
+<datalist id="cat-list"></datalist>
+<datalist id="tag-list"></datalist>
 <input type="file" id="file-import" accept=".md,.markdown,text/markdown" multiple hidden>
 <input type="file" id="file-image" accept="image/*" hidden>
+<input type="file" id="file-attach" hidden>
 <input type="file" id="file-cover" accept="image/*" hidden>
 
 <div class="toast" id="toast"></div>
@@ -283,6 +362,8 @@ layout: null
 <script src="{{ '/assets/studio/vendor/js-yaml.min.js' | relative_url }}"></script>
 <script src="{{ '/assets/studio/vendor/marked.min.js' | relative_url }}"></script>
 <script src="{{ '/assets/studio/vendor/purify.min.js' | relative_url }}"></script>
+<script src="{{ '/assets/studio/vendor/turndown.min.js' | relative_url }}"></script>
+<script src="{{ '/assets/studio/vendor/turndown-gfm.min.js' | relative_url }}"></script>
 <script src="{{ '/assets/studio/vendor/jszip.min.js' | relative_url }}"></script>
 <script src="{{ '/assets/studio/vendor/toastui-editor-all.min.js' | relative_url }}"></script>
 <script src="{{ '/assets/studio/app.js' | relative_url }}"></script>

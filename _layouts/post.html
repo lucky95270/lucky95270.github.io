@@ -3,7 +3,7 @@ layout: default
 ---
 {% assign cat = page.categories | first %}
 {% assign cover_class = page.cover | default: cat | default: 'default' %}
-<article class="post" data-reading-target data-created="{{ page.date | date_to_xmlschema }}" data-font="{{ page.font | default: 'serif' }}" style="--post-size: {{ page.font_size | default: 16 }}px; --post-leading: {{ page.line_height | default: 1.95 }}; --post-width: {{ page.content_width | default: 760 }}px;">
+<article class="post" data-reading-target data-created="{{ page.date | date_to_xmlschema }}" data-font="{{ page.font | default: 'serif' }}" style="--post-size: {{ page.font_size | default: 16 }}px; --post-leading: {{ page.line_height | default: 1.95 }}; --post-width: {{ page.content_width | default: 760 }}px;{% if page.text_color %} --post-color: {{ page.text_color }};{% endif %}{% if page.bg_color %} --post-bg: {{ page.bg_color }};{% endif %}" data-code-theme="{{ page.code_theme | default: 'dark' }}" data-code-wrap="{{ page.code_wrap | default: 'nowrap' }}">
   <div class="reading-progress" data-reading-progress aria-hidden="true"></div>
 
   <header class="post-header">

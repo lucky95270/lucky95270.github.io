@@ -223,3 +223,12 @@ body.v2 .site-footer { border-top-color: var(--v3-line); }
 .post[data-font="sans"] .post-content { font-family: var(--font-sans); }
 .post[data-font="serif"] .post-content { font-family: var(--font-serif); }
 .post .post-content { font-size: var(--post-size, 1.02rem); line-height: var(--post-leading, 1.95); max-width: var(--post-width, 760px); margin-left: auto; margin-right: auto; }
+
+
+/* Studio 文章级排版与代码块设置 */
+.post-content { color: var(--post-color, inherit); }
+.post[data-code-wrap="wrap"] .post-content pre,
+.post[data-code-wrap="wrap"] .post-content pre code { white-space: pre-wrap !important; word-break: break-word; }
+.post[data-code-theme="light"] .post-content pre { background: #f6f8fa !important; border-color: #d0d7de; }
+.post[data-code-theme="light"] .post-content pre code { color: #24292f !important; }
+.post-body .post-content { background: var(--post-bg, transparent); border-radius: 10px; }
