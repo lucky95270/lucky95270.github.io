@@ -18,7 +18,7 @@ description: 我在 GitHub 上的全部开源项目
 
 <div class="project-grid project-grid-all" data-project-grid>
   {% for repo in repos %}
-    <a class="project-card" href="{{ repo.html_url }}" target="_blank" rel="noopener noreferrer"
+    <a class="project-card" href="{{ repo.html_url }}" target="_blank" rel="noopener noreferrer" title="{{ repo.name }}"
        data-lang="{{ repo.language | default: 'other' | slugify }}">
       <div class="project-top">
         <span class="project-name">{{ repo.name }}</span>

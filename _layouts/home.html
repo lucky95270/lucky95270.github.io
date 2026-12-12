@@ -26,7 +26,7 @@ layout: default
   </div>
   <div class="project-grid">
     {% for repo in site.data.projects limit: 6 %}
-      <a class="project-card" href="{{ repo.html_url }}" target="_blank" rel="noopener noreferrer">
+      <a class="project-card" href="{{ repo.html_url }}" target="_blank" rel="noopener noreferrer" title="{{ repo.name }}">
         <div class="project-top">
           <span class="project-name">{{ repo.name }}</span>
           {% if repo.stargazers_count and repo.stargazers_count > 0 %}<span class="project-stars">★ {{ repo.stargazers_count }}</span>{% endif %}
