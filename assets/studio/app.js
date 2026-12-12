@@ -499,8 +499,6 @@
     $('#chip-folder').textContent = doc.draft ? '草稿' : folderName(doc.folder);
     $('#chip-date').textContent = doc.date;
     $('#ed-path').textContent = doc.path.replace(/^_posts\//, '').replace(/^_drafts\//, '草稿 · ');
-    $('#ed-meta-folder').textContent = folderName(doc.folder);
-    $('#ed-meta-date').textContent = doc.date;
     $('#btn-publish').textContent = doc.draft ? '发布' : '发布';
     setPane('editor');
     initEditor(doc);
@@ -1141,5 +1139,5 @@
 
 /* global error reporter for production diagnostics */
 window.addEventListener('error', function (e) {
-  try { var t = document.getElementById('toast'); if (t) { t.textContent = 'JS 错误：' + (e.message || '未知'); t.className = 'toast show fail'; } } catch (_) {}
+  try { var t = document.getElementById('toast'); if (t) { t.textContent = 'JS 错误：' + (e.message || '未知') + ' @' + (e.lineno || ''); t.className = 'toast show fail'; } } catch (_) {}
 });
