@@ -86,6 +86,7 @@ languages:
   - { code: ko, flag: "🇰🇷", name: 한국어 }
 
 # giscus 评论：填好 repo / category id 后自动启用；留空则不加载
+# 启用步骤见 README.md「评论（可选）」
 comments:
   enabled: false
   provider: giscus
