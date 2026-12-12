@@ -1295,7 +1295,3 @@
   else init();
 })();
 
-/* global error reporter for production diagnostics */
-window.addEventListener('error', function (e) {
-  try { var t = document.getElementById('toast'); if (t) { t.textContent = 'JS 错误：' + (e.message || '未知') + ' @' + (e.filename || '').split('/').pop() + ':' + (e.lineno || '') + ' ' + ((e.error && e.error.stack || '').split('\n')[1] || ''); t.className = 'toast show fail'; } } catch (_) {}
-});
