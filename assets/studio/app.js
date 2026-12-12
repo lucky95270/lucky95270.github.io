@@ -483,6 +483,7 @@
       content_css: document.documentElement.getAttribute('data-theme') === 'light' ? 'default' : 'dark',
       height: editorHostHeight(),
       min_height: 300,
+      initialValue: markdownToHtml(md),
       menubar: false,
       branding: false,
       promotion: false,
@@ -503,6 +504,7 @@
       init_instance_callback: function (ed) {
         state.tinymce = ed;
         state.tinymceLoading = false;
+        try { ed.setContent(markdownToHtml(md)); } catch (e) {}
         state.initializing = false;
         applyTypo(state.current ? state.current.fm : {});
         setDirty(false);
