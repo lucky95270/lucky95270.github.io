@@ -1042,10 +1042,11 @@
     fm.font_size = parseInt($('#ty-size').value, 10) || undefined;
     fm.line_height = parseFloat($('#ty-leading').value) || undefined;
     fm.content_width = parseInt($('#ty-width').value, 10) || undefined;
-    fm.text_color = $('#ty-color').value || undefined;
-    fm.bg_color = $('#ty-bg').value || undefined;
-    fm.title_size = parseInt($('#ty-title-size').value, 10) || undefined;
-    fm.title_color = $('#ty-title-color').value || undefined;
+    var tc = $('#ty-color').value, bc = $('#ty-bg').value, tsz = parseInt($('#ty-title-size').value, 10), tcl = $('#ty-title-color').value;
+    fm.text_color = tc && tc.toLowerCase() !== '#e7edf4' ? tc : undefined;
+    fm.bg_color = bc && bc.toLowerCase() !== '#0b0f14' ? bc : undefined;
+    fm.title_size = tsz && tsz !== 32 ? tsz : undefined;
+    fm.title_color = tcl && tcl.toLowerCase() !== '#e7edf4' ? tcl : undefined;
     ['description', 'image', 'featured', 'series', 'font', 'font_size', 'line_height', 'content_width', 'text_color', 'bg_color', 'title_size', 'title_color'].forEach(function (k) { if (fm[k] === undefined) delete fm[k]; });
     state.current.fm = fm;
     state.current.categories = fm.categories;
