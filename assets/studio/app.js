@@ -254,7 +254,7 @@
   // ---------- sidebar / list ----------
   function folderName(id) {
     var f = state.folders.filter(function (x) { return x.id === id; })[0];
-    return f ? f.name : (id === 'root' ? '未分类' : id);
+    return f ? f.name : (id === 'root' ? '未分类' : id.split('/').pop());
   }
   function allTags() {
     var map = {};
@@ -262,16 +262,20 @@
     return Object.keys(map).sort(function (a, b) { return map[b] - map[a]; }).slice(0, 24).map(function (t) { return { name: t, count: map[t] }; });
   }
   function buildFolderTree() {
-    var nodes = { id: 'root', name: '未分类', children: [] };
-    var map = { root: nodes };
+    var root = { id: 'root', name: '未分类', children: [] };
+    var map = { root: root };
+    var roots = [root];
     function ensure(id, name) {
       if (map[id]) return map[id];
       var parts = id.split('/');
-      var parentId = parts.length > 1 ? parts.slice(0, -1).join('/') : 'root';
-      var parent = ensure(parentId, folderName(parentId));
       var node = { id: id, name: name || folderName(id), children: [] };
       map[id] = node;
-      if (!parent.children.some(function (c) { return c.id === id; })) parent.children.push(node);
+      if (parts.length === 1) {
+        roots.push(node);
+      } else {
+        var parent = ensure(parts.slice(0, -1).join('/'), folderName(parts.slice(0, -1).join('/')));
+        if (!parent.children.some(function (c) { return c.id === id; })) parent.children.push(node);
+      }
       return node;
     }
     state.folders.forEach(function (f) { if (f.id !== 'root') ensure(f.id, f.name); });
@@ -281,8 +285,10 @@
     }
     Object.keys(map).forEach(function (id) { map[id].count = countFor(map[id]); });
     function sortNode(node) { node.children.sort(function (a, b) { return a.name.localeCompare(b.name, 'zh'); }); node.children.forEach(sortNode); }
-    sortNode(nodes);
-    return { nodes: map, roots: [nodes] };
+    root.children = [];
+    roots.forEach(sortNode);
+    roots.sort(function (a, b) { return a.id === 'root' ? -1 : b.id === 'root' ? 1 : a.name.localeCompare(b.name, 'zh'); });
+    return { nodes: map, roots: roots };
   }
   function renderFolderTree(node, depth, collapsed) {
     var kids = node.children || [];
@@ -303,7 +309,7 @@
     var tree = buildFolderTree();
     var collapsed = {};
     try { collapsed = JSON.parse(localStorage.getItem('studio_folder_collapsed') || '{}'); } catch (e) {}
-    $('#folders').innerHTML = renderFolderTree(tree.roots[0], 0, collapsed);
+    $('#folders').innerHTML = tree.roots.map(function (r) { return renderFolderTree(r, 0, collapsed); }).join('');
     var tags = allTags();
     $('#tag-cloud').innerHTML = tags.length ? tags.map(function (t) {
       return '<button class="tag" data-tag="' + esc(t.name) + '" type="button">' + esc(t.name) + ' ' + t.count + '</button>';
