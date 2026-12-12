@@ -315,6 +315,25 @@
           '<div class="doc-meta"><span' + (d.draft ? ' class="draft"' : '') + '>' + (d.draft ? '草稿' : folderName(d.folder)) + '</span><span class="dot"></span><span>' + esc(d.date) + '</span><span class="dot"></span><span>' + d.words + ' 字</span></div></div></div></div>';
       }).join('');
     }
+    $$('#doc-list .doc-card').forEach(function (card) {
+      card.addEventListener('click', function (e) {
+        if (e.target.closest('[data-check]')) return;
+        var path = card.getAttribute('data-path');
+        if (state.selecting) {
+          if (state.selected.has(path)) state.selected.delete(path); else state.selected.add(path);
+          renderList(); return;
+        }
+        openDoc(path);
+      });
+    });
+    $$('#doc-list .doc-check').forEach(function (cb) {
+      cb.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var p = cb.getAttribute('data-check');
+        if (cb.checked) state.selected.add(p); else state.selected.delete(p);
+        updateSelectBar();
+      });
+    });
     renderSidebar();
     renderLandingRecent();
     updateSelectBar();
@@ -1119,3 +1138,8 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
 })();
+
+/* global error reporter for production diagnostics */
+window.addEventListener('error', function (e) {
+  try { var t = document.getElementById('toast'); if (t) { t.textContent = 'JS 错误：' + (e.message || '未知'); t.className = 'toast show fail'; } } catch (_) {}
+});
