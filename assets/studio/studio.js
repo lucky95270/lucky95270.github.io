@@ -474,6 +474,18 @@
     if (window.innerWidth <= 860) $('#studio').setAttribute('data-mobile', 'dashboard');
   }
 
+  function showAllList() {
+    state.view = 'all';
+    state.folder = 'all';
+    $('#dashboard').hidden = true;
+    $('#empty').hidden = true;
+    $('#editor').hidden = true;
+    $('#list-title').textContent = '全部文章';
+    syncNav();
+    renderList();
+    if (window.innerWidth <= 860) $('#studio').setAttribute('data-mobile', 'list');
+  }
+
   function showLogin() {
     $('#empty h1').textContent = '登录 Studio';
     if (window.innerWidth <= 860) $('#studio').setAttribute('data-mobile', 'dashboard');
@@ -1132,6 +1144,7 @@
     });
 
     $('#btn-dash-media') && $('#btn-dash-media').addEventListener('click', openMediaDialog);
+    $('#dash-all') && $('#dash-all').addEventListener('click', showAllList);
     $$('.dash-action[data-template]').forEach(function (b) {
       b.addEventListener('click', function () { openNewDialog(b.getAttribute('data-template')); });
     });
