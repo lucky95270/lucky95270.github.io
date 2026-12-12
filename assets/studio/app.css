@@ -427,3 +427,19 @@ html[data-theme="light"] .toastui-editor-toolbar-group .toastui-editor-toolbar-i
 .toastui-editor-contents a { color: var(--accent) !important; }
 .toastui-editor-contents hr { border-color: var(--line) !important; }
 .toastui-editor-md-container .toastui-editor::-webkit-scrollbar, .toastui-editor-contents::-webkit-scrollbar { width: 8px; }
+
+/* Markdown source (ProseMirror) readability */
+.toastui-editor-md-container .ProseMirror,
+.toastui-editor-md-container .ProseMirror div,
+.toastui-editor-md-container .ProseMirror span { color: var(--text) !important; }
+.toastui-editor-md-code-block-line-background { background: var(--panel-2) !important; }
+.toastui-editor-md-delimiter, .toastui-editor-md-meta { color: var(--faint) !important; }
+.toastui-editor-md-code-block { color: var(--accent) !important; }
+.toastui-editor-md-marked-text { background: color-mix(in srgb, var(--accent) 24%, transparent) !important; color: var(--text) !important; }
+
+@media (max-width: 960px) {
+  .app[data-pane="list"] .landing { display: none; }
+  .app[data-pane="list"] .list-pane { display: flex; }
+  .app[data-pane="editor"] .topbar { display: none; }
+  .app[data-pane="editor"] .editor-pane { height: 100dvh; }
+}

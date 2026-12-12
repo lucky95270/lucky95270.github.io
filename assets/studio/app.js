@@ -486,10 +486,10 @@
     var target = nodes.filter(function (n) { return (n.textContent || '').trim().indexOf(item.text) === 0; })[0];
     if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
-  function openDoc(path) {
+  async function openDoc(path) {
     var doc = state.docs.filter(function (d) { return d.path === path; })[0];
     if (!doc) return;
-    if (state.current && state.current.path !== path && state.dirty) { saveDoc(false); }
+    if (state.current && state.current.path !== path && state.dirty) { await saveDoc(false); }
     state.current = doc;
     state.selected.clear();
     state.selecting = false;
@@ -508,8 +508,8 @@
       $('#chip-restore') && ($('#chip-restore').hidden = false);
     }
   }
-  function closeEditor() {
-    if (state.dirty) saveDoc(false);
+  async function closeEditor() {
+    if (state.dirty) await saveDoc(false);
     state.current = null;
     $('#editorPane').hidden = true;
     $('#landing').hidden = false;
@@ -534,23 +534,26 @@
   async function saveDoc(publish) {
     if (!state.current || state.saving || !state.editor) return false;
     if (publish && state.current.draft) return publishDoc();
+    var doc = state.current;
     state.saving = true;
     var el = $('#save-state'); el.className = 'save-state saving'; el.textContent = '保存中…';
     try {
       var md = state.editor.getMarkdown();
       var fm = collectFm();
       var content = stringifyDoc(fm, md);
-      var res = await putFile(state.current.path, content, state.current.sha, 'studio: 保存《' + fm.title + '》');
-      state.current.sha = res.content.sha;
-      state.current.fm = fm;
-      state.current.body = md;
-      state.current.title = fm.title;
-      state.current.words = wordCount(md);
-      state.current.excerpt = String(fm.description || stripMd(md).slice(0, 120) || '');
-      state.baseline = md;
-      clearAutosave(state.current.path);
-      setDirty(false);
-      renderList();
+      var res = await putFile(doc.path, content, doc.sha, 'studio: 保存《' + fm.title + '》');
+      doc.sha = res.content.sha;
+      doc.fm = fm;
+      doc.body = md;
+      doc.title = fm.title;
+      doc.words = wordCount(md);
+      doc.excerpt = String(fm.description || stripMd(md).slice(0, 120) || '');
+      if (state.current === doc) {
+        state.baseline = md;
+        clearAutosave(doc.path);
+        setDirty(false);
+        renderList();
+      }
       if (publish) toast('已保存并发布');
       return true;
     } catch (e) {
@@ -562,18 +565,19 @@
   async function publishDoc() {
     if (!state.current) return;
     if (!state.current.draft) return saveDoc(true);
+    var doc = state.current;
     state.saving = true;
     try {
       var md = state.editor.getMarkdown();
       var fm = collectFm();
       fm.date = fm.date || today() + ' 09:00:00 +0800';
       fm.home = fm.home !== false;
-      var folder = state.current.folder === 'root' ? '' : state.current.folder + '/';
+      var folder = doc.folder === 'root' ? '' : doc.folder + '/';
       var target = '_posts/' + folder + (fmtDate(fm.date) || today()) + '-' + slugify(fm.title) + '.md';
       var n = 1;
       while (state.docs.some(function (d) { return d.path === target; })) { target = target.replace(/(-\d+)?\.md$/, '-' + (++n) + '.md'); }
       var content = stringifyDoc(fm, md);
-      await commitAtomic([{ path: target, content: content }], [state.current.path], 'studio: 发布《' + fm.title + '》');
+      await commitAtomic([{ path: target, content: content }], [doc.path], 'studio: 发布《' + fm.title + '》');
       toast('已发布');
       await loadAll();
       openDoc(target);
