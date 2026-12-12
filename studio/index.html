@@ -15,6 +15,7 @@ layout: null
 <div id="app" class="app" data-state="loading" data-view="list">
 
   <button class="back-top" id="btn-back-top" type="button" title="回到顶部">↑</button>
+  <button class="back-top scroll-down" id="btn-scroll-down" type="button" title="向下滚动">↓</button>
   <aside class="sidebar" id="sidebar">
     <div class="side-head">
       <a class="brand" href="{{ '/' | relative_url }}" target="_blank" rel="noopener">
@@ -131,12 +132,12 @@ layout: null
           </aside>
         </div>
         <div class="mobile-bar" id="mobile-bar">
-          <button type="button" data-tui="heading" title="标题">H</button>
-          <button type="button" data-tui="bold" title="加粗"><b>B</b></button>
-          <button type="button" data-tui="italic" title="斜体"><i>I</i></button>
-          <button type="button" data-tui="bullet-list" title="列表">≡</button>
-          <button type="button" id="btn-mobile-image" title="图片">图</button>
-          <button type="button" id="btn-mobile-format" class="mb-more">格式</button>
+          <button type="button" data-tui="heading" title="标题">H<small>标题</small></button>
+          <button type="button" data-tui="bold" title="加粗"><b>B</b><small>加粗</small></button>
+          <button type="button" data-tui="italic" title="斜体"><i>I</i><small>斜体</small></button>
+          <button type="button" data-tui="bullet-list" title="列表">≡<small>列表</small></button>
+          <button type="button" id="btn-mobile-image" title="图片">图<small>图片</small></button>
+          <button type="button" id="btn-mobile-format" class="mb-more">格式<small>更多</small></button>
         </div>
       </section>
 

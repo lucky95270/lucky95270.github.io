@@ -317,16 +317,16 @@
     }).join('') : '<span class="hint">暂无标签</span>';
   }
   function filteredDocs() {
-    var q = state.query.trim().toLowerCase();
+    var qs = state.query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     var list = state.docs.filter(function (d) {
       if (state.view === 'drafts' && !d.draft) return false;
       if (state.view === 'starred' && !(d.fm && d.fm.starred)) return false;
       if ((state.view === 'all' || state.view === 'starred') && d.draft) return false;
       if (state.view === 'all' && state.folder !== 'all' && d.folder !== state.folder && !String(d.folder).startsWith(state.folder + '/')) return false;
       if (state.tag && (d.tags || []).indexOf(state.tag) < 0) return false;
-      if (q) {
+      if (qs.length) {
         var hay = (d.title + ' ' + d.body + ' ' + (d.tags || []).join(' ') + ' ' + (d.categories || []).join(' ')).toLowerCase();
-        if (hay.indexOf(q) < 0) return false;
+        if (!qs.every(function (w) { return hay.indexOf(w) >= 0; })) return false;
       }
       return true;
     });
@@ -341,7 +341,7 @@
   function currentListTitle() {
     if (state.view === 'drafts') return '草稿';
     if (state.view === 'starred') return '收藏';
-    if (state.view === 'media') return '媒体库';
+    if (state.view === 'media') return '资源库';
     if (state.tag) return '#' + state.tag;
     if (state.folder !== 'all') return folderName(state.folder);
     return '全部文章';
@@ -396,6 +396,7 @@
     state.selecting = false; state.selected.clear();
     closeSidebar();
     $('#app').setAttribute('data-view', view);
+    $('#crumb').textContent = view === 'media' ? '资源库' : view === 'drafts' ? '草稿' : view === 'starred' ? '收藏' : '全部文章';
     if (window.innerWidth <= 960) setPane('list');
     if (view === 'media') { loadMedia(); }
     else renderList();
@@ -743,6 +744,7 @@
     setPane('editor');
     $('#outline').classList.toggle('show', state.outlineOpen);
     $('#btn-back-top').classList.add('show');
+    $('#btn-scroll-down').classList.add('show');
     initEditor(doc);
     renderList();
     var auto = hasAutosave(doc.path);
@@ -755,6 +757,7 @@
     state.current = null;
     $('#editorPane').hidden = true;
     $('#btn-back-top').classList.remove('show');
+    $('#btn-scroll-down').classList.remove('show');
     $('#landing').hidden = false;
     setPane('list');
     renderList();
@@ -1022,7 +1025,7 @@
     else html += '<div class="resource-grid">' + list.map(function (o) {
       var name = String(o.key || '').split('/').pop();
       var k = kindOf(o.key);
-      var preview = k === 'image' ? '<img src="' + esc(o.url) + '" loading="lazy" alt="">' : '<div class="res-icon">' + (k === 'video' ? '▶' : k === 'audio' ? '♪' : k === 'document' ? '▤' : '▧') + '</div>';
+      var preview = k === 'image' ? '<img src="' + esc(o.url) + '" loading="lazy" alt="" onerror="this.style.visibility=\'hidden\'">' : '<div class="res-icon">' + (k === 'video' ? '▶' : k === 'audio' ? '♪' : k === 'document' ? '▤' : '▧') + '</div>';
       var checked = state.librarySelected.has(o.key) ? ' checked' : '';
       return '<div class="resource-card" data-res-key="' + esc(o.key) + '" data-res-url="' + esc(o.url) + '" data-res-kind="' + k + '"><label class="res-check"><input type="checkbox" data-lib-check="' + esc(o.key) + '"' + checked + '></label>' + preview + '<div class="res-name" title="' + esc(name) + '">' + esc(name) + '</div><div class="res-meta">' + k + ' · ' + Math.round((o.size || 0) / 1024) + 'KB</div><div class="res-actions"><button class="" data-res-copy="' + esc(o.url) + '" type="button">复制</button><button class="danger" data-res-del="' + esc(o.key) + '" type="button">删除</button></div></div>';
     }).join('') + '</div>';
@@ -1906,6 +1909,10 @@
         { sep: true },
         { label: '删除文章', danger: true, action: function () { deleteDocs([state.current.path]); } }
       ]);
+    });
+    $('#btn-scroll-down').addEventListener('click', function () {
+      if (state.tinymce) { try { state.tinymce.getWin().scrollBy({ top: Math.round(state.tinymce.getWin().innerHeight * 0.8), behavior: 'smooth' }); } catch (e) {} }
+      var md = $('#md-input'); if (md) md.scrollTop += 500;
     });
     $('#btn-back-top').addEventListener('click', function () {
       if (state.tinymce) { try { state.tinymce.getWin().scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) {} }

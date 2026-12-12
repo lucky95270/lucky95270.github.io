@@ -661,3 +661,20 @@ html[data-theme="light"] .toastui-editor-toolbar-group .toastui-editor-toolbar-i
 .outline-item.lv2::before { background: #8b7cf6; }
 .outline-item.lv3::before { background: var(--warn); }
 .outline-item.lv4::before { background: #5aa9e6; }
+
+/* Resource view should not show article-only controls */
+.app[data-view="media"] .searchbox,
+.app[data-view="media"] #sort,
+.app[data-view="media"] #btn-new-mobile,
+.app[data-view="media"] #btn-select,
+.app[data-view="media"] #btn-import,
+.app[data-view="media"] #btn-export-all,
+.app[data-view="media"] #btn-new { display: none !important; }
+.app[data-view="media"] .list-tools { justify-content: flex-end; }
+
+.back-top.scroll-down { bottom: 118px; }
+.back-top.scroll-down.show { display: grid; }
+@media (min-width: 961px) { .back-top.scroll-down { bottom: 68px; } }
+
+.mobile-bar button small { display: block; font-size: 8px; line-height: 1; color: var(--faint); margin-top: 2px; font-weight: 400; }
+.mobile-bar { padding-top: 8px; }
