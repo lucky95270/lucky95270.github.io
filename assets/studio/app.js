@@ -600,11 +600,14 @@
     var body = templateBody(template, title);
     var fm = { layout: 'post', title: title, date: date + ' 09:00:00 +0800', categories: ['notes'], home: true, toc: true };
     if (folder && folder !== 'root') fm.categories = [folder];
-    var res = await putFile(path, stringifyDoc(fm, body), null, 'studio: 新建《' + title + '》');
-    await loadAll();
-    var fresh = state.docs.filter(function (d) { return d.path === path; })[0];
-    if (!fresh && res && res.content) { fresh = docFromFile(path, stringifyDoc(fm, body), res.content.sha); state.docs.push(fresh); renderList(); }
-    if (fresh) openDoc(path);
+    var content = stringifyDoc(fm, body);
+    var res = await putFile(path, content, null, 'studio: 新建《' + title + '》');
+    var fresh = docFromFile(path, content, res.content.sha);
+    state.docs.push(fresh);
+    renderSidebar();
+    renderList();
+    openDoc(path);
+    loadAll();
   }
   function templateBody(name, title) {
     var t = String(title || '');
