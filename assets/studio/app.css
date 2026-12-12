@@ -462,3 +462,6 @@ html[data-theme="light"] .toastui-editor-toolbar-group .toastui-editor-toolbar-i
   #dlg-preview[open] .preview-body * { color: #111 !important; background: transparent !important; }
   #dlg-preview[open] .preview-body img { max-width: 100%; }
 }
+
+.toastui-editor-defaultUI-toolbar { position: relative; z-index: 20; }
+.toastui-editor-toolbar { position: relative; z-index: 21; }
