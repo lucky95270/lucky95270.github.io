@@ -491,7 +491,7 @@
       statusbar: false,
       elementpath: false,
       resize: false,
-      toolbar_mode: 'wrap',
+      toolbar_mode: window.innerWidth <= 960 ? 'sliding' : 'wrap',
       plugins: 'autolink lists table code codesample image link autoresize wordcount fullscreen preview searchreplace media advlist',
       toolbar: 'undo redo | blocks | bold italic strikethrough | forecolor backcolor | fontsize | bullist numlist | table image link codesample | alignleft aligncenter alignright | removeformat | fullscreen',
       block_formats: '正文=p; 标题 2=h2; 标题 3=h3; 标题 4=h4',
@@ -506,6 +506,7 @@
         state.tinymce = ed;
         state.tinymceLoading = false;
         $('#editor-loading').hidden = true;
+        if (window.innerWidth <= 960) { try { var hdr = ed.getContainer().querySelector('.tox-editor-header'); if (hdr) hdr.style.display = 'none'; } catch (e) {} }
         try { ed.setContent(markdownToHtml(md)); } catch (e) {}
         state.initializing = false;
         applyTypo(state.current ? state.current.fm : {});
