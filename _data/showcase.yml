@@ -1,6 +1,6 @@
 # 博客要展示的仓库（在这里增删即可）
 # 名称用 full_name（owner/repo），与 _data/projects.json 中的 full_name 对应
 repos:
+  - lucky95270/skill-hub
   - lucky95270/lucky95270.github.io
   - lucky95270/lucky95270
-  - lucky95270/skill-hub
