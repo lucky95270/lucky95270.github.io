@@ -394,7 +394,6 @@
     var md = state.editor ? state.editor.getMarkdown() : '';
     var n = wordCount(md);
     $('#chip-words').textContent = n + ' 字 · 约 ' + Math.max(1, Math.round(n / 400)) + ' 分钟';
-    $('#ed-meta-words').textContent = n + ' 字';
     return md;
   }
   function setDirty(v) {
@@ -994,6 +993,7 @@
       setDirty(true);
     });
     $$('#mode-switch button').forEach(function (b) { b.addEventListener('click', function () { applyEditorMode(b.getAttribute('data-mode')); }); });
+    $('#btn-save').addEventListener('click', function () { saveDoc(false); });
     $('#btn-preview').addEventListener('click', openPreview);
     $('#btn-publish').addEventListener('click', function () { saveDoc(true); });
     $('#btn-meta').addEventListener('click', openMeta);
@@ -1003,6 +1003,7 @@
       if (!state.current) return;
       showMenu(this, [
         { label: '保存  Ctrl/⌘+S', action: function () { saveDoc(false); } },
+        { label: state.mode === 'markdown' ? '切换到富文本' : '切换到 Markdown', action: function () { applyEditorMode(state.mode === 'markdown' ? 'wysiwyg' : 'markdown'); } },
         { label: '下载 Markdown', action: downloadCurrent },
         { label: '历史版本', action: openHistory },
         { label: state.current.draft ? '发布到博客' : '转为草稿', action: toggleDraft },
