@@ -476,6 +476,7 @@
 
   function showLogin() {
     $('#empty h1').textContent = '登录 Studio';
+    if (window.innerWidth <= 860) $('#studio').setAttribute('data-mobile', 'dashboard');
     $('#editor').hidden = true;
     $('#dashboard').hidden = true;
     $('#empty').hidden = false;

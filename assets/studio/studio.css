@@ -236,3 +236,5 @@ a { color: var(--accent); text-decoration: none; }
 .studio[data-mobile="dashboard"] .editor-pane { display: flex; }
 .studio[data-mobile="dashboard"] .list-pane { display: none; }
 .studio[data-mobile="dashboard"] .sb { display: none; }
+
+[hidden] { display: none !important; }
