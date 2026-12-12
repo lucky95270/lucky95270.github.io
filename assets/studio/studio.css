@@ -334,3 +334,11 @@ a { color: var(--accent); text-decoration: none; }
   .ed-title { flex: 1 1 100%; }
   .ed-head-actions { width: 100%; justify-content: flex-start; overflow-x: auto; padding-bottom: 2px; }
 }
+
+.fab { top: auto !important; bottom: 16px !important; }
+@media (max-width: 900px) {
+  .ed-head { padding-left: 12px; }
+  .ed-title { font-size: 17px; }
+  .ed-head-actions .btn { font-size: 11px; padding: 3px 7px; }
+  .ed-meta label { font-size: 10.5px; }
+}
