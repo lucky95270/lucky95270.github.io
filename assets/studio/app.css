@@ -625,3 +625,39 @@ html[data-theme="light"] .toastui-editor-toolbar-group .toastui-editor-toolbar-i
 .folder-item .f-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .tox .tox-edit-area__iframe { overflow-y: auto !important; }
+
+/* Mobile-first resource folders and quick create */
+.lib-folderbar { display: flex; gap: 4px; overflow-x: auto; padding: 2px 0 0; scrollbar-width: none; }
+.lib-folderbar::-webkit-scrollbar { display: none; }
+.lib-folder-chip { flex: none; border: 1px dashed var(--line); background: transparent; color: var(--muted); border-radius: 7px; padding: 3px 8px; font-size: 10px; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-folder-chip.active { border-style: solid; border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); color: var(--text); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.lib-folder-chip.add { border-style: solid; color: var(--accent); }
+.mobile-new { display: none; }
+@media (max-width: 960px) {
+  .mobile-new { display: inline-flex; }
+  .list-tools { flex-wrap: wrap; }
+  .list-head { gap: 6px; }
+}
+
+/* Touch scrolling */
+.rich-wrap { touch-action: pan-y; -webkit-overflow-scrolling: touch; }
+.rich-wrap .tox .tox-edit-area__iframe { touch-action: pan-y; }
+
+/* Multi-level outline guide lines */
+.outline-tree { display: flex; flex-direction: column; gap: 1px; }
+.outline-branch { display: flex; flex-direction: column; }
+.outline-children { margin-left: 7px; padding-left: 7px; border-left: 1px dashed var(--line); display: flex; flex-direction: column; gap: 1px; }
+.outline-children.lv2 { border-left-color: color-mix(in srgb, #8b7cf6 65%, transparent); }
+.outline-children.lv3 { border-left-color: color-mix(in srgb, var(--warn) 65%, transparent); }
+.outline-children.lv4 { border-left-color: color-mix(in srgb, #5aa9e6 65%, transparent); }
+.outline-item.lv2 { padding-left: 8px; }
+.outline-item.lv3 { padding-left: 8px; font-size: 11px; }
+.outline-item.lv4 { padding-left: 8px; font-size: 10.5px; }
+
+/* Heading level color dots, no duplicate item border */
+.outline-item { border-left: 0 !important; }
+.outline-item::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: var(--muted); display: inline-block; margin-right: 6px; vertical-align: middle; opacity: .7; }
+.outline-item.lv1::before { background: var(--accent); }
+.outline-item.lv2::before { background: #8b7cf6; }
+.outline-item.lv3::before { background: var(--warn); }
+.outline-item.lv4::before { background: #5aa9e6; }

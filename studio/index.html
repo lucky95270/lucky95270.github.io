@@ -72,6 +72,7 @@ layout: null
               <option value="date">发布日期</option>
               <option value="title">标题</option>
             </select>
+            <button class="btn primary mobile-new" id="btn-new-mobile" type="button">＋ 新建</button>
             <button class="btn ghost" id="btn-select" type="button">选择</button>
           </div>
         </header>
@@ -227,6 +228,16 @@ layout: null
     <h2>移动到目录</h2>
     <label>目标目录<select id="move-folder" class="select"></select></label>
     <div class="dlg-actions"><button class="btn ghost" value="cancel" formnovalidate>取消</button><button class="btn primary" value="move">移动</button></div>
+  </form>
+</dialog>
+
+<dialog class="dlg" id="dlg-folder">
+  <form method="dialog" class="dlg-form" id="form-folder">
+    <h2 id="folder-dialog-title">新建目录</h2>
+    <label>目录名称<input id="folder-name" placeholder="例如：ai/agents 或 读书笔记" autocomplete="off"></label>
+    <label>上级目录<select id="folder-parent" class="select"></select></label>
+    <p class="hint">支持多级：在名称里用 / 分隔；也可先选上级目录。目录会出现在左侧树中。</p>
+    <div class="dlg-actions"><button class="btn ghost" value="cancel" formnovalidate>取消</button><button class="btn primary" type="button" id="btn-folder-create">创建目录</button></div>
   </form>
 </dialog>
 
