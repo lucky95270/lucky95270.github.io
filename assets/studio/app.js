@@ -444,6 +444,7 @@
         }
       }
     });
+    window.__studioEditor = state.editor;
     state.editor.on('change', onEditorChange);
     applyEditorMode(window.innerWidth <= 620 ? 'wysiwyg' : state.mode);
     updateWordCount();
