@@ -3122,6 +3122,7 @@
       var merged = chatMergeWorkspace(local, remote);
       state.aiSessions = merged;
       chatWriteLocal();
+      if (!state.aiSync.backupScheduledOnce && merged.sessions.some(function (s) { return (s.messages || []).length; })) { state.aiSync.backupScheduledOnce = true; scheduleChatBackup(); }
     } finally { state.aiSync.applying = false; }
     var input = document.activeElement;
     var typing = !!(input && /^(INPUT|TEXTAREA|SELECT)$/.test(input.tagName || ''));
