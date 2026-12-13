@@ -3100,12 +3100,12 @@
     (remote.sessions || []).forEach(function (s) { smap.set(s.id, chatMergeSession(smap.get(s.id), chatNormalizeSession(s))); });
     var tomb = new Set([].concat(local.tombstones || [], remote.tombstones || []).map(String));
     out.sessions = Array.from(smap.values()).filter(function (s) { return !tomb.has(String(s.id)); });
-    out.sessions = out.sessions.filter(function (s) { return (s.messages || []).length > 0 || s.id === out.active; });
     out.dirs = chatMergeList(local.dirs, remote.dirs);
     out.categories = chatMergeList(local.categories, remote.categories);
     out.trash = chatMergeList(local.trash, remote.trash);
     out.tombstones = Array.from(tomb);
     out.active = local.active && out.sessions.some(function (s) { return s.id === local.active; }) ? local.active : ((out.sessions[0] && out.sessions[0].id) || '');
+    out.sessions = out.sessions.filter(function (s) { return (s.messages || []).length > 0 || s.id === out.active; });
     if (!out.sessions.length) { var ns = chatMakeSession(); out.sessions.push(ns); out.active = ns.id; }
     return out;
   }
@@ -3118,6 +3118,7 @@
       if (l && l.clientId === state.aiSync.clientId) { clearTimeout(p.timer); delete state.aiSync.pendingLease[sid]; p.resolve(true); }
       else if (l && l.until > Date.now() && l.clientId !== state.aiSync.clientId) { clearTimeout(p.timer); delete state.aiSync.pendingLease[sid]; p.resolve(false); }
     });
+    if (state.aiStream) { chatSyncStatus(); return; }
     state.aiSync.applying = true;
     try {
       var local = chatLoadStore();
