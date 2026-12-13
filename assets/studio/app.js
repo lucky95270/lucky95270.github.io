@@ -2755,12 +2755,12 @@
       el.value = String(sec || 0);
     });
     var top = $('#btn-refresh'); if (top) top.title = '刷新当前页面' + (sec ? ' · 自动 ' + sec + ' 秒' : '');
-    var st = $('.refresh-status'); if (st && state.refresh.lastAt) st.textContent = text + ' · ' + new Date(state.refresh.lastAt).toLocaleTimeString('zh-CN', { hour12: false });
+    var st = $('.refresh-status'); if (st) st.title = state.refresh.lastAt ? ('上次刷新 ' + new Date(state.refresh.lastAt).toLocaleTimeString('zh-CN', { hour12: false })) : '';
   }
   function refreshCapture() {
     var cap = { scrolls: {}, forms: [], focusId: '', selStart: 0, selEnd: 0, details: [], winY: 0 };
     try { cap.winY = window.scrollY || 0; } catch (e) {}
-    var sels = ['#pagePane', '#page-chat-log', '#chat-side .ai-side-list', '.ai-hist-results', '#doc-list', '.media-grid', '#article-dir-tree'];
+    var sels = ['#pagePane', '#page-chat-log', '#chat-side .ai-side-list', '.ai-hist-results', '.ai-hist-side', '.ai-trash-list', '#doc-list', '.media-grid', '#article-dir-tree', '.sidebar-scroll'];
     sels.forEach(function (sel) { var el = document.querySelector(sel); if (el) cap.scrolls[sel] = el.scrollTop; });
     var pane = $('#pagePane');
     if (pane) {
@@ -2824,7 +2824,13 @@
     var view = state.view, cap = refreshCapture();
     state.refresh.lastAt = Date.now();
     refreshUpdateUi();
-    refreshFetchLatest().then(function () { if (state.view !== view) return; refreshRenderCurrent(); refreshRestore(cap); }).catch(function () { if (state.view === view) { refreshRenderCurrent(); refreshRestore(cap); } });
+    var extra = Promise.resolve();
+    var ai = view.indexOf('ai-') === 0;
+    if (!auto && !ai) {
+      if (view === 'media') extra = loadMedia();
+      else extra = loadAll();
+    }
+    Promise.all([refreshFetchLatest(), extra]).then(function () { if (state.view !== view) return; refreshRenderCurrent(); refreshRestore(cap); }).catch(function () { if (state.view === view) { refreshRenderCurrent(); refreshRestore(cap); } });
   }
   function openRefreshSettings() {
     if (!state.refresh) return;
