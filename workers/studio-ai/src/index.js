@@ -57,9 +57,16 @@ function detectVendor(sample) {
   return '';
 }
 function detectModel(sample, fallback) {
+  const quoted = [];
+  const qre = /[「"“']([^」"”']+)[」"”']/g;
+  let qm;
+  while ((qm = qre.exec(sample))) if (qm[1] && quoted.indexOf(qm[1].trim()) < 0) quoted.push(qm[1].trim());
+  if (quoted.length >= 2) return quoted[1].slice(0, 80);
+  const modelRe = /(?:gpt|deepseek|kimi|moonshot|claude|gemini|qwen|glm|llama|mistral|grok|ernie|hunyuan|doubao|chatgpt)/i;
+  const found = quoted.find(q => modelRe.test(q));
+  if (found) return found.slice(0, 80);
   const patterns = [
-    /(?:我是|I am|I'm)[^「」"'“”]*[「"“']([^」"”']+)[」"”']/i,
-    /[「"“']([^」"”']*(?:gpt|deepseek|kimi|claude|gemini|qwen|glm|llama|mistral|grok|ernie|hunyuan|doubao)[^」"”']*)[」"”']/i,
+    /[「"“']([^」"”']*(?:gpt|deepseek|kimi|claude|gemini|qwen|glm|llama|mistral|grok|ernie|hunyuan|doubao|chatgpt)[^」"”']*)[」"”']/i,
     /(?:model|模型)[:：]\s*([A-Za-z0-9][A-Za-z0-9._ -]{1,60})/i
   ];
   for (const re of patterns) {
