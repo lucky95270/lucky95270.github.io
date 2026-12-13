@@ -2916,7 +2916,7 @@
         '<small>私有仓库 · ' + esc(r.lastSync ? ('上次同步 ' + chatFormatDateTime(new Date(r.lastSync).getTime())) : '尚未同步') + '</small></div>' +
         '<div class="private-repo-actions"><button class="btn ghost" data-private-sync="' + esc(r.name) + '" type="button">立即同步</button><button class="btn ghost" data-private-primary="' + esc(r.name) + '" type="button">设为默认</button><button class="btn ghost" data-private-restore="' + esc(r.name) + '" type="button">从仓库恢复</button><button class="btn ghost danger" data-private-remove="' + esc(r.name) + '" type="button">移除</button></div></div>';
     }).join('');
-    return '<div class="home-card"><h2>私有数据仓库</h2><div class="sub">聊天记录不会写入公开仓库。这里管理多个 GitHub 私有仓库，默认仓库会自动同步全部会话、目录、分类和回收站；数据接口由 Cloudflare Worker 代理，仓库始终强制 private。</div>' +
+    return '<div class="home-card"><h2>私有数据仓库</h2><div class="sub">聊天记录不会写入公开仓库。每个会话一个 JSON 文件，目录结构同步为仓库里的 chats/ 子目录；删除会话/彻底删除会删除对应文件。这里可管理多个 GitHub 私有仓库，仓库始终强制 private。</div>' +
       '<div class="private-sync-line"><span id="private-sync-state">' + (state.aiSync.connected ? '实时同步已连接' : '实时同步连接中') + '</span><button class="btn ghost" data-private-sync-now type="button">同步当前状态</button></div>' +
       (rows || '<div class="home-empty">还没有私有仓库</div>') +
       '<div class="private-repo-new"><input id="private-new-name" class="input" placeholder="新私有仓库名，例如 studio-data-2"><input id="private-new-desc" class="input" placeholder="仓库说明"><button class="btn primary" data-private-new type="button">创建私有仓库</button></div></div>';
@@ -3171,12 +3171,12 @@
     if (!force && !state.aiSync.connected) return Promise.resolve(false);
     var repo = state.aiSync.backupRepo;
     if (!repo) return Promise.resolve(false);
-    return aiFetch('/private/repos/' + encodeURIComponent(repo) + '/sync', { method: 'POST', body: JSON.stringify({ state: chatWorkspacePayload() }) })
+    return aiFetch('/private/repos/' + encodeURIComponent(repo) + '/sync', { method: 'POST', body: JSON.stringify({ state: chatWorkspacePayload(), force: !!force }) })
       .then(function (r) { return r.json(); }).then(function (d) { if (d.ok) { state.aiSync.lastBackup = Date.now(); } return !!d.ok; }).catch(function () { return false; });
   }
   function chatBackupTo(name, force) {
     if (!name || !state.token) return Promise.resolve(false);
-    return aiFetch('/private/repos/' + encodeURIComponent(name) + '/sync', { method: 'POST', body: JSON.stringify({ state: chatWorkspacePayload() }) })
+    return aiFetch('/private/repos/' + encodeURIComponent(name) + '/sync', { method: 'POST', body: JSON.stringify({ state: chatWorkspacePayload(), force: !!force }) })
       .then(function (r) { return r.json(); }).then(function (d) { if (d.ok) { state.aiSync.repos = d.repos || state.aiSync.repos; state.aiSync.lastBackup = Date.now(); } return !!d.ok; }).catch(function () { return false; });
   }
   function chatConnectSync() {
@@ -3439,6 +3439,7 @@
     st.trash = st.trash.filter(function (x) { return !set.has(String(x.id)); });
     chatSyncSend({ type: 'purge', ids: Array.from(set), clientId: state.aiSync.clientId });
     chatPersist();
+    setTimeout(function () { chatBackupNow(true); }, 700);
   }
   function deleteChatMessage(mid) {
     var s = chatActive();

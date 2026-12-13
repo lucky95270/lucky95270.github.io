@@ -156,6 +156,154 @@ async function ensurePrivateRepo(token, owner, item) {
 function b64encode(str) { const bytes = new TextEncoder().encode(str); let bin = ''; for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]); return btoa(bin); }
 function b64decode(str) { const bin = atob(str.replace(/\s+/g, '')); const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i); return new TextDecoder().decode(bytes); }
 
+
+// ---------- per-session private repo layout ----------
+const REPO_LAYOUT = 'chats/<目录路径>/<会话ID>.json';
+function safeRepoName(name, fallback) {
+  const s = String(name == null ? '' : name).replace(/[\u0000-\u001f]/g, '').replace(/[\\/:*?"<>|#%{}^~\[\]]/g, '-').replace(/\s+/g, ' ').trim().slice(0, 48).replace(/^\.+$/, '');
+  return s || fallback || '未命名';
+}
+function buildDirPathMap(dirs) {
+  const list = Array.isArray(dirs) ? dirs : [];
+  const byParent = new Map();
+  list.forEach(d => {
+    if (!d || !d.id) return;
+    const key = String(d.parentId || '');
+    if (!byParent.has(key)) byParent.set(key, []);
+    byParent.get(key).push(d);
+  });
+  const paths = {};
+  const visited = new Set();
+  function walk(parent, prefix) {
+    const arr = byParent.get(parent) || [];
+    const used = new Set();
+    arr.forEach(d => {
+      if (visited.has(d.id)) return;
+      visited.add(d.id);
+      const base = safeRepoName(d.name, '目录');
+      let seg = base, n = 2;
+      while (used.has(seg)) { seg = base + '-' + String(d.id).slice(-4) + (n > 2 ? '-' + n : ''); n++; }
+      used.add(seg);
+      const path = prefix ? (prefix + '/' + seg) : seg;
+      paths[d.id] = path;
+      walk(d.id, path);
+    });
+  }
+  walk('', '');
+  return paths;
+}
+function repoSessionPath(dirPath, sessionId) {
+  const id = safeRepoName(sessionId, 'session');
+  return dirPath ? ('chats/' + dirPath + '/' + id + '.json') : ('chats/' + id + '.json');
+}
+async function textHash(text) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+async function readRepoBlob(token, owner, name, sha) {
+  const r = await ghApi(token, '/repos/' + owner + '/' + name + '/git/blobs/' + sha);
+  if (!r.res.ok) throw new Error(r.data.message || ('GitHub ' + r.res.status));
+  return b64decode(r.data.content || '');
+}
+async function repoTreeInfo(token, owner, name) {
+  const repo = await ghApi(token, '/repos/' + owner + '/' + name);
+  if (!repo.res.ok) throw new Error(repo.data.message || ('GitHub ' + repo.res.status));
+  if (!repo.data.private) throw new Error('repo_not_private');
+  const branch = repo.data.default_branch || 'main';
+  const ref = await ghApi(token, '/repos/' + owner + '/' + name + '/git/ref/heads/' + encodeURIComponent(branch));
+  if (!ref.res.ok) throw new Error(ref.data.message || ('GitHub ' + ref.res.status));
+  const commit = await ghApi(token, '/repos/' + owner + '/' + name + '/git/commits/' + ref.data.object.sha);
+  if (!commit.res.ok) throw new Error(commit.data.message || ('GitHub ' + commit.res.status));
+  const tree = await ghApi(token, '/repos/' + owner + '/' + name + '/git/trees/' + commit.data.tree.sha + '?recursive=1');
+  if (!tree.res.ok) throw new Error(tree.data.message || ('GitHub ' + tree.res.status));
+  return { repo: repo.data, branch, head: ref.data.object.sha, treeSha: commit.data.tree.sha, entries: tree.data.tree || [] };
+}
+async function syncRepoFiles(env, token, owner, name, state, force) {
+  state = state && typeof state === 'object' ? state : {};
+  const sessions = Array.isArray(state.sessions) ? state.sessions.filter(s => s && s.id) : [];
+  const dirs = Array.isArray(state.dirs) ? state.dirs.filter(d => d && d.id) : [];
+  const categories = Array.isArray(state.categories) ? state.categories.filter(c => c && c.id) : [];
+  const trash = Array.isArray(state.trash) ? state.trash.filter(x => x && x.id) : [];
+  const tombstones = Array.isArray(state.tombstones) ? state.tombstones : [];
+  const info = await repoTreeInfo(token, owner, name);
+  const existing = new Map((info.entries || []).filter(x => x.type === 'blob').map(x => [x.path, x.sha]));
+  const managedExisting = [...existing.keys()].filter(p => p.startsWith('chats/') || p.startsWith('trash/') || p === 'studio-index.json' || p === 'studio-data.json');
+  const existingChats = managedExisting.filter(p => p.startsWith('chats/')).length;
+  if (!sessions.length && !trash.length && !tombstones.length && existingChats > 0 && !force) {
+    return { refused: true, reason: 'refuse_empty_sync', existingChats };
+  }
+  const dirPaths = buildDirPathMap(dirs);
+  const files = new Map();
+  const index = {
+    version: 2,
+    layout: REPO_LAYOUT,
+    updatedAt: new Date().toISOString(),
+    dirs: dirs,
+    categories: categories,
+    dirPaths: dirPaths,
+    trashSummary: trash.map(t => ({ id: t.id, type: t.type, deletedAt: t.deletedAt || 0, sessionId: t.sessionId || '' })),
+    tombstones: tombstones
+  };
+  sessions.forEach(s => {
+    const dirPath = dirPaths[s.dirId] || '';
+    const file = Object.assign({}, s, { directoryPath: dirPath, savedAt: new Date().toISOString() });
+    files.set(repoSessionPath(dirPath, s.id), JSON.stringify(file, null, 2));
+  });
+  trash.forEach(t => {
+    const path = (t.type === 'session' ? 'trash/sessions/' : 'trash/messages/') + safeRepoName(t.id, 'trash') + '.json';
+    files.set(path, JSON.stringify(t, null, 2));
+  });
+  const stateHash = await textHash(JSON.stringify({ sessions, dirs, categories, trash, tombstones, layout: 2 }));
+  index.stateHash = stateHash;
+  files.set('studio-index.json', JSON.stringify(index, null, 2));
+  // unchanged shortcut (also preserves deliberate manual deletion of individual session files)
+  if (!force && existing.has('studio-index.json') && !existing.has('studio-data.json')) {
+    try {
+      const oldIndex = JSON.parse(await readRepoBlob(token, owner, name, existing.get('studio-index.json')));
+      if (oldIndex && oldIndex.stateHash === stateHash) {
+        return { unchanged: true, sessions: sessions.length, files: files.size, existingChats };
+      }
+    } catch (e) {}
+  }
+  const treeEntries = [];
+  files.forEach((content, path) => treeEntries.push({ path, mode: '100644', type: 'blob', content }));
+  managedExisting.forEach(path => { if (!files.has(path)) treeEntries.push({ path, mode: '100644', type: 'blob', sha: null }); });
+  if (!treeEntries.length) return { unchanged: true, sessions: sessions.length, files: files.size };
+  const treeRes = await ghApi(token, '/repos/' + owner + '/' + name + '/git/trees', { method: 'POST', body: JSON.stringify({ base_tree: info.treeSha, tree: treeEntries }) });
+  if (!treeRes.res.ok) throw new Error(treeRes.data.message || ('GitHub tree ' + treeRes.res.status));
+  const commitRes = await ghApi(token, '/repos/' + owner + '/' + name + '/git/commits', { method: 'POST', body: JSON.stringify({ message: 'studio: 同步聊天数据（' + sessions.length + ' 个会话 / ' + trash.length + ' 个回收站项）', tree: treeRes.data.sha, parents: [info.head] }) });
+  if (!commitRes.res.ok) throw new Error(commitRes.data.message || ('GitHub commit ' + commitRes.res.status));
+  const upd = await ghApi(token, '/repos/' + owner + '/' + name + '/git/refs/heads/' + encodeURIComponent(info.branch), { method: 'PATCH', body: JSON.stringify({ sha: commitRes.data.sha, force: false }) });
+  if (!upd.res.ok) throw new Error(upd.data.message || ('GitHub ref ' + upd.res.status));
+  return { commit: commitRes.data.sha, sessions: sessions.length, files: files.size, trash: trash.length, migrated: existing.has('studio-data.json') };
+}
+async function readRepoFiles(token, owner, name) {
+  const info = await repoTreeInfo(token, owner, name);
+  const entries = info.entries || [];
+  const byPath = new Map(entries.filter(x => x.type === 'blob').map(x => [x.path, x.sha]));
+  let index = null;
+  if (byPath.has('studio-index.json')) {
+    try { index = JSON.parse(await readRepoBlob(token, owner, name, byPath.get('studio-index.json'))); } catch (e) {}
+  }
+  if (!index && byPath.has('studio-data.json')) {
+    try {
+      const old = JSON.parse(await readRepoBlob(token, owner, name, byPath.get('studio-data.json')));
+      return old.state || old;
+    } catch (e) {}
+  }
+  const sessions = [];
+  for (const [path, sha] of byPath) {
+    if (!path.startsWith('chats/') || !path.endsWith('.json')) continue;
+    try { const obj = JSON.parse(await readRepoBlob(token, owner, name, sha)); if (obj && obj.id && Array.isArray(obj.messages)) sessions.push(obj); } catch (e) {}
+  }
+  const trash = [];
+  for (const [path, sha] of byPath) {
+    if (!path.startsWith('trash/') || !path.endsWith('.json')) continue;
+    try { const obj = JSON.parse(await readRepoBlob(token, owner, name, sha)); if (obj && obj.id) trash.push(obj); } catch (e) {}
+  }
+  return { version: 2, savedAt: index && index.updatedAt, dirs: (index && index.dirs) || [], categories: (index && index.categories) || [], sessions, trash, tombstones: (index && index.tombstones) || [] };
+}
+
 export class ChatRoom {
   constructor(ctx, env) { this.ctx = ctx; this.env = env; }
   async load() {
@@ -396,26 +544,19 @@ export default {
         let body; try { body = await request.json(); } catch { return json({ ok: false, error: 'invalid_json' }, 400, origin, env); }
         try {
           const owner = env.OWNER_LOGIN || 'lucky95270';
-          const check = await ghApi(token, '/repos/' + owner + '/' + name);
-          if (!check.res.ok) throw new Error(check.data.message || ('GitHub ' + check.res.status));
-          if (!check.data.private) return json({ ok: false, error: 'repo_not_private' }, 400, origin, env);
-          let sha = '';
-          const old = await ghApi(token, '/repos/' + owner + '/' + name + '/contents/studio-data.json');
-          if (old.res.ok && old.data.sha) sha = old.data.sha;
-          const content = JSON.stringify({ version: 1, savedAt: new Date().toISOString(), state: body.state || {} }, null, 2);
-          const put = await ghApi(token, '/repos/' + owner + '/' + name + '/contents/studio-data.json', { method: 'PUT', body: JSON.stringify({ message: 'studio: 同步私人聊天数据 ' + new Date().toISOString(), content: b64encode(content), sha: sha || undefined }) });
-          if (!put.res.ok) throw new Error(put.data.message || ('GitHub ' + put.res.status));
-          item.lastSync = new Date().toISOString(); item.lastCommit = put.data.commit && put.data.commit.sha; await saveRepoConfig(env, list);
-          return json({ ok: true, commit: item.lastCommit, repos: list }, 200, origin, env);
+          const result = await syncRepoFiles(env, token, owner, name, body.state || {}, !!body.force);
+          if (result.refused) return json({ ok: false, error: result.reason, message: '仓库里已有会话文件，但本次状态为空；已拒绝用空数据覆盖私有仓库' }, 409, origin, env);
+          if (result.commit) {
+            item.lastSync = new Date().toISOString(); item.lastCommit = result.commit; await saveRepoConfig(env, list);
+          }
+          return json(Object.assign({ ok: true, repos: list }, result), 200, origin, env);
         } catch (e) { return json({ ok: false, error: String(e.message || e) }, 400, origin, env); }
       }
       if (request.method === 'GET' && url.pathname.endsWith('/data')) {
         try {
           const owner = env.OWNER_LOGIN || 'lucky95270';
-          const r = await ghApi(token, '/repos/' + owner + '/' + name + '/contents/studio-data.json');
-          if (!r.res.ok) throw new Error(r.data.message || ('GitHub ' + r.res.status));
-          const raw = b64decode(r.data.content || '');
-          return json({ ok: true, data: JSON.parse(raw) }, 200, origin, env);
+          const state = await readRepoFiles(token, owner, name);
+          return json({ ok: true, data: { version: 2, state: state } }, 200, origin, env);
         } catch (e) { return json({ ok: false, error: String(e.message || e) }, 400, origin, env); }
       }
     }
