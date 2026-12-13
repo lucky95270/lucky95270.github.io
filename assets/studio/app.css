@@ -1689,3 +1689,7 @@ details[open]>summary>.ai-tree-caret{transform:rotate(90deg)}
   .ai-hist-results.hist-view-list .ai-hist-row-main{flex:1 1 auto;min-width:0}
 }
 .ai-tree-summary.active,.ai-tree-leaf .ai-hist-dir.active{background:color-mix(in srgb,var(--accent) 12%,var(--panel));color:var(--accent)}
+
+/* 截断文字悬停/长按完整信息 */
+.ui-tip{position:fixed;z-index:9999;max-width:min(86vw,520px);padding:7px 9px;border-radius:8px;background:#111827;color:#f9fafb;font-size:12px;line-height:1.55;box-shadow:0 8px 24px rgba(0,0,0,.28);pointer-events:none;white-space:normal;word-break:break-word}
+.ui-tip[hidden]{display:none}

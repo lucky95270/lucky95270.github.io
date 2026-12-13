@@ -199,14 +199,16 @@
     var rows = Array.prototype.slice.call(box.querySelectorAll('[data-page-row]'));
     if (!rows.length) return;
     var boxRect = box.getBoundingClientRect();
-    var visible = rows.filter(function (r) { var x = r.getBoundingClientRect(); return x.bottom > boxRect.top + 2 && x.top < boxRect.bottom - 2; });
-    if (!visible.length) visible = [rows[0]];
-    var first = rows.indexOf(visible[0]);
-    var count = Math.max(1, visible.length);
-    var target = dir === 'down' ? rows[Math.min(rows.length - 1, first + count)] : rows[Math.max(0, first - count)];
+    var full = rows.filter(function (r) { var x = r.getBoundingClientRect(); return x.top >= boxRect.top - 2 && x.bottom <= boxRect.bottom + 2; });
+    var first = full.length ? rows.indexOf(full[0]) : -1;
+    if (first < 0) { first = rows.findIndex(function (r) { return r.getBoundingClientRect().top >= boxRect.top - 2; }); if (first < 0) first = 0; }
+    var rowH = rows[0].getBoundingClientRect().height || 1;
+    var capacity = full.length || Math.max(1, Math.floor(box.clientHeight / rowH));
+    var target = dir === 'down' ? rows[Math.min(rows.length - 1, first + capacity)] : rows[Math.max(0, first - capacity)];
     if (!target) return;
     var targetTop = target.getBoundingClientRect().top - boxRect.top + box.scrollTop;
-    box.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
+    var maxTop = Math.max(0, box.scrollHeight - box.clientHeight);
+    box.scrollTo({ top: Math.max(0, Math.min(maxTop, targetTop)), behavior: 'smooth' });
   }
   function sortSpecs(scope) { if (!state.sorts[scope] || !state.sorts[scope].length) state.sorts[scope] = [{ key: scope === 'media' ? 'uploaded' : scope === 'hist' ? 'updatedAt' : 'date', dir: 'desc' }]; return state.sorts[scope]; }
   function sortValue(scope, key, item) {
@@ -2562,6 +2564,36 @@
         localStorage.setItem('studio_nav_groups_v2', JSON.stringify(groupState));
       });
     });
+    (function bindTip() {
+      var tip = document.getElementById('ui-tip'); if (!tip) return;
+      var timer = null, current = null, lastX = 0, lastY = 0;
+      function hide() { clearTimeout(timer); timer = null; if (current) { current.removeAttribute('aria-describedby'); current = null; } tip.hidden = true; }
+      function show(el, x, y) {
+        var txt = el.getAttribute('title') || el.getAttribute('data-tip'); if (!txt) return;
+        current = el; tip.textContent = txt; tip.hidden = false;
+        var w = tip.getBoundingClientRect().width, h = tip.getBoundingClientRect().height;
+        var left = Math.max(8, Math.min(window.innerWidth - w - 8, x - 10));
+        var top = y - h - 10; if (top < 8) top = y + 16;
+        tip.style.left = left + 'px'; tip.style.top = top + 'px';
+      }
+      document.addEventListener('pointerover', function (e) {
+        if (e.pointerType === 'touch') return;
+        var el = e.target.closest('[title],[data-tip]'); if (!el || el.closest('.ui-tip')) return;
+        lastX = e.clientX; lastY = e.clientY; clearTimeout(timer);
+        timer = setTimeout(function () { show(el, lastX, lastY); }, 420);
+      });
+      document.addEventListener('pointerout', function (e) { if (e.pointerType !== 'touch') hide(); });
+      document.addEventListener('focusin', function (e) { var el = e.target.closest('[title],[data-tip]'); if (el) { var r = el.getBoundingClientRect(); show(el, r.left + 8, r.top); } });
+      document.addEventListener('focusout', hide);
+      document.addEventListener('scroll', hide, true);
+      document.addEventListener('touchstart', function (e) {
+        var el = e.target.closest('[title],[data-tip]'); if (!el) return;
+        var t = e.touches && e.touches[0]; if (!t) return; lastX = t.clientX; lastY = t.clientY; clearTimeout(timer);
+        timer = setTimeout(function () { show(el, lastX, lastY); }, 500);
+      }, { passive: true });
+      document.addEventListener('touchmove', hide, { passive: true });
+      document.addEventListener('touchend', function () { setTimeout(hide, 1200); }, { passive: true });
+    })();
     $('#pagePane').addEventListener('click', onPageClick);
     document.addEventListener('click', function (e) { if (handleDataUiClick(e)) { e.preventDefault(); e.stopPropagation(); } }, true);
     document.addEventListener('change', function (e) { if (handleDataUiChange(e)) { e.stopPropagation(); } }, true);
