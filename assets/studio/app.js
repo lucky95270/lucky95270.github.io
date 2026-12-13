@@ -36,6 +36,7 @@
     sidebarCollapsed: localStorage.getItem('studio_sidebar_collapsed') === '1',
     hideExcerpt: localStorage.getItem('studio_hide_excerpt') === '1',
     favTab: 'article',
+    returnView: null,
     chartType: localStorage.getItem('studio_chart_type') || 'bar',
     folderMode: 'article',
     current: null,
@@ -780,6 +781,7 @@
   async function openDoc(path) {
     var doc = state.docs.filter(function (d) { return d.path === path; })[0];
     if (!doc) return;
+    state.returnView = isPageView(state.view) ? state.view : null;
     if (state.current && state.current.path === path && state.tinymce) return;
     if (state.current && state.current.path !== path && state.dirty) { saveDoc(false); }
     state.current = doc;
@@ -811,6 +813,7 @@
     $('#editorPane').hidden = true;
     $('#btn-back-top').classList.remove('show');
     $('#btn-scroll-down').classList.remove('show');
+    if (state.returnView) { var rv = state.returnView; state.returnView = null; setView(rv); return; }
     $('#landing').hidden = false;
     setPane('list');
     renderList();
