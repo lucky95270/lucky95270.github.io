@@ -2838,6 +2838,7 @@
     if (tail.trim() || !out.length) out.push({ type: 'text', text: tail || ' ' });
     return out;
   }
+  function chatCodeLineCount(code) { var c = String(code || '').replace(/\n$/, ''); return c ? c.split('\n').length : 0; }
   function chatPrismLang(key) {
     var map = { js: 'javascript', ts: 'typescript', html: 'markup', htm: 'markup', xml: 'markup', dockerfile: 'docker', docker: 'docker', sh: 'bash', shell: 'bash', zsh: 'bash', yml: 'yaml', md: 'markdown', 'c++': 'cpp', cxx: 'cpp', plaintext: 'text', txt: 'text' };
     var k = map[String(key || '').toLowerCase()] || String(key || '').toLowerCase();
@@ -2845,7 +2846,7 @@
     return 'text';
   }
   function chatCodeHtml(block, codeId) {
-    var lines = String(block.code || '').split('\n').length;
+    var lines = chatCodeLineCount(block.code);
     var plang = chatPrismLang(block.lang.key);
     return '<div class="ai-codeblock" data-code-id="' + esc(codeId) + '">' +
       '<div class="ai-code-head"><span class="ai-code-lines">' + lines + ' 行</span>' +
@@ -3128,7 +3129,7 @@
       '<div class="ai-chat-dlg-sub">共 ' + codes.length + ' 个代码块，可勾选后批量复制，或跳到某个代码块的行首</div>' +
       '<div class="ai-code-panel-list">' + codes.map(function (c, i) {
         var first = String(c.code || '').split('\n')[0].slice(0, 64);
-        return '<div class="ai-code-pick-row"><input type="checkbox" data-code-pick="' + esc(c.id) + '"><div class="ai-code-pick-main"><div class="ai-code-pick-top"><b>' + esc(c.lang.label) + '</b><small>第 ' + (i + 1) + ' 个 · ' + String(c.code).split('\n').length + ' 行</small></div><code>' + esc(first || '（空代码块）') + '</code></div><div class="ai-code-pick-actions"><button data-code-row-copy="' + esc(c.id) + '" type="button">复制</button><button data-code-row-jump="' + esc(c.id) + '" type="button">行首</button></div></div>';
+        return '<div class="ai-code-pick-row"><input type="checkbox" data-code-pick="' + esc(c.id) + '"><div class="ai-code-pick-main"><div class="ai-code-pick-top"><b>' + esc(c.lang.label) + '</b><small>第 ' + (i + 1) + ' 个 · ' + chatCodeLineCount(c.code) + ' 行</small></div><code>' + esc(first || '（空代码块）') + '</code></div><div class="ai-code-pick-actions"><button data-code-row-copy="' + esc(c.id) + '" type="button">复制</button><button data-code-row-jump="' + esc(c.id) + '" type="button">行首</button></div></div>';
       }).join('') + '</div>' +
       '<div class="dlg-actions ai-code-panel-actions"><button class="btn ghost" data-code-pick-all type="button">全选</button><button class="btn ghost" data-code-copy-selected type="button">复制选中 <b id="ai-code-picked-count">0</b></button><button class="btn primary" data-code-copy-all type="button">复制全部</button></div></div>';
     document.body.appendChild(dlg);
