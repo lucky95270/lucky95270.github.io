@@ -737,3 +737,4 @@ html[data-theme="dark"] .doc-card { background: linear-gradient(160deg, #17232f 
 html[data-theme="dark"] .doc-card:hover { border-color: #3a5060; }
 html[data-theme="dark"] .resource-card { background: #16212d; border-color: #293846; }
 html[data-theme="dark"] .sidebar .folder-item.active, html[data-theme="dark"] .sidebar .nav-item.active { background: #223243; color: #f2f7fb; }
+@media (min-width: 961px) { #btn-side-close { display: inline-grid; } }

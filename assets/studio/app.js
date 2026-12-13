@@ -1807,7 +1807,12 @@
       $('#app').classList.toggle('sidebar-collapsed', state.sidebarCollapsed);
     });
     $('#scrim').addEventListener('click', closeSidebar);
-    $('#btn-side-close').addEventListener('click', closeSidebar);
+    $('#btn-side-close').addEventListener('click', function () {
+      if (window.innerWidth <= 960) { closeSidebar(); return; }
+      state.sidebarCollapsed = true;
+      localStorage.setItem('studio_sidebar_collapsed', '1');
+      $('#app').classList.add('sidebar-collapsed');
+    });
     $('#btn-new').addEventListener('click', openNew);
     $('#landing-new').addEventListener('click', openNew);
     $('#landing-import').addEventListener('click', function () { $('#file-import').click(); });
