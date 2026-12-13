@@ -1493,9 +1493,15 @@
       toast('复制失败，请长按内容选择复制', 'fail');
     };
     if (navigator.clipboard && navigator.clipboard.writeText) {
+      var settled = false;
+      var timer = setTimeout(function () { if (!settled) { settled = true; fallback(); } }, 1300);
       try {
-        navigator.clipboard.writeText(text).then(function () { toast('已复制'); }, fallback);
-      } catch (e) { fallback(); }
+        navigator.clipboard.writeText(text).then(function () {
+          if (settled) return; settled = true; clearTimeout(timer); toast('已复制');
+        }, function () {
+          if (settled) return; settled = true; clearTimeout(timer); fallback();
+        });
+      } catch (e) { settled = true; clearTimeout(timer); fallback(); }
     } else fallback();
   }
   function execCopySelection(el) {
