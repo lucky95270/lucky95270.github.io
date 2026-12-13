@@ -4535,7 +4535,7 @@
       var count = st.sessions.filter(function (s) { return ids[s.dirId]; }).length;
       var open = aiTreeSelected(d.id, 'dir') || aiTreeAncestorSelected(d.id, 'dir');
       var inner = childDirs + articles;
-      var head = '<span class="ai-tree-caret">▸</span><span class="ai-tree-name" data-hist-dir="' + esc(d.id) + '" style="--level:' + depth + '">' + esc(d.name) + '</span><em>' + count + '</em>';
+      var head = '<span class="ai-tree-caret">▸</span><span class="ai-tree-name" data-hist-dir="' + esc(d.id) + '" title="' + esc(d.name) + '" style="--level:' + depth + '">' + esc(d.name) + '</span><em>' + count + '</em>';
       if (!inner) return '<div class="ai-tree-leaf"><button class="ai-hist-dir" data-hist-dir="' + esc(d.id) + '" type="button" style="--level:' + depth + '"><span class="ai-tree-caret">·</span><span class="ai-tree-name">' + esc(d.name) + '</span><em>' + count + '</em></button></div>';
       return '<details class="ai-tree-group"' + (open ? ' open' : '') + ' data-tree-dir="' + esc(d.id) + '"><summary class="ai-tree-summary" style="--level:' + depth + '">' + head + '</summary><div class="ai-tree-children">' + inner + '</div></details>';
     }).join('');
