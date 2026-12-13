@@ -21,9 +21,30 @@ function cors(origin, env) {
 function json(body, status, origin, env) {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', ...cors(origin, env) } });
 }
-function auth(request, env) {
-  if (!env.STUDIO_ADMIN_KEY) return false;
-  return (request.headers.get('Authorization') || '') === 'Bearer ' + env.STUDIO_ADMIN_KEY;
+async function sha256(text) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+async function isOwnerToken(token, env) {
+  if (!token || !/^gh[pousr]_/i.test(token)) return false;
+  const key = 'ghtoken:' + await sha256(token);
+  const cached = await env.STUDIO_AI_CONFIG.get(key);
+  if (cached === '1') return true;
+  const res = await fetch('https://api.github.com/user', {
+    headers: { Authorization: 'Bearer ' + token, 'User-Agent': 'studio-ai', Accept: 'application/vnd.github+json' }
+  });
+  if (!res.ok) return false;
+  const user = await res.json();
+  const ok = user.login === (env.OWNER_LOGIN || 'lucky95270');
+  if (ok) await env.STUDIO_AI_CONFIG.put(key, '1', { expirationTtl: 600 });
+  return ok;
+}
+async function auth(request, env) {
+  const h = request.headers.get('Authorization') || '';
+  const token = h.startsWith('Bearer ') ? h.slice(7).trim() : '';
+  if (!token) return false;
+  if (env.STUDIO_ADMIN_KEY && token === env.STUDIO_ADMIN_KEY) return true;
+  return isOwnerToken(token, env);
 }
 function safeConfig(cfg) {
   return {
@@ -100,7 +121,7 @@ export default {
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(origin, env) });
     const url = new URL(request.url);
     if (url.pathname === '/health') return json({ ok: true, service: 'studio-ai' }, 200, origin, env);
-    if (!auth(request, env)) return json({ ok: false, error: 'unauthorized' }, 401, origin, env);
+    if (!(await auth(request, env))) return json({ ok: false, error: 'unauthorized' }, 401, origin, env);
 
     if (request.method === 'GET' && url.pathname === '/config') {
       return json({ ok: true, config: safeConfig(await readConfig(env)) }, 200, origin, env);

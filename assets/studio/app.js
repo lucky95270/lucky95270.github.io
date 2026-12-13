@@ -1855,11 +1855,6 @@
     } catch (e) { toast('创建目录失败：' + e.message, 'fail'); }
   }
   function onPageClick(e) {
-    if (e.target.closest('[data-ai-connect]')) {
-      var k = $('#ai-admin-key'); if (!k || !k.value.trim()) { toast('请输入管理密钥', 'fail'); return; }
-      state.aiAdminKey = k.value.trim(); localStorage.setItem('studio_ai_admin', state.aiAdminKey); state.aiConfig = null; loadAIConfig().then(function () { state.aiEditingId = aiModels()[0] ? aiModels()[0].id : ''; renderAIConfigPage(); }).catch(function (err) { toast(err.message, 'fail'); }); return;
-    }
-    if (e.target.closest('[data-ai-disconnect]')) { state.aiAdminKey = ''; state.aiConfig = null; localStorage.removeItem('studio_ai_admin'); renderAIConfigPage(); return; }
     if (e.target.closest('[data-ai-new]')) { state.aiEditingId = ''; state.aiTestResult = null; renderAIConfigPage(); return; }
     if (e.target.closest('[data-ai-save-model]')) { saveAIModel(); return; }
     if (e.target.closest('[data-ai-test-current]')) {
@@ -2521,7 +2516,8 @@
   }
   function aiFetch(path, opts) {
     opts = opts || {};
-    var headers = Object.assign({ Authorization: 'Bearer ' + state.aiAdminKey, 'Content-Type': 'application/json' }, opts.headers || {});
+    var token = state.aiAdminKey || state.token;
+    var headers = Object.assign({ Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, opts.headers || {});
     return fetch(AI_API + path, Object.assign({}, opts, { headers: headers }));
   }
   function aiModels() { return (state.aiConfig && state.aiConfig.models) || []; }
@@ -2565,22 +2561,21 @@
   }
   function renderAIConfigPage() {
     var pane = $('#pagePane');
-    if (!state.aiAdminKey) {
-      pane.innerHTML = pageHead('AI 配置管理', '私有 KV 保存 AppKey，浏览器默认不接触明文') +
-        '<div class="home-card ai-setup"><h2>连接私有配置服务</h2><div class="sub">管理密钥只保存在本机浏览器；AppKey 存在 Cloudflare 私有 KV。</div><label>管理密钥<input id="ai-admin-key" class="input" type="password" placeholder="studio-ai admin key"></label><button class="btn primary" data-ai-connect type="button">连接</button></div>';
+    if (!state.token) {
+      pane.innerHTML = pageHead('AI 配置管理', '请先登录 GitHub 账号') + '<div class="home-card"><button class="btn primary" data-page-view="home" type="button">返回首页</button></div>';
       return;
     }
     if (!state.aiConfig) {
       pane.innerHTML = pageHead('AI 配置管理', '企业级多模型控制台') + '<div class="home-card"><div class="home-empty">正在读取私有配置…</div></div>';
       loadAIConfig().then(function () { if (state.view === 'ai-config') { state.aiEditingId = aiModels()[0] ? aiModels()[0].id : ''; renderAIConfigPage(); } }).catch(function (e) {
-        pane.innerHTML = pageHead('AI 配置管理', '企业级多模型控制台') + '<div class="home-card"><div class="home-empty">' + esc(e.message) + '</div><button class="btn ghost" data-ai-disconnect type="button">重新连接</button></div>';
+        pane.innerHTML = pageHead('AI 配置管理', '企业级多模型控制台') + '<div class="home-card"><div class="home-empty">' + esc(e.message) + '</div><button class="btn ghost" data-page-view="ai-config" type="button">刷新配置</button></div>';
       });
       return;
     }
     var editing = aiModels().find(function (m) { return m.id === state.aiEditingId; });
     var form = editing || { vendor: '', model: '', base: 'https://api.deepseek.com/v1', hasKey: false };
     pane.innerHTML = pageHead('AI 配置管理', '多厂商、多模型、独立 AppKey；测试会向模型询问身份并解析厂商/型号') +
-      '<div class="ai-toolbar"><span class="ai-badge ok">私有 KV</span><button class="btn primary" data-ai-new type="button">＋ 新增模型</button><button class="btn ghost" data-ai-disconnect type="button">断开管理密钥</button></div>' +
+      '<div class="ai-toolbar"><span class="ai-badge ok">GitHub 账号鉴权 · 私有 KV</span><button class="btn primary" data-ai-new type="button">＋ 新增模型</button></div>' +
       '<div class="home-grid"><div class="home-card"><h2 id="ai-form-title">新增模型</h2><div class="sub">厂商、模型名、AppKey 是必填；保存后可继续添加下一个模型。</div>' +
       '<div class="ai-form-grid"><label>厂商<input id="ai-vendor" class="input" value="' + esc(form.vendor) + '" placeholder="DeepSeek / OpenAI / Kimi"></label>' +
       '<label>模型名<input id="ai-model-name" class="input" value="' + esc(form.model) + '" placeholder="deepseek-chat / gpt-4o"></label>' +
@@ -2592,7 +2587,7 @@
     renderAIDetect();
   }
   async function loadAIConfig() {
-    if (!state.aiAdminKey) return null;
+    if (!state.token) return null;
     var res = await aiFetch('/config');
     if (!res.ok) throw new Error(res.status === 401 ? '管理密钥无效' : '读取配置失败');
     var data = await res.json(); state.aiConfig = data.config; return state.aiConfig;
@@ -2639,7 +2634,7 @@
   async function deleteAIModel(id) { var ok = await confirmAction('删除模型', '确定删除该模型配置与 AppKey？'); if (!ok) return; try { await saveAIModels(aiModels().filter(function (m) { return m.id !== id; }).map(function (m) { return { id: m.id, vendor: m.vendor, model: m.model, base: m.base, key: '', hasKey: m.hasKey }; }), state.aiConfig.activeId === id ? '' : state.aiConfig.activeId); if (state.aiEditingId === id) state.aiEditingId = ''; toast('已删除'); renderAIConfigPage(); } catch (e) { toast('删除失败：' + e.message, 'fail'); } }
   function renderAIChatPage() {
     var pane = $('#pagePane');
-    if (!state.aiAdminKey) { pane.innerHTML = pageHead('AI 聊天', '请先连接 AI 配置') + '<div class="home-card"><button class="btn primary" data-page-view="ai-config" type="button">去配置</button></div>'; return; }
+    if (!state.token) { pane.innerHTML = pageHead('AI 聊天', '请先登录 GitHub 账号') + '<div class="home-card"><button class="btn primary" data-page-view="home" type="button">返回首页</button></div>'; return; }
     if (!state.aiConfig) { pane.innerHTML = pageHead('AI 聊天', '加载模型…'); loadAIConfig().then(function () { if (state.view === 'ai-chat') renderAIChatPage(); }).catch(function () {}); return; }
     var models = aiModels().filter(function (m) { return m.hasKey; });
     var active = models.find(function (m) { return m.id === state.aiConfig.activeId; }) || models[0];

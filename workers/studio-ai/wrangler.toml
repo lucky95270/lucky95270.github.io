@@ -10,3 +10,4 @@ id = "3d09de6678c44e7085d970e8047c6596"
 [vars]
 ALLOWED_ORIGINS = "https://lucky95270.github.io,https://lucky95270-blog.pages.dev"
 MODEL_TIMEOUT_MS = "60000"
+OWNER_LOGIN = "lucky95270"
