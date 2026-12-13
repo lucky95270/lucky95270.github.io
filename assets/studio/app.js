@@ -2228,7 +2228,7 @@
     if (!leaseOk) { toast('另一个终端正在这个会话发送消息，请等它完成后再发', 'fail'); return; }
     var hadStream = abortChatStream();
     var now = Date.now();
-    var userMsg = { id: 'm' + now.toString(36) + Math.random().toString(36).slice(2, 5), role: 'user', content: q, at: now };
+    var userMsg = { id: 'm' + now.toString(36) + Math.random().toString(36).slice(2, 5), role: 'user', content: q, at: now, updatedAt: now };
     if (state.chatQuote && state.chatQuote.sid === session.id) { userMsg.quote = { role: state.chatQuote.role, content: state.chatQuote.content, at: state.chatQuote.at, mid: state.chatQuote.mid }; state.chatQuote = null; renderChatQuote(); }
     session.messages.push(userMsg);
     if (!session.title || session.title === '新对话') session.title = chatTitleFrom(q);
@@ -3026,6 +3026,7 @@
     return store;
   }
   function chatWriteLocal() { try { localStorage.setItem(AI_CHAT_KEY, JSON.stringify(state.aiSessions)); } catch (e) {} }
+  function chatPersistSoon() { clearTimeout(state.aiSync.persistTimer); state.aiSync.persistTimer = setTimeout(chatPersist, 600); }
   function chatPersist() {
     chatWriteLocal();
     scheduleChatSync();
@@ -3120,8 +3121,10 @@
       chatWriteLocal();
     } finally { state.aiSync.applying = false; }
     var input = document.activeElement;
-    var typing = input && input.id === 'page-chat-input';
+    var typing = !!(input && /^(INPUT|TEXTAREA|SELECT)$/.test(input.tagName || ''));
     if (state.view === 'ai-chat' && !typing && !state.aiStream) renderAIChatPage();
+    else if (state.view === 'ai-history' && !typing) renderAIHistoryPage();
+    else if (state.view === 'ai-trash' && !typing) renderAITrashPage();
     else { updateChatControls(); chatSyncStatus(); }
   }
   function chatAcquireLease(sid) {
@@ -3150,7 +3153,7 @@
   function scheduleChatBackup() {
     if (!state.token || !state.aiSync.backupEnabled) return;
     clearTimeout(state.aiSync.backupTimer);
-    state.aiSync.backupTimer = setTimeout(chatBackupNow, 12000);
+    state.aiSync.backupTimer = setTimeout(chatBackupNow, 20000);
   }
   function chatBackupNow(force) {
     if (!state.token || !state.aiSync.backupEnabled) return Promise.resolve(false);
@@ -3480,6 +3483,8 @@
     var el = document.querySelector('[data-mid="' + String(msg.id).replace(/"/g, '') + '"] .ai-msg-body');
     if (!el) return;
     if (state.view !== 'ai-chat' || chatActive().id !== session.id) return;
+    msg.updatedAt = Date.now();
+    chatPersistSoon();
     var log = $('#page-chat-log'), near = chatNearBottom(log);
     el.innerHTML = chatContentHtml(msg.content, msg.id);
     highlightChatCodeBlocks(el);
@@ -3741,11 +3746,10 @@
           e.stopPropagation();
           confirmAction('删除会话', '确定删除「' + (row.querySelector('.cs-title b').textContent || '该会话') + '」？').then(function (ok) {
             if (!ok) return;
-            var st = chatLoadStore(); var wasActive = st.active === id;
-            st.sessions = st.sessions.filter(function (x) { return x.id !== id; });
-            if (!st.sessions.length) st.sessions.push(chatMakeSession());
-            if (wasActive) st.active = st.sessions[0].id;
-            chatPersist(); if (wasActive) renderAIChatPage(); render();
+            var sdel = chatLoadStore().sessions.find(function (x) { return x.id === id; });
+            if (sdel) chatTrashSession(sdel);
+            if (state.aiSessions && state.aiSessions.active === id) renderAIChatPage();
+            render();
           });
         };
         row.onclick = function (e) { if (e.target.closest('button')) return; closeChatDialog(dlg); switchChatSession(id); };
