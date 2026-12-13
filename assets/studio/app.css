@@ -1117,8 +1117,7 @@ html[data-theme="dark"] .ai-codeblock .token.regex, html[data-theme="dark"] .ai-
 .ai-msg-actions button { border: 0; background: transparent; color: var(--faint); font-size: 9.5px; padding: 1px 4px; cursor: pointer; border-radius: 4px; }
 .ai-msg-actions button:hover { color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .ai-msg-actions button.danger:hover { color: var(--danger); background: color-mix(in srgb, var(--danger) 8%, transparent); }
-.ai-msg.folded .ai-msg-body { max-height: 52px; overflow: hidden; position: relative; }
-.ai-msg.folded .ai-msg-body::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 24px; pointer-events: none; background: linear-gradient(transparent, var(--panel-2)); }
+.ai-msg.folded .ai-msg-body { display: none; }
 .chat-format-raw { min-height: 210px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; line-height: 1.5; white-space: pre; }
 .copy-fallback-dlg { max-width: 94vw; }
 .copy-fallback-tip { color: var(--muted); font-size: 11px; line-height: 1.55; margin: 0 0 8px; }
@@ -1130,3 +1129,5 @@ html[data-theme="dark"] .ai-codeblock .token.regex, html[data-theme="dark"] .ai-
   .ai-code.line-numbers .line-numbers-rows { width: 2.9em; }
   .ai-code.lang-head { min-height: 28px; }
 }
+
+.ai-codeblock .ai-code, .ai-chat-log:not(.wrap-off) .ai-code { white-space: pre !important; overflow-wrap: normal !important; word-break: normal !important; }
