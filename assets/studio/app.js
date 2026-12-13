@@ -39,6 +39,8 @@
     aiSidebarOpen: false,
     aiSideExpanded: {},
     chatQuote: null,
+    chatNavIndex: null,
+    chatNavLock: false,
     libraryKind: 'all',
     libraryFolder: '',
     libraryQuery: '',
@@ -3439,16 +3441,22 @@
       return;
     }
     resetChatNavIdle();
-    if (dir === 'top') { log.scrollTo({ top: 0, behavior: 'smooth' }); return; }
-    if (dir === 'bottom') { log.scrollTo({ top: log.scrollHeight, behavior: 'smooth' }); return; }
+    if (dir === 'top') { state.chatNavIndex = 0; log.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+    if (dir === 'bottom') { state.chatNavIndex = null; log.scrollTo({ top: log.scrollHeight, behavior: 'smooth' }); return; }
     var msgs = Array.prototype.slice.call(log.querySelectorAll('.ai-msg'));
     if (!msgs.length) return;
-    var top = log.getBoundingClientRect().top + 6;
-    var idx = msgs.length - 1;
-    for (var i = 0; i < msgs.length; i++) {
-      if (msgs[i].getBoundingClientRect().bottom > top) { idx = i; break; }
+    if (state.chatNavIndex == null || state.chatNavIndex < 0 || state.chatNavIndex >= msgs.length) {
+      var top = log.getBoundingClientRect().top + 6;
+      var idx = msgs.length - 1;
+      for (var i = 0; i < msgs.length; i++) {
+        if (msgs[i].getBoundingClientRect().bottom > top) { idx = i; break; }
+      }
+      state.chatNavIndex = idx;
     }
-    var target = dir === 'prev' ? Math.max(0, idx - 1) : Math.min(msgs.length - 1, idx + 1);
+    var target = dir === 'prev' ? Math.max(0, state.chatNavIndex - 1) : Math.min(msgs.length - 1, state.chatNavIndex + 1);
+    state.chatNavIndex = target;
+    state.chatNavLock = true;
+    setTimeout(function () { state.chatNavLock = false; }, 120);
     var mid = msgs[target].getAttribute('data-mid'); if (mid) scrollToChatMessage(mid, true);
   }
   function renderChatSidebar() {
@@ -3556,10 +3564,13 @@
         '<button class="ai-nav-btn" data-chat-nav="next" type="button" title="下一个对话" aria-label="下一个对话"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>' +
         '<button class="ai-nav-btn" data-chat-nav="bottom" type="button" title="回到底部" aria-label="回到底部"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l6 6 6-6M6 12l6 6 6-6"/></svg></button>' +
       '</div>';
+    state.chatNavIndex = null;
     renderChatLog();
     renderChatSidebar();
     renderChatQuote();
     setTimeout(function () { positionChatNav(); resetChatNavIdle(); }, 30);
+    var navLog = $('#page-chat-log');
+    if (navLog && !navLog.__navBound) { navLog.__navBound = true; navLog.addEventListener('scroll', function () { if (!state.chatNavLock) state.chatNavIndex = null; }); }
     updateChatControls();
     var ta = $('#page-chat-input');
     if (ta) {
