@@ -288,7 +288,7 @@
   }
 
   // ---------- page views ----------
-  var PAGE_VIEWS = { home: 1, favorites: 1, projects: 1, 'projects-github': 1, 'projects-gitcode': 1, 'projects-gitee': 1, categories: 1, tags: 1, transfer: 1, backup: 1, 'ai-config': 1, 'ai-chat': 1, 'menu-admin': 1, permissions: 1, tenants: 1, users: 1, announcements: 1, profile: 1 };
+  var PAGE_VIEWS = { home: 1, favorites: 1, projects: 1, 'projects-github': 1, 'projects-gitcode': 1, 'projects-gitee': 1, categories: 1, tags: 1, transfer: 1, backup: 1, 'ai-config': 1, 'ai-chat': 1, 'ai-history': 1, 'ai-trash': 1, 'menu-admin': 1, permissions: 1, tenants: 1, users: 1, announcements: 1, profile: 1 };
   function isPageView(v) { return !!PAGE_VIEWS[v]; }
 
   // ---------- sidebar / list ----------
