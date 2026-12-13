@@ -7,6 +7,7 @@
   var REPO = 'lucky95270/lucky95270.github.io';
   var BRANCH = 'main';
   var PROXY = 'https://blog-github-proxy.gmyyds2022.workers.dev';
+  var AI_API = 'https://studio-ai.gmyyds2022.workers.dev';
   var API = PROXY + '/repos/' + REPO;
   var OAUTH = 'https://blog-cms-oauth.gmyyds2022.workers.dev';
   var MEDIA = 'https://blog-media-upload.gmyyds2022.workers.dev';
@@ -28,6 +29,8 @@
     media: [],
     mediaLoaded: false,
     projects: null,
+    aiConfig: null,
+    aiAdminKey: localStorage.getItem('studio_ai_admin') || '',
     libraryKind: 'all',
     libraryFolder: '',
     libraryQuery: '',
@@ -36,6 +39,8 @@
     sidebarCollapsed: localStorage.getItem('studio_sidebar_collapsed') === '1',
     hideExcerpt: localStorage.getItem('studio_hide_excerpt') === '1',
     favTab: 'article',
+    searchField: 'all',
+    dragPath: '',
     returnView: null,
     chartType: localStorage.getItem('studio_chart_type') || 'bar',
     folderMode: 'article',
@@ -351,7 +356,7 @@
       if (state.view === 'all' && state.folder !== 'all' && d.folder !== state.folder && !String(d.folder).startsWith(state.folder + '/')) return false;
       if (state.tag && (d.tags || []).indexOf(state.tag) < 0) return false;
       if (qs.length) {
-        var hay = (d.title + ' ' + d.body + ' ' + (d.tags || []).join(' ') + ' ' + (d.categories || []).join(' ')).toLowerCase();
+        var hay = (state.searchField === 'title' ? d.title : state.searchField === 'body' ? d.body : (d.title + ' ' + d.body + ' ' + (d.tags || []).join(' ') + ' ' + (d.categories || []).join(' '))).toLowerCase();
         if (!qs.every(function (w) { return hay.indexOf(w) >= 0; })) return false;
       }
       return true;
@@ -369,12 +374,33 @@
     if (state.view === 'starred') return '收藏';
     if (state.view === 'media') return '资源库';
     if (state.tag) return '#' + state.tag;
-    if (state.folder !== 'all') return folderName(state.folder);
+    if (state.folder !== 'all') return String(state.folder).split('/').map(folderName).join(' / ');
     return '全部文章';
+  }
+  function renderArticleChrome() {
+    var show = state.view === 'all';
+    var filters = $('#article-filters'), treeBox = $('#article-dir-tree');
+    if (filters) filters.style.display = show ? 'flex' : 'none';
+    if (treeBox) treeBox.style.display = show ? 'block' : 'none';
+    if (!show) return;
+    var fs = $('#filter-folder');
+    if (fs) {
+      var opts = ['<option value="all">全部目录</option>'];
+      state.folders.forEach(function (f) { var depth = String(f.id).split('/').length - 1; opts.push('<option value="' + esc(f.id) + '">' + esc('　'.repeat(depth) + f.name) + '</option>'); });
+      fs.innerHTML = opts.join(''); fs.value = state.folder || 'all';
+    }
+    var ff = $('#filter-field'); if (ff) ff.value = state.searchField || 'all';
+    var btn = $('#btn-select-all'); if (btn) btn.textContent = state.selecting ? '全选筛选结果' : '筛选并选择';
+    if (treeBox) {
+      var tree = buildFolderTree();
+      var collapsed = {}; try { collapsed = JSON.parse(localStorage.getItem('studio_folder_collapsed') || '{}'); } catch (e) {}
+      treeBox.innerHTML = tree.roots.map(function (r) { return renderFolderTree(r, 0, collapsed); }).join('');
+    }
   }
   function renderList() {
     if (state.view === 'media') { renderMedia(); return; }
     var list = filteredDocs();
+    renderArticleChrome();
     var title = currentListTitle();
     $('#list-title').textContent = title;
     $('#list-sub').textContent = list.length + ' 篇 · ' + (state.query ? '搜索 “' + state.query + '”' : '按' + ({ updated: '最近编辑', date: '发布日期', title: '标题' })[state.sort] + '排序');
@@ -386,7 +412,7 @@
       $('#doc-list').innerHTML = list.map(function (d) {
         var active = state.current && state.current.path === d.path;
         var checked = state.selected.has(d.path) ? ' checked' : '';
-        return '<div class="doc-card' + (active ? ' active' : '') + '" data-path="' + esc(d.path) + '" tabindex="0">' +
+        return '<div class="doc-card' + (active ? ' active' : '') + '" draggable="true" data-drag-path="' + esc(d.path) + '" data-path="' + esc(d.path) + '" tabindex="0">' +
           '<div class="doc-card-top"><input class="doc-check" type="checkbox" data-check="' + esc(d.path) + '"' + checked + ' aria-label="选择">' + (d.fm && d.fm.image ? '<img class="doc-cover" src="' + esc(d.fm.image) + '" alt="" loading="lazy">' : '') + '<div><h3>' + esc(d.title) + '</h3>' +
           '<p class="doc-excerpt">' + esc(d.excerpt || '空白文档') + '</p>' +
           '<div class="doc-meta">' + (d.fm && d.fm.starred ? '<span>★</span>' : '') + '<span' + (d.draft ? ' class="draft"' : '') + '>' + (d.draft ? '草稿' : folderName(d.folder)) + '</span><span class="dot"></span><span>' + esc(d.date) + '</span><span class="dot"></span><span>' + d.words + ' 字</span></div></div></div></div>';
@@ -1248,7 +1274,7 @@
   }
   function fillFolderSelect(sel, value, includeAll) {
     var html = includeAll ? '<option value="all">全部目录</option>' : '';
-    html += state.folders.map(function (f) { return '<option value="' + esc(f.id) + '">' + esc(f.name) + '</option>'; }).join('');
+    html += state.folders.map(function (f) { var depth = String(f.id).split('/').length - 1; var lab = '　'.repeat(depth) + f.name; return '<option value="' + esc(f.id) + '">' + esc(lab) + '</option>'; }).join('');
     sel.innerHTML = html;
     sel.value = value || (includeAll ? 'all' : 'root');
   }
@@ -1827,6 +1853,26 @@
     } catch (e) { toast('创建目录失败：' + e.message, 'fail'); }
   }
   function onPageClick(e) {
+    if (e.target.closest('[data-ai-connect]')) {
+      var k = $('#ai-admin-key'); if (!k || !k.value.trim()) { toast('请输入管理密钥', 'fail'); return; }
+      state.aiAdminKey = k.value.trim(); localStorage.setItem('studio_ai_admin', state.aiAdminKey); state.aiConfig = null; loadAIConfig().then(function () { renderAIConfigPage(); }).catch(function (err) { toast(err.message, 'fail'); }); return;
+    }
+    if (e.target.closest('[data-ai-disconnect]')) { state.aiAdminKey = ''; state.aiConfig = null; localStorage.removeItem('studio_ai_admin'); renderAIConfigPage(); return; }
+    if (e.target.closest('[data-ai-save]')) { saveAIConfig(); return; }
+    var ait = e.target.closest('[data-ai-test]'); if (ait) { testAIProvider(ait.getAttribute('data-ai-test')); return; }
+    var aicl = e.target.closest('[data-ai-clear]');
+    if (aicl) {
+      var cid = aicl.getAttribute('data-ai-clear');
+      aiFetch('/config', { method: 'POST', body: JSON.stringify({ providers: (state.aiConfig.providers || []).map(function (p) { return { id: p.id, name: p.name, base: p.base, models: p.models, key: p.id === cid ? '__DELETE__' : '' }; }), active: state.aiConfig.active }) }).then(function () { return loadAIConfig(); }).then(function () { renderAIConfigPage(); toast('已清除 Key'); }); return;
+    }
+    if (e.target.closest('[data-ai-add-provider]')) {
+      var pid = prompt('供应商 ID（英文，如 siliconflow）'); if (!pid) return;
+      var pname = prompt('显示名称', pid) || pid;
+      var pbase = prompt('Base URL（到 /v1 为止）', 'https://api.openai.com/v1'); if (!pbase) return;
+      state.aiConfig.providers = state.aiConfig.providers || [];
+      state.aiConfig.providers.push({ id: pid.replace(/[^a-z0-9_-]/gi, ''), name: pname, base: pbase, models: [], hasKey: false, keyHint: '' });
+      renderAIConfigPage(); return;
+    }
     var pv = e.target.closest('[data-page-view]'); if (pv) { setView(pv.getAttribute('data-page-view')); return; }
     var ct = e.target.closest('[data-chart-type]'); if (ct) { state.chartType = ct.getAttribute('data-chart-type'); localStorage.setItem('studio_chart_type', state.chartType); renderHome(); return; }
     var ft = e.target.closest('[data-fav-tab]'); if (ft) { state.favTab = ft.getAttribute('data-fav-tab'); renderFavoritesPage(); return; }
@@ -1881,6 +1927,16 @@
     }
     if (e.target.closest('[data-ai-chat-send]')) { sendPageAIChat(); return; }
   }
+  function onPageChange(e) {
+    if (e.target.id === 'chat-provider' && state.aiConfig) {
+      var p = (state.aiConfig.providers || []).find(function (x) { return x.id === e.target.value; });
+      var ms = $('#chat-model'); if (ms && p) ms.innerHTML = (p.models || []).map(function (m) { return '<option value="' + esc(m) + '">' + esc(m) + '</option>'; }).join('');
+    }
+    if (e.target.id === 'ai-default-provider' && state.aiConfig) {
+      var pp = (state.aiConfig.providers || []).find(function (x) { return x.id === e.target.value; });
+      var mm = $('#ai-default-model'); if (mm && pp) mm.innerHTML = (pp.models || []).map(function (m) { return '<option value="' + esc(pp.id + '|' + m) + '">' + esc(pp.name + ' · ' + m) + '</option>'; }).join('');
+    }
+  }
   function applyMenuVisibility() {
     var hidden = []; try { hidden = JSON.parse(localStorage.getItem('studio_menu_hidden') || '[]'); } catch (e) {}
     $$('#side-nav [data-view]').forEach(function (b) { b.style.display = hidden.indexOf(b.getAttribute('data-view')) >= 0 ? 'none' : ''; });
@@ -1889,37 +1945,42 @@
     var input = $('#page-chat-input'); if (!input) return;
     var q = input.value.trim(); if (!q) return;
     var log = $('#page-chat-log');
-    log.insertAdjacentHTML('beforeend', '<div style="align-self:flex-end;background:var(--panel-3);padding:7px 10px;border-radius:9px;max-width:86%;font-size:12px">' + esc(q) + '</div>');
+    log.insertAdjacentHTML('beforeend', '<div style="align-self:flex-end;background:var(--panel-3);padding:8px 11px;border-radius:10px;max-width:86%;font-size:12.5px">' + esc(q) + '</div>');
     input.value = '';
-    var base = (localStorage.getItem('studio_ai_base') || '').replace(/\/$/, '');
-    var key = localStorage.getItem('studio_ai_key') || '';
-    var model = localStorage.getItem('studio_ai_model') || '';
-    if (!base || !key) { log.insertAdjacentHTML('beforeend', '<div class="home-empty">请先在「AI 配置管理」填写 Base URL 与 Key</div>'); return; }
+    var provider = $('#chat-provider') ? $('#chat-provider').value : '';
+    var model = $('#chat-model') ? $('#chat-model').value : '';
+    if (!provider || !model) { log.insertAdjacentHTML('beforeend', '<div class="home-empty">先在配置页保存 Key 并添加模型</div>'); return; }
     var bubble = document.createElement('div');
-    bubble.style.cssText = 'background:var(--panel-2);padding:7px 10px;border-radius:9px;max-width:90%;font-size:12px;white-space:pre-wrap';
+    bubble.style.cssText = 'background:var(--panel-2);padding:8px 11px;border-radius:10px;max-width:92%;font-size:12.5px;white-space:pre-wrap';
     bubble.textContent = '思考中…'; log.appendChild(bubble); log.scrollTop = log.scrollHeight;
     try {
-      var res = await fetch(base + '/chat/completions', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify({ model: model || 'gpt-4o-mini', messages: [{ role: 'user', content: q }], temperature: 0.7 }) });
+      var res = await aiFetch('/chat', { method: 'POST', body: JSON.stringify({ provider: provider, model: model, messages: [{ role: 'user', content: q }] }) });
       var data = await res.json();
-      bubble.textContent = (data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '没有返回内容';
+      bubble.textContent = data.ok ? (data.content || '没有返回内容') : ('调用失败：' + (data.error || 'unknown'));
     } catch (err) { bubble.textContent = '调用失败：' + err.message; }
     log.scrollTop = log.scrollHeight;
   }
   function bindUI() {
     $$('#side-nav .nav-item').forEach(function (b) { b.addEventListener('click', function () { setView(b.getAttribute('data-view')); }); });
-    var groupState = {}; try { groupState = JSON.parse(localStorage.getItem('studio_nav_groups') || '{}'); } catch (e) {}
+    var groupState = {}; try { groupState = JSON.parse(localStorage.getItem('studio_nav_groups_v2') || '{}'); } catch (e) {}
     $$('[data-group-toggle]').forEach(function (b) {
       var key = b.getAttribute('data-group-toggle');
       var g = b.closest('.nav-group');
-      if (groupState[key] === true || (groupState[key] === undefined && key === 'projects')) g.classList.add('collapsed');
+      if (groupState[key] !== false) g.classList.add('collapsed');
       b.addEventListener('click', function () {
         g.classList.toggle('collapsed');
         groupState[key] = g.classList.contains('collapsed');
-        localStorage.setItem('studio_nav_groups', JSON.stringify(groupState));
+        localStorage.setItem('studio_nav_groups_v2', JSON.stringify(groupState));
       });
     });
     $('#pagePane').addEventListener('click', onPageClick);
+    $('#pagePane').addEventListener('change', onPageChange);
     var scEl = document.querySelector('.sidebar-scroll'); if (scEl) scEl.addEventListener('scroll', updateSideScrollThumb);
+    $('#article-dir-tree').addEventListener('click', function (e) {
+      var t = e.target.closest('[data-toggle-folder]');
+      if (t) { e.stopPropagation(); var id = t.getAttribute('data-toggle-folder'); var collapsed = {}; try { collapsed = JSON.parse(localStorage.getItem('studio_folder_collapsed') || '{}'); } catch (err) {} collapsed[id] = !collapsed[id]; localStorage.setItem('studio_folder_collapsed', JSON.stringify(collapsed)); renderList(); return; }
+      var b = e.target.closest('[data-folder]'); if (!b) return; state.folder = b.getAttribute('data-folder'); state.tag = ''; state.view = 'all'; renderList();
+    });
     $('#folders').addEventListener('click', function (e) {
       var t = e.target.closest('[data-toggle-folder]');
       if (t) {
@@ -1959,6 +2020,33 @@
     $('#btn-export-all').addEventListener('click', function () { exportDocs(state.docs.map(function (d) { return d.path; }), 'blog-all-markdown.zip'); });
     $('#file-import').addEventListener('change', function () { importFiles(Array.prototype.slice.call(this.files || [])); this.value = ''; });
     $('#file-resource').addEventListener('change', function () { resourceUpload(Array.prototype.slice.call(this.files || [])); this.value = ''; });
+    $('#filter-folder').addEventListener('change', function () { state.folder = this.value || 'all'; renderList(); });
+    $('#filter-field').addEventListener('change', function () { state.searchField = this.value; renderList(); });
+    $('#btn-select-all').addEventListener('click', function () {
+      state.selecting = true;
+      state.selected.clear();
+      filteredDocs().forEach(function (d) { state.selected.add(d.path); });
+      renderList();
+    });
+    ['#folders', '#article-dir-tree'].forEach(function (sel) {
+      var root = $(sel); if (!root) return;
+      root.addEventListener('dragover', function (e) {
+        var f = e.target.closest('[data-folder]'); if (!f || !state.dragPath) return;
+        e.preventDefault(); $$('.folder-item.drag-over').forEach(function (x) { x.classList.remove('drag-over'); }); f.classList.add('drag-over');
+      });
+      root.addEventListener('dragleave', function (e) { var f = e.target.closest('[data-folder]'); if (f) f.classList.remove('drag-over'); });
+      root.addEventListener('drop', function (e) {
+        var f = e.target.closest('[data-folder]'); if (!f || !state.dragPath) return;
+        e.preventDefault(); var path = state.dragPath; state.dragPath = ''; var target = f.getAttribute('data-folder');
+        $$('.folder-item.drag-over').forEach(function (x) { x.classList.remove('drag-over'); });
+        if (target) moveDocs([path], target);
+      });
+    });
+    $('#doc-list').addEventListener('dragstart', function (e) {
+      var c = e.target.closest('[data-drag-path]'); if (!c) return;
+      state.dragPath = c.getAttribute('data-drag-path'); c.classList.add('dragging'); try { e.dataTransfer.setData('text/plain', state.dragPath); } catch (er) {}
+    });
+    $('#doc-list').addEventListener('dragend', function (e) { var c = e.target.closest('[data-drag-path]'); if (c) c.classList.remove('dragging'); });
     ['dragenter', 'dragover'].forEach(function (ev) {
       $('#doc-list').addEventListener(ev, function (e) { if (e.dataTransfer && Array.prototype.some.call(e.dataTransfer.types || [], function (t) { return t === 'Files'; })) { e.preventDefault(); this.classList.add('drag-over'); } });
     });
@@ -2424,19 +2512,99 @@
       '<div class="home-card"><h2>本地导出</h2><div class="sub">导出 Markdown ZIP 作为离线备份</div><button class="btn primary" data-export-all type="button">导出全部</button></div>' +
       '<div class="home-card"><h2>资源备份</h2><div class="sub">媒体资源存储在 Cloudflare R2，可单独导出链接清单</div><button class="btn ghost" data-page-view="media" type="button">打开资源库</button></div></div>';
   }
+  function aiFetch(path, opts) {
+    opts = opts || {};
+    var headers = Object.assign({ Authorization: 'Bearer ' + state.aiAdminKey, 'Content-Type': 'application/json' }, opts.headers || {});
+    return fetch(AI_API + path, Object.assign({}, opts, { headers: headers }));
+  }
+  async function loadAIConfig() {
+    if (!state.aiAdminKey) return null;
+    var res = await aiFetch('/config');
+    if (!res.ok) throw new Error(res.status === 401 ? '管理密钥无效' : '读取配置失败');
+    var data = await res.json();
+    state.aiConfig = data.config;
+    return state.aiConfig;
+  }
+  function providerCard(p) {
+    return '<div class="ai-provider" data-ai-provider="' + esc(p.id) + '"><div class="ai-provider-head"><div><b>' + esc(p.name) + '</b><small>' + esc(p.id) + '</small></div><span class="ai-badge ' + (p.hasKey ? 'ok' : 'warn') + '">' + (p.hasKey ? '已配置 Key' : '未配置 Key') + '</span></div>' +
+      '<label>Base URL<input id="aip-' + esc(p.id) + '-base" class="input" value="' + esc(p.base) + '"></label>' +
+      '<label>模型列表（每行一个）<textarea id="aip-' + esc(p.id) + '-models" class="input" rows="3">' + esc((p.models || []).join('\n')) + '</textarea></label>' +
+      '<label>API Key<input id="aip-' + esc(p.id) + '-key" class="input" type="password" placeholder="' + (p.hasKey ? '已保存 ' + esc(p.keyHint) + '，留空保持不变' : '粘贴 API Key') + '"></label>' +
+      '<div class="ai-provider-actions"><button class="btn ghost" data-ai-test="' + esc(p.id) + '" type="button">测试连接</button><button class="btn ghost" data-ai-clear="' + esc(p.id) + '" type="button">清除 Key</button><span class="ai-test-result" id="aitest-' + esc(p.id) + '"></span></div></div>';
+  }
   function renderAIConfigPage() {
-    var base = localStorage.getItem('studio_ai_base') || '';
-    var model = localStorage.getItem('studio_ai_model') || '';
-    var key = localStorage.getItem('studio_ai_key') || '';
-    $('#pagePane').innerHTML = pageHead('AI 配置管理', '兼容 OpenAI 接口的 Base URL / 模型 / Key，仅保存在本机') +
-      '<div class="home-card" style="max-width:620px"><label>Base URL<input id="ai-base" class="input" value="' + esc(base) + '" placeholder="https://api.openai.com/v1"></label>' +
-      '<label>模型<input id="ai-model" class="input" value="' + esc(model) + '" placeholder="gpt-4o-mini"></label>' +
-      '<label>API Key<input id="ai-key" class="input" type="password" value="' + esc(key) + '" placeholder="sk-..."></label>' +
-      '<div style="display:flex;gap:8px;margin-top:12px"><button class="btn primary" data-ai-save type="button">保存配置</button><button class="btn ghost" data-page-view="ai-chat" type="button">去聊天</button></div></div>';
+    var pane = $('#pagePane');
+    if (!state.aiAdminKey) {
+      pane.innerHTML = pageHead('AI 配置管理', '企业级多模型接入；API Key 仅存储于私有 Cloudflare KV，不进入公开仓库') +
+        '<div class="home-card ai-setup"><h2>连接私有配置服务</h2><div class="sub">输入管理密钥后，才能读取/保存模型与 Key。密钥只保存在本机浏览器。</div><label>管理密钥<input id="ai-admin-key" class="input" type="password" placeholder="studio-ai admin key"></label><button class="btn primary" data-ai-connect type="button">连接</button></div>';
+      return;
+    }
+    if (!state.aiConfig) {
+      pane.innerHTML = pageHead('AI 配置管理', '企业级多模型接入') + '<div class="home-card"><div class="home-empty">正在读取私有配置…</div></div>';
+      loadAIConfig().then(function () { if (state.view === 'ai-config') renderAIConfigPage(); }).catch(function (e) {
+        pane.innerHTML = pageHead('AI 配置管理', '企业级多模型接入') + '<div class="home-card"><div class="home-empty">' + esc(e.message) + '</div><button class="btn ghost" data-ai-disconnect type="button">重新连接</button></div>';
+      });
+      return;
+    }
+    var cfg = state.aiConfig;
+    var providers = cfg.providers || [];
+    var active = cfg.active || {};
+    var html = pageHead('AI 配置管理', '多供应商、多模型、默认模型切换；API Key 由私有 Worker 保管，浏览器不保存明文') +
+      '<div class="ai-toolbar"><span class="ai-badge ok">私有 KV 已连接</span><button class="btn primary" data-ai-save type="button">保存全部配置</button><button class="btn ghost" data-ai-add-provider type="button">＋ 添加供应商</button><button class="btn ghost" data-ai-disconnect type="button">断开管理密钥</button></div>' +
+      '<div class="ai-grid">' + providers.map(providerCard).join('') + '</div>' +
+      '<div class="home-card" style="margin-top:14px"><h2>默认对话模型</h2><div class="sub">AI 聊天默认使用这一项，聊天页也可以临时切换。</div><div class="ai-defaults"><select id="ai-default-provider" class="select">' + providers.map(function (p) { return '<option value="' + esc(p.id) + '"' + (active.provider === p.id ? ' selected' : '') + '>' + esc(p.name) + '</option>'; }).join('') + '</select><select id="ai-default-model" class="select">' + providers.map(function (p) { return (p.models || []).map(function (m) { return '<option value="' + esc(p.id + '|' + m) + '"' + (active.provider === p.id && active.model === m ? ' selected' : '') + '>' + esc(p.name + ' · ' + m) + '</option>'; }).join(''); }).join('') + '</select></div></div>';
+    pane.innerHTML = html;
+  }
+  function collectAIProviders() {
+    if (!state.aiConfig) return [];
+    return (state.aiConfig.providers || []).map(function (p) {
+      var base = $('#aip-' + p.id + '-base'), models = $('#aip-' + p.id + '-models'), key = $('#aip-' + p.id + '-key');
+      return { id: p.id, name: p.name, base: base ? base.value.trim() : p.base, models: models ? models.value.split(/\n+/).map(function (x) { return x.trim(); }).filter(Boolean) : p.models, key: key ? key.value.trim() : '' };
+    });
+  }
+  async function saveAIConfig() {
+    var providers = collectAIProviders();
+    var defProv = $('#ai-default-provider'); var defModel = $('#ai-default-model');
+    var active = state.aiConfig.active || {};
+    if (defProv && defModel) {
+      var parts = String(defModel.value || '').split('|');
+      active = { provider: defProv.value, model: parts[1] || '' };
+    }
+    try {
+      var res = await aiFetch('/config', { method: 'POST', body: JSON.stringify({ providers: providers, active: active }) });
+      var data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || '保存失败');
+      state.aiConfig = data.config; toast('AI 配置已保存到私有 KV'); renderAIConfigPage();
+    } catch (e) { toast('保存失败：' + e.message, 'fail'); }
+  }
+  async function testAIProvider(id) {
+    var el = $('#aitest-' + id); if (el) el.textContent = '测试中…';
+    var p = (state.aiConfig.providers || []).find(function (x) { return x.id === id; });
+    var models = $('#aip-' + id + '-models'); var model = models ? models.value.split(/\n+/)[0].trim() : (p.models || [])[0];
+    try {
+      var res = await aiFetch('/test', { method: 'POST', body: JSON.stringify({ provider: id, model: model }) });
+      var data = await res.json();
+      if (el) el.textContent = data.ok ? '✓ 通过 · ' + data.latency + 'ms · ' + data.model : '✗ ' + (data.error || '失败');
+      if (el) el.style.color = data.ok ? 'var(--accent)' : 'var(--danger)';
+    } catch (e) { if (el) el.textContent = '✗ ' + e.message; }
   }
   function renderAIChatPage() {
-    $('#pagePane').innerHTML = pageHead('AI 聊天', '用已配置的模型创作、改写、取标题') +
-      '<div class="home-card"><div id="page-chat-log" style="min-height:180px;max-height:46vh;overflow:auto;display:flex;flex-direction:column;gap:8px;margin-bottom:10px"><div class="home-empty">输入问题开始；未配置 Key 时无法调用。</div></div>' +
+    var pane = $('#pagePane');
+    if (!state.aiAdminKey) {
+      pane.innerHTML = pageHead('AI 聊天', '需要先在「AI 配置管理」连接私有配置服务') + '<div class="home-card"><button class="btn primary" data-page-view="ai-config" type="button">去配置</button></div>';
+      return;
+    }
+    if (!state.aiConfig) {
+      pane.innerHTML = pageHead('AI 聊天', '加载模型列表…');
+      loadAIConfig().then(function () { if (state.view === 'ai-chat') renderAIChatPage(); }).catch(function (e) { pane.innerHTML = pageHead('AI 聊天', '') + '<div class="home-card"><div class="home-empty">' + esc(e.message) + '</div></div>'; });
+      return;
+    }
+    var providers = (state.aiConfig.providers || []).filter(function (p) { return p.hasKey; });
+    var active = state.aiConfig.active || {};
+    var cur = providers.find(function (p) { return p.id === active.provider; }) || providers[0];
+    pane.innerHTML = pageHead('AI 聊天', '选择供应商与模型；请求经私有 Worker 转发，浏览器不接触 API Key') +
+      '<div class="home-card"><div class="ai-chat-toolbar"><select id="chat-provider" class="select">' + providers.map(function (p) { return '<option value="' + esc(p.id) + '"' + (cur && cur.id === p.id ? ' selected' : '') + '>' + esc(p.name) + '</option>'; }).join('') + '</select><select id="chat-model" class="select">' + (cur ? (cur.models || []).map(function (m) { return '<option value="' + esc(m) + '"' + (active.model === m ? ' selected' : '') + '>' + esc(m) + '</option>'; }).join('') : '') + '</select><span class="ai-badge ok">私有转发</span></div>' +
+      '<div id="page-chat-log" style="min-height:200px;max-height:46vh;overflow:auto;display:flex;flex-direction:column;gap:8px;margin:12px 0"><div class="home-empty">输入问题开始。</div></div>' +
       '<div style="display:flex;gap:6px"><input id="page-chat-input" class="input" placeholder="让 AI 帮你写一段…"><button class="btn primary" data-ai-chat-send type="button">发送</button></div></div>';
   }
   function renderMenuAdminPage() {

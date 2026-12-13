@@ -827,3 +827,58 @@ html[data-theme="dark"] .sidebar .folder-item.active, html[data-theme="dark"] .s
 @media (min-width: 961px) { .sidebar { position: relative; } }
 .side-track { display: none; position: absolute; right: 3px; top: 76px; bottom: 92px; width: 3px; border-radius: 3px; background: color-mix(in srgb, var(--muted) 14%, transparent); z-index: 3; pointer-events: none; }
 .side-track i { display: block; width: 100%; border-radius: 3px; background: color-mix(in srgb, var(--accent) 55%, transparent); }
+
+/* Constrain page pane so home scrolls inside main */
+.main { min-height: 0; height: 100dvh; overflow: hidden; }
+.page-pane { min-height: 0; }
+
+/* Article works filters + visible directory structure */
+.article-filters { display: flex; gap: 5px; padding: 0 12px 8px; align-items: center; }
+.article-filters .select { flex: 1; min-width: 0; font-size: 11px; min-height: 30px; }
+.article-filters .btn { min-height: 30px; padding: 2px 8px; font-size: 10.5px; }
+.article-dir-tree { max-height: 168px; overflow-y: auto; margin: 0 12px 8px; padding: 5px 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); }
+.article-dir-tree .folder-item { font-size: 11.5px; padding-top: 3px; padding-bottom: 3px; }
+.article-dir-tree .folder-root-row { font-size: 10.5px; }
+.doc-card.dragging { opacity: .45; }
+.folder-item.drag-over { background: color-mix(in srgb, var(--accent) 18%, var(--panel)); outline: 1px dashed var(--accent); }
+@media (max-width: 960px) {
+  .article-filters { display: grid; grid-template-columns: 1fr 1fr auto; padding: 0 10px 8px; }
+  .article-dir-tree { margin: 0 10px 8px; max-height: 130px; }
+}
+
+/* Dialog form readability (mobile folder picker) */
+.dlg-form { width: 100%; }
+.dlg-form label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); margin-bottom: 12px; }
+.dlg-form select, .dlg-form input, .dlg-form textarea { width: 100%; min-height: 44px; font-size: 15px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel-2); color: var(--text); }
+.dlg-form select option { font-size: 15px; padding: 8px; }
+.dlg { max-height: 88dvh; overflow: auto; }
+@media (max-width: 620px) {
+  .dlg { width: 96vw; }
+  .dlg-form select, .dlg-form input { font-size: 16px; }
+}
+
+/* Enterprise AI provider console */
+.ai-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; }
+.ai-badge { font-size: 9.5px; padding: 3px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+.ai-badge.ok { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
+.ai-badge.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, var(--line)); }
+.ai-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.ai-provider { border: 1px solid var(--line); border-radius: 16px; background: var(--panel); padding: 15px; min-width: 0; }
+.ai-provider-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+.ai-provider-head b { display: block; font-size: 13.5px; }
+.ai-provider-head small { display: block; color: var(--faint); font-size: 9.5px; margin-top: 2px; }
+.ai-provider label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 10.5px; margin-bottom: 8px; }
+.ai-provider .input { width: 100%; min-height: 34px; font-size: 12px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); color: var(--text); resize: vertical; }
+.ai-provider-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
+.ai-provider-actions .btn { min-height: 28px; font-size: 10.5px; padding: 3px 8px; }
+.ai-test-result { font-size: 10px; color: var(--muted); }
+.ai-openai { width: 100%; }
+.ai-defaults { display: flex; gap: 8px; flex-wrap: wrap; }
+.ai-defaults .select { flex: 1; min-width: 180px; min-height: 38px; font-size: 12.5px; }
+.ai-chat-toolbar { display: flex; gap: 7px; flex-wrap: wrap; align-items: center; }
+.ai-chat-toolbar .select { min-height: 34px; font-size: 12px; min-width: 140px; }
+.ai-setup { max-width: 620px; }
+@media (max-width: 960px) {
+  .ai-grid { grid-template-columns: 1fr; }
+  .ai-provider { padding: 13px; }
+}

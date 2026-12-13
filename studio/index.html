@@ -113,6 +113,14 @@ layout: null
             <button class="btn ghost" id="btn-select" type="button">选择</button>
           </div>
         </header>
+        <div class="article-filters" id="article-filters">
+          <select id="filter-folder" class="select" aria-label="按目录筛选"></select>
+          <select id="filter-field" class="select" aria-label="搜索字段">
+            <option value="all">全部字段</option><option value="title">标题</option><option value="body">正文</option>
+          </select>
+          <button class="btn ghost" id="btn-select-all" type="button">全选</button>
+        </div>
+        <div class="article-dir-tree" id="article-dir-tree"></div>
         <div class="select-bar" id="select-bar" hidden>
           <span id="select-count">已选 0 篇</span>
           <button class="btn ghost" id="btn-export-sel" type="button">导出</button>
