@@ -1475,34 +1475,33 @@
   }
   function copyText(text, sourceEl, hideSelectors) {
     text = String(text == null ? '' : text);
-    var fallback = function () {
-      var ok = false, hidden = [];
+    var notified = false;
+    function success() { if (notified) return; notified = true; toast('已复制'); }
+    function textFallback() {
+      if (notified) return;
+      var ok = execCopyTextarea(text) || execCopyEditable(text);
+      if (ok) success(); else toast('复制失败，请长按内容选择复制', 'fail');
+    }
+    var selOk = false;
+    if (sourceEl) {
+      var hidden = [];
       try {
-        if (sourceEl) {
-          (hideSelectors || []).forEach(function (sel) {
-            sourceEl.querySelectorAll(sel).forEach(function (n) { hidden.push([n, n.style.display]); n.style.display = 'none'; });
-          });
-          ok = execCopySelection(sourceEl);
-        }
+        (hideSelectors || []).forEach(function (sel) {
+          sourceEl.querySelectorAll(sel).forEach(function (n) { hidden.push([n, n.style.display]); n.style.display = 'none'; });
+        });
+        selOk = execCopySelection(sourceEl);
       } finally {
         hidden.forEach(function (h) { h[0].style.display = h[1]; });
       }
-      if (!ok) ok = execCopyTextarea(text);
-      if (!ok) ok = execCopyEditable(text);
-      if (ok) { toast('已复制'); return; }
-      toast('复制失败，请长按内容选择复制', 'fail');
-    };
+      if (selOk) success();
+    }
     if (navigator.clipboard && navigator.clipboard.writeText) {
       var settled = false;
-      var timer = setTimeout(function () { if (!settled) { settled = true; fallback(); } }, 1300);
+      var timer = setTimeout(function () { if (!settled) { settled = true; textFallback(); } }, 1300);
       try {
-        navigator.clipboard.writeText(text).then(function () {
-          if (settled) return; settled = true; clearTimeout(timer); toast('已复制');
-        }, function () {
-          if (settled) return; settled = true; clearTimeout(timer); fallback();
-        });
-      } catch (e) { settled = true; clearTimeout(timer); fallback(); }
-    } else fallback();
+        navigator.clipboard.writeText(text).then(function () { settled = true; clearTimeout(timer); success(); }, function () { settled = true; clearTimeout(timer); textFallback(); });
+      } catch (e) { settled = true; clearTimeout(timer); textFallback(); }
+    } else if (!selOk) textFallback();
   }
   function execCopySelection(el) {
     try {
@@ -3136,12 +3135,12 @@
     updateChatControls();
   }
   function closeChatDialog(dlg) { try { dlg.close(); } catch (e) {} dlg.remove(); }
-  function scrollToChatMessage(mid) {
+  function scrollToChatMessage(mid, instant) {
     var log = $('#page-chat-log'); if (!log) return;
     var el = log.querySelector('[data-mid="' + String(mid).replace(/"/g, '') + '"]'); if (!el) return;
     var body = el.querySelector('.ai-msg-body'); if (body) { body.scrollTop = 0; body.scrollLeft = 0; }
     el.querySelectorAll('.ai-code-scroll').forEach(function (sc) { sc.scrollTop = 0; sc.scrollLeft = 0; });
-    if (log) { var top = el.getBoundingClientRect().top - log.getBoundingClientRect().top + log.scrollTop; log.scrollTo({ top: Math.max(0, top - 2), behavior: 'smooth' }); }
+    if (log) { var top = el.getBoundingClientRect().top - log.getBoundingClientRect().top + log.scrollTop; log.scrollTo({ top: Math.max(0, top - 2), behavior: instant ? 'auto' : 'smooth' }); }
     el.classList.remove('jump-flash'); void el.offsetWidth; el.classList.add('jump-flash');
     setTimeout(function () { el.classList.remove('jump-flash'); }, 1800);
   }
@@ -3450,7 +3449,7 @@
       if (msgs[i].getBoundingClientRect().bottom > top) { idx = i; break; }
     }
     var target = dir === 'prev' ? Math.max(0, idx - 1) : Math.min(msgs.length - 1, idx + 1);
-    var mid = msgs[target].getAttribute('data-mid'); if (mid) scrollToChatMessage(mid);
+    var mid = msgs[target].getAttribute('data-mid'); if (mid) scrollToChatMessage(mid, true);
   }
   function renderChatSidebar() {
     var side = $('#chat-side'); if (!side) return;
