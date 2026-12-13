@@ -69,12 +69,13 @@
   };
 
   // ---------- utils ----------
-  function toast(msg, kind) {
+  function toast(msg, kind, action) {
     var el = $('#toast');
-    el.textContent = msg;
+    el.innerHTML = esc(msg) + (action ? ' <button class="toast-action" type="button">' + esc(action.label) + '</button>' : '');
     el.className = 'toast show' + (kind ? ' ' + kind : '');
+    if (action && action.fn) { var ab = el.querySelector('.toast-action'); if (ab) ab.onclick = function () { el.className = 'toast'; action.fn(); }; }
     clearTimeout(toast._t);
-    toast._t = setTimeout(function () { el.className = 'toast'; }, 2600);
+    toast._t = setTimeout(function () { el.className = 'toast'; }, action ? 5000 : 2600);
   }
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -1486,9 +1487,18 @@
       host.removeChild(ta);
     } catch (e) { ok = false; }
     if (!ok) ok = execCopyEditable(text);
-    if (ok) { toast('已复制'); return; }
+    if (ok) { toast('已复制', '', { label: '手动复制', fn: function () { showCopyFallback(text); } }); return; }
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(function () { toast('已复制'); }, function () { showCopyFallback(text); });
+      var settled = false;
+      var timer = setTimeout(function () {
+        if (settled) return; settled = true;
+        showCopyFallback(text);
+      }, 1400);
+      navigator.clipboard.writeText(text).then(function () {
+        if (settled) return; settled = true; clearTimeout(timer); toast('已复制', '', { label: '手动复制', fn: function () { showCopyFallback(text); } });
+      }, function () {
+        if (settled) return; settled = true; clearTimeout(timer); showCopyFallback(text);
+      });
     } else showCopyFallback(text);
   }
   function execCopyEditable(text) {
@@ -2885,7 +2895,7 @@
   }
   function chatFormatDuration(ms) {
     ms = Number(ms) || 0; if (!ms) return '';
-    if (ms < 1000) return '<1s';
+    if (ms < 1000) return (ms / 1000).toFixed(1) + 's';
     if (ms < 60000) return (ms / 1000).toFixed(1) + 's';
     return Math.floor(ms / 60000) + 'm ' + Math.round((ms % 60000) / 1000) + 's';
   }
@@ -3115,36 +3125,58 @@
     dlg.querySelector('[data-chat-jump-latest]').onclick = function () { closeChatDialog(dlg); var log = $('#page-chat-log'); if (log) log.scrollTop = log.scrollHeight; };
     dlg.showModal();
   }
-  function chatSearchResults(q) {
-    var store = chatLoadStore(), low = q.toLowerCase(), out = [];
-    store.sessions.slice().sort(function (a, b) { return (b.updatedAt || 0) - (a.updatedAt || 0); }).forEach(function (s) {
+  function chatSearchResults(q, mode, from, to, dir) {
+    var store = chatLoadStore(), low = String(q || '').toLowerCase(), out = [];
+    var terms = low.split(/\s+/).filter(Boolean);
+    store.sessions.forEach(function (s) {
       var round = 0;
       s.messages.forEach(function (m) {
         if (m.role === 'user') round++;
-        if (String(m.content).toLowerCase().indexOf(low) >= 0) out.push({ sid: s.id, title: s.title, mid: m.id, role: m.role, round: round, content: m.content });
+        var at = Number(m.at || 0);
+        if (from && at < from) return;
+        if (to && at > to) return;
+        var text = String(m.content || ''), hay = text.toLowerCase();
+        if (low) {
+          if (mode === 'exact') { if (hay.indexOf(low) < 0) return; }
+          else if (!terms.every(function (t) { return hay.indexOf(t) >= 0; })) return;
+        }
+        out.push({ sid: s.id, title: s.title, mid: m.id, role: m.role, round: round, content: text, at: at });
       });
     });
+    out.sort(function (a, b) { return dir === 'asc' ? a.at - b.at : b.at - a.at; });
     return out;
   }
   function openChatSearch() {
     var dlg = document.createElement('dialog');
-    dlg.className = 'dlg ai-chat-dialog';
+    dlg.className = 'dlg wide ai-chat-dialog';
     dlg.innerHTML = '<div class="dlg-form"><div class="ai-chat-dlg-head"><h2>搜索聊天</h2><button class="btn ghost" data-chat-dlg-close type="button">关闭</button></div>' +
-      '<label>关键词<input id="chat-search-q" class="input" placeholder="输入关键词，搜索全部会话内容" autocomplete="off"></label>' +
-      '<div class="ai-chat-dlg-sub" id="chat-search-meta">输入关键词开始搜索</div>' +
+      '<label>关键词<input id="chat-search-q" class="input" placeholder="输入关键词，可逐词模糊或整句精准" autocomplete="off"></label>' +
+      '<div class="cs-search-row"><select id="chat-search-mode" class="select"><option value="fuzzy">模糊搜索</option><option value="exact">精准搜索</option></select><select id="chat-search-dir" class="select"><option value="desc">正向 · 最新在前</option><option value="asc">反向 · 最早在前</option></select></div>' +
+      '<div class="cs-search-row"><label>从<input id="chat-search-from" class="input" type="datetime-local"></label><label>到<input id="chat-search-to" class="input" type="datetime-local"></label></div>' +
+      '<div class="ai-chat-dlg-sub" id="chat-search-meta">输入关键词或时间开始搜索</div>' +
       '<div class="ai-search-results" id="chat-search-results"></div></div>';
     document.body.appendChild(dlg);
     dlg.addEventListener('click', function (e) { if (e.target === dlg) closeChatDialog(dlg); });
     dlg.querySelectorAll('[data-chat-dlg-close]').forEach(function (b) { b.onclick = function () { closeChatDialog(dlg); }; });
-    var input = dlg.querySelector('#chat-search-q'), results = dlg.querySelector('#chat-search-results'), meta = dlg.querySelector('#chat-search-meta');
+    var input = dlg.querySelector('#chat-search-q'), mode = dlg.querySelector('#chat-search-mode'), dir = dlg.querySelector('#chat-search-dir'), fromEl = dlg.querySelector('#chat-search-from'), toEl = dlg.querySelector('#chat-search-to'), results = dlg.querySelector('#chat-search-results'), meta = dlg.querySelector('#chat-search-meta');
+    var totalMsgs = 0;
+    chatLoadStore().sessions.forEach(function (s) { totalMsgs += s.messages.length; });
     function run() {
       var q = input.value.trim();
-      if (!q) { meta.textContent = '输入关键词开始搜索'; results.innerHTML = '<div class="home-empty">搜索所有已保存会话中的提问和回复</div>'; return; }
-      var hits = chatSearchResults(q);
-      meta.textContent = hits.length ? ('找到 ' + hits.length + ' 条匹配') : '没有找到匹配内容';
-      results.innerHTML = hits.length ? hits.slice(0, 120).map(function (h, i) {
-        return '<button class="ai-search-item" data-chat-search-sid="' + esc(h.sid) + '" data-chat-search-mid="' + esc(h.mid) + '" type="button"><div class="ai-search-item-top"><span>' + esc(h.title) + '</span><small>' + (h.role === 'user' ? '我' : 'AI') + ' · 第 ' + h.round + ' 轮</small></div><div class="ai-search-item-text">' + chatSnippet(h.content, q) + '</div></button>';
-      }).join('') : '<div class="home-empty">换个关键词试试</div>';
+      var from = fromEl.value ? new Date(fromEl.value).getTime() : 0;
+      var to = toEl.value ? new Date(toEl.value).getTime() : 0;
+      if (to && toEl.value.length === 10) to += 86399999;
+      if (!q && !from && !to) {
+        meta.textContent = '输入关键词或时间开始搜索';
+        results.innerHTML = '<div class="home-empty">可搜索全部会话中的提问和回复；支持模糊/精准、正向/反向和时间范围组合。</div>';
+        return;
+      }
+      var hits = chatSearchResults(q, mode.value, from, to, dir.value);
+      meta.textContent = hits.length ? ('找到 ' + hits.length + ' 条匹配 / 共 ' + totalMsgs + ' 条消息') : ('没有找到匹配内容 / 共 ' + totalMsgs + ' 条消息');
+      results.innerHTML = hits.length ? hits.slice(0, 150).map(function (h) {
+        var snippet = q ? chatSnippet(h.content, q.split(/\s+/)[0]) : esc(String(h.content).replace(/\s+/g, ' ').slice(0, 120));
+        return '<button class="ai-search-item" data-chat-search-sid="' + esc(h.sid) + '" data-chat-search-mid="' + esc(h.mid) + '" type="button"><div class="ai-search-item-top"><span>' + esc(h.title) + '</span><small>' + esc(chatFormatDateTime(h.at)) + '</small></div><div class="ai-search-item-text">' + snippet + '</div><div class="ai-search-item-top"><span>' + (h.role === 'user' ? '我' : 'AI') + ' · 第 ' + h.round + ' 轮</span><small></small></div></button>';
+      }).join('') : '<div class="home-empty">换个关键词或时间范围试试</div>';
       results.querySelectorAll('[data-chat-search-mid]').forEach(function (b) {
         b.onclick = function () {
           var sid = b.getAttribute('data-chat-search-sid'), mid = b.getAttribute('data-chat-search-mid');
@@ -3155,6 +3187,7 @@
       });
     }
     input.addEventListener('input', debounce(run, 120));
+    [mode, dir, fromEl, toEl].forEach(function (el) { el.addEventListener('change', run); });
     dlg.showModal(); setTimeout(function () { input.focus(); }, 60);
     run();
   }
