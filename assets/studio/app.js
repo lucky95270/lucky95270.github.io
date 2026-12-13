@@ -74,6 +74,15 @@
   };
 
   // ---------- utils ----------
+  var pendingCopyText = '';
+  document.addEventListener('copy', function (e) {
+    if (!pendingCopyText) return;
+    try {
+      e.clipboardData.setData('text/plain', pendingCopyText);
+      e.preventDefault();
+    } catch (err) {}
+    pendingCopyText = '';
+  });
   function toast(msg, kind, action) {
     var el = $('#toast');
     el.innerHTML = esc(msg) + (action ? ' <button class="toast-action" type="button">' + esc(action.label) + '</button>' : '');
@@ -1481,7 +1490,9 @@
     function success() { if (notified) return; notified = true; toast('已复制'); }
     function textFallback() {
       if (notified) return;
+      pendingCopyText = text;
       var ok = execCopyTextarea(text) || execCopyEditable(text);
+      pendingCopyText = '';
       if (ok) success(); else toast('复制失败，请长按内容选择复制', 'fail');
     }
     var selOk = false;
@@ -1491,7 +1502,9 @@
         (hideSelectors || []).forEach(function (sel) {
           sourceEl.querySelectorAll(sel).forEach(function (n) { hidden.push([n, n.style.display]); n.style.display = 'none'; });
         });
+        pendingCopyText = text;
         selOk = execCopySelection(sourceEl);
+        pendingCopyText = '';
       } finally {
         hidden.forEach(function (h) { h[0].style.display = h[1]; });
       }
@@ -3137,7 +3150,8 @@
     updateChatControls();
   }
   function closeChatDialog(dlg) { try { dlg.close(); } catch (e) {} dlg.remove(); }
-  function scrollToChatMessage(mid, instant) {
+  function scrollToChatMessage(mid, instant, keepNav) {
+    if (!keepNav) state.chatNavIndex = null;
     var log = $('#page-chat-log'); if (!log) return;
     var el = log.querySelector('[data-mid="' + String(mid).replace(/"/g, '') + '"]'); if (!el) return;
     var body = el.querySelector('.ai-msg-body'); if (body) { body.scrollTop = 0; body.scrollLeft = 0; }
@@ -3457,7 +3471,7 @@
     state.chatNavIndex = target;
     state.chatNavLock = true;
     setTimeout(function () { state.chatNavLock = false; }, 120);
-    var mid = msgs[target].getAttribute('data-mid'); if (mid) scrollToChatMessage(mid, true);
+    var mid = msgs[target].getAttribute('data-mid'); if (mid) scrollToChatMessage(mid, true, true);
   }
   function renderChatSidebar() {
     var side = $('#chat-side'); if (!side) return;
