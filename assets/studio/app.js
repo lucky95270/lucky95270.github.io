@@ -3061,6 +3061,7 @@
     state.aiSync.timer = setTimeout(chatPushSync, 320);
   }
   function chatPushSync() {
+    if (!state.aiSessions) { try { chatLoadStore(); } catch (e) {} }
     if (!state.aiSessions) return;
     var payload = chatWorkspacePayload();
     var op = { type: 'sync', clientId: state.aiSync.clientId, state: payload };
@@ -3180,7 +3181,7 @@
       var proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
       var ws = new WebSocket(proto + '//studio-ai.gmyyds2022.workers.dev/sync/ws?ticket=' + encodeURIComponent(d.ticket));
       state.aiSync.ws = ws;
-      ws.onopen = function () { state.aiSync.connected = true; state.aiSync.connecting = false; chatSyncStatus(); chatPushSync(); };
+      ws.onopen = function () { state.aiSync.connected = true; state.aiSync.connecting = false; chatSyncStatus(); try { chatLoadStore(); } catch (e) {} chatPushSync(); };
       ws.onmessage = function (e) { var d; try { d = JSON.parse(e.data); } catch (err) { return; } if (d.type === 'state') chatApplyRemote(d.state); };
       ws.onclose = function () { state.aiSync.connected = false; state.aiSync.ws = null; state.aiSync.connecting = false; chatSyncStatus(); clearTimeout(state.aiSync.reconnect); state.aiSync.reconnect = setTimeout(chatConnectSync, 4000); };
       ws.onerror = function () { try { ws.close(); } catch (e) {} };
@@ -4269,6 +4270,7 @@
     if (!ok) { showLogin(); return; }
     hideLogin();
     chatConnectSync();
+    setInterval(function () { if (state.view === 'ai-chat') updateChatControls(); }, 5000);
     chatLoadBackupConfig();
     await loadAll();
     applyMenuVisibility();
