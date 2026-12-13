@@ -3206,6 +3206,7 @@
       state.aiSync.repos = list;
       state.aiSync.backupRepo = primary ? primary.name : '';
       state.aiSync.backupEnabled = !!primary;
+      if (primary && state.aiSessions && state.aiSessions.sessions.some(function (x) { return (x.messages || []).length; })) scheduleChatBackup();
       return list;
     }).catch(function () { return []; });
   }
