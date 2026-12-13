@@ -35,6 +35,8 @@
     outlineOpen: window.innerWidth > 960 ? localStorage.getItem('studio_outline') !== '0' : false,
     sidebarCollapsed: localStorage.getItem('studio_sidebar_collapsed') === '1',
     hideExcerpt: localStorage.getItem('studio_hide_excerpt') === '1',
+    favTab: 'article',
+    chartType: localStorage.getItem('studio_chart_type') || 'bar',
     folderMode: 'article',
     current: null,
     view: 'all',
@@ -257,7 +259,7 @@
   }
 
   // ---------- page views ----------
-  var PAGE_VIEWS = { home: 1, projects: 1, 'projects-github': 1, 'projects-gitcode': 1, 'projects-gitee': 1, categories: 1, tags: 1, transfer: 1, backup: 1, 'ai-config': 1, 'ai-chat': 1, 'menu-admin': 1, permissions: 1, tenants: 1, users: 1, announcements: 1, profile: 1 };
+  var PAGE_VIEWS = { home: 1, favorites: 1, projects: 1, 'projects-github': 1, 'projects-gitcode': 1, 'projects-gitee': 1, categories: 1, tags: 1, transfer: 1, backup: 1, 'ai-config': 1, 'ai-chat': 1, 'menu-admin': 1, permissions: 1, tenants: 1, users: 1, announcements: 1, profile: 1 };
   function isPageView(v) { return !!PAGE_VIEWS[v]; }
 
   // ---------- sidebar / list ----------
@@ -324,6 +326,7 @@
       '<button class="folder-root-row" type="button" data-toggle-folder="__tree__"><span class="f-arrow">' + (rootOpen ? '▾' : '▸') + '</span><span>文章目录</span><em>' + total + '</em></button>' +
       (rootOpen ? '<div class="folder-root-children">' + tree.roots.map(function (r) { return renderFolderTree(r, 0, collapsed); }).join('') + '</div>' : '') +
       '</div>';
+    var sc = $('.sidebar-scroll'); if (sc && $('#scroll-hint')) $('#scroll-hint').hidden = sc.scrollHeight <= sc.clientHeight + 6;
     var tags = allTags();
     $('#tag-cloud').innerHTML = tags.length ? tags.map(function (t) {
       return '<button class="tag" data-tag="' + esc(t.name) + '" type="button">' + esc(t.name) + ' ' + t.count + '</button>';
@@ -409,7 +412,7 @@
     state.selecting = false; state.selected.clear();
     closeSidebar();
     $('#app').setAttribute('data-view', view);
-    var label = view === 'home' ? '首页' : view === 'media' ? '资源库' : view === 'drafts' ? '草稿' : view === 'starred' ? '我的收藏' : '全部文章';
+    var label = view === 'home' ? '首页' : view === 'media' ? '资源库' : view === 'drafts' ? '草稿' : view === 'favorites' ? '我的收藏' : view === 'starred' ? '我的收藏' : '全部文章';
     $('#crumb').textContent = label;
     if (isPageView(view)) {
       $('#app').setAttribute('data-page', '1');
@@ -433,7 +436,7 @@
     });
   }
   function renderPage(view) {
-    var fn = { home: renderHome, projects: function () { renderProjects('all'); }, 'projects-github': function () { renderProjects('github'); }, 'projects-gitcode': function () { renderProjects('gitcode'); }, 'projects-gitee': function () { renderProjects('gitee'); }, categories: renderCategoriesPage, tags: renderTagsPage, transfer: renderTransferPage, backup: renderBackupPage, 'ai-config': renderAIConfigPage, 'ai-chat': renderAIChatPage, 'menu-admin': renderMenuAdminPage, permissions: renderPermissionsPage, tenants: renderTenantsPage, users: renderUsersPage, announcements: renderAnnouncementsPage, profile: renderProfilePage }[view];
+    var fn = { home: renderHome, favorites: renderFavoritesPage, projects: function () { renderProjects('all'); }, 'projects-github': function () { renderProjects('github'); }, 'projects-gitcode': function () { renderProjects('gitcode'); }, 'projects-gitee': function () { renderProjects('gitee'); }, categories: renderCategoriesPage, tags: renderTagsPage, transfer: renderTransferPage, backup: renderBackupPage, 'ai-config': renderAIConfigPage, 'ai-chat': renderAIChatPage, 'menu-admin': renderMenuAdminPage, permissions: renderPermissionsPage, tenants: renderTenantsPage, users: renderUsersPage, announcements: renderAnnouncementsPage, profile: renderProfilePage }[view];
     if (fn) fn();
   }
   function setPane(pane) {
@@ -1068,7 +1071,7 @@
       var k = kindOf(o.key);
       var preview = k === 'image' ? '<img src="' + esc(o.url) + '" loading="lazy" alt="" onerror="this.style.display=\'none\';this.parentNode.classList.add(\'no-preview\')">' : '<div class="res-icon">' + (k === 'video' ? '▶' : k === 'audio' ? '♪' : k === 'document' ? '▤' : '▧') + '</div>';
       var checked = state.librarySelected.has(o.key) ? ' checked' : '';
-      return '<div class="resource-card" data-res-key="' + esc(o.key) + '" data-res-url="' + esc(o.url) + '" data-res-kind="' + k + '"><label class="res-check"><input type="checkbox" data-lib-check="' + esc(o.key) + '"' + checked + '></label>' + preview + '<div class="res-name" title="' + esc(name) + '">' + esc(name) + '</div><div class="res-meta">' + k + ' · ' + Math.round((o.size || 0) / 1024) + 'KB</div><div class="res-actions"><button class="" data-res-copy="' + esc(o.url) + '" type="button">复制</button><button class="danger" data-res-del="' + esc(o.key) + '" type="button">删除</button></div></div>';
+      return '<div class="resource-card" data-res-key="' + esc(o.key) + '" data-res-url="' + esc(o.url) + '" data-res-kind="' + k + '"><label class="res-check"><input type="checkbox" data-lib-check="' + esc(o.key) + '"' + checked + '></label>' + preview + '<div class="res-name" title="' + esc(name) + '">' + esc(name) + '</div><div class="res-meta">' + k + ' · ' + Math.round((o.size || 0) / 1024) + 'KB</div><div class="res-actions"><button class="" data-res-fav="' + esc(o.key) + '">' + (JSON.parse(localStorage.getItem('studio_fav_resources') || '[]').indexOf(o.key) >= 0 ? '★' : '☆') + '</button><button class="" data-res-copy="' + esc(o.url) + '" type="button">复制</button><button class="danger" data-res-del="' + esc(o.key) + '" type="button">删除</button></div></div>';
     }).join('') + '</div>';
     if (state.librarySelected.size) html += '<div class="res-batch"><span>已选 ' + state.librarySelected.size + ' 个</span><button class="btn ghost" id="btn-lib-move" type="button">迁移到目录</button><button class="btn danger" id="btn-lib-delete" type="button">删除</button><button class="btn ghost" id="btn-lib-clear" type="button">取消</button></div>';
     $('#doc-list').innerHTML = html;
@@ -1813,6 +1816,16 @@
   }
   function onPageClick(e) {
     var pv = e.target.closest('[data-page-view]'); if (pv) { setView(pv.getAttribute('data-page-view')); return; }
+    var ct = e.target.closest('[data-chart-type]'); if (ct) { state.chartType = ct.getAttribute('data-chart-type'); localStorage.setItem('studio_chart_type', state.chartType); renderHome(); return; }
+    var ft = e.target.closest('[data-fav-tab]'); if (ft) { state.favTab = ft.getAttribute('data-fav-tab'); renderFavoritesPage(); return; }
+    var rf = e.target.closest('[data-res-fav]');
+    if (rf) {
+      var k = rf.getAttribute('data-res-fav');
+      var arr = []; try { arr = JSON.parse(localStorage.getItem('studio_fav_resources') || '[]'); } catch (er) {}
+      var ix = arr.indexOf(k); if (ix >= 0) arr.splice(ix, 1); else arr.push(k);
+      localStorage.setItem('studio_fav_resources', JSON.stringify(arr)); toast(ix >= 0 ? '已取消收藏' : '已收藏资源'); renderMedia(); return;
+    }
+    var mu = e.target.closest('[data-media-url]'); if (mu) { window.open(mu.getAttribute('data-media-url'), '_blank'); return; }
     var doc = e.target.closest('[data-path]'); if (doc) { openDoc(doc.getAttribute('data-path')); return; }
     if (e.target.closest('[data-home-new]')) { openNew(); return; }
     if (e.target.closest('[data-home-import]')) { $('#file-import').click(); return; }
@@ -1886,7 +1899,7 @@
     $$('[data-group-toggle]').forEach(function (b) {
       var key = b.getAttribute('data-group-toggle');
       var g = b.closest('.nav-group');
-      if (groupState[key]) g.classList.add('collapsed');
+      if (groupState[key] === true || (groupState[key] === undefined && key === 'projects')) g.classList.add('collapsed');
       b.addEventListener('click', function () {
         g.classList.toggle('collapsed');
         groupState[key] = g.classList.contains('collapsed');
@@ -2063,7 +2076,7 @@
     $('#outline-list').addEventListener('click', function (e) {
       var b = e.target.closest('[data-h]'); if (b) scrollToHeading(+b.getAttribute('data-h'));
     });
-    $('#btn-settings').addEventListener('click', openSettings);
+    if ($('#btn-settings')) $('#btn-settings').addEventListener('click', openSettings);
     $('#btn-theme').addEventListener('click', function () { applyTheme(document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light'); });
     $('#btn-excerpt').addEventListener('click', function () {
       state.hideExcerpt = !state.hideExcerpt;
@@ -2073,7 +2086,7 @@
     });
     $('#btn-logout').addEventListener('click', function () { logout(true); });
     $('#btn-token-login').addEventListener('click', tokenLogin);
-    $('#btn-ai').addEventListener('click', function () { $('#dlg-ai').showModal(); });
+    if ($('#btn-ai')) $('#btn-ai').addEventListener('click', function () { $('#dlg-ai').showModal(); });
     $('#btn-ai-close').addEventListener('click', function () { $('#dlg-ai').close(); });
     $('#btn-ai-run').addEventListener('click', runAI);
     $('#btn-ai-insert').addEventListener('click', insertAIResult);
@@ -2288,6 +2301,15 @@
     for (var i = 11; i >= 0; i--) { var d = new Date(now.getFullYear(), now.getMonth() - i, 1); var key = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); out.push({ label: (d.getMonth() + 1) + '月', count: map[key] || 0 }); }
     return out;
   }
+  function chartHtml(months, type) {
+    if (type === 'line') {
+      var max = Math.max.apply(null, months.map(function (m) { return m.count; }).concat([1]));
+      var pts = months.map(function (m, i) { var x = 24 + i * (552 / 11); var y = 120 - (m.count / max) * 96; return x.toFixed(1) + ',' + y.toFixed(1); }).join(' ');
+      return '<svg viewBox="0 0 600 145" style="width:100%;height:120px"><polyline fill="none" stroke="var(--accent)" stroke-width="2.5" points="' + pts + '"/><line x1="20" y1="120" x2="580" y2="120" stroke="var(--line)"/>' + months.map(function (m, i) { var x = 24 + i * (552 / 11); var y = 120 - (m.count / max) * 96; return '<circle cx="' + x + '" cy="' + y + '" r="3" fill="var(--accent)"/><text x="' + x + '" y="140" font-size="9" fill="var(--faint)" text-anchor="middle">' + m.label + '</text>'; }).join('') + '</svg>';
+    }
+    var maxM = Math.max.apply(null, months.map(function (x) { return x.count; }).concat([1]));
+    return '<div class="home-bars">' + months.map(function (m) { return '<div class="home-bar" title="' + m.count + ' 篇"><i style="height:' + Math.max(3, Math.round(m.count / maxM * 100)) + '%"></i><span>' + m.label + '</span></div>'; }).join('') + '</div>';
+  }
   function renderHome() {
     var pane = $('#pagePane');
     var pub = state.docs.filter(function (d) { return !d.draft; });
@@ -2306,7 +2328,7 @@
       '<div class="home-grid">' +
       '<div class="home-card" style="grid-column:1/-1"><h2>创作指数</h2><div class="sub">过去 365 天文章与资源上传记录 · 当前 ' + totalCreate + ' 次</div>' + heatmapHtml(map) + '</div>' +
       '<div class="home-card"><h2>最近文章</h2><div class="sub">按发布时间</div><div class="home-list">' + (recent.length ? recent.map(function (d) { return '<div class="home-row" data-path="' + esc(d.path) + '"><span class="dot"></span><b>' + esc(d.title) + '</b><small>' + esc(d.date) + '</small></div>'; }).join('') : '<div class="home-empty">还没有文章</div>') + '</div></div>' +
-      '<div class="home-card"><h2>月度创作</h2><div class="sub">最近 12 个月</div><div class="home-bars">' + months.map(function (m) { return '<div class="home-bar" title="' + m.count + ' 篇"><i style="height:' + Math.max(3, Math.round(m.count / maxM * 100)) + '%"></i><span>' + m.label + '</span></div>'; }).join('') + '</div></div>' +
+      '<div class="home-card"><div style="display:flex;align-items:center;justify-content:space-between"><div><h2>月度创作</h2><div class="sub">最近 12 个月</div></div><div class="home-actions"><button class="btn ghost" data-chart-type="bar" type="button" style="' + (state.chartType === 'bar' ? 'color:var(--accent)' : '') + '">柱状</button><button class="btn ghost" data-chart-type="line" type="button" style="' + (state.chartType === 'line' ? 'color:var(--accent)' : '') + '">折线</button></div></div>' + chartHtml(months, state.chartType) + '</div>' +
       '<div class="home-card"><h2>最近资源</h2><div class="sub">图片与文件</div><div class="home-media">' + (imgs.length ? imgs.map(function (o) { return '<img src="' + esc(o.url) + '" loading="lazy" alt="">'; }).join('') : '<div class="home-empty">还没有资源</div>') + '</div></div>' +
       '<div class="home-card"><h2>项目</h2><div class="sub">GitHub / GitCode / Gitee</div><div class="home-projects">' + (projects.length ? projects.map(function (p) { return '<div class="home-project" data-project-url="' + esc(p.html_url || '') + '"><b>' + esc(p.name || p.full_name) + '</b><span>' + esc(p.language || '项目') + ' · ★' + (p.stargazers_count || 0) + '</span></div>'; }).join('') : '<div class="home-empty">尚未加载项目</div>') + '</div></div>' +
       '<div class="home-card"><h2>我的收藏</h2><div class="sub">文章 ' + favs.length + ' 篇</div><div class="home-list">' + (favs.length ? favs.slice(0, 5).map(function (d) { return '<div class="home-row" data-path="' + esc(d.path) + '"><b>' + esc(d.title) + '</b><small>★</small></div>'; }).join('') : '<div class="home-empty">还没有收藏</div>') + '</div><button class="btn ghost" data-page-view="starred" type="button" style="margin-top:8px">打开收藏</button></div>' +
@@ -2314,6 +2336,33 @@
     pane.innerHTML = html;
     ensureMediaForPage(function () { if (state.view === 'home') renderHome(); });
     ensureProjects(function () { if (state.view === 'home') renderHome(); });
+  }
+  function renderFavoritesPage() {
+    var tab = state.favTab || 'article';
+    var html = pageHead('我的收藏', '按目录归类收藏的文章、资源与项目') +
+      '<div class="home-fav-tabs"><button class="btn ' + (tab === 'article' ? 'primary' : 'ghost') + '" data-fav-tab="article" type="button">文章</button><button class="btn ' + (tab === 'resource' ? 'primary' : 'ghost') + '" data-fav-tab="resource" type="button">资源</button><button class="btn ' + (tab === 'project' ? 'primary' : 'ghost') + '" data-fav-tab="project" type="button">项目</button></div>';
+    if (tab === 'article') {
+      var favs = state.docs.filter(function (d) { return d.fm && d.fm.starred; });
+      var groups = {};
+      favs.forEach(function (d) { var f = d.folder || 'root'; (groups[f] = groups[f] || []).push(d); });
+      html += '<div class="home-card"><div class="home-list">';
+      var keys = Object.keys(groups);
+      html += keys.length ? keys.map(function (f) {
+        return '<div class="home-row" style="cursor:default"><b style="color:var(--accent)">' + esc(String(f).split('/').map(folderName).join(' / ')) + '</b><small>' + groups[f].length + ' 篇</small></div>' + groups[f].map(function (d) { return '<div class="home-row" data-path="' + esc(d.path) + '"><span class="dot"></span><b>' + esc(d.title) + '</b><small>' + esc(d.date) + '</small></div>'; }).join('');
+      }).join('') : '<div class="home-empty">还没有收藏文章；在文章「更多」里点收藏。</div>';
+      html += '</div></div>';
+    } else if (tab === 'resource') {
+      var rf = []; try { rf = JSON.parse(localStorage.getItem('studio_fav_resources') || '[]'); } catch (e) {}
+      var objs = state.media.filter(function (o) { return rf.indexOf(o.key) >= 0; });
+      html += '<div class="home-card"><div class="home-media">' + (objs.length ? objs.map(function (o) { return '<img src="' + esc(o.url) + '" loading="lazy" alt="" data-media-url="' + esc(o.url) + '" style="cursor:pointer">'; }).join('') : '<div class="home-empty">还没有收藏资源；在资源库点 ☆ 收藏。</div>') + '</div></div>';
+    } else {
+      var pf = []; try { pf = JSON.parse(localStorage.getItem('studio_fav_projects') || '[]'); } catch (e) {}
+      var ps = (state.projects || []).filter(function (p) { return pf.indexOf(p.full_name || p.name) >= 0; });
+      html += '<div class="home-projects">' + (ps.length ? ps.map(function (p) { return '<div class="home-project" data-project-url="' + esc(p.html_url || '') + '"><b>' + esc(p.name || p.full_name) + '</b><span>' + esc(p.language || '') + '</span></div>'; }).join('') : '<div class="home-empty">还没有收藏项目；在项目页点 ☆ 收藏。</div>') + '</div>';
+    }
+    $('#pagePane').innerHTML = html;
+    if (tab === 'resource') ensureMediaForPage(function () { if (state.view === 'favorites') renderFavoritesPage(); });
+    if (tab === 'project') ensureProjects(function () { if (state.view === 'favorites') renderFavoritesPage(); });
   }
   function renderProjects(kind) {
     var pane = $('#pagePane');
@@ -2327,7 +2376,7 @@
       var fav = []; try { fav = JSON.parse(localStorage.getItem('studio_fav_projects') || '[]'); } catch (e) {}
       html += '<div class="home-projects">' + (list.length ? list.map(function (p) {
         var name = p.full_name || p.name;
-        return '<div class="home-project" data-project-url="' + esc(p.html_url || '') + '"><b>' + esc(p.name || name) + '</b><span>' + esc(p.description || p.language || '') + '</span><span>★ ' + (p.stargazers_count || 0) + ' · ' + esc(p.language || '') + '</span><button class="btn ghost" data-project-fav="' + esc(name) + '" type="button">' + (fav.indexOf(name) >= 0 ? '★ 已收藏' : '☆ 收藏') + '</button></div>';
+        return '<div class="project-card" data-project-url="' + esc(p.html_url || '') + '"><div class="pc-head"><b>' + esc(p.name || name) + '</b><button class="pc-star" data-project-fav="' + esc(name) + '" type="button">' + (fav.indexOf(name) >= 0 ? '★' : '☆') + '</button></div><p class="pc-desc">' + esc(p.description || '') + '</p><div class="pc-meta">★ ' + (p.stargazers_count || 0) + ' · ' + esc(p.language || '') + '</div></div>';
       }).join('') : '<div class="home-empty">项目加载中…</div>') + '</div>';
     }
     pane.innerHTML = html;
