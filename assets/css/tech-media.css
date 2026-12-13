@@ -363,3 +363,33 @@ pre.tm-code[data-theme="graphite"]::before { background:rgba(255,255,255,.06); c
 .tm-code-frame[data-code-theme="graphite"] { --tm-code-bg:#2c2f35; --tm-code-head-bg:#24272c; --tm-code-border:#454a52; --tm-code-muted:#b7bec8; }
 .tm-code-frame[data-code-theme="rosewood"] { --tm-code-bg:#362930; --tm-code-head-bg:#2d2127; --tm-code-border:#59414b; --tm-code-muted:#d4b7c2; }
 .tm-code-frame[data-code-theme="aurora"]   { --tm-code-bg:#1c343b; --tm-code-head-bg:#152c32; --tm-code-border:#355a5e; --tm-code-muted:#acd6d2; }
+
+.tm-code-body:empty::before,
+.tm-code-body:has(> br:only-child)::before {
+  content: "在这里输入代码…";
+  color: var(--tm-code-muted);
+  opacity: .62;
+}
+
+/* 文章页/预览页：代码框正文不能被通用 .prose pre 的旧代码块样式污染 */
+.post-content .tm-code-frame pre.tm-code-body,
+.prose .tm-code-frame pre.tm-code-body,
+.tm-code-frame pre.tm-code-body {
+  margin: 0 !important;
+  padding: 14px 16px 16px !important;
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  position: static !important;
+  color: var(--tm-code-text) !important;
+  font-family: var(--tm-code-font) !important;
+  font-size: var(--tm-code-size) !important;
+  line-height: 1.72 !important;
+  white-space: pre-wrap !important;
+  overflow: auto !important;
+  tab-size: 2;
+}
+
+/* 文章正文在单列网格里应铺满列宽；auto 外边距会让网格项按内容收缩 */
+.post .post-content { width: 100%; margin-left: 0; margin-right: 0; }

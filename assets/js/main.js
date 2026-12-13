@@ -388,6 +388,7 @@
 
   function initCodeBlocks() {
     $$('.post-content pre').forEach(function (pre) {
+      if (pre.closest('.tm-code-frame')) return;
       var code = pre.querySelector('code') || pre;
       var cls = (code.className || '') + ' ' + (pre.className || '');
       var m = cls.match(/language-([a-z0-9+#]+)/i);

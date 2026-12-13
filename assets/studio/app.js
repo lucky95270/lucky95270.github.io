@@ -1613,7 +1613,7 @@
     ['paper','白纸','浅色'],['ivory','象牙','浅色'],['mist','雾蓝','浅色'],['sakura','樱花','浅色'],['mint','薄荷','浅色'],['lavender','薰衣草','浅色'],['sand','沙丘','浅色'],
     ['slate','石板','深色'],['navy','海夜','深色'],['forest','森夜','深色'],['plum','梅影','深色'],['ocean','深海','深色'],['ember','暖炭','深色'],['graphite','石墨','深色'],['rosewood','檀木','深色'],['aurora','极光','深色']
   ];
-  var CODE_PRISM = { javascript:'javascript', typescript:'typescript', jsx:'jsx', tsx:'tsx', html:'markup', xml:'markup', css:'css', scss:'css', json:'json', yaml:'yaml', markdown:'markdown', bash:'bash', shell:'bash', c:'c', cpp:'cpp', java:'java', go:'go', sql:'sql', ini:'ini', dockerfile:'docker', toml:'toml', rust:'rust', php:'php', ruby:'ruby', swift:'swift', kotlin:'kotlin', csharp:'csharp', dart:'dart', r:'r', lua:'lua', scala:'scala', graphql:'graphql', powershell:'powershell', nginx:'nginx', objectivec:'objectivec', matlab:'matlab' };
+  var CODE_PRISM = { javascript:'javascript', python:'python', haskell:'haskell', elixir:'elixir', clojure:'clojure', typescript:'typescript', jsx:'jsx', tsx:'tsx', html:'markup', xml:'markup', css:'css', scss:'css', json:'json', yaml:'yaml', markdown:'markdown', bash:'bash', shell:'bash', c:'c', cpp:'cpp', java:'java', go:'go', sql:'sql', ini:'ini', dockerfile:'docker', toml:'toml', rust:'rust', php:'php', ruby:'ruby', swift:'swift', kotlin:'kotlin', csharp:'csharp', dart:'dart', r:'r', lua:'lua', scala:'scala', graphql:'graphql', powershell:'powershell', nginx:'nginx', objectivec:'objectivec', matlab:'matlab' };
   var CODE_DEFAULT_META = [
     { label:'创建', value:'{created}' }, { label:'修改', value:'{modified}' },
     { label:'分类', value:'{category}' }, { label:'命名', value:'{name}' },
@@ -1641,7 +1641,25 @@
   }
   function saveCodeLangOrder(arr) { try { localStorage.setItem('studio_code_lang_order', JSON.stringify(arr)); } catch (e) {} }
   function codeFrames() { return state.tinymce ? state.tinymce.dom.select('.tm-code-frame') : []; }
-  function codeBody(frame) { return frame ? frame.querySelector('.tm-code-body') : null; }
+  function codeBody(frame) {
+    if (!frame) return null;
+    var b = frame.querySelector('.tm-code-body');
+    if (!b && state.tinymce) {
+      b = state.tinymce.getDoc().createElement('pre');
+      b.className = 'tm-code-body'; b.setAttribute('spellcheck', 'false'); b.innerHTML = '<br>';
+      frame.appendChild(b);
+    }
+    return b;
+  }
+  function ensureCodeBody(frame) {
+    if (!frame) return null;
+    var b = frame.querySelector('.tm-code-body');
+    if (!b) {
+      b = state.tinymce.getDoc().createElement('pre'); b.className = 'tm-code-body'; b.setAttribute('spellcheck', 'false'); b.innerHTML = '<br>'; frame.appendChild(b);
+    }
+    if (!b.innerHTML.trim()) b.innerHTML = '<br>';
+    return b;
+  }
   function codeRawText(frame) { var b = codeBody(frame); if (!b) return ''; var t = b.innerText != null ? b.innerText : b.textContent; t = String(t || '').replace(/\u00a0/g, ' ').replace(/\r/g, ''); if (!t.trim()) return ''; return t; }
   function setCodeBodyLang(frame, lang) {
     var b = codeBody(frame); if (!b) return;
@@ -1719,6 +1737,8 @@
   function renderCodeFrame(frame) {
     if (!frame) return;
     ensureCodeFrameAttrs(frame);
+    var body = codeBody(frame);
+    if (body && !body.innerHTML.trim()) body.innerHTML = '<br>';
     var text = codeRawText(frame);
     var lines = text ? text.split('\n').length : 0;
     frame.setAttribute('data-code-lines', String(lines));
@@ -1750,7 +1770,7 @@
     if (/<([a-z][\w-]*)(\s[^>]*)?>/i.test(t) && /<\/[a-z][\w-]*>/i.test(t)) return 'html';
     if (/^\s*(SELECT|INSERT|UPDATE|DELETE|CREATE|ALTER|DROP)\b/im.test(t)) return 'sql';
     if (/^\s*([.#][\w-]+|[\w-]+\s*\{)[\s\S]*\{/m.test(t) && /:\s*[^;]+;/m.test(t)) return 'css';
-    if (/^\s*def\s+\w+\s*\(/m.test(t) || /^\s*(from\s+\w+\s+import|import\s+\w+)/m.test(t)) return 'python';
+    if (/(^|\n)\s*(def\s+\w+\s*\(|class\s+\w+[^\n]*:)/m.test(t) || /^\s*from\s+[\w.]+\s+import\s+/m.test(t) || /(^|\n)\s*print\s*\(/m.test(t) || /\b(None|True|False)\b/.test(t) || /(^|\n)\s*(elif|else)\s*:/m.test(t) || /(^|\n)\s*for\s+\w+\s+in\s+[^\n]+:/m.test(t) || /^#!.*\bpython\b/.test(t)) return 'python';
     if (/(^|\n)\s*(public|private|protected)\s+(static\s+)?(class|void|int|String)\b/.test(t) || /System\.out\.println/.test(t)) return 'java';
     if (/(^|\n)\s*package\s+main\b/.test(t) || /func\s+\w+\s*\(/.test(t)) return 'go';
     if (/(^|\n)\s*fn\s+\w+\s*\(/.test(t) || /println!\(/.test(t)) return 'rust';
@@ -1791,6 +1811,15 @@
       if (active) selectedText = state.tinymce.selection.getContent({format:'text'}) || '';
     } catch (e) {}
     var text = codeRawText(frame);
+    if (!text) {
+      code.innerHTML = '<br>';
+      frame.setAttribute('data-code-detected', 'plaintext');
+      setCodeBodyLang(frame, 'plaintext');
+      if (keepCaret && active) {
+        try { var er = state.tinymce.getDoc().createRange(); er.setStart(code, 0); er.collapse(true); state.tinymce.selection.setRng(er); } catch (e) {}
+      }
+      return;
+    }
     if (keepCaret && active) {
       offset = codeTextOffset(code);
       fullSelect = !state.tinymce.selection.getRng().collapsed && selectedText === text && text.length > 0;
@@ -1799,7 +1828,7 @@
     frame.setAttribute('data-code-detected', lang);
     var alias = CODE_PRISM[lang] || '';
     var grammar = alias && window.Prism.languages ? window.Prism.languages[alias] : null;
-    if (!grammar) { setCodeBodyLang(frame, lang || 'plaintext'); return; }
+    if (!grammar) { code.textContent = text; setCodeBodyLang(frame, lang || 'plaintext'); return; }
     var html = window.Prism.highlight(text, grammar, alias);
     code.innerHTML = html || '';
     setCodeBodyLang(frame, alias);
@@ -1841,8 +1870,8 @@
       frame.setAttribute('data-code-category', '代码');
       frame.setAttribute('data-code-created', created);
       frame.setAttribute('data-code-meta', JSON.stringify(codeDefaultMeta()));
-      frame.innerHTML = codeHeadHtml(frame) + '<pre class="tm-code-body" spellcheck="false"></pre>';
-      var bodyEl = frame.querySelector('.tm-code-body'); if (bodyEl) bodyEl.textContent = text;
+      frame.innerHTML = codeHeadHtml(frame) + '<pre class="tm-code-body" spellcheck="false"><br></pre>';
+      var bodyEl = frame.querySelector('.tm-code-body'); if (bodyEl) { bodyEl.textContent = text; if (!text) bodyEl.innerHTML = '<br>'; }
       pre.parentNode.replaceChild(frame, pre);
     });
   }
@@ -1852,6 +1881,7 @@
     codeFrames().forEach(function (frame) {
       ensureCodeFrameAttrs(frame);
       if (!frame.querySelector('.tm-code-head')) frame.insertAdjacentHTML('afterbegin', codeHeadHtml(frame));
+      ensureCodeBody(frame);
       var legacyCode = frame.querySelector('pre.tm-code-body code');
       if (legacyCode) { var bodyEl = frame.querySelector('pre.tm-code-body'); bodyEl.textContent = legacyCode.innerText || legacyCode.textContent || ''; }
       renderCodeFrame(frame);
@@ -1879,11 +1909,19 @@
     if (!ed || ed.__codeEvents) return;
     ed.__codeEvents = true;
     var doc = ed.getDoc();
+    function codeToolAction(target) {
+      if (!target || !target.closest) return false;
+      var copy = target.closest('.tm-code-copy-btn');
+      if (copy) { clearCodeFrameSelection(); copyCodeFrame(ed.dom.getParent(copy, '.tm-code-frame')); return true; }
+      var style = target.closest('.tm-code-style-btn');
+      if (style) { clearCodeFrameSelection(); openCodePanel(ed.dom.getParent(style, '.tm-code-frame')); return true; }
+      return false;
+    }
+    doc.addEventListener('touchstart', function (e) {
+      if (codeToolAction(e.target)) { e.preventDefault(); e.stopPropagation(); }
+    }, {capture:true, passive:false});
     doc.addEventListener('click', function (e) {
-      var copy = e.target.closest && e.target.closest('.tm-code-copy-btn');
-      if (copy) { e.preventDefault(); e.stopPropagation(); clearCodeFrameSelection(); copyCodeFrame(ed.dom.getParent(copy, '.tm-code-frame')); return; }
-      var style = e.target.closest && e.target.closest('.tm-code-style-btn');
-      if (style) { e.preventDefault(); e.stopPropagation(); clearCodeFrameSelection(); openCodePanel(ed.dom.getParent(style, '.tm-code-frame')); return; }
+      if (codeToolAction(e.target)) { e.preventDefault(); e.stopPropagation(); return; }
       var frame = e.target.closest && e.target.closest('.tm-code-frame');
       if (!frame) { clearCodeFrameSelection(); return; }
       if (e.target.closest('.tm-code-tools')) return;
@@ -1891,15 +1929,44 @@
       if (e.target.closest('.tm-code-head')) { e.preventDefault(); e.stopPropagation(); if (e.detail === 2) openCodePanel(frame); else selectCodeFrame(frame); return; }
       selectCodeFrame(frame);
     }, true);
+    doc.addEventListener('input', function (e) {
+      var themeSel = e.target.closest && e.target.closest('.tm-code-theme-sel');
+      if (themeSel) { clearCodeFrameSelection(); var f1 = ed.dom.getParent(themeSel, '.tm-code-frame'); if (f1 && f1.getAttribute('data-code-theme') !== themeSel.value) applyCodeTheme(f1, themeSel.value); return; }
+      var langSel = e.target.closest && e.target.closest('.tm-code-lang-sel');
+      if (langSel) { clearCodeFrameSelection(); var f2 = ed.dom.getParent(langSel, '.tm-code-frame'); if (f2 && f2.getAttribute('data-code-lang') !== langSel.value) applyCodeLanguage(f2, langSel.value); return; }
+    }, true);
     doc.addEventListener('change', function (e) {
       var themeSel = e.target.closest && e.target.closest('.tm-code-theme-sel');
       if (themeSel) { clearCodeFrameSelection(); var f1 = ed.dom.getParent(themeSel, '.tm-code-frame'); applyCodeTheme(f1, themeSel.value); return; }
       var langSel = e.target.closest && e.target.closest('.tm-code-lang-sel');
       if (langSel) { clearCodeFrameSelection(); var f2 = ed.dom.getParent(langSel, '.tm-code-frame'); applyCodeLanguage(f2, langSel.value); return; }
     }, true);
+    function headerSelectFromEvent(e) {
+      var t = e.target;
+      if (!t || !t.closest) return;
+      if (t.closest('.tm-code-tools')) return;
+      var f = t.closest('.tm-code-frame');
+      if (!f) return;
+      if (!t.closest('.tm-code-head')) return;
+      e.preventDefault(); e.stopPropagation();
+      selectCodeFrame(f);
+    }
+    function clearSelectionFromPointer(e) {
+      var t = e.target;
+      if (!t || !t.closest) return;
+      if (t.closest('.tm-code-head') || t.closest('.tm-code-tools')) return;
+      clearCodeFrameSelection();
+    }
+    doc.addEventListener('mousedown', function (e) { clearSelectionFromPointer(e); headerSelectFromEvent(e); }, true);
+    try { doc.addEventListener('touchstart', function (e) { clearSelectionFromPointer(e); headerSelectFromEvent(e); }, {capture:true, passive:false}); } catch (e) { doc.addEventListener('touchstart', function (e) { clearSelectionFromPointer(e); headerSelectFromEvent(e); }, true); }
+    doc.addEventListener('dblclick', function (e) {
+      var t = e.target;
+      if (!t || !t.closest || !t.closest('.tm-code-head') || t.closest('.tm-code-tools')) return;
+      var f = t.closest('.tm-code-frame'); if (f) { e.preventDefault(); openCodePanel(f); }
+    }, true);
     doc.addEventListener('keydown', function (e) { codeFrameKeydown(e); }, true);
     ed.on('input', function () { var f = frameFromSelection(); if (f) markCodeModified(f); refreshCodeMeta(); scheduleCodeHighlight(); });
-    ed.on('compositionstart', function () { codeComposing = true; });
+    ed.on('compositionstart', function () { if (state.selectedCodeFrame) clearCodeFrameSelection(); codeComposing = true; });
     ed.on('compositionend', function () { codeComposing = false; scheduleCodeHighlight(); });
   }
   function replaceSelectedCodeFrames(frames, text) {
@@ -1941,6 +2008,8 @@
     var frames = codeFrames();
     var selectedFrames = frames.filter(function (f) { return rangeCoversNode(rng, f); });
     var picked = state.selectedCodeFrame;
+    if (picked && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); clearCodeFrameSelection(); return; }
+    if (picked && /^(Arrow|Home|End|Page)/.test(String(e.key || ''))) { clearCodeFrameSelection(); return; }
     if (picked && picked.isConnected) selectedFrames = [picked];
     var isChar = e.key && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey;
     if (selectedFrames.length && (isChar || e.key === 'Backspace' || e.key === 'Delete' || e.key === 'Enter')) {
@@ -1975,6 +2044,7 @@
   }
   function openCodePanel(frame) {
     if (!frame) return;
+    clearCodeFrameSelection();
     state.activeCode = frame;
     renderCodeFrame(frame);
     var name = frame.getAttribute('data-code-name') || '代码框';
@@ -2089,10 +2159,25 @@
     }
     render(order);
   }
+  function ensureBlockInsertionPoint() {
+    if (!state.tinymce) return;
+    var frame = frameFromSelection();
+    if (!frame) return;
+    var doc = state.tinymce.getDoc();
+    var next = frame.nextElementSibling;
+    if (!next) {
+      next = doc.createElement('p'); next.innerHTML = '<br>';
+      frame.parentNode.insertBefore(next, frame.nextSibling);
+    }
+    var r = doc.createRange(); r.setStart(next, 0); r.collapse(true);
+    state.tinymce.selection.setRng(r);
+    state.richSel = null;
+  }
   function insertRichCode() {
     if (state.mode === 'markdown') { insertMarkdownAtCursor('\n```javascript\n\n```\n'); return; }
     if (!state.tinymce) return;
     restoreRichSelection();
+    ensureBlockInsertionPoint();
     var count = codeFrames().length + 1;
     var created = nowCodeTime();
     var name = '代码框 ' + count;
@@ -2107,7 +2192,7 @@
     frame.setAttribute('data-code-font', 'mono');
     frame.setAttribute('data-code-size', '13');
     frame.setAttribute('data-code-meta', JSON.stringify(codeDefaultMeta()));
-    frame.innerHTML = codeHeadHtml(frame) + '<pre class="tm-code-body" spellcheck="false"></pre>';
+    frame.innerHTML = codeHeadHtml(frame) + '<pre class="tm-code-body" spellcheck="false"><br></pre>';
     state.tinymce.insertContent(frame.outerHTML + '<p><br></p>');
     refreshCodeMeta();
     setDirty(true);
@@ -2133,6 +2218,7 @@
   function insertRichImage(url, name, alt) {
     if (!state.tinymce || state.mode === 'markdown') { insertMarkdownAtCursor('![' + (alt || name || '图片') + '](' + url + ')'); return; }
     restoreRichSelection();
+    ensureBlockInsertionPoint();
     state.tinymce.insertContent(makeImageFigure(url, alt || name, name));
     setDirty(true);
     var figs = state.tinymce.dom.select('figure.tm-ed-img');
@@ -2269,7 +2355,7 @@
       if (!labels.length || labels.length !== vals.length) { toast('标签和数值数量需要一致', 'fail'); return; }
       var data = { title: $('#chart-title').value, labels: labels, series: [{ name: '示意指数', color: '#0ea5a4', values: vals }] };
       var chart = '<figure class="tm-ed-chart" data-chart="' + esc(JSON.stringify(data)) + '">' + richChartHtml(data, $('#chart-type').value) + '<figcaption>' + esc(data.title) + '</figcaption></figure><p><br></p>';
-      if (state.tinymce) { restoreRichSelection(); state.tinymce.insertContent(chart); setDirty(true); }
+      if (state.tinymce) { restoreRichSelection(); ensureBlockInsertionPoint(); state.tinymce.insertContent(chart); setDirty(true); }
       closeEdSheet(); toast('图表已插入');
     });
   }
@@ -3456,6 +3542,7 @@
       return;
     }
     restoreRichSelection();
+    ensureBlockInsertionPoint();
     var tag = kind === 'audio' ? 'audio' : 'video';
     var html = '<figure class="tm-ed-media" data-kind="' + kind + '" data-autoplay="0" data-loop="0" data-speed="1" data-volume="1"><' + tag + ' src="' + esc(url) + '" controls preload="metadata"></' + tag + '><figcaption>' + esc(name || label) + '</figcaption></figure><p><br></p>';
     state.tinymce.insertContent(html);
@@ -3561,6 +3648,7 @@
     for (var i = 1; i < rows; i++) h += '<tr>' + Array.from({ length: cols }, function () { return '<td><br></td>'; }).join('') + '</tr>';
     h += '</tbody></table><p><br></p>';
     restoreRichSelection();
+    ensureBlockInsertionPoint();
     state.tinymce.insertContent(h);
     setDirty(true);
   }
