@@ -1618,11 +1618,15 @@
     paper:['#ffffff','#24303f','#f6f8fb'], ivory:['#fffdf8','#3b3428','#f8f3e8'],
     mist:['#f4f8fb','#23313f','#e8f0f7'], sakura:['#fff8fa','#4a2934','#fdeef3'],
     mint:['#f4fcf8','#1f3a33','#e5f7ef'], lavender:['#faf8ff','#352d47','#f1ecfc'],
-    sand:['#fbf7ee','#3f372b','#f4ead8'], slate:['#263341','#e5edf6','#1f2a37'],
-    navy:['#1c3450','#e2ecf9','#112238'], forest:['#20362e','#e2f0e9','#14251f'],
-    plum:['#33273d','#eee6f7','#231a2c'], ocean:['#193840','#dff4f5','#0e262e'],
-    ember:['#382d25','#f3e7d9','#251e19'], graphite:['#2c2f35','#eef1f5','#24272c'],
-    rosewood:['#362930','#f6eaf0','#2d2127'], aurora:['#1c343b','#dff8f5','#152c32']
+    sand:['#fbf7ee','#3f372b','#f4ead8'], slate:['#282c34','#abb2bf','#21252b'],
+    navy:['#22272e','#adbac7','#1c2128'], forest:['#2e3440','#d8dee9','#272c36'],
+    plum:['#1a1b26','#c0caf5','#16161e'], ocean:['#282a36','#d6d6de','#21222c'],
+    ember:['#282828','#ebdbb2','#1d2021'], graphite:['#0d1117','#b6bec9','#010409'],
+    rosewood:['#1e1e2e','#cdd6f4','#181825'], aurora:['#011627','#c3d0e8','#01111d']
+  };
+  var CODE_THEME_BASE = {
+    slate:'One Dark Pro', navy:'GitHub Dark Dimmed', forest:'Nord', plum:'Tokyo Night',
+    ocean:'Dracula', ember:'Gruvbox Dark', graphite:'GitHub Dark', rosewood:'Catppuccin Mocha', aurora:'Night Owl'
   };
   var CODE_DEFAULT_META = [
     { label:'创建', value:'{created}' }, { label:'修改', value:'{modified}' },
@@ -1702,7 +1706,7 @@
     if (!frame.getAttribute('data-code-category')) frame.setAttribute('data-code-category', '代码');
     if (!frame.getAttribute('data-code-created')) frame.setAttribute('data-code-created', nowCodeTime());
     if (!frame.getAttribute('data-code-font')) frame.setAttribute('data-code-font', 'mono');
-    if (!frame.getAttribute('data-code-size')) frame.setAttribute('data-code-size', '13');
+    if (!frame.getAttribute('data-code-size')) frame.setAttribute('data-code-size', '14');
     if (!frame.getAttribute('data-code-meta')) frame.setAttribute('data-code-meta', JSON.stringify(codeDefaultMeta()));
     if (!frame.getAttribute('data-code-wrap')) frame.setAttribute('data-code-wrap', 'wrap');
   }
@@ -1724,7 +1728,7 @@
   function applyCodeFrameStyle(frame) {
     var fontMap = { mono:'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', sans:'ui-sans-serif, system-ui, -apple-system, "Noto Sans SC", sans-serif', serif:'Georgia, "Noto Serif SC", serif' };
     var font = frame.getAttribute('data-code-font') || 'mono';
-    var size = Number(frame.getAttribute('data-code-size') || 13) || 13;
+    var size = Number(frame.getAttribute('data-code-size') || 14) || 14;
     frame.style.setProperty('--tm-code-font', fontMap[font] || fontMap.mono);
     frame.style.setProperty('--tm-code-size', size + 'px');
     var color = frame.getAttribute('data-code-color');
@@ -1936,12 +1940,13 @@
   function openCodeThemePicker(frame) {
     if (!frame) return;
     var active = frame.getAttribute('data-code-theme') || 'paper';
-    var html = '<p class="code-picker-lead">选择后立即预览；可继续点其他主题对比。</p>';
+    var html = '<p class="code-picker-lead">深色调色板按 One Dark Pro、GitHub Dark、Nord、Tokyo Night、Dracula、Gruvbox、Catppuccin、Night Owl 校准，并用 WCAG AA 对比度检查。点选立即预览。</p>';
     ['浅色','深色'].forEach(function (kind) {
       html += '<div class="code-picker-group"><h4>' + kind + '主题</h4><div class="code-theme-grid">';
       CODE_THEMES.forEach(function (t) {
         if (t[2] !== kind) return;
-        html += '<button type="button" class="code-theme-card' + (t[0] === active ? ' is-active' : '') + '" data-code-theme-pick="' + t[0] + '">' + codeThemeSwatchHtml(t[0]) + '<span class="code-theme-name"><b>' + esc(t[1]) + '</b><small>' + kind + '</small></span><span class="code-pick-check">✓</span></button>';
+        var base = CODE_THEME_BASE[t[0]] || '';
+        html += '<button type="button" class="code-theme-card' + (t[0] === active ? ' is-active' : '') + '" data-code-theme-pick="' + t[0] + '">' + codeThemeSwatchHtml(t[0]) + '<span class="code-theme-name"><b>' + esc(t[1]) + '</b><small>' + esc(kind + (base ? ' · ' + base : '')) + '</small></span><span class="code-pick-check">✓</span></button>';
       });
       html += '</div></div>';
     });
@@ -2084,7 +2089,7 @@
     frame.setAttribute('data-code-theme', 'paper');
     frame.setAttribute('data-code-lang', 'auto');
     frame.setAttribute('data-code-font', 'mono');
-    frame.setAttribute('data-code-size', '13');
+    frame.setAttribute('data-code-size', '14');
     frame.setAttribute('data-code-wrap', 'wrap');
     frame.removeAttribute('data-code-collapsed');
     frame.removeAttribute('data-code-compact');
@@ -2306,7 +2311,7 @@
     var theme = frame.getAttribute('data-code-theme') || 'paper';
     var lang = frame.getAttribute('data-code-lang') || 'auto';
     var font = frame.getAttribute('data-code-font') || 'mono';
-    var size = Number(frame.getAttribute('data-code-size') || 13) || 13;
+    var size = Number(frame.getAttribute('data-code-size') || 14) || 14;
     var cs = window.getComputedStyle(frame);
     function hexify(v) {
       v = String(v || '').trim();
@@ -2463,7 +2468,7 @@
     frame.setAttribute('data-code-created', created);
     frame.setAttribute('data-code-modified', '');
     frame.setAttribute('data-code-font', 'mono');
-    frame.setAttribute('data-code-size', '13');
+    frame.setAttribute('data-code-size', '14');
     frame.setAttribute('data-code-meta', JSON.stringify(codeDefaultMeta()));
     frame.innerHTML = codeHeadHtml(frame) + '<pre class="tm-code-body" spellcheck="false"><br></pre>';
     state.tinymce.insertContent(frame.outerHTML + '<p><br></p>');
