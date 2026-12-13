@@ -2545,12 +2545,13 @@
     if (!r) { box.innerHTML = '<div class="home-empty">填写厂商、模型名、AppKey 后点击「测试模型」，会发送一句身份问题并解析厂商与模型。</div>'; return; }
     if (!r.ok) { box.innerHTML = '<div class="ai-test-fail">测试失败：' + esc(r.error || '未知错误') + '</div>'; return; }
     var d = r.detected || {};
-    function row(label, value, key) {
+    function row(label, value, key, usable) {
       var bad = !value;
-      return '<div class="ai-detect-row"><span class="ai-detect-label">' + label + '</span><input class="input" readonly value="' + esc(bad ? '获取失败' : value) + '">' + (bad ? '<span class="ai-detect-miss">获取失败</span>' : '<button class="btn use-btn" data-use-detect="' + key + '" type="button">使用</button>') + '</div>';
+      var canUse = !bad && usable !== false;
+      return '<div class="ai-detect-row"><span class="ai-detect-label">' + label + '</span><input class="input" readonly value="' + esc(bad ? '获取失败' : value) + '">' + (canUse ? '<button class="btn use-btn" data-use-detect="' + key + '" type="button">使用</button>' : '<span class="ai-detect-miss">' + (bad ? '获取失败' : '仅展示') + '</span>') + '</div>';
     }
     box.innerHTML = '<div class="ai-detect-title">模型识别结果 <span class="ai-badge ' + (d.complete ? 'ok' : 'warn') + '">' + (d.complete ? '识别成功' : '未完整识别') + '</span><small>耗时 ' + (r.latency || 0) + 'ms</small></div>' +
-      row('厂商', d.vendor, 'vendor') + row('模型', d.model, 'model') + row('版本', d.version, 'version') +
+      row('厂商', d.vendor, 'vendor') + row('模型', d.model, 'model') + row('版本', d.version, 'version', false) +
       '<details class="ai-raw"><summary>模型原始回复</summary><pre>' + esc(r.sample || '') + '</pre></details>';
   }
   function renderAIModelList() {
