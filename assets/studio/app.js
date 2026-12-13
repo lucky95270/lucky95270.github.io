@@ -36,6 +36,9 @@
     aiSessions: null,
     aiStream: null,
     aiWrap: localStorage.getItem('studio_ai_wrap') !== '0',
+    aiSidebarOpen: false,
+    aiSideExpanded: {},
+    chatQuote: null,
     libraryKind: 'all',
     libraryFolder: '',
     libraryQuery: '',
@@ -1472,16 +1475,19 @@
   }
   function copyText(text, sourceEl) {
     text = String(text == null ? '' : text);
-    var ok = false;
-    if (sourceEl) ok = execCopySelection(sourceEl);
-    if (!ok) ok = execCopyTextarea(text);
-    if (!ok) ok = execCopyEditable(text);
-    if (ok) { toast('已复制'); return; }
+    var fallback = function () {
+      var ok = false;
+      if (sourceEl) ok = execCopySelection(sourceEl);
+      if (!ok) ok = execCopyTextarea(text);
+      if (!ok) ok = execCopyEditable(text);
+      if (ok) { toast('已复制'); return; }
+      toast('复制失败，请长按内容选择复制', 'fail');
+    };
     if (navigator.clipboard && navigator.clipboard.writeText) {
       try {
-        navigator.clipboard.writeText(text).then(function () { toast('已复制'); }, function () { toast('复制失败，请长按内容选择复制', 'fail'); });
-      } catch (e) { toast('复制失败，请长按内容选择复制', 'fail'); }
-    } else toast('复制失败，请长按内容选择复制', 'fail');
+        navigator.clipboard.writeText(text).then(function () { toast('已复制'); }, fallback);
+      } catch (e) { fallback(); }
+    } else fallback();
   }
   function execCopySelection(el) {
     try {
@@ -1986,6 +1992,18 @@
       hidden = hidden.filter(function (x) { return x !== key; }); if (!mt.checked) hidden.push(key);
       localStorage.setItem('studio_menu_hidden', JSON.stringify(hidden)); applyMenuVisibility(); return;
     }
+    if (e.target.closest('[data-ai-side-toggle]')) { toggleChatSide(); return; }
+    if (e.target.closest('[data-ai-side-close]')) { toggleChatSide(false); return; }
+    if (e.target.closest('[data-ai-side-jump]')) { var sj = e.target.closest('[data-ai-side-jump]').getAttribute('data-ai-side-jump'); toggleChatSide(false); setTimeout(function () { scrollToChatMessage(sj); }, 60); return; }
+    if (e.target.closest('[data-ai-side-row]')) {
+      var sr = e.target.closest('[data-ai-side-row]'); var smid = sr.getAttribute('data-ai-side-row'); var skey = chatActive().id + ':' + smid;
+      if (state.aiSideExpanded[skey]) { toggleChatSide(false); setTimeout(function () { scrollToChatMessage(smid); }, 60); }
+      else { state.aiSideExpanded[skey] = true; renderChatSidebar(); }
+      return;
+    }
+    if (e.target.id === 'chat-side-scrim') { toggleChatSide(false); return; }
+    if (e.target.closest('[data-quote-msg]')) { setChatQuote(e.target.closest('[data-quote-msg]').getAttribute('data-quote-msg')); return; }
+    if (e.target.closest('[data-ai-quote-close]')) { state.chatQuote = null; renderChatQuote(); return; }
     if (e.target.closest('[data-ai-chat-send]')) { sendPageAIChat(); return; }
     if (e.target.closest('[data-ai-chat-stop]')) { stopChatReply(); return; }
     if (e.target.closest('[data-ai-chat-top]')) { var ctl=$('#page-chat-log'); if (ctl) ctl.scrollTo({ top: 0, behavior: 'smooth' }); return; }
@@ -2028,7 +2046,7 @@
     }
     if (e.target.closest('[data-ai-chat-clear]')) { var m0=e.target.closest('details.ai-more'); if(m0)m0.open=false; }
     if (e.target.closest('[data-ai-sessions-open]')) { openChatSessions(); return; }
-    if (e.target.closest('[data-ai-session-new]')) { abortChatStream(); var st = chatLoadStore(), ns = chatMakeSession(); st.sessions.unshift(ns); st.active = ns.id; chatPersist(); renderAIChatPage(); return; }
+    if (e.target.closest('[data-ai-session-new]')) { abortChatStream(); state.chatQuote = null; var st = chatLoadStore(), ns = chatMakeSession(); st.sessions.unshift(ns); st.active = ns.id; chatPersist(); renderAIChatPage(); return; }
     if (e.target.closest('[data-ai-chat-clear]')) {
       confirmAction('清空对话', '清空当前对话中的全部消息？此操作只影响本机保存。').then(function (ok) {
         if (!ok) return; abortChatStream(); var ss = chatActive(); ss.messages = []; ss.title = '新对话'; ss.updatedAt = Date.now(); chatPersist(); renderAIChatPage();
@@ -2060,6 +2078,7 @@
     var session = chatActive();
     var now = Date.now();
     var userMsg = { id: 'm' + now.toString(36) + Math.random().toString(36).slice(2, 5), role: 'user', content: q, at: now };
+    if (state.chatQuote && state.chatQuote.sid === session.id) { userMsg.quote = { role: state.chatQuote.role, content: state.chatQuote.content, at: state.chatQuote.at }; state.chatQuote = null; renderChatQuote(); }
     session.messages.push(userMsg);
     if (!session.title || session.title === '新对话') session.title = chatTitleFrom(q);
     session.modelId = modelId; session.updatedAt = now;
@@ -2069,7 +2088,7 @@
     renderChatLog();
     chatPersist();
     input.value = ''; growChatInput(input);
-    var history = session.messages.filter(function (m) { return m.id !== placeholder.id; }).map(function (m) { return { role: m.role, content: m.content }; });
+    var history = session.messages.filter(function (m) { return m.id !== placeholder.id; }).map(function (m) { return { role: m.role, content: chatModelMessage(m) }; });
     var controller = new AbortController();
     var stream = { controller: controller, sessionId: session.id, msgId: placeholder.id, stopped: false };
     state.aiStream = stream;
@@ -2811,7 +2830,7 @@
     try { store = JSON.parse(localStorage.getItem(AI_CHAT_KEY) || 'null'); } catch (e) {}
     if (!store || !Array.isArray(store.sessions)) store = { active: '', sessions: [] };
     store.sessions = store.sessions.filter(function (s) { return s && s.id; }).map(function (s) {
-      var msgs = Array.isArray(s.messages) ? s.messages.filter(function (m) { return m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string'; }).map(function (m, mi) { return { id: m.id || ('m' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5)), role: m.role, content: m.content, at: m.at || ((s.createdAt || Date.now()) + mi * 1000), duration: Number(m.duration) || 0 }; }) : [];
+      var msgs = Array.isArray(s.messages) ? s.messages.filter(function (m) { return m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string'; }).map(function (m, mi) { return { id: m.id || ('m' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5)), role: m.role, content: m.content, at: m.at || ((s.createdAt || Date.now()) + mi * 1000), duration: Number(m.duration) || 0, quote: m.quote && typeof m.quote === 'object' ? { role: m.quote.role, content: String(m.quote.content || ''), at: m.quote.at || 0 } : null }; }) : [];
       return { id: String(s.id), title: s.title || '新对话', messages: msgs, modelId: s.modelId || '', createdAt: s.createdAt || Date.now(), updatedAt: s.updatedAt || Date.now() };
     });
     if (!store.sessions.length) { var ns = chatMakeSession(); store.sessions.push(ns); store.active = ns.id; }
@@ -2921,12 +2940,13 @@
     var st = chatMsgStats(m.content), fmt = chatMsgFormat(m.content);
     var actions = '<div class="ai-msg-meta"><span class="ai-msg-time">' + esc(chatFormatDateTime(m.at)) + '</span><span class="ai-msg-stats">' + st.lines + ' 行 · ' + st.chars + ' 字符</span><span class="ai-msg-format">' + esc(fmt) + '</span>' + (m.role === 'assistant' ? '<span class="ai-msg-duration">' + (m.duration ? '耗时 ' + chatFormatDuration(m.duration) : '') + '</span>' : '') + '<span class="ai-msg-actions">' +
       '<button data-copy-msg="' + esc(m.id || '') + '" type="button">复制</button>' +
+      '<button data-quote-msg="' + esc(m.id || '') + '" type="button">引用</button>' +
       '<button data-msg-top="' + esc(m.id || '') + '" type="button">行首</button>' +
       '<button data-msg-fold="' + esc(m.id || '') + '" type="button">折叠</button>' +
       '<button data-msg-format="' + esc(m.id || '') + '" type="button">格式</button>' +
       '<button data-msg-full="' + esc(m.id || '') + '" type="button">全屏</button>' +
       '<button class="danger" data-del-msg="' + esc(m.id || '') + '" type="button">删除</button></span></div>';
-    return '<div class="ai-msg ' + role + '" data-mid="' + esc(m.id || '') + '"><div class="ai-msg-stack"><div class="ai-msg-body">' + chatContentHtml(m.content, m.id) + '</div>' + actions + '</div></div>';
+    return '<div class="ai-msg ' + role + '" data-mid="' + esc(m.id || '') + '"><div class="ai-msg-stack"><div class="ai-msg-body">' + chatQuoteInMsg(m) + chatContentHtml(m.content, m.id) + '</div>' + actions + '</div></div>';
   }
   function openChatMsgFormat(mid) {
     var s = chatActive();
@@ -3030,6 +3050,7 @@
     log.innerHTML = s.messages.map(chatMsgHtml).join('');
     highlightChatCodeBlocks(log);
     requestAnimationFrame(function () { log.scrollTop = log.scrollHeight; });
+    if ($('#chat-side')) renderChatSidebar();
   }
   function chatNearBottom(log) { if (!log) return true; return (log.scrollHeight - log.scrollTop - log.clientHeight) < 90; }
   function updateChatBubble(session, msg) {
@@ -3080,6 +3101,7 @@
   function chatSessionById(id) { var st = chatLoadStore(); return st.sessions.find(function (s) { return s.id === id; }) || null; }
   function switchChatSession(id) {
     abortChatStream();
+    state.chatQuote = null;
     var st = chatLoadStore();
     if (!st.sessions.some(function (s) { return s.id === id; })) return;
     st.active = id; chatPersist();
@@ -3090,6 +3112,8 @@
   function scrollToChatMessage(mid) {
     var log = $('#page-chat-log'); if (!log) return;
     var el = log.querySelector('[data-mid="' + String(mid).replace(/"/g, '') + '"]'); if (!el) return;
+    var body = el.querySelector('.ai-msg-body'); if (body) { body.scrollTop = 0; body.scrollLeft = 0; }
+    el.querySelectorAll('.ai-code-scroll').forEach(function (sc) { sc.scrollTop = 0; sc.scrollLeft = 0; });
     var log = $('#page-chat-log');
     if (log) { var top = el.getBoundingClientRect().top - log.getBoundingClientRect().top + log.scrollTop; log.scrollTo({ top: Math.max(0, top - 2), behavior: 'smooth' }); }
     el.classList.remove('jump-flash'); void el.offsetWidth; el.classList.add('jump-flash');
@@ -3365,6 +3389,48 @@
     dlg.showModal();
   }
 
+  function renderChatSidebar() {
+    var side = $('#chat-side'); if (!side) return;
+    var s = chatActive();
+    var users = s.messages.filter(function (m) { return m.role === 'user'; });
+    var rows = users.map(function (m, i) {
+      var key = s.id + ':' + m.id, open = !!state.aiSideExpanded[key];
+      return '<div class="ai-side-item' + (open ? ' expanded' : '') + '" data-ai-side-row="' + esc(m.id) + '"><div class="ai-side-top"><span class="ai-side-num">#' + (i + 1) + '</span><span class="ai-side-time">' + esc(chatFormatDateTime(m.at)) + '</span><button class="ai-side-jump" data-ai-side-jump="' + esc(m.id) + '" type="button">跳转</button></div><div class="ai-side-preview">' + esc(String(m.content || '').replace(/\s+/g, ' ').slice(0, 180)) + '</div><div class="ai-side-full">' + esc(m.content || '') + '</div></div>';
+    }).join('');
+    side.innerHTML = '<div class="ai-side-head"><b>我的消息</b><span>' + users.length + ' 条</span><button class="ai-side-close" data-ai-side-close type="button">×</button></div><div class="ai-side-list">' + (rows || '<div class="home-empty">还没有发送过消息</div>') + '</div>';
+  }
+  function toggleChatSide(force) {
+    var open = (typeof force === 'boolean') ? force : !state.aiSidebarOpen;
+    state.aiSidebarOpen = open;
+    var side = $('#chat-side'), scrim = $('#chat-side-scrim'), tab = $('.ai-side-tab');
+    if (side) side.classList.toggle('open', open);
+    if (scrim) scrim.hidden = !open;
+    if (tab) tab.style.display = open ? 'none' : '';
+    if (open) { renderChatSidebar(); var list = $('#chat-side .ai-side-list'); if (list) setTimeout(function () { list.scrollTop = list.scrollHeight; }, 50); }
+  }
+  function renderChatQuote() {
+    var bar = $('#chat-quote-bar'); if (!bar) return;
+    var q = state.chatQuote, s = chatActive();
+    if (!q || q.sid !== s.id) { bar.hidden = true; bar.innerHTML = ''; return; }
+    bar.hidden = false;
+    bar.innerHTML = '<div class="ai-quote-label">引用 ' + (q.role === 'user' ? '我的消息' : '机器人回复') + ' · ' + esc(chatFormatDateTime(q.at)) + '<button data-ai-quote-close type="button">×</button></div><div class="ai-quote-text">' + esc(String(q.content || '').replace(/\s+/g, ' ').slice(0, 260)) + '</div>';
+  }
+  function setChatQuote(mid) {
+    var s = chatActive(), m = s.messages.find(function (x) { return x.id === mid; }); if (!m) return;
+    state.chatQuote = { sid: s.id, mid: m.id, role: m.role, content: m.content, at: m.at || Date.now() };
+    renderChatQuote();
+    var input = $('#page-chat-input'); if (input) input.focus();
+    toggleChatSide(false);
+  }
+  function chatModelMessage(m) {
+    if (!m.quote) return m.content;
+    return '【引用' + (m.quote.role === 'user' ? '我的消息' : '机器人回复') + '，' + chatFormatDateTime(m.quote.at) + '】\n' + m.quote.content + '\n【引用结束】\n\n' + m.content;
+  }
+  function chatQuoteInMsg(m) {
+    if (!m.quote) return '';
+    return '<div class="ai-quote-in-msg"><div class="ai-quote-in-label">引用 ' + (m.quote.role === 'user' ? '我的消息' : '机器人回复') + ' · ' + esc(chatFormatDateTime(m.quote.at)) + '</div><div class="ai-quote-in-text">' + esc(m.quote.content) + '</div></div>';
+  }
+
   function renderAIChatPage() {
     var pane = $('#pagePane');
     if (!state.token) { pane.classList.remove('chat-page'); pane.innerHTML = pageHead('AI 聊天', '') + '<div class="home-card"><button class="btn primary" data-page-view="home" type="button">返回首页</button></div>'; return; }
@@ -3405,6 +3471,7 @@
         '</div>' +
         '<div id="page-chat-log" class="ai-chat-log' + (wrap ? '' : ' wrap-off') + '"></div>' +
         '<div class="ai-composer">' +
+          '<div id="chat-quote-bar" class="ai-quote-bar" hidden></div>' +
           '<div class="ai-composer-opts">' +
             '<select id="chat-vendor" class="ai-mini-select" title="厂商">' + vendors.map(function (v) { return '<option value="' + esc(v) + '"' + (v === vendor ? ' selected' : '') + '>' + esc(v) + '</option>'; }).join('') + '</select>' +
             '<select id="chat-model" class="ai-mini-select" title="模型">' + chatModelOptions(vendorModels, modelId) + '</select>' +
@@ -3416,8 +3483,13 @@
           '</div>' +
           '<div class="ai-composer-hint">Enter 发送 · Shift+Enter 换行' + (models.length ? '' : ' · 暂无可用模型') + '</div>' +
         '</div>' +
-      '</div>';
+      '</div>' +
+      '<div class="ai-side-scrim" id="chat-side-scrim"' + (state.aiSidebarOpen ? '' : ' hidden') + '></div>' +
+      '<aside class="ai-chat-side' + (state.aiSidebarOpen ? ' open' : '') + '" id="chat-side"></aside>' +
+      '<button class="ai-side-tab" data-ai-side-toggle type="button" title="我的消息记录">消息</button>';
     renderChatLog();
+    renderChatSidebar();
+    renderChatQuote();
     updateChatControls();
     var ta = $('#page-chat-input');
     if (ta) {
