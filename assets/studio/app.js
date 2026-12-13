@@ -30,6 +30,8 @@
     mediaLoaded: false,
     projects: null,
     aiConfig: null,
+    aiEditingId: '',
+    aiTestResult: null,
     aiAdminKey: localStorage.getItem('studio_ai_admin') || '',
     libraryKind: 'all',
     libraryFolder: '',
@@ -1855,24 +1857,39 @@
   function onPageClick(e) {
     if (e.target.closest('[data-ai-connect]')) {
       var k = $('#ai-admin-key'); if (!k || !k.value.trim()) { toast('请输入管理密钥', 'fail'); return; }
-      state.aiAdminKey = k.value.trim(); localStorage.setItem('studio_ai_admin', state.aiAdminKey); state.aiConfig = null; loadAIConfig().then(function () { renderAIConfigPage(); }).catch(function (err) { toast(err.message, 'fail'); }); return;
+      state.aiAdminKey = k.value.trim(); localStorage.setItem('studio_ai_admin', state.aiAdminKey); state.aiConfig = null; loadAIConfig().then(function () { state.aiEditingId = aiModels()[0] ? aiModels()[0].id : ''; renderAIConfigPage(); }).catch(function (err) { toast(err.message, 'fail'); }); return;
     }
     if (e.target.closest('[data-ai-disconnect]')) { state.aiAdminKey = ''; state.aiConfig = null; localStorage.removeItem('studio_ai_admin'); renderAIConfigPage(); return; }
-    if (e.target.closest('[data-ai-save]')) { saveAIConfig(); return; }
-    var ait = e.target.closest('[data-ai-test]'); if (ait) { testAIProvider(ait.getAttribute('data-ai-test')); return; }
-    var aicl = e.target.closest('[data-ai-clear]');
-    if (aicl) {
-      var cid = aicl.getAttribute('data-ai-clear');
-      aiFetch('/config', { method: 'POST', body: JSON.stringify({ providers: (state.aiConfig.providers || []).map(function (p) { return { id: p.id, name: p.name, base: p.base, models: p.models, key: p.id === cid ? '__DELETE__' : '' }; }), active: state.aiConfig.active }) }).then(function () { return loadAIConfig(); }).then(function () { renderAIConfigPage(); toast('已清除 Key'); }); return;
+    if (e.target.closest('[data-ai-new]')) { state.aiEditingId = ''; state.aiTestResult = null; renderAIConfigPage(); return; }
+    if (e.target.closest('[data-ai-save-model]')) { saveAIModel(); return; }
+    if (e.target.closest('[data-ai-test-current]')) {
+      if (!state.aiEditingId) { saveAIModel().then(function () { if (state.aiEditingId) testAIModel(state.aiEditingId, $('#ai-key') ? $('#ai-key').value : ''); }); }
+      else { testAIModel(state.aiEditingId, $('#ai-key') ? $('#ai-key').value : ''); }
+      return;
     }
-    if (e.target.closest('[data-ai-add-provider]')) {
-      var pid = prompt('供应商 ID（英文，如 siliconflow）'); if (!pid) return;
-      var pname = prompt('显示名称', pid) || pid;
-      var pbase = prompt('Base URL（到 /v1 为止）', 'https://api.openai.com/v1'); if (!pbase) return;
-      state.aiConfig.providers = state.aiConfig.providers || [];
-      state.aiConfig.providers.push({ id: pid.replace(/[^a-z0-9_-]/gi, ''), name: pname, base: pbase, models: [], hasKey: false, keyHint: '' });
-      renderAIConfigPage(); return;
+    var useD = e.target.closest('[data-use-detect]');
+    if (useD) {
+      var r = state.aiTestResult || {}; var d = r.detected || {};
+      var vv = $('#ai-vendor'), nn = $('#ai-model-name');
+      if (vv && d.vendor) vv.value = d.vendor;
+      if (nn && d.model) nn.value = d.model;
+      toast('已填充识别的' + (useD.getAttribute('data-use-detect') === 'vendor' ? '厂商' : '模型'));
+      return;
     }
+    var useM = e.target.closest('[data-ai-use]');
+    if (useM) {
+      var mid = useM.getAttribute('data-ai-use'); var mm = aiModels().find(function (x) { return x.id === mid; });
+      saveAIModels(aiModels().map(function (x) { return { id: x.id, vendor: x.vendor, model: x.model, base: x.base, key: '', hasKey: x.hasKey }; }), mid).then(function () { fillAIForm(mm || null); renderAIConfigPage(); toast('已切换当前模型'); }).catch(function (err) { toast('切换失败：' + err.message, 'fail'); });
+      return;
+    }
+    var ts = e.target.closest('[data-ai-test-saved]'); if (ts) { testAIModel(ts.getAttribute('data-ai-test-saved')); return; }
+    var cp = e.target.closest('[data-ai-copy]'); if (cp) { copyAIKey(cp.getAttribute('data-ai-copy')); return; }
+    var vw = e.target.closest('[data-ai-view]'); if (vw) { revealAIKey(vw.getAttribute('data-ai-view')); return; }
+    var ed = e.target.closest('[data-ai-edit]');
+    if (ed) { var em = aiModels().find(function (x) { return x.id === ed.getAttribute('data-ai-edit'); }); fillAIForm(em || null); renderAIConfigPage(); return; }
+    var rp = e.target.closest('[data-ai-replace]');
+    if (rp) { var rm = aiModels().find(function (x) { return x.id === rp.getAttribute('data-ai-replace'); }); fillAIForm(rm || null); renderAIConfigPage(); var kk = $('#ai-key'); if (kk) { kk.placeholder = '输入新的 AppKey 替换'; kk.focus(); } return; }
+    var dl = e.target.closest('[data-ai-delete]'); if (dl) { deleteAIModel(dl.getAttribute('data-ai-delete')); return; }
     var pv = e.target.closest('[data-page-view]'); if (pv) { setView(pv.getAttribute('data-page-view')); return; }
     var ct = e.target.closest('[data-chart-type]'); if (ct) { state.chartType = ct.getAttribute('data-chart-type'); localStorage.setItem('studio_chart_type', state.chartType); renderHome(); return; }
     var ft = e.target.closest('[data-fav-tab]'); if (ft) { state.favTab = ft.getAttribute('data-fav-tab'); renderFavoritesPage(); return; }
@@ -1919,22 +1936,12 @@
       hidden = hidden.filter(function (x) { return x !== key; }); if (!mt.checked) hidden.push(key);
       localStorage.setItem('studio_menu_hidden', JSON.stringify(hidden)); applyMenuVisibility(); return;
     }
-    if (e.target.closest('[data-ai-save]')) {
-      localStorage.setItem('studio_ai_base', $('#ai-base').value.trim());
-      localStorage.setItem('studio_ai_model', $('#ai-model').value.trim());
-      localStorage.setItem('studio_ai_key', $('#ai-key').value.trim());
-      toast('AI 配置已保存'); return;
-    }
     if (e.target.closest('[data-ai-chat-send]')) { sendPageAIChat(); return; }
   }
   function onPageChange(e) {
-    if (e.target.id === 'chat-provider' && state.aiConfig) {
-      var p = (state.aiConfig.providers || []).find(function (x) { return x.id === e.target.value; });
-      var ms = $('#chat-model'); if (ms && p) ms.innerHTML = (p.models || []).map(function (m) { return '<option value="' + esc(m) + '">' + esc(m) + '</option>'; }).join('');
-    }
-    if (e.target.id === 'ai-default-provider' && state.aiConfig) {
-      var pp = (state.aiConfig.providers || []).find(function (x) { return x.id === e.target.value; });
-      var mm = $('#ai-default-model'); if (mm && pp) mm.innerHTML = (pp.models || []).map(function (m) { return '<option value="' + esc(pp.id + '|' + m) + '">' + esc(pp.name + ' · ' + m) + '</option>'; }).join('');
+    if (e.target.id === 'chat-vendor' && state.aiConfig) {
+      var vendorModels = aiModels().filter(function (m) { return m.vendor === e.target.value && m.hasKey; });
+      var ms = $('#chat-model'); if (ms) ms.innerHTML = vendorModels.map(function (m) { return '<option value="' + esc(m.id) + '">' + esc(m.model) + '</option>'; }).join('');
     }
   }
   function applyMenuVisibility() {
@@ -1947,14 +1954,14 @@
     var log = $('#page-chat-log');
     log.insertAdjacentHTML('beforeend', '<div style="align-self:flex-end;background:var(--panel-3);padding:8px 11px;border-radius:10px;max-width:86%;font-size:12.5px">' + esc(q) + '</div>');
     input.value = '';
-    var provider = $('#chat-provider') ? $('#chat-provider').value : '';
-    var model = $('#chat-model') ? $('#chat-model').value : '';
-    if (!provider || !model) { log.insertAdjacentHTML('beforeend', '<div class="home-empty">先在配置页保存 Key 并添加模型</div>'); return; }
+    var vendor = $('#chat-vendor') ? $('#chat-vendor').value : '';
+    var modelId = $('#chat-model') ? $('#chat-model').value : '';
+    if (!vendor || !modelId) { log.insertAdjacentHTML('beforeend', '<div class="home-empty">先在 AI 配置页添加并测试模型</div>'); return; }
     var bubble = document.createElement('div');
     bubble.style.cssText = 'background:var(--panel-2);padding:8px 11px;border-radius:10px;max-width:92%;font-size:12.5px;white-space:pre-wrap';
     bubble.textContent = '思考中…'; log.appendChild(bubble); log.scrollTop = log.scrollHeight;
     try {
-      var res = await aiFetch('/chat', { method: 'POST', body: JSON.stringify({ provider: provider, model: model, messages: [{ role: 'user', content: q }] }) });
+      var res = await aiFetch('/chat', { method: 'POST', body: JSON.stringify({ modelId: modelId, messages: [{ role: 'user', content: q }] }) });
       var data = await res.json();
       bubble.textContent = data.ok ? (data.content || '没有返回内容') : ('调用失败：' + (data.error || 'unknown'));
     } catch (err) { bubble.textContent = '调用失败：' + err.message; }
@@ -2532,78 +2539,130 @@
       '<label>API Key<input id="aip-' + esc(p.id) + '-key" class="input" type="password" placeholder="' + (p.hasKey ? '已保存 ' + esc(p.keyHint) + '，留空保持不变' : '粘贴 API Key') + '"></label>' +
       '<div class="ai-provider-actions"><button class="btn ghost" data-ai-test="' + esc(p.id) + '" type="button">测试连接</button><button class="btn ghost" data-ai-clear="' + esc(p.id) + '" type="button">清除 Key</button><span class="ai-test-result" id="aitest-' + esc(p.id) + '"></span></div></div>';
   }
+  function aiModels() { return (state.aiConfig && state.aiConfig.models) || []; }
+  function aiVendors() { return Array.from(new Set(aiModels().map(function (m) { return m.vendor; }).filter(Boolean))); }
+  function aiModelLabel(m) { return m.vendor + ' · ' + m.model; }
+  function aiFormValues() {
+    return { vendor: ($('#ai-vendor') || {}).value || '', model: ($('#ai-model-name') || {}).value || '', base: ($('#ai-base') || {}).value || '', key: ($('#ai-key') || {}).value || '' };
+  }
+  function fillAIForm(m) {
+    state.aiEditingId = m ? m.id : '';
+    var v = $('#ai-vendor'), n = $('#ai-model-name'), b = $('#ai-base'), k = $('#ai-key');
+    if (v) v.value = m ? m.vendor : '';
+    if (n) n.value = m ? m.model : '';
+    if (b) b.value = m ? m.base : '';
+    if (k) { k.value = ''; k.placeholder = m && m.hasKey ? '已保存 ' + m.keyHint + '，留空保持不变' : '粘贴 AppKey'; }
+    var title = $('#ai-form-title'); if (title) title.textContent = m ? '修改模型' : '新增模型';
+  }
+  function renderAIDetect() {
+    var box = $('#ai-detect'); if (!box) return;
+    var r = state.aiTestResult;
+    if (!r) { box.innerHTML = '<div class="home-empty">填写厂商、模型名、AppKey 后点击「测试模型」，会发送一句身份问题并解析厂商与模型。</div>'; return; }
+    if (!r.ok) { box.innerHTML = '<div class="ai-test-fail">测试失败：' + esc(r.error || '未知错误') + '</div>'; return; }
+    var d = r.detected || {};
+    function row(label, value, key) {
+      var bad = !value;
+      return '<div class="ai-detect-row"><span class="ai-detect-label">' + label + '</span><input class="input" readonly value="' + esc(bad ? '获取失败' : value) + '">' + (bad ? '<span class="ai-detect-miss">获取失败</span>' : '<button class="btn use-btn" data-use-detect="' + key + '" type="button">使用</button>') + '</div>';
+    }
+    box.innerHTML = '<div class="ai-detect-title">模型识别结果 <span class="ai-badge ' + (d.complete ? 'ok' : 'warn') + '">' + (d.complete ? '识别成功' : '未完整识别') + '</span><small>耗时 ' + (r.latency || 0) + 'ms</small></div>' +
+      row('厂商', d.vendor, 'vendor') + row('模型', d.model, 'model') + row('版本', d.version, 'version') +
+      '<details class="ai-raw"><summary>模型原始回复</summary><pre>' + esc(r.sample || '') + '</pre></details>';
+  }
+  function renderAIModelList() {
+    var list = aiModels();
+    if (!list.length) return '<div class="home-empty">还没有模型配置，先在上方新增一个。</div>';
+    return '<div class="ai-model-list">' + list.map(function (m) {
+      var active = state.aiConfig.activeId === m.id;
+      return '<div class="ai-model-row' + (active ? ' active' : '') + '" data-ai-row="' + esc(m.id) + '"><div class="ai-model-main"><b>' + esc(m.vendor) + '</b><span>' + esc(m.model) + '</span><small>' + (m.hasKey ? 'AppKey ' + esc(m.keyHint) : '未配置 AppKey') + '</small></div>' +
+        '<div class="ai-model-actions"><button class="btn ghost" data-ai-use="' + esc(m.id) + '" type="button">使用</button><button class="btn ghost" data-ai-test-saved="' + esc(m.id) + '" type="button">测试</button><button class="btn ghost" data-ai-copy="' + esc(m.id) + '" type="button">复制 Key</button><button class="btn ghost" data-ai-view="' + esc(m.id) + '" type="button">查看</button><button class="btn ghost" data-ai-replace="' + esc(m.id) + '" type="button">替换</button><button class="btn ghost" data-ai-edit="' + esc(m.id) + '" type="button">修改</button><button class="btn danger" data-ai-delete="' + esc(m.id) + '" type="button">删除</button></div></div>';
+    }).join('') + '</div>';
+  }
   function renderAIConfigPage() {
     var pane = $('#pagePane');
     if (!state.aiAdminKey) {
-      pane.innerHTML = pageHead('AI 配置管理', '企业级多模型接入；API Key 仅存储于私有 Cloudflare KV，不进入公开仓库') +
-        '<div class="home-card ai-setup"><h2>连接私有配置服务</h2><div class="sub">输入管理密钥后，才能读取/保存模型与 Key。密钥只保存在本机浏览器。</div><label>管理密钥<input id="ai-admin-key" class="input" type="password" placeholder="studio-ai admin key"></label><button class="btn primary" data-ai-connect type="button">连接</button></div>';
+      pane.innerHTML = pageHead('AI 配置管理', '私有 KV 保存 AppKey，浏览器默认不接触明文') +
+        '<div class="home-card ai-setup"><h2>连接私有配置服务</h2><div class="sub">管理密钥只保存在本机浏览器；AppKey 存在 Cloudflare 私有 KV。</div><label>管理密钥<input id="ai-admin-key" class="input" type="password" placeholder="studio-ai admin key"></label><button class="btn primary" data-ai-connect type="button">连接</button></div>';
       return;
     }
     if (!state.aiConfig) {
-      pane.innerHTML = pageHead('AI 配置管理', '企业级多模型接入') + '<div class="home-card"><div class="home-empty">正在读取私有配置…</div></div>';
-      loadAIConfig().then(function () { if (state.view === 'ai-config') renderAIConfigPage(); }).catch(function (e) {
-        pane.innerHTML = pageHead('AI 配置管理', '企业级多模型接入') + '<div class="home-card"><div class="home-empty">' + esc(e.message) + '</div><button class="btn ghost" data-ai-disconnect type="button">重新连接</button></div>';
+      pane.innerHTML = pageHead('AI 配置管理', '企业级多模型控制台') + '<div class="home-card"><div class="home-empty">正在读取私有配置…</div></div>';
+      loadAIConfig().then(function () { if (state.view === 'ai-config') { state.aiEditingId = aiModels()[0] ? aiModels()[0].id : ''; renderAIConfigPage(); } }).catch(function (e) {
+        pane.innerHTML = pageHead('AI 配置管理', '企业级多模型控制台') + '<div class="home-card"><div class="home-empty">' + esc(e.message) + '</div><button class="btn ghost" data-ai-disconnect type="button">重新连接</button></div>';
       });
       return;
     }
-    var cfg = state.aiConfig;
-    var providers = cfg.providers || [];
-    var active = cfg.active || {};
-    var html = pageHead('AI 配置管理', '多供应商、多模型、默认模型切换；API Key 由私有 Worker 保管，浏览器不保存明文') +
-      '<div class="ai-toolbar"><span class="ai-badge ok">私有 KV 已连接</span><button class="btn primary" data-ai-save type="button">保存全部配置</button><button class="btn ghost" data-ai-add-provider type="button">＋ 添加供应商</button><button class="btn ghost" data-ai-disconnect type="button">断开管理密钥</button></div>' +
-      '<div class="ai-grid">' + providers.map(providerCard).join('') + '</div>' +
-      '<div class="home-card" style="margin-top:14px"><h2>默认对话模型</h2><div class="sub">AI 聊天默认使用这一项，聊天页也可以临时切换。</div><div class="ai-defaults"><select id="ai-default-provider" class="select">' + providers.map(function (p) { return '<option value="' + esc(p.id) + '"' + (active.provider === p.id ? ' selected' : '') + '>' + esc(p.name) + '</option>'; }).join('') + '</select><select id="ai-default-model" class="select">' + providers.map(function (p) { return (p.models || []).map(function (m) { return '<option value="' + esc(p.id + '|' + m) + '"' + (active.provider === p.id && active.model === m ? ' selected' : '') + '>' + esc(p.name + ' · ' + m) + '</option>'; }).join(''); }).join('') + '</select></div></div>';
-    pane.innerHTML = html;
+    var editing = aiModels().find(function (m) { return m.id === state.aiEditingId; });
+    var form = editing || { vendor: '', model: '', base: 'https://api.deepseek.com/v1', hasKey: false };
+    pane.innerHTML = pageHead('AI 配置管理', '多厂商、多模型、独立 AppKey；测试会向模型询问身份并解析厂商/型号') +
+      '<div class="ai-toolbar"><span class="ai-badge ok">私有 KV</span><button class="btn primary" data-ai-new type="button">＋ 新增模型</button><button class="btn ghost" data-ai-disconnect type="button">断开管理密钥</button></div>' +
+      '<div class="home-grid"><div class="home-card"><h2 id="ai-form-title">新增模型</h2><div class="sub">厂商、模型名、AppKey 是必填；保存后可继续添加下一个模型。</div>' +
+      '<div class="ai-form-grid"><label>厂商<input id="ai-vendor" class="input" value="' + esc(form.vendor) + '" placeholder="DeepSeek / OpenAI / Kimi"></label>' +
+      '<label>模型名<input id="ai-model-name" class="input" value="' + esc(form.model) + '" placeholder="deepseek-chat / gpt-4o"></label>' +
+      '<label>Base URL<input id="ai-base" class="input" value="' + esc(form.base) + '" placeholder="https://api.deepseek.com/v1"></label>' +
+      '<label>AppKey<input id="ai-key" class="input" type="password" placeholder="' + (form.hasKey ? '已保存 ' + esc(form.keyHint) + '，留空保持不变' : '粘贴 AppKey') + '"></label></div>' +
+      '<div class="ai-form-actions"><button class="btn primary" data-ai-test-current type="button">测试模型</button><button class="btn" data-ai-save-model type="button">保存模型</button><button class="btn ghost" data-ai-new type="button">清空表单</button></div>' +
+      '<div id="ai-detect" class="ai-detect"></div></div>' +
+      '<div class="home-card"><h2>已配置模型</h2><div class="sub">点击「使用」切换当前对话模型</div>' + renderAIModelList() + '</div></div>';
+    renderAIDetect();
   }
-  function collectAIProviders() {
-    if (!state.aiConfig) return [];
-    return (state.aiConfig.providers || []).map(function (p) {
-      var base = $('#aip-' + p.id + '-base'), models = $('#aip-' + p.id + '-models'), key = $('#aip-' + p.id + '-key');
-      return { id: p.id, name: p.name, base: base ? base.value.trim() : p.base, models: models ? models.value.split(/\n+/).map(function (x) { return x.trim(); }).filter(Boolean) : p.models, key: key ? key.value.trim() : '' };
-    });
+  async function loadAIConfig() {
+    if (!state.aiAdminKey) return null;
+    var res = await aiFetch('/config');
+    if (!res.ok) throw new Error(res.status === 401 ? '管理密钥无效' : '读取配置失败');
+    var data = await res.json(); state.aiConfig = data.config; return state.aiConfig;
   }
-  async function saveAIConfig() {
-    var providers = collectAIProviders();
-    var defProv = $('#ai-default-provider'); var defModel = $('#ai-default-model');
-    var active = state.aiConfig.active || {};
-    if (defProv && defModel) {
-      var parts = String(defModel.value || '').split('|');
-      active = { provider: defProv.value, model: parts[1] || '' };
-    }
+  function aiFormModel(def) {
+    var v = aiFormValues(); var id = state.aiEditingId || (folderSlug(v.vendor + '-' + v.model) || 'model') + '-' + Date.now().toString(36).slice(-5);
+    return { id: id, vendor: v.vendor.trim(), model: v.model.trim(), base: v.base.trim(), key: v.key.trim(), hasKey: def && def.hasKey, keyHint: def && def.keyHint };
+  }
+  async function saveAIModels(models, activeId) {
+    var res = await aiFetch('/config', { method: 'POST', body: JSON.stringify({ models: models, activeId: activeId || (state.aiConfig && state.aiConfig.activeId) || '' }) });
+    var data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.error || '保存失败');
+    state.aiConfig = data.config;
+  }
+  async function saveAIModel() {
+    var cur = aiModels().find(function (m) { return m.id === state.aiEditingId; });
+    var m = aiFormModel(cur);
+    if (!m.vendor || !m.model || !m.base) { toast('厂商、模型名、Base URL 必填', 'fail'); return; }
+    if (!m.key && !(cur && cur.hasKey)) { toast('请填写 AppKey', 'fail'); return; }
+    var models = aiModels().map(function (x) { return { id: x.id, vendor: x.vendor, model: x.model, base: x.base, key: x.id === m.id ? m.key : '', hasKey: x.hasKey }; });
+    if (!models.some(function (x) { return x.id === m.id; })) models.push(m);
+    try { await saveAIModels(models, m.id); state.aiEditingId = m.id; toast('模型已保存'); renderAIConfigPage(); } catch (e) { toast('保存失败：' + e.message, 'fail'); }
+  }
+  async function testAIModel(id, key) {
+    var m = aiModels().find(function (x) { return x.id === id; });
+    if (!m && !state.aiEditingId) { toast('请先保存模型', 'fail'); return; }
+    var target = m ? m.id : state.aiEditingId;
+    state.aiTestResult = null; renderAIDetect();
+    var box = $('#ai-detect'); if (box) box.innerHTML = '<div class="home-empty">测试中，正在询问模型身份…</div>';
     try {
-      var res = await aiFetch('/config', { method: 'POST', body: JSON.stringify({ providers: providers, active: active }) });
-      var data = await res.json();
-      if (!res.ok || !data.ok) throw new Error(data.error || '保存失败');
-      state.aiConfig = data.config; toast('AI 配置已保存到私有 KV'); renderAIConfigPage();
-    } catch (e) { toast('保存失败：' + e.message, 'fail'); }
+      var res = await aiFetch('/test', { method: 'POST', body: JSON.stringify({ id: target, key: key || '' }) });
+      var data = await res.json(); state.aiTestResult = data; renderAIDetect();
+      if (data.ok) {
+        var models = aiModels().map(function (x) { return { id: x.id, vendor: x.vendor, model: x.model, base: x.base, key: '', hasKey: x.hasKey }; });
+        var ix = models.findIndex(function (x) { return x.id === target; });
+        if (ix >= 0) { models[ix].lastTest = { ok: true, vendor: data.detected && data.detected.vendor, model: data.detected && data.detected.model, at: new Date().toISOString() }; await saveAIModels(models).catch(function () {}); }
+      }
+    } catch (e) { state.aiTestResult = { ok: false, error: e.message }; renderAIDetect(); }
   }
-  async function testAIProvider(id) {
-    var el = $('#aitest-' + id); if (el) el.textContent = '测试中…';
-    var p = (state.aiConfig.providers || []).find(function (x) { return x.id === id; });
-    var models = $('#aip-' + id + '-models'); var model = models ? models.value.split(/\n+/)[0].trim() : (p.models || [])[0];
-    try {
-      var res = await aiFetch('/test', { method: 'POST', body: JSON.stringify({ provider: id, model: model }) });
-      var data = await res.json();
-      if (el) el.textContent = data.ok ? '✓ 通过 · ' + data.latency + 'ms · ' + data.model : '✗ ' + (data.error || '失败');
-      if (el) el.style.color = data.ok ? 'var(--accent)' : 'var(--danger)';
-    } catch (e) { if (el) el.textContent = '✗ ' + e.message; }
+  async function revealAIKey(id) {
+    try { var res = await aiFetch('/key?id=' + encodeURIComponent(id)); var d = await res.json(); if (!d.ok) throw new Error(d.error || '读取失败'); var dlg = document.getElementById('dlg-ai-key'); if (dlg) dlg.remove(); var el = document.createElement('dialog'); el.id = 'dlg-ai-key'; el.className = 'dlg'; el.innerHTML = '<div class="dlg-form"><h2>AppKey</h2><label>当前 Key<input class="input" readonly value="' + esc(d.key) + '"></label><div class="dlg-actions"><button class="btn ghost" data-ai-key-close type="button">关闭</button><button class="btn primary" data-ai-key-copy type="button">复制</button></div></div>'; document.body.appendChild(el); el.showModal(); el.querySelector('[data-ai-key-close]').onclick = function () { el.close(); el.remove(); }; el.querySelector('[data-ai-key-copy]').onclick = function () { copyText(d.key); }; } catch (e) { toast('读取 Key 失败：' + e.message, 'fail'); }
   }
+  async function copyAIKey(id) { try { var res = await aiFetch('/key?id=' + encodeURIComponent(id)); var d = await res.json(); if (!d.ok) throw new Error(d.error || '读取失败'); await copyText(d.key); toast('AppKey 已复制'); } catch (e) { toast('复制失败：' + e.message, 'fail'); } }
+  async function deleteAIModel(id) { var ok = await confirmAction('删除模型', '确定删除该模型配置与 AppKey？'); if (!ok) return; try { await saveAIModels(aiModels().filter(function (m) { return m.id !== id; }).map(function (m) { return { id: m.id, vendor: m.vendor, model: m.model, base: m.base, key: '', hasKey: m.hasKey }; }), state.aiConfig.activeId === id ? '' : state.aiConfig.activeId); if (state.aiEditingId === id) state.aiEditingId = ''; toast('已删除'); renderAIConfigPage(); } catch (e) { toast('删除失败：' + e.message, 'fail'); } }
   function renderAIChatPage() {
     var pane = $('#pagePane');
-    if (!state.aiAdminKey) {
-      pane.innerHTML = pageHead('AI 聊天', '需要先在「AI 配置管理」连接私有配置服务') + '<div class="home-card"><button class="btn primary" data-page-view="ai-config" type="button">去配置</button></div>';
-      return;
-    }
-    if (!state.aiConfig) {
-      pane.innerHTML = pageHead('AI 聊天', '加载模型列表…');
-      loadAIConfig().then(function () { if (state.view === 'ai-chat') renderAIChatPage(); }).catch(function (e) { pane.innerHTML = pageHead('AI 聊天', '') + '<div class="home-card"><div class="home-empty">' + esc(e.message) + '</div></div>'; });
-      return;
-    }
-    var providers = (state.aiConfig.providers || []).filter(function (p) { return p.hasKey; });
-    var active = state.aiConfig.active || {};
-    var cur = providers.find(function (p) { return p.id === active.provider; }) || providers[0];
-    pane.innerHTML = pageHead('AI 聊天', '选择供应商与模型；请求经私有 Worker 转发，浏览器不接触 API Key') +
-      '<div class="home-card"><div class="ai-chat-toolbar"><select id="chat-provider" class="select">' + providers.map(function (p) { return '<option value="' + esc(p.id) + '"' + (cur && cur.id === p.id ? ' selected' : '') + '>' + esc(p.name) + '</option>'; }).join('') + '</select><select id="chat-model" class="select">' + (cur ? (cur.models || []).map(function (m) { return '<option value="' + esc(m) + '"' + (active.model === m ? ' selected' : '') + '>' + esc(m) + '</option>'; }).join('') : '') + '</select><span class="ai-badge ok">私有转发</span></div>' +
+    if (!state.aiAdminKey) { pane.innerHTML = pageHead('AI 聊天', '请先连接 AI 配置') + '<div class="home-card"><button class="btn primary" data-page-view="ai-config" type="button">去配置</button></div>'; return; }
+    if (!state.aiConfig) { pane.innerHTML = pageHead('AI 聊天', '加载模型…'); loadAIConfig().then(function () { if (state.view === 'ai-chat') renderAIChatPage(); }).catch(function () {}); return; }
+    var models = aiModels().filter(function (m) { return m.hasKey; });
+    var active = models.find(function (m) { return m.id === state.aiConfig.activeId; }) || models[0];
+    var vendors = Array.from(new Set(models.map(function (m) { return m.vendor; })));
+    var vendor = active ? active.vendor : (vendors[0] || '');
+    var vendorModels = models.filter(function (m) { return m.vendor === vendor; });
+    var modelId = active && active.vendor === vendor ? active.id : (vendorModels[0] && vendorModels[0].id) || '';
+    pane.innerHTML = pageHead('AI 聊天', '切换厂商与模型；请求经私有 Worker 转发') +
+      '<div class="home-card"><div class="ai-chat-toolbar"><select id="chat-vendor" class="select">' + vendors.map(function (v) { return '<option value="' + esc(v) + '"' + (v === vendor ? ' selected' : '') + '>' + esc(v) + '</option>'; }).join('') + '</select><select id="chat-model" class="select">' + vendorModels.map(function (m) { return '<option value="' + esc(m.id) + '"' + (m.id === modelId ? ' selected' : '') + '>' + esc(m.model) + '</option>'; }).join('') + '</select><span class="ai-badge ok">私有转发</span></div>' +
       '<div id="page-chat-log" style="min-height:200px;max-height:46vh;overflow:auto;display:flex;flex-direction:column;gap:8px;margin:12px 0"><div class="home-empty">输入问题开始。</div></div>' +
       '<div style="display:flex;gap:6px"><input id="page-chat-input" class="input" placeholder="让 AI 帮你写一段…"><button class="btn primary" data-ai-chat-send type="button">发送</button></div></div>';
   }
