@@ -937,6 +937,7 @@
     } catch (e) { fallbackToMarkdown(md); }
   }
   function applyEditorMode(mode) {
+    var wasDirty = state.dirty;
     state.mode = mode === 'markdown' ? 'markdown' : 'wysiwyg';
     localStorage.setItem(LS.mode, state.mode);
     $$('#mode-switch button').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-mode') === state.mode); });
@@ -954,7 +955,7 @@
       initRich($('#md-input').value);
     }
     syncEditorQuickbar();
-    setDirty(true);
+    setDirty(wasDirty);
   }
   function onEditorChange() {
     if (state.initializing) return;
@@ -3536,7 +3537,7 @@
     return '<div class="home-hero"><div><h1>' + esc(title) + '</h1><p>' + esc(sub || '') + '</p></div><div class="home-actions" id="page-actions"></div></div>';
   }
   function ensureMediaForPage(cb) {
-    if (state.mediaLoaded) return;
+    if (state.mediaLoaded && state.media.length) return;
     var token = localStorage.getItem(LS.upload);
     if (!token) { state.mediaLoaded = true; cb && cb(); return; }
     fetch(MEDIA + '/list?limit=1000', { headers: { Authorization: 'Bearer ' + token } }).then(function (r) { return r.ok ? r.json() : { objects: [] }; }).then(function (d) {
