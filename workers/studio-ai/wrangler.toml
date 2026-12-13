@@ -11,3 +11,11 @@ id = "3d09de6678c44e7085d970e8047c6596"
 ALLOWED_ORIGINS = "https://lucky95270.github.io,https://lucky95270-blog.pages.dev"
 MODEL_TIMEOUT_MS = "60000"
 OWNER_LOGIN = "lucky95270"
+
+[[durable_objects.bindings]]
+name = "CHAT_ROOM"
+class_name = "ChatRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["ChatRoom"]

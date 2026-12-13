@@ -12,7 +12,7 @@ function cors(origin, env) {
   const ok = origin && allowed.includes(origin);
   return {
     'Access-Control-Allow-Origin': ok ? origin : (allowed[0] || '*'),
-    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Authorization, Content-Type',
     'Access-Control-Max-Age': '86400',
     Vary: 'Origin'
@@ -115,13 +115,296 @@ async function callProvider(entry, messages, env, extra) {
     return { res, data };
   } finally { clearTimeout(timer); }
 }
+
+// ---------- sync room helpers ----------
+function emptyRoom() {
+  return { rev: 0, sessions: [], dirs: [], categories: [], trash: [], tombstones: [], leases: {}, updatedAt: Date.now() };
+}
+function roomTicket(env, login) {
+  const ticket = 't_' + [...crypto.getRandomValues(new Uint8Array(24))].map(b => b.toString(16).padStart(2, '0')).join('');
+  return env.STUDIO_AI_CONFIG.put('ticket:' + ticket, JSON.stringify({ login, exp: Date.now() + 120000 }), { expirationTtl: 180 }).then(() => ticket);
+}
+async function roomTicketLogin(env, ticket) {
+  if (!ticket || !/^t_[a-f0-9]{48}$/.test(ticket)) return '';
+  const raw = await env.STUDIO_AI_CONFIG.get('ticket:' + ticket);
+  if (!raw) return '';
+  await env.STUDIO_AI_CONFIG.delete('ticket:' + ticket);
+  try { const t = JSON.parse(raw); return t.exp > Date.now() ? t.login : ''; } catch { return ''; }
+}
+function ghHeaders(token) {
+  return { Authorization: 'Bearer ' + token, 'User-Agent': 'studio-ai', Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' };
+}
+async function ghApi(token, path, opts) {
+  const res = await fetch('https://api.github.com' + path, Object.assign({ headers: ghHeaders(token) }, opts || {}));
+  const text = await res.text();
+  let data; try { data = text ? JSON.parse(text) : {}; } catch { data = { raw: text }; }
+  return { res, data };
+}
+function repoConfig(env) {
+  return env.STUDIO_AI_CONFIG.get('privateRepos', { type: 'json' }).then(v => Array.isArray(v) ? v : [{ name: 'studio-private-data', description: 'Studio AI 私人聊天数据仓库（仅本人可见）', primary: true, createdAt: new Date().toISOString() }]);
+}
+async function saveRepoConfig(env, list) { await env.STUDIO_AI_CONFIG.put('privateRepos', JSON.stringify(list)); }
+async function ensurePrivateRepo(token, owner, item) {
+  const repo = item.name.replace(/^[^/]+\//, '');
+  const r = await ghApi(token, '/repos/' + owner + '/' + repo);
+  if (r.res.ok) return r.data;
+  if (r.res.status !== 404) throw new Error(r.data.message || ('GitHub ' + r.res.status));
+  const c = await ghApi(token, '/user/repos', { method: 'POST', body: JSON.stringify({ name: repo, private: true, description: item.description || 'Studio AI 私人聊天数据', auto_init: true }) });
+  if (!c.res.ok) throw new Error(c.data.message || ('GitHub ' + c.res.status));
+  return c.data;
+}
+function b64encode(str) { const bytes = new TextEncoder().encode(str); let bin = ''; for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]); return btoa(bin); }
+function b64decode(str) { const bin = atob(str.replace(/\s+/g, '')); const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i); return new TextDecoder().decode(bytes); }
+
+export class ChatRoom {
+  constructor(ctx, env) { this.ctx = ctx; this.env = env; }
+  async load() {
+    let st = await this.ctx.storage.get('state');
+    if (!st || typeof st !== 'object') st = emptyRoom();
+    st.sessions = Array.isArray(st.sessions) ? st.sessions : [];
+    st.dirs = Array.isArray(st.dirs) ? st.dirs : [];
+    st.categories = Array.isArray(st.categories) ? st.categories : [];
+    st.trash = Array.isArray(st.trash) ? st.trash : [];
+    st.tombstones = Array.isArray(st.tombstones) ? st.tombstones : [];
+    st.leases = st.leases && typeof st.leases === 'object' ? st.leases : {};
+    const now = Date.now();
+    Object.keys(st.leases).forEach(k => { if (!st.leases[k] || st.leases[k].until < now) delete st.leases[k]; });
+    return st;
+  }
+  async save(st) { st.updatedAt = Date.now(); await this.ctx.storage.put('state', st); }
+  broadcast(obj) {
+    const data = JSON.stringify(obj);
+    this.ctx.getWebSockets().forEach(ws => { try { ws.send(data); } catch (e) {} });
+  }
+  async handleWs(request) {
+    const pair = new WebSocketPair();
+    const client = pair[0], server = pair[1];
+    this.ctx.acceptWebSocket(server);
+    try { server.send(JSON.stringify({ type: 'state', state: await this.load() })); } catch (e) {}
+    return new Response(null, { status: 101, webSocket: client });
+  }
+  async applyOp(op) {
+    if (!op || typeof op !== 'object') return null;
+    const st = await this.load();
+    const now = Date.now();
+    if (op.type === 'lease') {
+      const sid = String(op.sessionId || '');
+      if (!sid) return null;
+      const cur = st.leases[sid];
+      if (op.action === 'release') {
+        if (!cur || cur.clientId === op.clientId) delete st.leases[sid];
+      } else if (!cur || cur.clientId === op.clientId || cur.until < now) {
+        st.leases[sid] = { clientId: String(op.clientId || ''), until: now + 45000, at: now };
+      }
+      await this.save(st);
+      this.broadcast({ type: 'state', state: st });
+      return st;
+    }
+    if (op.type === 'sync') {
+      const incoming = op.state && typeof op.state === 'object' ? op.state : {};
+      // tombstones
+      (incoming.tombstones || []).forEach(id => {
+        id = String(id || ''); if (!id) return;
+        st.sessions = st.sessions.filter(s => s.id !== id);
+        if (!st.tombstones.includes(id)) st.tombstones.push(id);
+      });
+      (incoming.restored || []).forEach(id => { id = String(id || ''); if (id) st.tombstones = st.tombstones.filter(x => x !== id); });
+      // sessions
+      const map = new Map(st.sessions.map(s => [s.id, s]));
+      (incoming.sessions || []).forEach(s => {
+        if (!s || !s.id) return;
+        map.set(s.id, mergeSession(map.get(s.id), s));
+      });
+      st.sessions = Array.from(map.values()).filter(s => !st.tombstones.includes(s.id));
+      // dirs/categories/trash: union by id, newer wins
+      function mergeList(a, b) {
+        const m = new Map((a || []).map(x => [x.id, x]));
+        (b || []).forEach(x => { if (!x || !x.id) return; const old = m.get(x.id); if (!old || (x.updatedAt || 0) >= (old.updatedAt || 0)) m.set(x.id, x); });
+        return Array.from(m.values());
+      }
+      st.dirs = mergeList(st.dirs, incoming.dirs);
+      st.categories = mergeList(st.categories, incoming.categories);
+      st.trash = mergeList(st.trash, incoming.trash);
+      // leases preserved
+      st.rev = Number(st.rev || 0) + 1;
+      await this.save(st);
+      this.broadcast({ type: 'state', state: st });
+      return st;
+    }
+    if (op.type === 'restore') {
+      const ids = new Set((op.ids || []).map(String));
+      st.tombstones = st.tombstones.filter(x => !ids.has(String(x)));
+      st.rev = Number(st.rev || 0) + 1;
+      await this.save(st);
+      this.broadcast({ type: 'state', state: st });
+      return st;
+    }
+    if (op.type === 'purge') {
+      // remove trash item permanently (client also does locally)
+      const ids = new Set((op.ids || []).map(String));
+      st.trash = st.trash.filter(x => !ids.has(String(x.id)));
+      st.rev = Number(st.rev || 0) + 1;
+      await this.save(st);
+      this.broadcast({ type: 'state', state: st });
+      return st;
+    }
+    return null;
+  }
+  async fetch(request) {
+    const url = new URL(request.url);
+    if (url.pathname === '/ws' || url.pathname === '/sync/ws') {
+      if ((request.headers.get('Upgrade') || '').toLowerCase() !== 'websocket') return new Response('upgrade required', { status: 426 });
+      return this.handleWs(request);
+    }
+    if (url.pathname === '/state') {
+      const st = await this.load();
+      return new Response(JSON.stringify({ ok: true, state: st }), { headers: { 'Content-Type': 'application/json; charset=utf-8' } });
+    }
+    if (url.pathname === '/op') {
+      let body; try { body = await request.json(); } catch { return new Response(JSON.stringify({ ok: false, error: 'invalid_json' }), { status: 400, headers: { 'Content-Type': 'application/json' } }); }
+      const st = await this.applyOp(body);
+      return new Response(JSON.stringify({ ok: true, state: st }), { headers: { 'Content-Type': 'application/json; charset=utf-8' } });
+    }
+    return new Response('not found', { status: 404 });
+  }
+  async webSocketMessage(ws, message) {
+    let op; try { op = JSON.parse(typeof message === 'string' ? message : new TextDecoder().decode(message)); } catch { return; }
+    await this.applyOp(op);
+  }
+  async webSocketClose(ws, code, reason) { try { ws.close(code, reason); } catch (e) {} }
+}
+function mergeSession(a, b) {
+  if (!a) return normalizeSession(b);
+  const dels = new Set([...(a.deletedMessages || []), ...(b.deletedMessages || [])].map(String));
+  const map = new Map();
+  [...(a.messages || []), ...(b.messages || [])].forEach(m => {
+    if (!m || !m.id || dels.has(String(m.id))) return;
+    const old = map.get(m.id);
+    if (!old || (Number(m.updatedAt || m.at || 0) >= Number(old.updatedAt || old.at || 0))) map.set(m.id, m);
+  });
+  const newer = (Number(b.updatedAt || 0) >= Number(a.updatedAt || 0)) ? b : a;
+  const merged = normaliseMeta(a, newer);
+  merged.messages = Array.from(map.values()).sort((x, y) => Number(x.at || 0) - Number(y.at || 0));
+  merged.deletedMessages = Array.from(dels);
+  merged.updatedAt = Math.max(Number(a.updatedAt || 0), Number(b.updatedAt || 0), Date.now());
+  return normalizeSession(merged);
+}
+function normaliseMeta(a, b) {
+  return Object.assign({}, a, b, { id: String(b.id || a.id) });
+}
+function normalizeSession(s) {
+  if (!s || !s.id) return s;
+  const out = Object.assign({}, s);
+  out.id = String(s.id);
+  out.title = String(s.title || '新对话');
+  out.messages = Array.isArray(s.messages) ? s.messages.filter(m => m && m.id).map(m => Object.assign({}, m, { id: String(m.id), at: Number(m.at) || Date.now(), content: String(m.content == null ? '' : m.content) })) : [];
+  out.createdAt = Number(s.createdAt) || Date.now();
+  out.updatedAt = Number(s.updatedAt) || out.createdAt;
+  out.dirId = s.dirId || '';
+  out.categoryId = s.categoryId || '';
+  out.tags = Array.isArray(s.tags) ? s.tags.map(String) : [];
+  out.deletedMessages = Array.isArray(s.deletedMessages) ? s.deletedMessages.map(String) : [];
+  return out;
+}
+
 export default {
   async fetch(request, env) {
     const origin = request.headers.get('Origin') || '';
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(origin, env) });
     const url = new URL(request.url);
     if (url.pathname === '/health') return json({ ok: true, service: 'studio-ai' }, 200, origin, env);
+    if (request.method === 'GET' && url.pathname === '/sync/ws') {
+      const login = await roomTicketLogin(env, url.searchParams.get('ticket') || '');
+      if (!login) return json({ ok: false, error: 'invalid_ticket' }, 401, origin, env);
+      const stub = env.CHAT_ROOM.get(env.CHAT_ROOM.idFromName('owner:' + login));
+      return stub.fetch(request);
+    }
     if (!(await auth(request, env))) return json({ ok: false, error: 'unauthorized' }, 401, origin, env);
+    if (request.method === 'POST' && url.pathname === '/sync/ticket') {
+      const login = env.OWNER_LOGIN || 'lucky95270';
+      return json({ ok: true, ticket: await roomTicket(env, login), expiresIn: 120 }, 200, origin, env);
+    }
+    if (request.method === 'GET' && url.pathname === '/sync/state') {
+      const stub = env.CHAT_ROOM.get(env.CHAT_ROOM.idFromName('owner:' + (env.OWNER_LOGIN || 'lucky95270')));
+      const r = await stub.fetch(new Request('https://room/state'));
+      const d = await r.json();
+      return json({ ok: true, state: d.state }, 200, origin, env);
+    }
+    if (request.method === 'POST' && url.pathname === '/sync/op') {
+      let body; try { body = await request.json(); } catch { return json({ ok: false, error: 'invalid_json' }, 400, origin, env); }
+      const stub = env.CHAT_ROOM.get(env.CHAT_ROOM.idFromName('owner:' + (env.OWNER_LOGIN || 'lucky95270')));
+      const r = await stub.fetch(new Request('https://room/op', { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } }));
+      const d = await r.json();
+      return json({ ok: true, state: d.state }, 200, origin, env);
+    }
+    if (request.method === 'GET' && url.pathname === '/private/repos') {
+      const list = await repoConfig(env);
+      return json({ ok: true, repos: list }, 200, origin, env);
+    }
+    if (request.method === 'POST' && url.pathname === '/private/repos') {
+      let body; try { body = await request.json(); } catch { return json({ ok: false, error: 'invalid_json' }, 400, origin, env); }
+      const name = String(body.name || '').trim();
+      if (!/^[A-Za-z0-9._-]{1,90}$/.test(name)) return json({ ok: false, error: 'invalid_name' }, 400, origin, env);
+      const token = (request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '').trim();
+      try {
+        const repo = await ensurePrivateRepo(token, env.OWNER_LOGIN || 'lucky95270', { name, description: body.description || '' });
+        if (!repo.private) return json({ ok: false, error: 'repo_not_private' }, 400, origin, env);
+        const list = await repoConfig(env);
+        if (!list.some(x => x.name === name)) list.push({ name, description: repo.description || body.description || '', primary: list.length === 0, createdAt: new Date().toISOString(), url: repo.html_url });
+        await saveRepoConfig(env, list);
+        return json({ ok: true, repo, repos: list }, 200, origin, env);
+      } catch (e) { return json({ ok: false, error: String(e.message || e) }, 400, origin, env); }
+    }
+    if (url.pathname.startsWith('/private/repos/')) {
+      const name = decodeURIComponent(url.pathname.split('/')[3] || '');
+      const token = (request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '').trim();
+      const list = await repoConfig(env);
+      const item = list.find(x => x.name === name);
+      if (!item) return json({ ok: false, error: 'repo_not_configured' }, 404, origin, env);
+      if (request.method === 'PATCH') {
+        let body; try { body = await request.json(); } catch { return json({ ok: false, error: 'invalid_json' }, 400, origin, env); }
+        try {
+          const r = await ghApi(token, '/repos/' + (env.OWNER_LOGIN || 'lucky95270') + '/' + name, { method: 'PATCH', body: JSON.stringify({ description: String(body.description || ''), private: true }) });
+          if (!r.res.ok) throw new Error(r.data.message || ('GitHub ' + r.res.status));
+          if (body.description !== undefined) item.description = String(body.description || '');
+          if (body.primary === true) { list.forEach(x => { x.primary = x.name === name; }); }
+          await saveRepoConfig(env, list);
+          return json({ ok: true, repos: list }, 200, origin, env);
+        } catch (e) { return json({ ok: false, error: String(e.message || e) }, 400, origin, env); }
+      }
+      if (request.method === 'DELETE') {
+        const next = list.filter(x => x.name !== name);
+        if (item.primary && next[0]) next[0].primary = true;
+        await saveRepoConfig(env, next);
+        return json({ ok: true, repos: next }, 200, origin, env);
+      }
+      if (request.method === 'POST' && url.pathname.endsWith('/sync')) {
+        let body; try { body = await request.json(); } catch { return json({ ok: false, error: 'invalid_json' }, 400, origin, env); }
+        try {
+          const owner = env.OWNER_LOGIN || 'lucky95270';
+          const check = await ghApi(token, '/repos/' + owner + '/' + name);
+          if (!check.res.ok) throw new Error(check.data.message || ('GitHub ' + check.res.status));
+          if (!check.data.private) return json({ ok: false, error: 'repo_not_private' }, 400, origin, env);
+          let sha = '';
+          const old = await ghApi(token, '/repos/' + owner + '/' + name + '/contents/studio-data.json');
+          if (old.res.ok && old.data.sha) sha = old.data.sha;
+          const content = JSON.stringify({ version: 1, savedAt: new Date().toISOString(), state: body.state || {} }, null, 2);
+          const put = await ghApi(token, '/repos/' + owner + '/' + name + '/contents/studio-data.json', { method: 'PUT', body: JSON.stringify({ message: 'studio: 同步私人聊天数据 ' + new Date().toISOString(), content: b64encode(content), sha: sha || undefined }) });
+          if (!put.res.ok) throw new Error(put.data.message || ('GitHub ' + put.res.status));
+          item.lastSync = new Date().toISOString(); item.lastCommit = put.data.commit && put.data.commit.sha; await saveRepoConfig(env, list);
+          return json({ ok: true, commit: item.lastCommit, repos: list }, 200, origin, env);
+        } catch (e) { return json({ ok: false, error: String(e.message || e) }, 400, origin, env); }
+      }
+      if (request.method === 'GET' && url.pathname.endsWith('/data')) {
+        try {
+          const owner = env.OWNER_LOGIN || 'lucky95270';
+          const r = await ghApi(token, '/repos/' + owner + '/' + name + '/contents/studio-data.json');
+          if (!r.res.ok) throw new Error(r.data.message || ('GitHub ' + r.res.status));
+          const raw = b64decode(r.data.content || '');
+          return json({ ok: true, data: JSON.parse(raw) }, 200, origin, env);
+        } catch (e) { return json({ ok: false, error: String(e.message || e) }, 400, origin, env); }
+      }
+    }
 
     if (request.method === 'GET' && url.pathname === '/config') {
       return json({ ok: true, config: safeConfig(await readConfig(env)) }, 200, origin, env);
