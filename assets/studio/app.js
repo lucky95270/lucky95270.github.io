@@ -2749,7 +2749,11 @@
     var sec = refreshPageSec(state.view);
     var text = sec > 0 ? '自动 ' + sec + 's' : '自动刷新关闭';
     $$('[data-refresh-status]').forEach(function (el) { el.textContent = text; });
-    $$('[data-refresh-select]').forEach(function (el) { if (Number(el.value) !== Number(sec) && !(el.value === '0' && !sec)) el.value = String(sec || 0); });
+    $$('[data-refresh-select]').forEach(function (el) {
+      var html = '<option value="0"' + (!sec ? ' selected' : '') + '>关闭自动</option>' + state.refresh.intervals.map(function (x) { return '<option value="' + x + '"' + (Number(sec) === Number(x) ? ' selected' : '') + '>' + x + ' 秒</option>'; }).join('');
+      if (el.innerHTML !== html) el.innerHTML = html;
+      el.value = String(sec || 0);
+    });
     var top = $('#btn-refresh'); if (top) top.title = '刷新当前页面' + (sec ? ' · 自动 ' + sec + ' 秒' : '');
     var st = $('.refresh-status'); if (st && state.refresh.lastAt) st.textContent = text + ' · ' + new Date(state.refresh.lastAt).toLocaleTimeString('zh-CN', { hour12: false });
   }
@@ -2814,6 +2818,8 @@
   }
   function refreshNow(auto) {
     if (!state.refresh || !state.token) return;
+    var editor = $('#editorPane');
+    if (editor && !editor.hidden) { if (!auto) toast('编辑器打开时不执行后台刷新，避免丢失未保存内容'); return; }
     if (auto && refreshShouldSkip()) return;
     var view = state.view, cap = refreshCapture();
     state.refresh.lastAt = Date.now();
