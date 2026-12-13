@@ -1470,28 +1470,30 @@
     $('#btn-theme').textContent = theme === 'light' ? '☾' : '☀';
     $('#btn-theme').title = theme === 'light' ? '切换到深色' : '切换到浅色';
   }
-  function copyText(text) {
+  function copyText(text, sourceEl) {
     text = String(text == null ? '' : text);
+    var ok = false;
+    if (sourceEl) ok = execCopySelection(sourceEl);
+    if (!ok) ok = execCopyTextarea(text);
+    if (!ok) ok = execCopyEditable(text);
+    if (ok) { toast('已复制'); return; }
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      var settled = false;
-      var timer = setTimeout(function () {
-        if (settled) return; settled = true;
-        showCopyFallback(text);
-      }, 1500);
       try {
-        navigator.clipboard.writeText(text).then(function () {
-          if (settled) return; settled = true; clearTimeout(timer);
-          toast('已复制', '', { label: '手动复制', fn: function () { showCopyFallback(text); } });
-        }, function () {
-          if (settled) return; settled = true; clearTimeout(timer);
-          showCopyFallback(text);
-        });
-      } catch (e) {
-        settled = true; clearTimeout(timer); showCopyFallback(text);
-      }
-    } else {
-      showCopyFallback(text);
-    }
+        navigator.clipboard.writeText(text).then(function () { toast('已复制'); }, function () { toast('复制失败，请长按内容选择复制', 'fail'); });
+      } catch (e) { toast('复制失败，请长按内容选择复制', 'fail'); }
+    } else toast('复制失败，请长按内容选择复制', 'fail');
+  }
+  function execCopySelection(el) {
+    try {
+      var sel = window.getSelection();
+      var old = sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
+      var range = document.createRange(); range.selectNodeContents(el);
+      sel.removeAllRanges(); sel.addRange(range);
+      var ok = document.execCommand('copy');
+      sel.removeAllRanges();
+      if (old) sel.addRange(old);
+      return !!ok;
+    } catch (e) { return false; }
   }
   function execCopyTextarea(text) {
     try {
@@ -1523,26 +1525,6 @@
       sel.removeAllRanges(); host.removeChild(div);
       return !!ok;
     } catch (e) { return false; }
-  }
-  function showCopyFallback(text) {
-    var dlg = document.createElement('dialog');
-    dlg.className = 'dlg copy-fallback-dlg';
-    dlg.innerHTML = '<div class="dlg-form"><h2>手动复制</h2><p class="copy-fallback-tip">内容已选中。请长按输入框选择「复制」，或点下方「自动复制」重试。</p><textarea class="input copy-fallback-text" readonly></textarea><div class="dlg-actions"><button class="btn ghost" data-copy-dlg-close type="button">关闭</button><button class="btn ghost" data-copy-dlg-select type="button">全选</button><button class="btn primary" data-copy-dlg-auto type="button">自动复制</button></div></div>';
-    document.body.appendChild(dlg);
-    var ta = dlg.querySelector('.copy-fallback-text');
-    ta.value = text;
-    dlg.querySelector('[data-copy-dlg-close]').onclick = function () { dlg.close(); dlg.remove(); };
-    dlg.querySelector('[data-copy-dlg-select]').onclick = function () { ta.focus(); ta.select(); };
-    dlg.querySelector('[data-copy-dlg-auto]').onclick = function () {
-      ta.focus(); ta.select();
-      var ok = execCopyTextarea(text) || execCopyEditable(text);
-      if (ok) { toast('已复制'); dlg.close(); dlg.remove(); }
-      else toast('仍无法自动复制，请长按内容选择复制', 'fail');
-    };
-    dlg.addEventListener('click', function (e) { if (e.target === dlg) { dlg.close(); dlg.remove(); } });
-    dlg.showModal();
-    setTimeout(function () { ta.focus(); ta.select(); }, 60);
-    toast('自动复制失败，请手动复制', 'fail');
   }
   function articleUrl(doc) {
     var slug = (doc.path || '').split('/').pop().replace(/^\d{4}-\d{2}-\d{2}-/, '').replace(/\.md$/, '');
@@ -2006,6 +1988,7 @@
     }
     if (e.target.closest('[data-ai-chat-send]')) { sendPageAIChat(); return; }
     if (e.target.closest('[data-ai-chat-stop]')) { stopChatReply(); return; }
+    if (e.target.closest('[data-ai-chat-top]')) { var ctl=$('#page-chat-log'); if (ctl) ctl.scrollTo({ top: 0, behavior: 'smooth' }); return; }
     if (e.target.closest('[data-ai-chat-jump]')) { openChatJump(); return; }
     if (e.target.closest('[data-ai-chat-search]')) { openChatSearch(); return; }
     if (e.target.closest('[data-code-copy]')) { var cb = e.target.closest('.ai-codeblock'); if (cb) copyChatCode(cb.getAttribute('data-code-id')); return; }
@@ -3012,7 +2995,7 @@
   function copyChatCode(id) {
     var el = findChatCodeBlock(id); if (!el) return;
     var code = el.querySelector('code'); if (!code) return;
-    copyText(code.textContent);
+    copyText(code.textContent, code);
   }
   function deleteChatMessage(mid) {
     var s = chatActive();
@@ -3107,7 +3090,8 @@
   function scrollToChatMessage(mid) {
     var log = $('#page-chat-log'); if (!log) return;
     var el = log.querySelector('[data-mid="' + String(mid).replace(/"/g, '') + '"]'); if (!el) return;
-    el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    var log = $('#page-chat-log');
+    if (log) { var top = el.getBoundingClientRect().top - log.getBoundingClientRect().top + log.scrollTop; log.scrollTo({ top: Math.max(0, top - 2), behavior: 'smooth' }); }
     el.classList.remove('jump-flash'); void el.offsetWidth; el.classList.add('jump-flash');
     setTimeout(function () { el.classList.remove('jump-flash'); }, 1800);
   }
@@ -3357,7 +3341,7 @@
     clone.querySelectorAll('[data-code-full]').forEach(function (b) { b.remove(); });
     dlg.querySelector('.fullscreen-content').appendChild(clone);
     bindFullscreenCodeActions(clone);
-    dlg.querySelector('[data-fs-copy]').onclick = function () { copyText(code); };
+    dlg.querySelector('[data-fs-copy]').onclick = function () { var c = dlg.querySelector('code'); copyText(code, c); };
     dlg.querySelector('[data-fs-close]').onclick = function () { dlg.close(); dlg.remove(); };
     dlg.addEventListener('close', function () { if (dlg.parentNode) dlg.remove(); });
     dlg.addEventListener('click', function (e) { if (e.target === dlg) { dlg.close(); dlg.remove(); } });
@@ -3404,6 +3388,7 @@
           '<button class="ai-icon-btn" data-ai-session-new type="button" title="新对话">＋</button>' +
           '<button class="ai-tool-btn" data-ai-chat-search type="button" title="搜索聊天内容">搜索</button>' +
           '<button class="ai-tool-btn" data-ai-chat-jump type="button" title="跳到某一轮对话">跳转</button>' +
+          '<button class="ai-tool-btn" data-ai-chat-top type="button" title="跳到会话第一行">行首</button>' +
           '<span class="ai-chat-spacer"></span>' +
           '<details class="ai-more">' +
             '<summary class="ai-icon-btn" title="更多操作">⋯</summary>' +
