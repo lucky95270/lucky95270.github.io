@@ -1939,13 +1939,17 @@
     }
     if (e.target.closest('[data-ai-chat-send]')) { sendPageAIChat(); return; }
     if (e.target.closest('[data-ai-chat-stop]')) { stopChatReply(); return; }
-    if (e.target.closest('[data-ai-chat-save]')) { saveChatFile(); return; }
+    if (e.target.closest('[data-ai-chat-jump]')) { openChatJump(); return; }
+    if (e.target.closest('[data-ai-chat-search]')) { openChatSearch(); return; }
+    if (e.target.closest('[data-ai-chat-save]')) { saveChatFile(); var m1=e.target.closest('details.ai-more'); if(m1)m1.open=false; return; }
     if (e.target.closest('[data-ai-wrap-toggle]')) {
       state.aiWrap = !state.aiWrap; localStorage.setItem('studio_ai_wrap', state.aiWrap ? '1' : '0');
       var lg = $('#page-chat-log'); if (lg) lg.classList.toggle('wrap-off', !state.aiWrap);
-      var wb = e.target.closest('[data-ai-wrap-toggle]'); if (wb) { wb.textContent = state.aiWrap ? '换行' : '不换行'; wb.classList.toggle('active', state.aiWrap); }
+      $$('[data-ai-wrap-toggle]').forEach(function (wb) { wb.innerHTML = '自动换行：<b>' + (state.aiWrap ? '开' : '关') + '</b>'; });
+      var more = e.target.closest('details.ai-more'); if (more) more.open = false;
       return;
     }
+    if (e.target.closest('[data-ai-chat-clear]')) { var m0=e.target.closest('details.ai-more'); if(m0)m0.open=false; }
     if (e.target.closest('[data-ai-session-new]')) { abortChatStream(); var st = chatLoadStore(), ns = chatMakeSession(); st.sessions.unshift(ns); st.active = ns.id; chatPersist(); renderAIChatPage(); return; }
     if (e.target.closest('[data-ai-chat-clear]')) {
       confirmAction('清空对话', '清空当前对话中的全部消息？此操作只影响本机保存。').then(function (ok) {
@@ -2421,6 +2425,9 @@
         try { state.tinymce.theme.resizeTo(null, editorHostHeight()); } catch (e) {}
       }
     }, 200));
+    document.addEventListener('click', function (e) {
+      if (!e.target.closest('.ai-more')) $$('.ai-more[open]').forEach(function (d) { d.open = false; });
+    });
     document.addEventListener('keydown', function (e) {
       var mod = e.metaKey || e.ctrlKey;
       var tag = (e.target && e.target.tagName || '').toLowerCase();
@@ -2796,6 +2803,98 @@
     return models.map(function (m) { return '<option value="' + esc(m.id) + '"' + (m.id === selectedId ? ' selected' : '') + '>' + esc(m.model) + '</option>'; }).join('');
   }
 
+  function chatSessionById(id) { var st = chatLoadStore(); return st.sessions.find(function (s) { return s.id === id; }) || null; }
+  function switchChatSession(id) {
+    abortChatStream();
+    var st = chatLoadStore();
+    if (!st.sessions.some(function (s) { return s.id === id; })) return;
+    st.active = id; chatPersist();
+    if (state.view === 'ai-chat') renderAIChatPage(); else setView('ai-chat');
+    updateChatControls();
+  }
+  function closeChatDialog(dlg) { try { dlg.close(); } catch (e) {} dlg.remove(); }
+  function scrollToChatMessage(mid) {
+    var log = $('#page-chat-log'); if (!log) return;
+    var el = log.querySelector('[data-mid="' + String(mid).replace(/"/g, '') + '"]'); if (!el) return;
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    el.classList.remove('jump-flash'); void el.offsetWidth; el.classList.add('jump-flash');
+    setTimeout(function () { el.classList.remove('jump-flash'); }, 1800);
+  }
+  function chatSnippet(text, q) {
+    var raw = String(text || ''), low = raw.toLowerCase(), ix = low.indexOf(q.toLowerCase());
+    if (ix < 0) return esc(raw.slice(0, 100));
+    var start = Math.max(0, ix - 34), end = Math.min(raw.length, ix + q.length + 50);
+    var piece = raw.slice(start, end), pLow = piece.toLowerCase(), pi = pLow.indexOf(q.toLowerCase());
+    return esc(piece.slice(0, pi)) + '<mark>' + esc(piece.slice(pi, pi + q.length)) + '</mark>' + esc(piece.slice(pi + q.length));
+  }
+  function openChatJump() {
+    var s = chatActive();
+    var rounds = [], lastUser = null;
+    s.messages.forEach(function (m) {
+      if (m.role === 'user') { lastUser = { id: m.id, text: m.content, answer: '' }; rounds.push(lastUser); }
+      else if (lastUser && !lastUser.answer) lastUser.answer = m.content;
+    });
+    var dlg = document.createElement('dialog');
+    dlg.className = 'dlg ai-chat-dialog';
+    dlg.innerHTML = '<div class="dlg-form"><div class="ai-chat-dlg-head"><h2>对话跳转</h2><button class="btn ghost" data-chat-dlg-close type="button">关闭</button></div>' +
+      '<div class="ai-chat-dlg-sub">当前会话共 ' + rounds.length + ' 轮，点击任意一轮直接跳过去</div>' +
+      (rounds.length ? '<div class="ai-jump-list">' + rounds.map(function (r, i) {
+        return '<button class="ai-jump-item" data-chat-jump-mid="' + esc(r.id) + '" type="button"><span class="ai-jump-index">' + (i + 1) + '</span><span class="ai-jump-main"><b>' + esc(String(r.text).replace(/\s+/g, ' ').slice(0, 52)) + '</b><small>' + esc(String(r.answer || '（未回复）').replace(/\s+/g, ' ').slice(0, 68)) + '</small></span></button>';
+      }).join('') + '</div>' : '<div class="home-empty">当前会话还没有提问</div>') +
+      '<div class="dlg-actions"><button class="btn ghost" data-chat-jump-latest type="button">回到最新</button><button class="btn primary" data-chat-dlg-close type="button">关闭</button></div></div>';
+    document.body.appendChild(dlg);
+    dlg.addEventListener('click', function (e) { if (e.target === dlg) closeChatDialog(dlg); });
+    dlg.querySelectorAll('[data-chat-dlg-close]').forEach(function (b) { b.onclick = function () { closeChatDialog(dlg); }; });
+    dlg.querySelectorAll('[data-chat-jump-mid]').forEach(function (b) {
+      b.onclick = function () { var mid = b.getAttribute('data-chat-jump-mid'); closeChatDialog(dlg); setTimeout(function () { scrollToChatMessage(mid); }, 50); };
+    });
+    dlg.querySelector('[data-chat-jump-latest]').onclick = function () { closeChatDialog(dlg); var log = $('#page-chat-log'); if (log) log.scrollTop = log.scrollHeight; };
+    dlg.showModal();
+  }
+  function chatSearchResults(q) {
+    var store = chatLoadStore(), low = q.toLowerCase(), out = [];
+    store.sessions.slice().sort(function (a, b) { return (b.updatedAt || 0) - (a.updatedAt || 0); }).forEach(function (s) {
+      var round = 0;
+      s.messages.forEach(function (m) {
+        if (m.role === 'user') round++;
+        if (String(m.content).toLowerCase().indexOf(low) >= 0) out.push({ sid: s.id, title: s.title, mid: m.id, role: m.role, round: round, content: m.content });
+      });
+    });
+    return out;
+  }
+  function openChatSearch() {
+    var dlg = document.createElement('dialog');
+    dlg.className = 'dlg ai-chat-dialog';
+    dlg.innerHTML = '<div class="dlg-form"><div class="ai-chat-dlg-head"><h2>搜索聊天</h2><button class="btn ghost" data-chat-dlg-close type="button">关闭</button></div>' +
+      '<label>关键词<input id="chat-search-q" class="input" placeholder="输入关键词，搜索全部会话内容" autocomplete="off"></label>' +
+      '<div class="ai-chat-dlg-sub" id="chat-search-meta">输入关键词开始搜索</div>' +
+      '<div class="ai-search-results" id="chat-search-results"></div></div>';
+    document.body.appendChild(dlg);
+    dlg.addEventListener('click', function (e) { if (e.target === dlg) closeChatDialog(dlg); });
+    dlg.querySelectorAll('[data-chat-dlg-close]').forEach(function (b) { b.onclick = function () { closeChatDialog(dlg); }; });
+    var input = dlg.querySelector('#chat-search-q'), results = dlg.querySelector('#chat-search-results'), meta = dlg.querySelector('#chat-search-meta');
+    function run() {
+      var q = input.value.trim();
+      if (!q) { meta.textContent = '输入关键词开始搜索'; results.innerHTML = '<div class="home-empty">搜索所有已保存会话中的提问和回复</div>'; return; }
+      var hits = chatSearchResults(q);
+      meta.textContent = hits.length ? ('找到 ' + hits.length + ' 条匹配') : '没有找到匹配内容';
+      results.innerHTML = hits.length ? hits.slice(0, 120).map(function (h, i) {
+        return '<button class="ai-search-item" data-chat-search-sid="' + esc(h.sid) + '" data-chat-search-mid="' + esc(h.mid) + '" type="button"><div class="ai-search-item-top"><span>' + esc(h.title) + '</span><small>' + (h.role === 'user' ? '我' : 'AI') + ' · 第 ' + h.round + ' 轮</small></div><div class="ai-search-item-text">' + chatSnippet(h.content, q) + '</div></button>';
+      }).join('') : '<div class="home-empty">换个关键词试试</div>';
+      results.querySelectorAll('[data-chat-search-mid]').forEach(function (b) {
+        b.onclick = function () {
+          var sid = b.getAttribute('data-chat-search-sid'), mid = b.getAttribute('data-chat-search-mid');
+          closeChatDialog(dlg);
+          if (chatActive().id !== sid) switchChatSession(sid);
+          setTimeout(function () { scrollToChatMessage(mid); }, 80);
+        };
+      });
+    }
+    input.addEventListener('input', debounce(run, 120));
+    dlg.showModal(); setTimeout(function () { input.focus(); }, 60);
+    run();
+  }
+
   function renderAIChatPage() {
     var pane = $('#pagePane');
     if (!state.token) { pane.classList.remove('chat-page'); pane.innerHTML = pageHead('AI 聊天', '') + '<div class="home-card"><button class="btn primary" data-page-view="home" type="button">返回首页</button></div>'; return; }
@@ -2816,10 +2915,17 @@
         '<div class="ai-chat-bar">' +
           '<select id="chat-session-select" class="ai-session-select" title="切换对话">' + sessions.map(function (x) { return '<option value="' + esc(x.id) + '"' + (x.id === session.id ? ' selected' : '') + '>' + esc(x.title) + '</option>'; }).join('') + '</select>' +
           '<button class="ai-icon-btn" data-ai-session-new type="button" title="新对话">＋</button>' +
+          '<button class="ai-tool-btn" data-ai-chat-search type="button" title="搜索聊天内容">搜索</button>' +
+          '<button class="ai-tool-btn" data-ai-chat-jump type="button" title="跳到某一轮对话">跳转</button>' +
           '<span class="ai-chat-spacer"></span>' +
-          '<button class="ai-tool-btn' + (wrap ? ' active' : '') + '" data-ai-wrap-toggle type="button" title="切换自动换行">' + (wrap ? '换行' : '不换行') + '</button>' +
-          '<button class="ai-tool-btn" data-ai-chat-save type="button">保存</button>' +
-          '<button class="ai-tool-btn danger" data-ai-chat-clear type="button">清空</button>' +
+          '<details class="ai-more">' +
+            '<summary class="ai-icon-btn" title="更多操作">⋯</summary>' +
+            '<div class="ai-more-menu">' +
+              '<button data-ai-wrap-toggle type="button">自动换行：<b>' + (wrap ? '开' : '关') + '</b></button>' +
+              '<button data-ai-chat-save type="button">保存对话</button>' +
+              '<button data-ai-chat-clear type="button" class="danger">清空对话</button>' +
+            '</div>' +
+          '</details>' +
         '</div>' +
         '<div id="page-chat-log" class="ai-chat-log' + (wrap ? '' : ' wrap-off') + '"></div>' +
         '<div class="ai-composer">' +
