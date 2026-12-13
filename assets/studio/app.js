@@ -33,6 +33,9 @@
     aiEditingId: '',
     aiTestResult: null,
     aiAdminKey: localStorage.getItem('studio_ai_admin') || '',
+    aiSessions: null,
+    aiStream: null,
+    aiWrap: localStorage.getItem('studio_ai_wrap') !== '0',
     libraryKind: 'all',
     libraryFolder: '',
     libraryQuery: '',
@@ -455,6 +458,7 @@
     if (isPageView(view)) {
       $('#app').setAttribute('data-page', '1');
       $('#pagePane').hidden = false;
+      $('#pagePane').classList.toggle('chat-page', view === 'ai-chat');
       $$('#side-nav .nav-item').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-view') === view); });
       openActiveGroups();
       renderPage(view);
@@ -462,6 +466,7 @@
     }
     $('#app').setAttribute('data-page', '0');
     $('#pagePane').hidden = true;
+    $('#pagePane').classList.remove('chat-page');
     if (window.innerWidth <= 960) setPane('list');
     if (view === 'media') { loadMedia(); }
     else renderList();
@@ -817,6 +822,7 @@
     state.selecting = false;
     $('#app').setAttribute('data-page', '0');
     $('#pagePane').hidden = true;
+    $('#pagePane').classList.remove('chat-page');
     $('#editorPane').hidden = false;
     $('#landing').hidden = true;
     $('#ed-title').value = doc.title;
@@ -1932,12 +1938,30 @@
       localStorage.setItem('studio_menu_hidden', JSON.stringify(hidden)); applyMenuVisibility(); return;
     }
     if (e.target.closest('[data-ai-chat-send]')) { sendPageAIChat(); return; }
+    if (e.target.closest('[data-ai-chat-stop]')) { stopChatReply(); return; }
+    if (e.target.closest('[data-ai-chat-save]')) { saveChatFile(); return; }
+    if (e.target.closest('[data-ai-wrap-toggle]')) {
+      state.aiWrap = !state.aiWrap; localStorage.setItem('studio_ai_wrap', state.aiWrap ? '1' : '0');
+      var lg = $('#page-chat-log'); if (lg) lg.classList.toggle('wrap-off', !state.aiWrap);
+      var wb = e.target.closest('[data-ai-wrap-toggle]'); if (wb) { wb.textContent = state.aiWrap ? '换行' : '不换行'; wb.classList.toggle('active', state.aiWrap); }
+      return;
+    }
+    if (e.target.closest('[data-ai-session-new]')) { abortChatStream(); var st = chatLoadStore(), ns = chatMakeSession(); st.sessions.unshift(ns); st.active = ns.id; chatPersist(); renderAIChatPage(); return; }
+    if (e.target.closest('[data-ai-chat-clear]')) {
+      confirmAction('清空对话', '清空当前对话中的全部消息？此操作只影响本机保存。').then(function (ok) {
+        if (!ok) return; abortChatStream(); var ss = chatActive(); ss.messages = []; ss.title = '新对话'; ss.updatedAt = Date.now(); chatPersist(); renderAIChatPage();
+      });
+      return;
+    }
   }
   function onPageChange(e) {
     if (e.target.id === 'chat-vendor' && state.aiConfig) {
       var vendorModels = aiModels().filter(function (m) { return m.vendor === e.target.value && m.hasKey; });
       var ms = $('#chat-model'); if (ms) ms.innerHTML = vendorModels.map(function (m) { return '<option value="' + esc(m.id) + '">' + esc(m.model) + '</option>'; }).join('');
+      if (vendorModels[0]) { var sess = chatActive(); sess.modelId = vendorModels[0].id; chatPersist(); }
     }
+    if (e.target.id === 'chat-model') { var s2 = chatActive(); s2.modelId = e.target.value; chatPersist(); }
+    if (e.target.id === 'chat-session-select') { abortChatStream(); var store = chatLoadStore(); store.active = e.target.value; chatPersist(); renderAIChatPage(); }
   }
   function applyMenuVisibility() {
     var hidden = []; try { hidden = JSON.parse(localStorage.getItem('studio_menu_hidden') || '[]'); } catch (e) {}
@@ -1946,22 +1970,79 @@
   async function sendPageAIChat() {
     var input = $('#page-chat-input'); if (!input) return;
     var q = input.value.trim(); if (!q) return;
-    var log = $('#page-chat-log');
-    log.insertAdjacentHTML('beforeend', '<div style="align-self:flex-end;background:var(--panel-3);padding:8px 11px;border-radius:10px;max-width:86%;font-size:12.5px">' + esc(q) + '</div>');
-    input.value = '';
-    var vendor = $('#chat-vendor') ? $('#chat-vendor').value : '';
-    var modelId = $('#chat-model') ? $('#chat-model').value : '';
-    if (!vendor || !modelId) { log.insertAdjacentHTML('beforeend', '<div class="home-empty">先在 AI 配置页添加并测试模型</div>'); return; }
-    var bubble = document.createElement('div');
-    bubble.style.cssText = 'background:var(--panel-2);padding:8px 11px;border-radius:10px;max-width:92%;font-size:12.5px;white-space:pre-wrap';
-    bubble.textContent = '思考中…'; log.appendChild(bubble); log.scrollTop = log.scrollHeight;
+    var models = aiModels().filter(function (m) { return m.hasKey; });
+    if (!models.length) { toast('还没有可用模型，先去 AI 配置'); return; }
+    var modelId = ($('#chat-model') && $('#chat-model').value) || (chatActive() && chatActive().modelId) || '';
+    if (!modelId) { toast('请选择模型'); return; }
+    var hadStream = abortChatStream();
+    var session = chatActive();
+    var now = Date.now();
+    var userMsg = { id: 'm' + now.toString(36) + Math.random().toString(36).slice(2, 5), role: 'user', content: q };
+    session.messages.push(userMsg);
+    if (!session.title || session.title === '新对话') session.title = chatTitleFrom(q);
+    session.modelId = modelId; session.updatedAt = now;
+    var placeholder = { id: 'm' + (now + 1).toString(36) + Math.random().toString(36).slice(2, 5), role: 'assistant', content: '' };
+    session.messages.push(placeholder);
+    renderChatLog();
+    chatPersist();
+    input.value = ''; growChatInput(input);
+    var history = session.messages.filter(function (m) { return m.id !== placeholder.id; }).map(function (m) { return { role: m.role, content: m.content }; });
+    var controller = new AbortController();
+    var stream = { controller: controller, sessionId: session.id, msgId: placeholder.id, stopped: false };
+    state.aiStream = stream;
+    updateChatControls();
     try {
-      var res = await aiFetch('/chat', { method: 'POST', body: JSON.stringify({ modelId: modelId, messages: [{ role: 'user', content: q }] }) });
-      var data = await res.json();
-      bubble.textContent = data.ok ? (data.content || '没有返回内容') : ('调用失败：' + (data.error || 'unknown'));
-    } catch (err) { bubble.textContent = '调用失败：' + err.message; }
-    log.scrollTop = log.scrollHeight;
+      var res = await aiFetch('/chat', { method: 'POST', body: JSON.stringify({ modelId: modelId, messages: history, stream: true }), signal: controller.signal });
+      var ct = (res.headers.get('content-type') || '').toLowerCase();
+      if (ct.indexOf('text/event-stream') < 0) {
+        var data = await res.json();
+        if (!data.ok) throw new Error(data.error || '调用失败');
+        placeholder.content = data.content || '';
+        updateChatBubble(session, placeholder);
+        return;
+      }
+      var reader = res.body.getReader();
+      var decoder = new TextDecoder();
+      var buf = '';
+      while (true) {
+        var rr = await reader.read();
+        if (rr.done) break;
+        buf += decoder.decode(rr.value, { stream: true });
+        var parts = buf.split('\n\n');
+        buf = parts.pop();
+        for (var i = 0; i < parts.length; i++) {
+          var lines = parts[i].split('\n');
+          for (var j = 0; j < lines.length; j++) {
+            var line = lines[j].trim();
+            if (line.indexOf('data:') !== 0) continue;
+            var payload = line.slice(5).trim();
+            if (!payload || payload === '[DONE]') continue;
+            try {
+              var jd = JSON.parse(payload);
+              var delta = jd.choices && jd.choices[0] && jd.choices[0].delta;
+              var piece = delta && delta.content;
+              if (piece) { placeholder.content += piece; updateChatBubble(session, placeholder); }
+            } catch (e) {}
+          }
+        }
+      }
+    } catch (err) {
+      if (err.name === 'AbortError' || stream.stopped) {
+        placeholder.content = placeholder.content ? placeholder.content + '\n\n（已停止）' : '（已停止）';
+      } else {
+        placeholder.content = (placeholder.content ? placeholder.content + '\n\n' : '') + '调用失败：' + err.message;
+      }
+      updateChatBubble(session, placeholder);
+    } finally {
+      if (state.aiStream === stream) state.aiStream = null;
+      session.updatedAt = Date.now();
+      chatPersist();
+      if (state.view === 'ai-chat') updateChatControls();
+      updateChatBubble(session, placeholder);
+      if (hadStream) toast('已插话');
+    }
   }
+
   function bindUI() {
     $$('#side-nav .nav-item').forEach(function (b) { b.addEventListener('click', function () { setView(b.getAttribute('data-view')); }); });
     var groupState = {}; try { groupState = JSON.parse(localStorage.getItem('studio_nav_groups_v2') || '{}'); } catch (e) {}
@@ -2632,20 +2713,135 @@
   }
   async function copyAIKey(id) { try { var res = await aiFetch('/key?id=' + encodeURIComponent(id)); var d = await res.json(); if (!d.ok) throw new Error(d.error || '读取失败'); await copyText(d.key); toast('AppKey 已复制'); } catch (e) { toast('复制失败：' + e.message, 'fail'); } }
   async function deleteAIModel(id) { var ok = await confirmAction('删除模型', '确定删除该模型配置与 AppKey？'); if (!ok) return; try { await saveAIModels(aiModels().filter(function (m) { return m.id !== id; }).map(function (m) { return { id: m.id, vendor: m.vendor, model: m.model, base: m.base, key: '', hasKey: m.hasKey }; }), state.aiConfig.activeId === id ? '' : state.aiConfig.activeId); if (state.aiEditingId === id) state.aiEditingId = ''; toast('已删除'); renderAIConfigPage(); } catch (e) { toast('删除失败：' + e.message, 'fail'); } }
+  var AI_CHAT_KEY = 'studio_ai_sessions_v2';
+  function chatMakeSession() {
+    return { id: 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), title: '新对话', messages: [], modelId: '', createdAt: Date.now(), updatedAt: Date.now() };
+  }
+  function chatLoadStore() {
+    if (state.aiSessions) return state.aiSessions;
+    var store = null;
+    try { store = JSON.parse(localStorage.getItem(AI_CHAT_KEY) || 'null'); } catch (e) {}
+    if (!store || !Array.isArray(store.sessions)) store = { active: '', sessions: [] };
+    store.sessions = store.sessions.filter(function (s) { return s && s.id; }).map(function (s) {
+      var msgs = Array.isArray(s.messages) ? s.messages.filter(function (m) { return m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string'; }).map(function (m) { return { id: m.id || ('m' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5)), role: m.role, content: m.content }; }) : [];
+      return { id: String(s.id), title: s.title || '新对话', messages: msgs, modelId: s.modelId || '', createdAt: s.createdAt || Date.now(), updatedAt: s.updatedAt || Date.now() };
+    });
+    if (!store.sessions.length) { var ns = chatMakeSession(); store.sessions.push(ns); store.active = ns.id; }
+    if (!store.sessions.some(function (x) { return x.id === store.active; })) store.active = store.sessions[0].id;
+    state.aiSessions = store;
+    return store;
+  }
+  function chatPersist() { try { localStorage.setItem(AI_CHAT_KEY, JSON.stringify(state.aiSessions)); } catch (e) {} }
+  function chatActive() { var st = chatLoadStore(); var s = st.sessions.find(function (x) { return x.id === st.active; }); if (!s) { s = st.sessions[0]; st.active = s.id; } return s; }
+  function chatTitleFrom(text) { var t = String(text || '').replace(/\s+/g, ' ').trim(); if (t.length > 24) t = t.slice(0, 24) + '…'; return t || '新对话'; }
+  function chatContentHtml(text) {
+    var raw = String(text || '');
+    var out = '', last = 0, m;
+    var re = /```([^\n`]*)\n([\s\S]*?)```/g;
+    while ((m = re.exec(raw))) {
+      var before = raw.slice(last, m.index);
+      if (before.trim()) out += '<div class="ai-text">' + esc(before) + '</div>';
+      out += '<pre class="ai-code"><code>' + esc(m[2]) + '</code></pre>';
+      last = re.lastIndex;
+    }
+    var tail = raw.slice(last);
+    if (tail.trim() || !out) out += '<div class="ai-text">' + esc(tail || ' ') + '</div>';
+    return out;
+  }
+  function chatMsgHtml(m) {
+    var role = m.role === 'user' ? 'user' : 'assistant';
+    return '<div class="ai-msg ' + role + '" data-mid="' + esc(m.id || '') + '"><div class="ai-msg-body">' + chatContentHtml(m.content) + '</div></div>';
+  }
+  function renderChatLog() {
+    var log = $('#page-chat-log'); if (!log) return;
+    var s = chatActive();
+    if (!s.messages.length) {
+      log.innerHTML = '<div class="ai-chat-empty"><b>开始新的对话</b><span>可以问写作、代码、资料整理，也可以直接粘贴文章让我改。</span>' + (aiModels().filter(function (m) { return m.hasKey; }).length ? '' : '<button class="btn primary" data-page-view="ai-config" type="button">去配置模型</button>') + '</div>';
+      return;
+    }
+    log.innerHTML = s.messages.map(chatMsgHtml).join('');
+    requestAnimationFrame(function () { log.scrollTop = log.scrollHeight; });
+  }
+  function chatNearBottom(log) { if (!log) return true; return (log.scrollHeight - log.scrollTop - log.clientHeight) < 90; }
+  function updateChatBubble(session, msg) {
+    var el = document.querySelector('[data-mid="' + String(msg.id).replace(/"/g, '') + '"] .ai-msg-body');
+    if (!el) return;
+    if (state.view !== 'ai-chat' || chatActive().id !== session.id) return;
+    var log = $('#page-chat-log'), near = chatNearBottom(log);
+    el.innerHTML = chatContentHtml(msg.content);
+    if (near && log) log.scrollTop = log.scrollHeight;
+  }
+  function updateChatControls() {
+    var busy = !!state.aiStream;
+    var send = document.querySelector('[data-ai-chat-send]');
+    var stop = document.querySelector('[data-ai-chat-stop]');
+    var input = $('#page-chat-input');
+    if (send) { send.textContent = busy ? '插话' : '发送'; send.classList.toggle('busy', busy); }
+    if (stop) stop.hidden = !busy;
+    if (input) input.placeholder = busy ? '正在回复，输入后可插话…' : '给 AI 发消息…';
+  }
+  function growChatInput(ta) { if (!ta) return; ta.style.height = 'auto'; ta.style.height = Math.min(132, Math.max(46, ta.scrollHeight)) + 'px'; }
+  function abortChatStream() { var st = state.aiStream; if (!st) return false; st.stopped = true; try { st.controller.abort(); } catch (e) {} state.aiStream = null; return true; }
+  function stopChatReply() { if (abortChatStream()) { updateChatControls(); toast('已停止回复'); } }
+  function saveChatFile() {
+    var s = chatActive();
+    if (!s.messages.length) { toast('当前对话还是空的'); return; }
+    var md = '# ' + s.title + '\n\n';
+    s.messages.forEach(function (m) { md += '**' + (m.role === 'user' ? '我' : 'AI') + '**\n\n' + m.content + '\n\n---\n\n'; });
+    downloadBlob(new Blob([md], { type: 'text/markdown;charset=utf-8' }), 'ai-chat-' + slugify(s.title || '对话') + '.md');
+    toast('对话已导出');
+  }
+  function chatModelOptions(models, selectedId) {
+    return models.map(function (m) { return '<option value="' + esc(m.id) + '"' + (m.id === selectedId ? ' selected' : '') + '>' + esc(m.model) + '</option>'; }).join('');
+  }
+
   function renderAIChatPage() {
     var pane = $('#pagePane');
-    if (!state.token) { pane.innerHTML = pageHead('AI 聊天', '请先登录 GitHub 账号') + '<div class="home-card"><button class="btn primary" data-page-view="home" type="button">返回首页</button></div>'; return; }
+    if (!state.token) { pane.classList.remove('chat-page'); pane.innerHTML = pageHead('AI 聊天', '') + '<div class="home-card"><button class="btn primary" data-page-view="home" type="button">返回首页</button></div>'; return; }
     if (!state.aiConfig) { pane.innerHTML = pageHead('AI 聊天', '加载模型…'); loadAIConfig().then(function () { if (state.view === 'ai-chat') renderAIChatPage(); }).catch(function () {}); return; }
+    pane.classList.add('chat-page');
     var models = aiModels().filter(function (m) { return m.hasKey; });
-    var active = models.find(function (m) { return m.id === state.aiConfig.activeId; }) || models[0];
+    var session = chatActive();
+    var active = models.find(function (m) { return m.id === session.modelId; }) || models.find(function (m) { return m.id === state.aiConfig.activeId; }) || models[0];
     var vendors = Array.from(new Set(models.map(function (m) { return m.vendor; })));
     var vendor = active ? active.vendor : (vendors[0] || '');
     var vendorModels = models.filter(function (m) { return m.vendor === vendor; });
     var modelId = active && active.vendor === vendor ? active.id : (vendorModels[0] && vendorModels[0].id) || '';
-    pane.innerHTML = pageHead('AI 聊天', '切换厂商与模型；请求经私有 Worker 转发') +
-      '<div class="home-card"><div class="ai-chat-toolbar"><select id="chat-vendor" class="select">' + vendors.map(function (v) { return '<option value="' + esc(v) + '"' + (v === vendor ? ' selected' : '') + '>' + esc(v) + '</option>'; }).join('') + '</select><select id="chat-model" class="select">' + vendorModels.map(function (m) { return '<option value="' + esc(m.id) + '"' + (m.id === modelId ? ' selected' : '') + '>' + esc(m.model) + '</option>'; }).join('') + '</select><span class="ai-badge ok">私有转发</span></div>' +
-      '<div id="page-chat-log" style="min-height:200px;max-height:46vh;overflow:auto;display:flex;flex-direction:column;gap:8px;margin:12px 0"><div class="home-empty">输入问题开始。</div></div>' +
-      '<div style="display:flex;gap:6px"><input id="page-chat-input" class="input" placeholder="让 AI 帮你写一段…"><button class="btn primary" data-ai-chat-send type="button">发送</button></div></div>';
+    if (modelId && !session.modelId) { session.modelId = modelId; chatPersist(); }
+    var sessions = chatLoadStore().sessions;
+    var wrap = state.aiWrap;
+    pane.innerHTML = pageHead('AI 聊天', '') +
+      '<div class="ai-chat-shell">' +
+        '<div class="ai-chat-bar">' +
+          '<select id="chat-session-select" class="ai-session-select" title="切换对话">' + sessions.map(function (x) { return '<option value="' + esc(x.id) + '"' + (x.id === session.id ? ' selected' : '') + '>' + esc(x.title) + '</option>'; }).join('') + '</select>' +
+          '<button class="ai-icon-btn" data-ai-session-new type="button" title="新对话">＋</button>' +
+          '<span class="ai-chat-spacer"></span>' +
+          '<button class="ai-tool-btn' + (wrap ? ' active' : '') + '" data-ai-wrap-toggle type="button" title="切换自动换行">' + (wrap ? '换行' : '不换行') + '</button>' +
+          '<button class="ai-tool-btn" data-ai-chat-save type="button">保存</button>' +
+          '<button class="ai-tool-btn danger" data-ai-chat-clear type="button">清空</button>' +
+        '</div>' +
+        '<div id="page-chat-log" class="ai-chat-log' + (wrap ? '' : ' wrap-off') + '"></div>' +
+        '<div class="ai-composer">' +
+          '<div class="ai-composer-opts">' +
+            '<select id="chat-vendor" class="ai-mini-select" title="厂商">' + vendors.map(function (v) { return '<option value="' + esc(v) + '"' + (v === vendor ? ' selected' : '') + '>' + esc(v) + '</option>'; }).join('') + '</select>' +
+            '<select id="chat-model" class="ai-mini-select" title="模型">' + chatModelOptions(vendorModels, modelId) + '</select>' +
+            '<button class="ai-stop-btn" data-ai-chat-stop type="button" hidden>停止</button>' +
+          '</div>' +
+          '<div class="ai-composer-main">' +
+            '<textarea id="page-chat-input" class="ai-chat-input" rows="1" placeholder="' + (models.length ? '给 AI 发消息…' : '请先在 AI 配置添加模型') + '"' + (models.length ? '' : ' disabled') + '></textarea>' +
+            '<button class="ai-send-btn" data-ai-chat-send type="button"' + (models.length ? '' : ' disabled') + '>发送</button>' +
+          '</div>' +
+          '<div class="ai-composer-hint">Enter 发送 · Shift+Enter 换行' + (models.length ? '' : ' · 暂无可用模型') + '</div>' +
+        '</div>' +
+      '</div>';
+    renderChatLog();
+    updateChatControls();
+    var ta = $('#page-chat-input');
+    if (ta) {
+      ta.addEventListener('input', function () { growChatInput(ta); });
+      ta.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendPageAIChat(); } });
+      growChatInput(ta);
+    }
   }
   function renderMenuAdminPage() {
     var items = [['home','首页'],['starred','我的收藏'],['projects','项目'],['all','文章作品'],['media','媒体资源库'],['categories','分类管理'],['tags','标签管理'],['transfer','导入导出'],['backup','备份管理'],['ai','AI 助手'],['settings','设置'],['profile','个人中心']];

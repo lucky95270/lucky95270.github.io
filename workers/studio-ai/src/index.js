@@ -170,6 +170,37 @@ export default {
       const m = (cfg.models || []).find(x => x.id === body.modelId);
       if (!m) return json({ ok: false, error: 'model_not_found' }, 404, origin, env);
       if (!m.key) return json({ ok: false, error: 'missing_key' }, 400, origin, env);
+      if (body.stream) {
+        const ctrl = new AbortController();
+        const onAbort = () => ctrl.abort();
+        request.signal.addEventListener('abort', onAbort);
+        const timer = setTimeout(() => ctrl.abort(), Math.max(30000, Number(env.MODEL_TIMEOUT_MS || 60000) * 2));
+        try {
+          const upstream = await fetch(m.base.replace(/\/$/, '') + '/chat/completions', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + m.key },
+            body: JSON.stringify({ model: m.model, messages: body.messages || [], stream: true, temperature: body.temperature ?? 0.7 }),
+            signal: ctrl.signal
+          });
+          if (!upstream.ok) {
+            clearTimeout(timer); request.signal.removeEventListener('abort', onAbort);
+            const text = await upstream.text();
+            let data; try { data = JSON.parse(text); } catch { data = { raw: text }; }
+            return json({ ok: false, status: upstream.status, error: (data && data.error && (data.error.message || data.error)) || 'provider_error' }, 200, origin, env);
+          }
+          return new Response(upstream.body, {
+            status: 200,
+            headers: {
+              'Content-Type': 'text/event-stream; charset=utf-8',
+              'Cache-Control': 'no-cache, no-transform',
+              ...cors(origin, env)
+            }
+          });
+        } catch (e) {
+          clearTimeout(timer); request.signal.removeEventListener('abort', onAbort);
+          return json({ ok: false, error: e.name === 'AbortError' ? 'timeout' : String(e.message || e) }, 200, origin, env);
+        }
+      }
       try {
         const { res, data } = await callProvider(m, body.messages || [], env, { temperature: body.temperature ?? 0.7 });
         if (!res.ok) return json({ ok: false, status: res.status, error: (data && data.error && (data.error.message || data.error)) || 'provider_error' }, 200, origin, env);
