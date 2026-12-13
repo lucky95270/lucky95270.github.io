@@ -44,9 +44,13 @@ jobs:
               while i < len(s) and s[i].isspace(): i += 1
               if i >= len(s): break
               obj, j = dec.raw_decode(s, i); repos += obj; i = j
+          import re
+          showcase = open('_data/showcase.yml', encoding='utf-8').read()
+          allowed = re.findall(r'^\s*-\s*([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)\s*$', showcase, re.M)
           out = []
           for r in repos:
               if r.get('fork'): continue
+              if r.get('full_name') not in allowed: continue
               out.append({k: r.get(k) for k in ['name','full_name','description','html_url','language','stargazers_count','forks_count','topics','pushed_at','archived','homepage']})
               out[-1]['owner'] = (r.get('owner') or {}).get('login')
               out[-1]['fork'] = bool(r.get('fork'))
