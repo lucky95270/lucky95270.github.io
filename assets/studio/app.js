@@ -2224,8 +2224,12 @@
     var modelId = ($('#chat-model') && $('#chat-model').value) || (chatActive() && chatActive().modelId) || '';
     if (!modelId) { toast('请选择模型'); return; }
     var session = chatActive();
-    var leaseOk = await chatAcquireLease(session.id);
+    var sendSessionId = session.id;
+    var leaseOk = await chatAcquireLease(sendSessionId);
     if (!leaseOk) { toast('另一个终端正在这个会话发送消息，请等它完成后再发', 'fail'); return; }
+    // 申请租约期间可能应用了远端状态，必须重新取当前会话对象，避免写入已被替换的旧对象
+    session = chatLoadStore().sessions.find(function (x) { return x.id === sendSessionId; }) || null;
+    if (!session) { chatReleaseLease(sendSessionId); toast('会话已不存在，请重新打开', 'fail'); return; }
     var hadStream = abortChatStream();
     var now = Date.now();
     var userMsg = { id: 'm' + now.toString(36) + Math.random().toString(36).slice(2, 5), role: 'user', content: q, at: now, updatedAt: now };
