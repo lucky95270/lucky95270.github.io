@@ -312,6 +312,15 @@
     if (has && !isCollapsed) html += kids.map(function (k) { return renderFolderTree(k, depth + 1, collapsed); }).join('');
     return html + '</div>';
   }
+  function updateSideScrollThumb() {
+    var sc = $('.sidebar-scroll'); var track = $('#side-thumb'); if (!sc || !track) return;
+    var scrollable = sc.scrollHeight > sc.clientHeight + 4;
+    track.parentNode.style.display = scrollable ? 'block' : 'none';
+    if (!scrollable) return;
+    var h = Math.max(24, Math.round(sc.clientHeight / sc.scrollHeight * sc.clientHeight));
+    var top = Math.round(sc.scrollTop / (sc.scrollHeight - sc.clientHeight) * (sc.clientHeight - h));
+    track.style.height = h + 'px'; track.style.transform = 'translateY(' + top + 'px)';
+  }
   function renderSidebar() {
     $('#count-all').textContent = state.docs.filter(function (d) { return !d.draft; }).length;
     $('#count-drafts').textContent = state.docs.filter(function (d) { return d.draft; }).length;
@@ -326,7 +335,7 @@
       '<button class="folder-root-row" type="button" data-toggle-folder="__tree__"><span class="f-arrow">' + (rootOpen ? '▾' : '▸') + '</span><span>文章目录</span><em>' + total + '</em></button>' +
       (rootOpen ? '<div class="folder-root-children">' + tree.roots.map(function (r) { return renderFolderTree(r, 0, collapsed); }).join('') + '</div>' : '') +
       '</div>';
-    var sc = $('.sidebar-scroll'); if (sc && $('#scroll-hint')) $('#scroll-hint').hidden = sc.scrollHeight <= sc.clientHeight + 6;
+    updateSideScrollThumb();
     var tags = allTags();
     $('#tag-cloud').innerHTML = tags.length ? tags.map(function (t) {
       return '<button class="tag" data-tag="' + esc(t.name) + '" type="button">' + esc(t.name) + ' ' + t.count + '</button>';
@@ -444,7 +453,7 @@
     $('#app').setAttribute('data-pane', pane);
   }
   function openSidebar() {
-    $('#sidebar').classList.add('open'); $('#scrim').classList.add('show');
+    $('#sidebar').classList.add('open'); $('#scrim').classList.add('show'); setTimeout(updateSideScrollThumb, 30);
     localStorage.setItem(LS.sidebar, 'open');
   }
   function closeSidebar() {
@@ -1907,6 +1916,7 @@
       });
     });
     $('#pagePane').addEventListener('click', onPageClick);
+    var scEl = document.querySelector('.sidebar-scroll'); if (scEl) scEl.addEventListener('scroll', updateSideScrollThumb);
     $('#folders').addEventListener('click', function (e) {
       var t = e.target.closest('[data-toggle-folder]');
       if (t) {
