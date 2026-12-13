@@ -13,7 +13,7 @@ bg_color: "#0b0f14"
 code_theme: light
 ---
 
-![](https://pub-05868bbe89094e0a9e84d2968551啊53bf.r2.dev/blog/2026-12-12/5254138a-1000037248.png)
+![](https://pub-05868bbe89094e0a9e84d296855153bf.r2.dev/blog/2026-12-12/5254138a-1000037248.png)
 
 美丽的蝴蝶
 
