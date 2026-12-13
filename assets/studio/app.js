@@ -2516,7 +2516,7 @@
   }
   function aiFetch(path, opts) {
     opts = opts || {};
-    var token = state.aiAdminKey || state.token;
+    var token = state.token;
     var headers = Object.assign({ Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, opts.headers || {});
     return fetch(AI_API + path, Object.assign({}, opts, { headers: headers }));
   }

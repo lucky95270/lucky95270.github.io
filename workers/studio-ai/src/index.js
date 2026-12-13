@@ -26,7 +26,7 @@ async function sha256(text) {
   return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
 async function isOwnerToken(token, env) {
-  if (!token || !/^gh[pousr]_/i.test(token)) return false;
+  if (!token || !/^(gh[pousr]_|github_pat_)/i.test(token)) return false;
   const key = 'ghtoken:' + await sha256(token);
   const cached = await env.STUDIO_AI_CONFIG.get(key);
   if (cached === '1') return true;

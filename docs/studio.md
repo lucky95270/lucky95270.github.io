@@ -164,4 +164,4 @@ Studio 是独立于 Pages CMS / Decap 的三栏写作工作区，直接读写博
 - 「测试模型」发送身份问题，返回原始回复并解析厂商/模型/版本；厂商、模型各一行表单，识别成功显示蓝色「使用」，缺失显示「获取失败」且没有使用按钮。
 - 已配置模型列表提供 使用 / 测试 / 复制 Key / 查看 / 替换 / 修改 / 删除。
 - AI 聊天页分别切换厂商与模型。
-- AppKey 只存在私有 Cloudflare KV，Worker 转发对话；管理密钥本机文件 `~/.dsh/blog-media/studio-ai-admin-key`（600）。
+- AppKey 只存在私有 Cloudflare KV，Worker 转发对话；Worker 用 GitHub 账号 token 鉴权（仅 owner 可用），不需要再输管理密钥。
