@@ -1485,10 +1485,27 @@
       ok = document.execCommand('copy');
       host.removeChild(ta);
     } catch (e) { ok = false; }
+    if (!ok) ok = execCopyEditable(text);
     if (ok) { toast('已复制'); return; }
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text).then(function () { toast('已复制'); }, function () { showCopyFallback(text); });
     } else showCopyFallback(text);
+  }
+  function execCopyEditable(text) {
+    try {
+      var host = document.querySelector('dialog[open]') || document.body;
+      var div = document.createElement('div');
+      div.contentEditable = 'true';
+      div.setAttribute('aria-hidden', 'true');
+      div.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;padding:0;border:0;outline:none;opacity:0.01;overflow:hidden;z-index:2147483647;';
+      div.textContent = text;
+      host.appendChild(div);
+      var range = document.createRange(); range.selectNodeContents(div);
+      var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range);
+      var ok = document.execCommand('copy');
+      sel.removeAllRanges(); host.removeChild(div);
+      return !!ok;
+    } catch (e) { return false; }
   }
   function showCopyFallback(text) {
     var dlg = document.createElement('dialog');
@@ -2001,6 +2018,7 @@
       return;
     }
     if (e.target.closest('[data-ai-chat-clear]')) { var m0=e.target.closest('details.ai-more'); if(m0)m0.open=false; }
+    if (e.target.closest('[data-ai-sessions-open]')) { openChatSessions(); return; }
     if (e.target.closest('[data-ai-session-new]')) { abortChatStream(); var st = chatLoadStore(), ns = chatMakeSession(); st.sessions.unshift(ns); st.active = ns.id; chatPersist(); renderAIChatPage(); return; }
     if (e.target.closest('[data-ai-chat-clear]')) {
       confirmAction('清空对话', '清空当前对话中的全部消息？此操作只影响本机保存。').then(function (ok) {
@@ -2032,12 +2050,12 @@
     var hadStream = abortChatStream();
     var session = chatActive();
     var now = Date.now();
-    var userMsg = { id: 'm' + now.toString(36) + Math.random().toString(36).slice(2, 5), role: 'user', content: q };
+    var userMsg = { id: 'm' + now.toString(36) + Math.random().toString(36).slice(2, 5), role: 'user', content: q, at: now };
     session.messages.push(userMsg);
     if (!session.title || session.title === '新对话') session.title = chatTitleFrom(q);
     session.modelId = modelId; session.updatedAt = now;
     var sessSel = $('#chat-session-select'); if (sessSel) { var opt = sessSel.options[sessSel.selectedIndex]; if (opt) opt.textContent = session.title; }
-    var placeholder = { id: 'm' + (now + 1).toString(36) + Math.random().toString(36).slice(2, 5), role: 'assistant', content: '' };
+    var placeholder = { id: 'm' + (now + 1).toString(36) + Math.random().toString(36).slice(2, 5), role: 'assistant', content: '', at: now, duration: 0 };
     session.messages.push(placeholder);
     renderChatLog();
     chatPersist();
@@ -2046,6 +2064,7 @@
     var controller = new AbortController();
     var stream = { controller: controller, sessionId: session.id, msgId: placeholder.id, stopped: false };
     state.aiStream = stream;
+    var startedAt = Date.now();
     updateChatControls();
     try {
       var res = await aiFetch('/chat', { method: 'POST', body: JSON.stringify({ modelId: modelId, messages: history, stream: true }), signal: controller.signal });
@@ -2091,6 +2110,7 @@
       updateChatBubble(session, placeholder);
     } finally {
       if (state.aiStream === stream) state.aiStream = null;
+      placeholder.duration = Date.now() - startedAt;
       session.updatedAt = Date.now();
       chatPersist();
       if (state.view === 'ai-chat') updateChatControls();
@@ -2782,7 +2802,7 @@
     try { store = JSON.parse(localStorage.getItem(AI_CHAT_KEY) || 'null'); } catch (e) {}
     if (!store || !Array.isArray(store.sessions)) store = { active: '', sessions: [] };
     store.sessions = store.sessions.filter(function (s) { return s && s.id; }).map(function (s) {
-      var msgs = Array.isArray(s.messages) ? s.messages.filter(function (m) { return m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string'; }).map(function (m) { return { id: m.id || ('m' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5)), role: m.role, content: m.content }; }) : [];
+      var msgs = Array.isArray(s.messages) ? s.messages.filter(function (m) { return m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string'; }).map(function (m) { return { id: m.id || ('m' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5)), role: m.role, content: m.content, at: m.at || s.createdAt || Date.now(), duration: Number(m.duration) || 0 }; }) : [];
       return { id: String(s.id), title: s.title || '新对话', messages: msgs, modelId: s.modelId || '', createdAt: s.createdAt || Date.now(), updatedAt: s.updatedAt || Date.now() };
     });
     if (!store.sessions.length) { var ns = chatMakeSession(); store.sessions.push(ns); store.active = ns.id; }
@@ -2831,7 +2851,7 @@
     while ((m = re.exec(raw))) {
       var before = raw.slice(last, m.index);
       if (before.trim()) out.push({ type: 'text', text: before });
-      out.push({ type: 'code', code: m[2], lang: chatLangLabel(m[1], m[2]) });
+      out.push({ type: 'code', code: String(m[2] || '').replace(/\n$/, ''), lang: chatLangLabel(m[1], m[2]) });
       last = re.lastIndex;
     }
     var tail = raw.slice(last);
@@ -2846,13 +2866,28 @@
     return 'text';
   }
   function chatCodeHtml(block, codeId) {
-    var lines = chatCodeLineCount(block.code);
+    var code = String(block.code || '').replace(/\n$/, '');
+    var lines = chatCodeLineCount(code);
+    var gutter = '';
+    for (var i = 1; i <= lines; i++) gutter += '<span>' + i + '</span>';
     var plang = chatPrismLang(block.lang.key);
     return '<div class="ai-codeblock" data-code-id="' + esc(codeId) + '">' +
       '<div class="ai-code-head"><span class="ai-code-lines">' + lines + ' 行</span>' +
       '<span class="ai-code-tools"><button data-code-copy type="button">复制</button><button data-code-top type="button">行首</button><button data-code-collapse type="button">折叠</button></span>' +
       '<span class="ai-code-lang">' + esc(block.lang.label) + '</span></div>' +
-      '<pre class="ai-code line-numbers"><code class="language-' + plang + '" data-lang="' + esc(block.lang.key) + '">' + esc(block.code) + '</code></pre></div>';
+      '<div class="ai-code-scroll"><div class="ai-code-body"><div class="ai-code-gutter" aria-hidden="true">' + gutter + '</div>' +
+      '<pre class="ai-code"><code class="language-' + plang + '" data-lang="' + esc(block.lang.key) + '">' + esc(code) + '</code></pre></div></div></div>';
+  }
+  function chatFormatDateTime(ts) {
+    var d = new Date(Number(ts) || Date.now());
+    function p(n) { return n < 10 ? '0' + n : String(n); }
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+  }
+  function chatFormatDuration(ms) {
+    ms = Number(ms) || 0; if (!ms) return '';
+    if (ms < 1000) return '<1s';
+    if (ms < 60000) return (ms / 1000).toFixed(1) + 's';
+    return Math.floor(ms / 60000) + 'm ' + Math.round((ms % 60000) / 1000) + 's';
   }
   function chatMsgFormat(content) {
     var c = String(content || '');
@@ -2875,7 +2910,7 @@
   function chatMsgHtml(m) {
     var role = m.role === 'user' ? 'user' : 'assistant';
     var st = chatMsgStats(m.content), fmt = chatMsgFormat(m.content);
-    var actions = '<div class="ai-msg-meta"><span class="ai-msg-stats">' + st.lines + ' 行 · ' + st.chars + ' 字符</span><span class="ai-msg-format">' + esc(fmt) + '</span><span class="ai-msg-actions">' +
+    var actions = '<div class="ai-msg-meta"><span class="ai-msg-time">' + esc(chatFormatDateTime(m.at)) + '</span><span class="ai-msg-stats">' + st.lines + ' 行 · ' + st.chars + ' 字符</span><span class="ai-msg-format">' + esc(fmt) + '</span>' + (m.role === 'assistant' ? '<span class="ai-msg-duration">' + (m.duration ? '耗时 ' + chatFormatDuration(m.duration) : '') + '</span>' : '') + '<span class="ai-msg-actions">' +
       '<button data-copy-msg="' + esc(m.id || '') + '" type="button">复制</button>' +
       '<button data-msg-top="' + esc(m.id || '') + '" type="button">行首</button>' +
       '<button data-msg-fold="' + esc(m.id || '') + '" type="button">折叠</button>' +
@@ -2999,6 +3034,9 @@
       var stats = chatMsgStats(msg.content), stEl = wrap.querySelector('.ai-msg-stats'), fmtEl = wrap.querySelector('.ai-msg-format');
       if (stEl) stEl.textContent = stats.lines + ' 行 · ' + stats.chars + ' 字符';
       if (fmtEl) fmtEl.textContent = chatMsgFormat(msg.content);
+      var timeEl = wrap.querySelector('.ai-msg-time'), durEl = wrap.querySelector('.ai-msg-duration');
+      if (timeEl) timeEl.textContent = chatFormatDateTime(msg.at);
+      if (durEl && msg.duration) durEl.textContent = '耗时 ' + chatFormatDuration(msg.duration);
     }
     if (near && log) log.scrollTop = log.scrollHeight;
   }
@@ -3010,6 +3048,7 @@
     if (send) { send.textContent = busy ? '插话' : '发送'; send.classList.toggle('busy', busy); }
     if (stop) stop.hidden = !busy;
     if (input) input.placeholder = busy ? '正在回复，输入后可插话…' : '给 AI 发消息…';
+    var sessBtnTitle = document.querySelector('[data-ai-sessions-open] b'); if (sessBtnTitle) sessBtnTitle.textContent = chatActive().title;
     var codeBtn = document.querySelector('[data-ai-code-panel]');
     if (codeBtn) codeBtn.textContent = '代码块（' + chatCollectCode(chatActive()).length + '）';
   }
@@ -3147,6 +3186,97 @@
     dlg.showModal();
   }
 
+  function chatDateTimeValue(ts) {
+    var d = new Date(Number(ts) || Date.now());
+    function p(n) { return n < 10 ? '0' + n : String(n); }
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+  function chatSessionHaystack(s) {
+    return ((s.title || '') + ' ' + chatFormatDateTime(s.createdAt) + ' ' + chatFormatDateTime(s.updatedAt) + ' ' + (s.messages || []).map(function (m) { return m.content; }).join(' ')).toLowerCase();
+  }
+  function openChatSessions() {
+    var dlg = document.createElement('dialog');
+    dlg.className = 'dlg wide ai-chat-dialog chat-sessions-dlg';
+    dlg.innerHTML = '<div class="dlg-form"><div class="ai-chat-dlg-head"><h2>会话窗口</h2><button class="btn ghost" data-cs-close type="button">关闭</button></div>' +
+      '<div class="cs-headline"><span>共 <b id="cs-total">0</b> 个会话</span><span id="cs-result">显示 0 / 0</span></div>' +
+      '<div class="cs-search">' +
+        '<input id="cs-q" class="input" placeholder="搜索标题、消息内容或日期" autocomplete="off">' +
+        '<div class="cs-search-row"><select id="cs-mode" class="select"><option value="fuzzy">模糊搜索</option><option value="exact">精准搜索</option></select><select id="cs-dir" class="select"><option value="desc">正向 · 最新在前</option><option value="asc">反向 · 最早在前</option></select></div>' +
+        '<div class="cs-search-row"><label>从<input id="cs-from" class="input" type="datetime-local"></label><label>到<input id="cs-to" class="input" type="datetime-local"></label></div>' +
+        '<div class="cs-search-foot"><span>时间按会话更新时间筛选</span><button class="btn ghost" data-cs-clear type="button">清除筛选</button></div>' +
+      '</div>' +
+      '<div class="cs-list" id="cs-list"></div>' +
+      '<div class="dlg-actions cs-actions"><button class="btn ghost" data-cs-new type="button">＋ 新建会话</button><button class="btn primary" data-cs-close type="button">关闭</button></div></div>';
+    document.body.appendChild(dlg);
+    dlg.addEventListener('click', function (e) { if (e.target === dlg) closeChatDialog(dlg); });
+    dlg.querySelectorAll('[data-cs-close]').forEach(function (b) { b.onclick = function () { closeChatDialog(dlg); }; });
+    var q = dlg.querySelector('#cs-q'), mode = dlg.querySelector('#cs-mode'), dir = dlg.querySelector('#cs-dir'), from = dlg.querySelector('#cs-from'), to = dlg.querySelector('#cs-to');
+    var list = dlg.querySelector('#cs-list'), meta = dlg.querySelector('#cs-result'), totalEl = dlg.querySelector('#cs-total');
+    function filters() {
+      var f = from.value ? new Date(from.value).getTime() : 0;
+      var t = to.value ? new Date(to.value).getTime() : 0;
+      if (to.value && to.value.length === 10) t += 86399999;
+      return { q: q.value.trim().toLowerCase(), mode: mode.value, dir: dir.value, from: f || 0, to: t || 0 };
+    }
+    function matches(s, a) {
+      var time = Number(s.updatedAt || s.createdAt || 0);
+      if (a.from && time < a.from) return false;
+      if (a.to && time > a.to) return false;
+      if (!a.q) return true;
+      var hay = chatSessionHaystack(s);
+      if (a.mode === 'exact') return hay.indexOf(a.q) >= 0;
+      var terms = a.q.split(/\s+/).filter(Boolean);
+      return terms.every(function (t) { return hay.indexOf(t) >= 0; });
+    }
+    function preview(s, a) {
+      var msgs = s.messages || [];
+      if (a.q) {
+        var hit = msgs.find(function (m) { return String(m.content).toLowerCase().indexOf(a.q) >= 0; }) || msgs.find(function (m) { return String(m.content).toLowerCase().indexOf(a.q.split(/\s+/)[0]) >= 0; });
+        if (hit) return chatSnippet(hit.content, a.q.split(/\s+/)[0]);
+      }
+      if (!msgs.length) return '（空会话）';
+      return esc(String(msgs[msgs.length - 1].content).replace(/\s+/g, ' ').slice(0, 160));
+    }
+    function render() {
+      var store = chatLoadStore(), a = filters();
+      totalEl.textContent = store.sessions.length;
+      var arr = store.sessions.filter(function (s) { return matches(s, a); }).sort(function (x, y) { return a.dir === 'asc' ? (x.updatedAt || 0) - (y.updatedAt || 0) : (y.updatedAt || 0) - (x.updatedAt || 0); });
+      meta.textContent = '显示 ' + arr.length + ' / ' + store.sessions.length;
+      if (!arr.length) { list.innerHTML = '<div class="home-empty">没有匹配的会话，换个条件试试</div>'; return; }
+      list.innerHTML = arr.map(function (s, i) {
+        return '<div class="cs-item' + (s.id === store.active ? ' active' : '') + '" data-cs-id="' + esc(s.id) + '"><div class="cs-num">' + (i + 1 < 10 ? '0' : '') + (i + 1) + '</div><div class="cs-main"><div class="cs-title"><b>' + esc(s.title || '新对话') + '</b><span class="cs-date">' + esc(chatFormatDateTime(s.updatedAt)) + '</span></div><div class="cs-preview">' + preview(s, a) + '</div><div class="cs-meta">' + (s.messages || []).length + ' 条消息 · 创建 ' + esc(chatFormatDateTime(s.createdAt)) + '</div></div><div class="cs-actions"><button class="cs-toggle" data-cs-toggle type="button">展开</button><button class="cs-open" data-cs-open type="button">打开</button><button class="cs-del" data-cs-del type="button">删除</button></div></div>';
+      }).join('');
+      list.querySelectorAll('.cs-item').forEach(function (row) {
+        var id = row.getAttribute('data-cs-id');
+        var toggle = row.querySelector('[data-cs-toggle]');
+        if (toggle) toggle.onclick = function (e) { e.stopPropagation(); row.classList.toggle('expanded'); toggle.textContent = row.classList.contains('expanded') ? '收起' : '展开'; };
+        var open = row.querySelector('[data-cs-open]');
+        if (open) open.onclick = function (e) { e.stopPropagation(); closeChatDialog(dlg); switchChatSession(id); };
+        var del = row.querySelector('[data-cs-del]');
+        if (del) del.onclick = function (e) {
+          e.stopPropagation();
+          confirmAction('删除会话', '确定删除「' + (row.querySelector('.cs-title b').textContent || '该会话') + '」？').then(function (ok) {
+            if (!ok) return;
+            var st = chatLoadStore(); var wasActive = st.active === id;
+            st.sessions = st.sessions.filter(function (x) { return x.id !== id; });
+            if (!st.sessions.length) st.sessions.push(chatMakeSession());
+            if (wasActive) st.active = st.sessions[0].id;
+            chatPersist(); if (wasActive) renderAIChatPage(); render();
+          });
+        };
+        row.onclick = function (e) { if (e.target.closest('button')) return; closeChatDialog(dlg); switchChatSession(id); };
+      });
+    }
+    var deb = debounce(render, 160);
+    q.addEventListener('input', deb);
+    [mode, dir, from, to].forEach(function (el) { el.addEventListener('change', render); });
+    dlg.querySelector('[data-cs-clear]').onclick = function () { q.value = ''; mode.value = 'fuzzy'; dir.value = 'desc'; from.value = ''; to.value = ''; render(); };
+    dlg.querySelector('[data-cs-new]').onclick = function () {
+      var st = chatLoadStore(), ns = chatMakeSession(); st.sessions.unshift(ns); st.active = ns.id; chatPersist(); closeChatDialog(dlg); renderAIChatPage();
+    };
+    dlg.showModal(); render();
+  }
+
   function renderAIChatPage() {
     var pane = $('#pagePane');
     if (!state.token) { pane.classList.remove('chat-page'); pane.innerHTML = pageHead('AI 聊天', '') + '<div class="home-card"><button class="btn primary" data-page-view="home" type="button">返回首页</button></div>'; return; }
@@ -3166,7 +3296,7 @@
     pane.innerHTML = pageHead('AI 聊天', '') +
       '<div class="ai-chat-shell">' +
         '<div class="ai-chat-bar">' +
-          '<select id="chat-session-select" class="ai-session-select" title="切换对话">' + sessions.map(function (x) { return '<option value="' + esc(x.id) + '"' + (x.id === session.id ? ' selected' : '') + '>' + esc(x.title) + '</option>'; }).join('') + '</select>' +
+          '<button class="ai-session-btn" data-ai-sessions-open type="button" title="打开会话窗口"><span>会话</span><b>' + esc(session.title) + '</b></button>' +
           '<button class="ai-icon-btn" data-ai-session-new type="button" title="新对话">＋</button>' +
           '<button class="ai-tool-btn" data-ai-chat-search type="button" title="搜索聊天内容">搜索</button>' +
           '<button class="ai-tool-btn" data-ai-chat-jump type="button" title="跳到某一轮对话">跳转</button>' +
