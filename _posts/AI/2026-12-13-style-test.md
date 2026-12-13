@@ -10,6 +10,7 @@ tags: []
 image: https://pub-05868bbe89094e0a9e84d296855153bf.r2.dev/blog/2026-12-12/019598d8-1000024370.jpg
 text_color: "#e7edf4"
 bg_color: "#0b0f14"
+code_theme: light
 ---
 
 ![](https://pub-05868bbe89094e0a9e84d296855153bf.r2.dev/blog/2026-12-12/5254138a-1000037248.png)
