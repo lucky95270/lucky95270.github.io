@@ -2524,21 +2524,6 @@
     var headers = Object.assign({ Authorization: 'Bearer ' + state.aiAdminKey, 'Content-Type': 'application/json' }, opts.headers || {});
     return fetch(AI_API + path, Object.assign({}, opts, { headers: headers }));
   }
-  async function loadAIConfig() {
-    if (!state.aiAdminKey) return null;
-    var res = await aiFetch('/config');
-    if (!res.ok) throw new Error(res.status === 401 ? '管理密钥无效' : '读取配置失败');
-    var data = await res.json();
-    state.aiConfig = data.config;
-    return state.aiConfig;
-  }
-  function providerCard(p) {
-    return '<div class="ai-provider" data-ai-provider="' + esc(p.id) + '"><div class="ai-provider-head"><div><b>' + esc(p.name) + '</b><small>' + esc(p.id) + '</small></div><span class="ai-badge ' + (p.hasKey ? 'ok' : 'warn') + '">' + (p.hasKey ? '已配置 Key' : '未配置 Key') + '</span></div>' +
-      '<label>Base URL<input id="aip-' + esc(p.id) + '-base" class="input" value="' + esc(p.base) + '"></label>' +
-      '<label>模型列表（每行一个）<textarea id="aip-' + esc(p.id) + '-models" class="input" rows="3">' + esc((p.models || []).join('\n')) + '</textarea></label>' +
-      '<label>API Key<input id="aip-' + esc(p.id) + '-key" class="input" type="password" placeholder="' + (p.hasKey ? '已保存 ' + esc(p.keyHint) + '，留空保持不变' : '粘贴 API Key') + '"></label>' +
-      '<div class="ai-provider-actions"><button class="btn ghost" data-ai-test="' + esc(p.id) + '" type="button">测试连接</button><button class="btn ghost" data-ai-clear="' + esc(p.id) + '" type="button">清除 Key</button><span class="ai-test-result" id="aitest-' + esc(p.id) + '"></span></div></div>';
-  }
   function aiModels() { return (state.aiConfig && state.aiConfig.models) || []; }
   function aiVendors() { return Array.from(new Set(aiModels().map(function (m) { return m.vendor; }).filter(Boolean))); }
   function aiModelLabel(m) { return m.vendor + ' · ' + m.model; }
