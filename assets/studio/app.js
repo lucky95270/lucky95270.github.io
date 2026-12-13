@@ -4360,7 +4360,9 @@
       if (patch.tags) { patch.tags.forEach(function (t) { if (t && s.tags.indexOf(t) < 0) s.tags.push(t); }); }
       s.updatedAt = Date.now();
     });
-    chatPersist(); aiHistRefresh(); toast((opts && opts.msg) || '已更新 ' + ids.length + ' 个会话');
+    chatPersist();
+    if (patch.dirId !== undefined || patch.categoryId !== undefined) renderAIHistoryPage(); else aiHistRefresh();
+    toast((opts && opts.msg) || '已更新 ' + ids.length + ' 个会话');
     return true;
   }
   function aiHistExport() {
