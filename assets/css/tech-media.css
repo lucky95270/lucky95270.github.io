@@ -393,3 +393,59 @@ pre.tm-code[data-theme="graphite"]::before { background:rgba(255,255,255,.06); c
 
 /* 文章正文在单列网格里应铺满列宽；auto 外边距会让网格项按内容收缩 */
 .post .post-content { width: 100%; margin-left: 0; margin-right: 0; }
+
+/* 代码框头部：主题/格式改为点击按钮打开选择面板，原生 select 保留为隐藏数据源 */
+.tm-code-tools .tm-code-theme-btn,
+.tm-code-tools .tm-code-lang-btn,
+.tm-code-tools .tm-code-more-btn {
+  max-width: 92px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tm-code-tools .tm-code-more-btn { max-width: 28px; padding: 0 6px; font-size: 13px; }
+.tm-code-tools .tm-code-theme-sel,
+.tm-code-tools .tm-code-lang-sel { display: none !important; }
+.tm-code-tools .tm-code-caret { font-size: 8px; opacity: .66; margin-left: 2px; }
+.tm-code-tools .tm-code-btn-label { display: inline-block; max-width: 74px; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+
+/* 代码框前说明：用户要求可在代码框前放标题/背景信息 */
+p.tm-code-preface {
+  margin: 18px 0 8px;
+  padding: 2px 0 2px 12px;
+  border-left: 3px solid var(--accent, #2563eb);
+  color: inherit;
+  opacity: .92;
+  font-size: .94em;
+  line-height: 1.7;
+}
+
+/* 自动换行 / 折叠长代码 */
+.tm-code-frame[data-code-wrap="nowrap"] .tm-code-body { white-space: pre !important; overflow-x: auto !important; }
+.tm-code-frame[data-code-collapsed="1"] .tm-code-body { max-height: 170px; overflow-y: auto !important; }
+.post-content .tm-code-frame[data-code-wrap="nowrap"] pre.tm-code-body,
+.prose .tm-code-frame[data-code-wrap="nowrap"] pre.tm-code-body,
+.tm-code-frame[data-code-wrap="nowrap"] pre.tm-code-body { white-space: pre !important; overflow-x: auto !important; }
+.post-content .tm-code-frame[data-code-collapsed="1"] pre.tm-code-body,
+.prose .tm-code-frame[data-code-collapsed="1"] pre.tm-code-body,
+.tm-code-frame[data-code-collapsed="1"] pre.tm-code-body { max-height: 170px; overflow-y: auto !important; }
+
+/* 文章页 / 预览页只保留复制，主题、格式、Aa、更多属于编辑操作 */
+.post-content .tm-code-tools .tm-code-theme-btn,
+.post-content .tm-code-tools .tm-code-lang-btn,
+.post-content .tm-code-tools .tm-code-style-btn,
+.post-content .tm-code-tools .tm-code-more-btn { display: none !important; }
+
+/* 代码框紧凑模式：隐藏信息行，保留代码与工具 */
+.tm-code-frame[data-code-compact="1"] .tm-code-meta { display: none; }
+
+.tm-code-tools .tm-code-before-btn { padding: 0 7px; font-size: 13px; }
+.post-content .tm-code-tools .tm-code-before-btn { display: none !important; }
+
+/* 文章页折叠代码需保留展开入口 */
+.tm-code-tools .tm-code-expand-btn {
+  height: 26px; padding: 0 8px; border: 1px solid var(--tm-code-border);
+  border-radius: 7px; background: rgba(255,255,255,.42); color: var(--tm-code-text);
+  font-family: ui-sans-serif, system-ui, -apple-system, "Noto Sans SC", sans-serif;
+  font-size: 10px; line-height: 1; cursor: pointer;
+}

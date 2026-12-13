@@ -1614,6 +1614,16 @@
     ['slate','石板','深色'],['navy','海夜','深色'],['forest','森夜','深色'],['plum','梅影','深色'],['ocean','深海','深色'],['ember','暖炭','深色'],['graphite','石墨','深色'],['rosewood','檀木','深色'],['aurora','极光','深色']
   ];
   var CODE_PRISM = { javascript:'javascript', python:'python', haskell:'haskell', elixir:'elixir', clojure:'clojure', typescript:'typescript', jsx:'jsx', tsx:'tsx', html:'markup', xml:'markup', css:'css', scss:'css', json:'json', yaml:'yaml', markdown:'markdown', bash:'bash', shell:'bash', c:'c', cpp:'cpp', java:'java', go:'go', sql:'sql', ini:'ini', dockerfile:'docker', toml:'toml', rust:'rust', php:'php', ruby:'ruby', swift:'swift', kotlin:'kotlin', csharp:'csharp', dart:'dart', r:'r', lua:'lua', scala:'scala', graphql:'graphql', powershell:'powershell', nginx:'nginx', objectivec:'objectivec', matlab:'matlab' };
+  var CODE_THEME_SWATCH = {
+    paper:['#ffffff','#24303f','#f6f8fb'], ivory:['#fffdf8','#3b3428','#f8f3e8'],
+    mist:['#f4f8fb','#23313f','#e8f0f7'], sakura:['#fff8fa','#4a2934','#fdeef3'],
+    mint:['#f4fcf8','#1f3a33','#e5f7ef'], lavender:['#faf8ff','#352d47','#f1ecfc'],
+    sand:['#fbf7ee','#3f372b','#f4ead8'], slate:['#263341','#e5edf6','#1f2a37'],
+    navy:['#1c3450','#e2ecf9','#112238'], forest:['#20362e','#e2f0e9','#14251f'],
+    plum:['#33273d','#eee6f7','#231a2c'], ocean:['#193840','#dff4f5','#0e262e'],
+    ember:['#382d25','#f3e7d9','#251e19'], graphite:['#2c2f35','#eef1f5','#24272c'],
+    rosewood:['#362930','#f6eaf0','#2d2127'], aurora:['#1c343b','#dff8f5','#152c32']
+  };
   var CODE_DEFAULT_META = [
     { label:'创建', value:'{created}' }, { label:'修改', value:'{modified}' },
     { label:'分类', value:'{category}' }, { label:'命名', value:'{name}' },
@@ -1629,7 +1639,7 @@
   function closeEdSheet() { $('#ed-sheet-layer').hidden = true; }
   var codeHighlightTimer = null, codeComposing = false;
   function clearCodeFrameSelection() { if (state.selectedCodeFrame) { try { state.selectedCodeFrame.classList.remove('is-selected'); } catch (e) {} } state.selectedCodeFrame = null; }
-  function codeLangLabel(id) { for (var i=0;i<CODE_LANGS.length;i++) if (CODE_LANGS[i][0]===id) return CODE_LANGS[i][1]; return id || '自动识别'; }
+  function codeLangLabel(id) { if (id === 'auto') return '自动识别'; for (var i=0;i<CODE_LANGS.length;i++) if (CODE_LANGS[i][0]===id) return CODE_LANGS[i][1]; return id || '自动识别'; }
   function codeThemeLabel(id) { for (var i=0;i<CODE_THEMES.length;i++) if (CODE_THEMES[i][0]===id) return CODE_THEMES[i][1]; return id || '白纸'; }
   function codeLangOrder() {
     var out = [];
@@ -1694,18 +1704,22 @@
     if (!frame.getAttribute('data-code-font')) frame.setAttribute('data-code-font', 'mono');
     if (!frame.getAttribute('data-code-size')) frame.setAttribute('data-code-size', '13');
     if (!frame.getAttribute('data-code-meta')) frame.setAttribute('data-code-meta', JSON.stringify(codeDefaultMeta()));
+    if (!frame.getAttribute('data-code-wrap')) frame.setAttribute('data-code-wrap', 'wrap');
   }
-  function codeHeadHtml(frame) {
+  function codeToolsHtml(frame) {
     var theme = frame.getAttribute('data-code-theme') || 'paper';
     var lang = frame.getAttribute('data-code-lang') || 'auto';
-    return '<div class="tm-code-head" contenteditable="false">' +
-      '<div class="tm-code-meta"></div>' +
-      '<div class="tm-code-tools">' +
-      '<select class="tm-code-theme-sel" aria-label="代码主题">' + themeOptionsHtml(theme) + '</select>' +
-      '<select class="tm-code-lang-sel" aria-label="代码格式">' + langOptionsHtml(lang) + '</select>' +
+    return '<button class="tm-code-theme-btn" type="button" title="选择代码框主题" aria-label="选择代码框主题"><span class="tm-code-btn-label">' + esc(codeThemeLabel(theme)) + '</span><span class="tm-code-caret">▾</span></button>' +
+      '<button class="tm-code-lang-btn" type="button" title="选择代码格式" aria-label="选择代码格式"><span class="tm-code-btn-label">' + esc(codeLangLabel(lang)) + '</span><span class="tm-code-caret">▾</span></button>' +
+      '<button class="tm-code-before-btn" type="button" title="在代码框前添加信息" aria-label="在代码框前添加信息">＋</button>' +
       '<button class="tm-code-copy-btn" type="button" title="复制代码">复制</button>' +
       '<button class="tm-code-style-btn" type="button" title="字体、字号与信息行">Aa</button>' +
-      '</div></div>';
+      '<button class="tm-code-more-btn" type="button" title="更多代码框操作">⋯</button>' +
+      '<select class="tm-code-theme-sel" aria-label="代码主题" aria-hidden="true" tabindex="-1" style="display:none">' + themeOptionsHtml(theme) + '</select>' +
+      '<select class="tm-code-lang-sel" aria-label="代码格式" aria-hidden="true" tabindex="-1" style="display:none">' + langOptionsHtml(lang) + '</select>';
+  }
+  function codeHeadHtml(frame) {
+    return '<div class="tm-code-head" contenteditable="false"><div class="tm-code-meta"></div><div class="tm-code-tools">' + codeToolsHtml(frame) + '</div></div>';
   }
   function applyCodeFrameStyle(frame) {
     var fontMap = { mono:'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', sans:'ui-sans-serif, system-ui, -apple-system, "Noto Sans SC", sans-serif', serif:'Georgia, "Noto Serif SC", serif' };
@@ -1752,8 +1766,12 @@
         return '<div class="tm-code-meta-line"><span class="tm-code-meta-label">' + esc(label) + '</span><span class="tm-code-meta-value" title="' + esc(String(val)) + '">' + esc(String(val)) + '</span></div>';
       }).join('');
     }
-    var ts = frame.querySelector('.tm-code-theme-sel'); if (ts) ts.value = frame.getAttribute('data-code-theme') || 'paper';
-    var ls = frame.querySelector('.tm-code-lang-sel'); if (ls) ls.value = frame.getAttribute('data-code-lang') || 'auto';
+    var theme = frame.getAttribute('data-code-theme') || 'paper';
+    var lang = frame.getAttribute('data-code-lang') || 'auto';
+    var ts = frame.querySelector('.tm-code-theme-sel'); if (ts) ts.value = theme;
+    var ls = frame.querySelector('.tm-code-lang-sel'); if (ls) ls.value = lang;
+    var tb = frame.querySelector('.tm-code-theme-btn .tm-code-btn-label'); if (tb) tb.textContent = codeThemeLabel(theme);
+    var lb = frame.querySelector('.tm-code-lang-btn .tm-code-btn-label'); if (lb) lb.textContent = codeLangLabel(lang);
     applyCodeFrameStyle(frame);
   }
   function refreshCodeMeta() { if (!state.tinymce) return; codeFrames().forEach(renderCodeFrame); }
@@ -1881,6 +1899,7 @@
     codeFrames().forEach(function (frame) {
       ensureCodeFrameAttrs(frame);
       if (!frame.querySelector('.tm-code-head')) frame.insertAdjacentHTML('afterbegin', codeHeadHtml(frame));
+      else if (!frame.querySelector('.tm-code-theme-btn')) { var oldTools = frame.querySelector('.tm-code-tools'); if (oldTools) oldTools.innerHTML = codeToolsHtml(frame); }
       ensureCodeBody(frame);
       var legacyCode = frame.querySelector('pre.tm-code-body code');
       if (legacyCode) { var bodyEl = frame.querySelector('pre.tm-code-body'); bodyEl.textContent = legacyCode.innerText || legacyCode.textContent || ''; }
@@ -1905,6 +1924,216 @@
     var btn = frame.querySelector('.tm-code-copy-btn');
     if (btn) { btn.textContent = '已复制'; btn.classList.add('is-copied'); setTimeout(function(){ btn.textContent='复制'; btn.classList.remove('is-copied'); }, 1400); }
   }
+  function codeThemeSwatchHtml(id) {
+    var c = CODE_THEME_SWATCH[id] || CODE_THEME_SWATCH.paper;
+    return '<span class="tm-code-theme-preview" style="background:' + c[0] + ';color:' + c[1] + '"><span class="tm-code-theme-bar" style="background:' + c[2] + '"></span><b>Aa</b><i>def</i></span>';
+  }
+  function syncThemePicker(active) {
+    Array.prototype.forEach.call(document.querySelectorAll('[data-code-theme-pick]'), function (b) {
+      b.classList.toggle('is-active', b.getAttribute('data-code-theme-pick') === active);
+    });
+  }
+  function openCodeThemePicker(frame) {
+    if (!frame) return;
+    var active = frame.getAttribute('data-code-theme') || 'paper';
+    var html = '<p class="code-picker-lead">选择后立即预览；可继续点其他主题对比。</p>';
+    ['浅色','深色'].forEach(function (kind) {
+      html += '<div class="code-picker-group"><h4>' + kind + '主题</h4><div class="code-theme-grid">';
+      CODE_THEMES.forEach(function (t) {
+        if (t[2] !== kind) return;
+        html += '<button type="button" class="code-theme-card' + (t[0] === active ? ' is-active' : '') + '" data-code-theme-pick="' + t[0] + '">' + codeThemeSwatchHtml(t[0]) + '<span class="code-theme-name"><b>' + esc(t[1]) + '</b><small>' + kind + '</small></span><span class="code-pick-check">✓</span></button>';
+      });
+      html += '</div></div>';
+    });
+    html += '<div class="panel-actions"><button class="btn ghost" id="code-theme-all" type="button">应用到全部代码框</button><button class="btn primary" id="code-picker-done" type="button">完成</button></div>';
+    openEdSheet('代码框主题', html);
+    var body = $('#ed-sheet-body');
+    body.addEventListener('click', function (e) {
+      var pick = e.target.closest('[data-code-theme-pick]');
+      if (pick) { var id = pick.getAttribute('data-code-theme-pick'); applyCodeTheme(frame, id); syncThemePicker(id); return; }
+      if (e.target.closest('#code-theme-all')) { codeFrames().forEach(function (f) { f.setAttribute('data-code-theme', active); renderCodeFrame(f); }); setDirty(true); toast('主题已应用到全部代码框'); return; }
+      if (e.target.closest('#code-picker-done')) closeEdSheet();
+    });
+  }
+  function getRecentCodeLangs() {
+    try { var a = JSON.parse(localStorage.getItem('studio_code_recent_langs') || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; }
+  }
+  function pushRecentCodeLang(id) {
+    if (!id || id === 'auto') return;
+    var a = getRecentCodeLangs().filter(function (x) { return x !== id; });
+    a.unshift(id); a = a.slice(0, 6);
+    try { localStorage.setItem('studio_code_recent_langs', JSON.stringify(a)); } catch (e) {}
+  }
+  function openCodeLangPicker(frame) {
+    if (!frame) return;
+    var active = frame.getAttribute('data-code-lang') || 'auto';
+    var order = codeLangOrder();
+    var recent = getRecentCodeLangs();
+    var html = '<p class="code-picker-lead">按名称搜索，或直接点选。自动识别会读取代码内容判断语言。</p>' +
+      '<input id="code-lang-search" class="code-picker-search" type="search" placeholder="搜索语言，例如 Python、Go、SQL…" autocomplete="off">' +
+      '<div class="code-lang-list" id="code-lang-list">';
+    html += '<button type="button" class="code-lang-option' + (active === 'auto' ? ' is-active' : '') + '" data-code-lang-pick="auto" data-code-lang-label="自动识别"><b>自动识别</b><small>根据代码内容判断</small><span class="code-pick-check">✓</span></button>';
+    if (recent.length) {
+      html += '<div class="code-lang-group">最近使用</div>';
+      recent.forEach(function (id) {
+        var lab = codeLangLabel(id);
+        html += '<button type="button" class="code-lang-option' + (active === id ? ' is-active' : '') + '" data-code-lang-pick="' + id + '" data-code-lang-label="' + esc(lab) + '"><b>' + esc(lab) + '</b><small>' + id + '</small><span class="code-pick-check">✓</span></button>';
+      });
+    }
+    html += '<div class="code-lang-group">全部语言</div>';
+    var seen = {};
+    order.forEach(function (id) {
+      if (seen[id]) return; seen[id] = 1;
+      var lab = codeLangLabel(id);
+      html += '<button type="button" class="code-lang-option' + (active === id ? ' is-active' : '') + '" data-code-lang-pick="' + id + '" data-code-lang-label="' + esc(lab) + '"><b>' + esc(lab) + '</b><small>' + id + '</small><span class="code-pick-check">✓</span></button>';
+    });
+    html += '</div></div><div class="panel-actions"><button class="btn ghost" id="code-lang-all" type="button">应用到全部代码框</button><button class="btn primary" id="code-picker-done" type="button">完成</button></div>';
+    openEdSheet('代码框格式', html);
+    var body = $('#ed-sheet-body');
+    var search = $('#code-lang-search');
+    if (search) search.addEventListener('input', function () {
+      var q = String(this.value || '').trim().toLowerCase();
+      Array.prototype.forEach.call(body.querySelectorAll('[data-code-lang-pick]'), function (b) {
+        var hit = !q || String(b.getAttribute('data-code-lang-label') || '').toLowerCase().indexOf(q) >= 0 || String(b.getAttribute('data-code-lang-pick') || '').toLowerCase().indexOf(q) >= 0;
+        b.hidden = !hit;
+      });
+      Array.prototype.forEach.call(body.querySelectorAll('.code-lang-group'), function (g) { g.hidden = !!q; });
+    });
+    function sync() { Array.prototype.forEach.call(body.querySelectorAll('[data-code-lang-pick]'), function (b) { b.classList.toggle('is-active', b.getAttribute('data-code-lang-pick') === active); }); }
+    body.addEventListener('click', function (e) {
+      var pick = e.target.closest('[data-code-lang-pick]');
+      if (pick) {
+        active = pick.getAttribute('data-code-lang-pick');
+        applyCodeLanguage(frame, active); pushRecentCodeLang(active); sync();
+        toast('代码格式：' + codeLangLabel(active));
+        return;
+      }
+      if (e.target.closest('#code-lang-all')) { codeFrames().forEach(function (f) { f.setAttribute('data-code-lang', active); renderCodeFrame(f); highlightCodeFrame(f); }); setDirty(true); toast('格式已应用到全部代码框'); return; }
+      if (e.target.closest('#code-picker-done')) closeEdSheet();
+    });
+  }
+  function codePrefaceEl(frame) {
+    var prev = frame ? frame.previousElementSibling : null;
+    return prev && prev.classList && prev.classList.contains('tm-code-preface') ? prev : null;
+  }
+  function getCodePreface(frame) { var p = codePrefaceEl(frame); return p ? (p.innerText || p.textContent || '') : ''; }
+  function setCodePreface(frame, text) {
+    if (!frame || !state.tinymce) return;
+    text = String(text == null ? '' : text).trim();
+    var prev = codePrefaceEl(frame);
+    if (!text) { if (prev) prev.parentNode.removeChild(prev); return; }
+    if (!prev) {
+      prev = state.tinymce.getDoc().createElement('p');
+      prev.className = 'tm-code-preface';
+      frame.parentNode.insertBefore(prev, frame);
+    }
+    prev.textContent = text;
+  }
+  function focusParagraphBeforeCode(frame) {
+    if (!frame || !state.tinymce) return;
+    var ed = state.tinymce, doc = ed.getDoc(), prev = frame.previousElementSibling;
+    if (!prev || !/^(P|DIV)$/i.test(prev.tagName) || prev.classList.contains('tm-code-frame')) {
+      prev = doc.createElement('p'); prev.className = 'tm-code-preface'; prev.innerHTML = '<br>';
+      frame.parentNode.insertBefore(prev, frame);
+    }
+    var r = doc.createRange(); r.selectNodeContents(prev); r.collapse(false); ed.selection.setRng(r); ed.focus();
+  }
+  function focusParagraphAfterCode(frame) {
+    if (!frame || !state.tinymce) return;
+    var ed = state.tinymce, doc = ed.getDoc(), next = frame.nextElementSibling;
+    if (!next || !/^(P|DIV)$/i.test(next.tagName) || next.classList.contains('tm-code-frame')) {
+      next = doc.createElement('p'); next.innerHTML = '<br>'; frame.parentNode.insertBefore(next, frame.nextSibling);
+    }
+    var r = doc.createRange(); r.setStart(next, 0); r.collapse(true); ed.selection.setRng(r); ed.focus();
+  }
+  function downloadCodeFrame(frame) {
+    if (!frame) return;
+    var text = codeRawText(frame);
+    var lang = resolveCodeLang(frame, text);
+    var extMap = { python:'py', javascript:'js', typescript:'ts', jsx:'jsx', tsx:'tsx', html:'html', css:'css', scss:'scss', json:'json', yaml:'yaml', markdown:'md', bash:'sh', shell:'sh', sql:'sql', java:'java', kotlin:'kt', go:'go', rust:'rs', c:'c', cpp:'cpp', csharp:'cs', php:'php', ruby:'rb', swift:'swift', dart:'dart', graphql:'graphql', dockerfile:'Dockerfile', nginx:'nginx.conf', ini:'ini', toml:'toml', xml:'xml', powershell:'ps1', objectivec:'m', scala:'scala', r:'r', lua:'lua', matlab:'m' };
+    var ext = extMap[lang] || 'txt';
+    var name = String(frame.getAttribute('data-code-name') || '代码框').replace(/[\\/:*?"<>|]+/g, '-');
+    downloadBlob(new Blob([text], { type: 'text/plain;charset=utf-8' }), name + '.' + ext);
+    toast('代码已下载');
+  }
+  function duplicateCodeFrame(frame) {
+    if (!frame || !state.tinymce) return;
+    var clone = frame.cloneNode(true);
+    clone.classList.remove('is-selected');
+    clone.setAttribute('data-code-name', (frame.getAttribute('data-code-name') || '代码框') + ' 副本');
+    clone.setAttribute('data-code-created', nowCodeTime());
+    clone.setAttribute('data-code-modified', '');
+    frame.parentNode.insertBefore(clone, frame.nextSibling);
+    decorateCodeFrames();
+    setDirty(true);
+    toast('已复制代码框');
+  }
+  function moveCodeFrame(frame, dir) {
+    if (!frame) return;
+    var p = frame.parentNode;
+    if (dir < 0) {
+      var prev = frame.previousElementSibling;
+      if (prev) { p.insertBefore(frame, prev); setDirty(true); refreshCodeMeta(); }
+    } else {
+      var next = frame.nextElementSibling;
+      if (next) { p.insertBefore(next, frame); setDirty(true); refreshCodeMeta(); }
+    }
+  }
+  function resetCodeFrame(frame) {
+    if (!frame) return;
+    frame.setAttribute('data-code-theme', 'paper');
+    frame.setAttribute('data-code-lang', 'auto');
+    frame.setAttribute('data-code-font', 'mono');
+    frame.setAttribute('data-code-size', '13');
+    frame.setAttribute('data-code-wrap', 'wrap');
+    frame.removeAttribute('data-code-collapsed');
+    frame.removeAttribute('data-code-compact');
+    frame.removeAttribute('data-code-color');
+    frame.removeAttribute('data-code-bg');
+    frame.setAttribute('data-code-meta', JSON.stringify(codeDefaultMeta()));
+    markCodeModified(frame);
+    renderCodeFrame(frame); highlightCodeFrame(frame); setDirty(true);
+  }
+  function openCodeMoreSheet(frame) {
+    if (!frame) return;
+    var wrap = frame.getAttribute('data-code-wrap') !== 'nowrap';
+    var collapsed = frame.getAttribute('data-code-collapsed') === '1';
+    var html = '<div class="code-more-grid">' +
+      '<button type="button" class="code-more-item" data-code-more="before"><b>＋ 在代码框前添加信息</b><small>插入一段说明、标题或背景</small></button>' +
+      '<button type="button" class="code-more-item" data-code-more="after"><b>＋ 在代码框后添加段落</b><small>继续写解释或结论</small></button>' +
+      '<button type="button" class="code-more-item" data-code-more="duplicate"><b>⧉ 复制代码框</b><small>保留主题、格式、信息行</small></button>' +
+      '<button type="button" class="code-more-item" data-code-more="download"><b>↓ 下载代码</b><small>按语言导出源文件</small></button>' +
+      '<button type="button" class="code-more-item' + (frame.getAttribute('data-code-compact') === '1' ? ' is-on' : '') + '" data-code-more="compact"><b>▤ 信息行：' + (frame.getAttribute('data-code-compact') === '1' ? '已隐藏' : '已显示') + '</b><small>桌面端可隐藏信息头，只留代码和工具</small></button>' +
+      '<button type="button" class="code-more-item' + (wrap ? ' is-on' : '') + '" data-code-more="wrap"><b>↔ 自动换行：' + (wrap ? '已开' : '已关') + '</b><small>关闭后长代码横向滚动</small></button>' +
+      '<button type="button" class="code-more-item' + (collapsed ? ' is-on' : '') + '" data-code-more="collapse"><b>⌃ 折叠长代码：' + (collapsed ? '已折叠' : '未折叠') + '</b><small>限制高度，适合长片段</small></button>' +
+      '<button type="button" class="code-more-item" data-code-more="up"><b>↑ 上移代码框</b><small>与上一块交换位置</small></button>' +
+      '<button type="button" class="code-more-item" data-code-more="down"><b>↓ 下移代码框</b><small>与下一块交换位置</small></button>' +
+      '<button type="button" class="code-more-item" data-code-more="all"><b>✦ 主题/格式应用到全部</b><small>统一本文代码框</small></button>' +
+      '<button type="button" class="code-more-item" data-code-more="manager"><b>☰ 批量选择代码框</b><small>勾选后统一设置</small></button>' +
+      '<button type="button" class="code-more-item" data-code-more="panel"><b>Aa 字体、颜色与信息行</b><small>打开完整设置</small></button>' +
+      '<button type="button" class="code-more-item" data-code-more="reset"><b>↺ 重置代码框样式</b><small>主题/格式/字体/颜色恢复默认</small></button>' +
+      '</div><div class="panel-actions"><button class="btn ghost" id="code-more-done" type="button">完成</button></div>';
+    openEdSheet('代码框工具', html);
+    var body = $('#ed-sheet-body');
+    body.addEventListener('click', function (e) {
+      if (e.target.closest('#code-more-done')) { closeEdSheet(); return; }
+      var b = e.target.closest('[data-code-more]'); if (!b) return;
+      var act = b.getAttribute('data-code-more');
+      if (act === 'before') { closeEdSheet(); focusParagraphBeforeCode(frame); toast('已定位到代码框前，可直接输入说明'); return; }
+      if (act === 'after') { closeEdSheet(); focusParagraphAfterCode(frame); return; }
+      if (act === 'duplicate') { closeEdSheet(); duplicateCodeFrame(frame); return; }
+      if (act === 'download') { closeEdSheet(); downloadCodeFrame(frame); return; }
+      if (act === 'compact') { if (frame.getAttribute('data-code-compact') === '1') frame.removeAttribute('data-code-compact'); else frame.setAttribute('data-code-compact', '1'); setDirty(true); openCodeMoreSheet(frame); return; }
+      if (act === 'wrap') { frame.setAttribute('data-code-wrap', wrap ? 'nowrap' : 'wrap'); setDirty(true); openCodeMoreSheet(frame); return; }
+      if (act === 'collapse') { if (collapsed) frame.removeAttribute('data-code-collapsed'); else frame.setAttribute('data-code-collapsed', '1'); setDirty(true); openCodeMoreSheet(frame); return; }
+      if (act === 'up') { moveCodeFrame(frame, -1); closeEdSheet(); return; }
+      if (act === 'down') { moveCodeFrame(frame, 1); closeEdSheet(); return; }
+      if (act === 'all') { var th = frame.getAttribute('data-code-theme'); var lg = frame.getAttribute('data-code-lang'); codeFrames().forEach(function (f) { f.setAttribute('data-code-theme', th); f.setAttribute('data-code-lang', lg); renderCodeFrame(f); highlightCodeFrame(f); }); setDirty(true); closeEdSheet(); toast('已应用到全部代码框'); return; }
+      if (act === 'manager') { closeEdSheet(); openCodeManager(); return; }
+      if (act === 'panel') { closeEdSheet(); openCodePanel(frame); return; }
+      if (act === 'reset') { resetCodeFrame(frame); closeEdSheet(); toast('代码框样式已重置'); return; }
+    });
+  }
   function bindCodeFrameEvents(ed) {
     if (!ed || ed.__codeEvents) return;
     ed.__codeEvents = true;
@@ -1915,6 +2144,14 @@
       if (copy) { clearCodeFrameSelection(); copyCodeFrame(ed.dom.getParent(copy, '.tm-code-frame')); return true; }
       var style = target.closest('.tm-code-style-btn');
       if (style) { clearCodeFrameSelection(); openCodePanel(ed.dom.getParent(style, '.tm-code-frame')); return true; }
+      var themeBtn = target.closest('.tm-code-theme-btn');
+      if (themeBtn) { clearCodeFrameSelection(); openCodeThemePicker(ed.dom.getParent(themeBtn, '.tm-code-frame')); return true; }
+      var langBtn = target.closest('.tm-code-lang-btn');
+      if (langBtn) { clearCodeFrameSelection(); openCodeLangPicker(ed.dom.getParent(langBtn, '.tm-code-frame')); return true; }
+      var beforeBtn = target.closest('.tm-code-before-btn');
+      if (beforeBtn) { clearCodeFrameSelection(); focusParagraphBeforeCode(ed.dom.getParent(beforeBtn, '.tm-code-frame')); toast('已定位到代码框前，可直接输入说明'); return true; }
+      var moreBtn = target.closest('.tm-code-more-btn');
+      if (moreBtn) { clearCodeFrameSelection(); openCodeMoreSheet(ed.dom.getParent(moreBtn, '.tm-code-frame')); return true; }
       return false;
     }
     doc.addEventListener('touchstart', function (e) {
@@ -2022,10 +2259,27 @@
       return;
     }
     var code = ed.dom.getParent(sel.getNode(), 'pre.tm-code-body');
+    if (code && rng.collapsed && (e.key === 'ArrowUp' || e.key === 'Backspace')) {
+      var bridgeText = code.innerText != null ? code.innerText : code.textContent || '';
+      var bridgeOff = codeTextOffset(code);
+      var bridgeBefore = '';
+      try {
+        var br = ed.getDoc().createRange();
+        br.selectNodeContents(code);
+        br.setEnd(rng.startContainer, rng.startOffset);
+        bridgeBefore = br.toString();
+      } catch (e) {}
+      var onFirstLine = bridgeBefore.indexOf('\n') === -1;
+      if ((e.key === 'ArrowUp' && onFirstLine) || (e.key === 'Backspace' && bridgeOff === 0 && String(bridgeText || '').trim().length)) {
+        e.preventDefault(); e.stopPropagation();
+        focusParagraphBeforeCode(frameFromSelection());
+        return;
+      }
+    }
     if (code && (e.key === 'Backspace' || e.key === 'Delete') && rng.collapsed) {
       var text = code.innerText != null ? code.innerText : code.textContent || '';
       var off = codeTextOffset(code);
-      if (!text.length) { e.preventDefault(); e.stopPropagation(); return; }
+      if (!String(text || '').trim().length) { e.preventDefault(); e.stopPropagation(); return; }
       if (e.key === 'Backspace' && off === 0) { e.preventDefault(); e.stopPropagation(); return; }
       if (e.key === 'Delete' && off === text.length) { e.preventDefault(); e.stopPropagation(); return; }
       return;
@@ -2068,25 +2322,43 @@
     var bg = frame.getAttribute('data-code-bg') || defaultBg;
     var rows = parseCodeMeta(frame);
     var rowHtml = rows.map(function (row, i) {
-      return '<div class="code-meta-row" data-row="' + i + '" style="display:flex;gap:5px;align-items:center;margin:5px 0"><input type="text" class="code-meta-label" value="' + esc(row.label || '') + '" placeholder="名称" style="flex:0 0 74px"><input type="text" class="code-meta-value" value="' + esc(row.value || '') + '" placeholder="值或 {lines}" style="flex:1;min-width:0"><button type="button" class="eq-btn" data-meta-del="' + i + '" title="删除">×</button></div>';
+      return '<div class="code-meta-row" data-row="' + i + '" style="display:flex;gap:4px;align-items:center;margin:5px 0"><input type="text" class="code-meta-label" value="' + esc(row.label || '') + '" placeholder="名称" style="flex:0 0 70px"><input type="text" class="code-meta-value" value="' + esc(row.value || '') + '" placeholder="值或 {lines}" style="flex:1;min-width:0"><button type="button" class="eq-btn" data-meta-move="up" title="上移">↑</button><button type="button" class="eq-btn" data-meta-move="down" title="下移">↓</button><button type="button" class="eq-btn" data-meta-del="' + i + '" title="删除">×</button></div>';
     }).join('');
     var html = '<div class="field-row"><label>名称</label><input type="text" id="code-name" value="' + esc(name) + '"></div>' +
       '<div class="field-row"><label>分类</label><input type="text" id="code-category" value="' + esc(category) + '"></div>' +
+      '<div class="field-row" style="align-items:flex-start"><label>前置信息</label><textarea id="code-preface" rows="2" placeholder="显示在代码框前的一句说明、标题或背景，可留空">' + esc(getCodePreface(frame)) + '</textarea></div>' +
       '<div class="field-row"><label>主题</label><select id="code-theme">' + themeOptionsHtml(theme).replace(/ selected/g, '') + '</select><select id="code-lang">' + langOptionsHtml(lang).replace(/ selected/g, '') + '</select></div>' +
       '<div class="field-row"><label>字体</label><select id="code-font"><option value="mono">等宽 Mono</option><option value="sans">无衬线 Sans</option><option value="serif">衬线 Serif</option></select><input type="range" id="code-size" min="11" max="20" value="' + size + '" style="max-width:100px"><span class="hint" id="code-size-v">' + size + 'px</span></div>' +
       '<div class="field-row"><label>文字色</label><input type="color" id="code-color" value="' + (color || defaultColor) + '"><button class="btn ghost" data-code-clear="color" type="button">跟随主题</button></div>' +
       '<div class="field-row"><label>背景色</label><input type="color" id="code-bg" value="' + (bg || defaultBg) + '"><button class="btn ghost" data-code-clear="bg" type="button">跟随主题</button></div>' +
-      '<div class="field-row" style="align-items:flex-start"><label>信息行</label><div style="flex:1;min-width:0"><div id="code-meta-rows">' + rowHtml + '</div><button class="btn ghost" id="code-meta-add" type="button">＋ 添加信息行</button><p class="hint">支持 {created} {modified} {category} {name} {lines} {chars} {lang} {theme}；行数可自由增删。</p></div></div>' +
+      '<div class="field-row" style="align-items:flex-start"><label>信息行</label><div style="flex:1;min-width:0"><div id="code-meta-rows">' + rowHtml + '</div><button class="btn ghost" id="code-meta-add" type="button">＋ 添加信息行</button><div class="code-meta-presets" id="code-meta-presets"><button class="eq-btn" data-meta-preset="作者" type="button">+ 作者</button><button class="eq-btn" data-meta-preset="版本" type="button">+ 版本</button><button class="eq-btn" data-meta-preset="文件" type="button">+ 文件</button><button class="eq-btn" data-meta-preset="许可" type="button">+ 许可</button><button class="eq-btn" data-meta-preset="说明" type="button">+ 说明</button></div><p class="hint">支持 {created} {modified} {category} {name} {lines} {chars} {lang} {theme}；行数可自由增删。</p></div></div>' +
       '<div class="panel-actions"><button class="btn ghost" id="code-apply-all" type="button">主题/格式应用到全部</button><button class="btn ghost" id="code-manager" type="button">批量选择代码框</button><button class="btn ghost" id="code-lang-order" type="button">语言排序</button><button class="btn primary" id="code-apply" type="button">应用</button></div>';
     openEdSheet('代码框设置', html);
     $('#code-theme').value = theme; $('#code-lang').value = lang; $('#code-font').value = font;
-    function bindRowDel() { $('#ed-sheet-body').addEventListener('click', function (e) { var b = e.target.closest('[data-meta-del]'); if (!b) return; b.closest('.code-meta-row').remove(); }); }
-    bindRowDel();
-    $('#code-meta-add').addEventListener('click', function () {
+    function appendMetaRow(label, value) {
       var i = $('#code-meta-rows').children.length;
-      var div = document.createElement('div'); div.className = 'code-meta-row'; div.setAttribute('data-row', String(i)); div.style.cssText = 'display:flex;gap:5px;align-items:center;margin:5px 0';
-      div.innerHTML = '<input type="text" class="code-meta-label" placeholder="名称" style="flex:0 0 74px"><input type="text" class="code-meta-value" placeholder="值或 {lines}" style="flex:1;min-width:0"><button type="button" class="eq-btn" data-meta-del="' + i + '" title="删除">×</button>';
+      var div = document.createElement('div'); div.className = 'code-meta-row'; div.setAttribute('data-row', String(i)); div.style.cssText = 'display:flex;gap:4px;align-items:center;margin:5px 0';
+      div.innerHTML = '<input type="text" class="code-meta-label" placeholder="名称" style="flex:0 0 70px"><input type="text" class="code-meta-value" placeholder="值或 {lines}" style="flex:1;min-width:0"><button type="button" class="eq-btn" data-meta-move="up" title="上移">↑</button><button type="button" class="eq-btn" data-meta-move="down" title="下移">↓</button><button type="button" class="eq-btn" data-meta-del="' + i + '" title="删除">×</button>';
+      if (label) div.querySelector('.code-meta-label').value = label;
+      if (value) div.querySelector('.code-meta-value').value = value;
       $('#code-meta-rows').appendChild(div);
+    }
+    function bindRowDel() {
+      $('#ed-sheet-body').addEventListener('click', function (e) {
+        var del = e.target.closest('[data-meta-del]');
+        if (del) { del.closest('.code-meta-row').remove(); return; }
+        var move = e.target.closest('[data-meta-move]');
+        if (move) {
+          var row = move.closest('.code-meta-row');
+          if (move.getAttribute('data-meta-move') === 'up' && row.previousElementSibling) row.parentNode.insertBefore(row, row.previousElementSibling);
+          else if (move.getAttribute('data-meta-move') === 'down' && row.nextElementSibling) row.parentNode.insertBefore(row.nextElementSibling, row);
+        }
+      });
+    }
+    bindRowDel();
+    $('#code-meta-add').addEventListener('click', function () { appendMetaRow('', ''); });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-meta-preset]'), function (b) {
+      b.addEventListener('click', function () { appendMetaRow(b.getAttribute('data-meta-preset'), ''); });
     });
     $('#code-size').addEventListener('input', function () { $('#code-size-v').textContent = this.value + 'px'; });
     $('#ed-sheet-body').addEventListener('click', function (e) { var b = e.target.closest('[data-code-clear]'); if (!b) return; var id = b.getAttribute('data-code-clear'); if (id === 'color') $('#code-color').value = defaultColor; else $('#code-bg').value = defaultBg; });
@@ -2108,6 +2380,7 @@
       if (c && c !== defaultColor) frame.setAttribute('data-code-color', c); else frame.removeAttribute('data-code-color');
       if (b && b !== defaultBg) frame.setAttribute('data-code-bg', b); else frame.removeAttribute('data-code-bg');
       var rows2 = collectRows(); frame.setAttribute('data-code-meta', JSON.stringify(rows2.length ? rows2 : codeDefaultMeta()));
+      setCodePreface(frame, $('#code-preface') ? $('#code-preface').value : '');
       markCodeModified(frame); renderCodeFrame(frame); highlightCodeFrame(frame); setDirty(true);
     }
     $('#code-apply').addEventListener('click', function () { applyPanel(); closeEdSheet(); toast('代码框设置已应用'); });
@@ -2308,6 +2581,7 @@
       '<button class="btn ghost" data-insert="link" type="button">软链接</button>' +
       '<button class="btn ghost" data-insert="quote" type="button">引用</button>' +
       '<button class="btn ghost" data-insert="annotation" type="button">批注</button>' +
+      '<button class="btn ghost" data-insert="callout" type="button">提示框</button>' +
       '<button class="btn ghost" data-insert="hr" type="button">分割线</button>' +
       '<button class="btn ghost" data-insert="file" type="button">文件附件</button>' +
       '</div><p class="hint">选择后立即插入到当前光标/选区；图片和代码框可在插入后直接设置。</p>';
@@ -2325,7 +2599,25 @@
       else if (kind === 'hr') { closeEdSheet(); richAction('hr'); }
       else if (kind === 'file') { closeEdSheet(); $('#file-attach').click(); }
       else if (kind === 'annotation') { closeEdSheet(); openAnnotationPanel(); }
+      else if (kind === 'callout') { closeEdSheet(); openCalloutPanel(); }
       else if (kind === 'chart') { closeEdSheet(); openChartBuilder(); }
+    });
+  }
+  function openCalloutPanel() {
+    var html = '<div class="field-row"><label>类型</label><select id="callout-kind"><option value="info">信息 / 提示</option><option value="warn">注意 / 警告</option></select></div>' +
+      '<div class="field-row"><label>标题</label><input type="text" id="callout-title" value="提示" placeholder="可留空"></div>' +
+      '<div class="field-row" style="align-items:flex-start"><label>内容</label><textarea id="callout-text" rows="4" placeholder="写一段提示、注意事项或结论…"></textarea></div>' +
+      '<div class="panel-actions"><button class="btn primary" id="callout-insert" type="button">插入提示框</button></div>';
+    openEdSheet('提示框', html);
+    $('#callout-insert').addEventListener('click', function () {
+      var kind = $('#callout-kind').value === 'warn' ? 'warn' : 'info';
+      var title = $('#callout-title').value.trim();
+      var text = $('#callout-text').value.trim();
+      if (!title && !text) { toast('请填写标题或内容', 'fail'); return; }
+      var inner = (title ? '<strong>' + esc(title) + '</strong>' : '') + (text ? '<p>' + esc(text).replace(/\n/g, '<br>') + '</p>' : '');
+      var html = '<div class="callout ' + kind + '">' + inner + '</div><p><br></p>';
+      if (state.tinymce) { restoreRichSelection(); ensureBlockInsertionPoint(); state.tinymce.insertContent(html); setDirty(true); }
+      closeEdSheet(); toast('提示框已插入');
     });
   }
   function openAnnotationPanel() {

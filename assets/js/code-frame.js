@@ -19,6 +19,17 @@
     var btn = frame.querySelector('.tm-code-copy-btn');
     var body = frame.querySelector('.tm-code-body');
     if (!btn || !body) return;
+    if (frame.getAttribute('data-code-collapsed') === '1' && !frame.querySelector('.tm-code-expand-btn')) {
+      var tools = frame.querySelector('.tm-code-tools');
+      var exp = document.createElement('button');
+      exp.type = 'button'; exp.className = 'tm-code-expand-btn'; exp.textContent = '展开';
+      exp.title = '展开完整代码';
+      exp.addEventListener('click', function () {
+        frame.removeAttribute('data-code-collapsed');
+        exp.remove();
+      });
+      if (tools) tools.appendChild(exp);
+    }
     btn.addEventListener('click', function (e) {
       e.preventDefault(); e.stopPropagation();
       copyText(body.innerText || body.textContent || '', btn);
