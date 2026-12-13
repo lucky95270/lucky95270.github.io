@@ -41,7 +41,7 @@
     aiSideExpanded: {},
     refresh: null,
     softRefreshActive: false,
-    aiHistory: { qTitle: '', qUser: '', qBot: '', quick: '', match: 'and', sort: 'desc', dirId: '', categoryId: '', tag: '', createdFrom: '', createdTo: '', msgFrom: '', msgTo: '', conditions: [], selected: {}, filterOn: false, filterOpen: false, viewMode: 'list', page: 1, pageSize: 10, sorts: [{ key: 'updatedAt', dir: 'desc' }] },
+    aiHistory: { qTitle: '', qUser: '', qBot: '', quick: '', match: 'and', sort: 'desc', dirId: '', categoryId: '', tag: '', createdFrom: '', createdTo: '', msgFrom: '', msgTo: '', conditions: [], selected: {}, filterOn: false, filterOpen: false, viewMode: 'list', sideTab: 'dir', page: 1, pageSize: 10, sorts: [{ key: 'updatedAt', dir: 'desc' }] },
     articleMoreOpen: false,
     libraryMoreOpen: false,
     pageDefault: Number(localStorage.getItem('studio_page_size_default') || 10) || 10,
@@ -2218,6 +2218,7 @@
     if ((h = e.target.closest('[data-hist-tag]'))) { state.aiHistory.tag = h.getAttribute('data-hist-tag') || ''; renderAIHistoryPage(); return; }
     if (e.target.closest('[data-hist-continue]') || e.target.closest('[data-hist-open]')) { var hid = (e.target.closest('[data-hist-continue]') || e.target.closest('[data-hist-open]')).getAttribute('data-hist-continue') || (e.target.closest('[data-hist-open]') && e.target.closest('[data-hist-open]').getAttribute('data-hist-open')); if (hid) switchChatSession(hid); return; }
     if ((h = e.target.closest('[data-hist-trash]'))) { var hts = chatLoadStore().sessions.find(function (x) { return x.id === h.getAttribute('data-hist-trash'); }); if (hts) { confirmAction('删除会话', '把「' + hts.title + '」移入回收站？').then(function (ok) { if (!ok) return; chatTrashSession(hts); renderAIHistoryPage(); toast('已移入回收站'); }); } return; }
+    if ((h = e.target.closest('[data-hist-side-tab]'))) { state.aiHistory.sideTab = h.getAttribute('data-hist-side-tab'); renderAIHistoryPage(); return; }
     if (e.target.closest('[data-hist-select-all]')) { var arr = aiHistFilteredSessions(); state.aiHistory.selected = {}; arr.forEach(function (s) { state.aiHistory.selected[s.id] = true; }); renderAIHistoryPage(); return; }
     if (e.target.closest('[data-hist-select-none]')) { state.aiHistory.selected = {}; renderAIHistoryPage(); return; }
     if (e.target.closest('[data-hist-add-dir]')) { openAIHistCreateDir(); return; }
@@ -4676,12 +4677,13 @@
     var tags = Array.from(new Set(st.sessions.reduce(function (a, s) { return a.concat(s.tags || []); }, []))).sort();
     var pg = pageSlice('hist', aiHistFilteredSessions());
     $('#pagePane').innerHTML = pageHead('历史记录', '目录、分类、标签、组合筛选、批量迁移与导入导出') +
-      '<div class="ai-hist-page"><aside class="ai-hist-side"><div class="ai-hist-side-title">目录层级</div>' +
-        '<button class="ai-hist-dir' + (!f.dirId ? ' active' : '') + '" data-hist-dir="" type="button"><span>全部会话</span><em>' + st.sessions.length + '</em></button>' + aiDirTreeHtml('', 0) +
-        '<div class="ai-hist-side-actions"><button class="btn ghost" data-hist-add-dir type="button">新建子目录</button><button class="btn ghost" data-hist-rename-dir type="button">重命名</button><button class="btn ghost danger" data-hist-del-dir type="button">删除</button></div>' +
-        '<div class="ai-hist-side-title">分类层级</div><div class="ai-cat-tree"><button class="ai-hist-dir' + (!f.categoryId ? ' active' : '') + '" data-hist-cat="" type="button"><span>全部分类</span><em>' + st.sessions.length + '</em></button>' + aiCategoryTreeHtml('', 0) + '</div>' +
-        '<div class="ai-hist-side-actions"><button class="btn ghost" data-hist-add-cat type="button">新建子分类</button><button class="btn ghost" data-hist-rename-cat type="button">重命名</button><button class="btn ghost danger" data-hist-del-cat type="button">删除</button></div>' +
-        '<details class="ai-hist-tags-fold"><summary>标签（' + tags.length + '）</summary><div class="ai-hist-chips"><button class="ai-chip' + (!f.tag ? ' active' : '') + '" data-hist-tag="" type="button">全部</button>' + tags.map(function (t) { return '<button class="ai-chip' + (f.tag === t ? ' active' : '') + '" data-hist-tag="' + esc(t) + '" type="button">#' + esc(t) + '</button>'; }).join('') + '</div></details></aside>' +
+      '<div class="ai-hist-page"><aside class="ai-hist-side"><div class="ai-hist-side-tabs">' +
+        [['dir','目录'],['cat','分类'],['tag','标签']].map(function (x) { return '<button class="ai-hist-side-tab' + (f.sideTab === x[0] ? ' active' : '') + '" data-hist-side-tab="' + x[0] + '" type="button">' + x[1] + (x[0] === 'dir' && f.dirId ? ' ·1' : x[0] === 'cat' && f.categoryId ? ' ·1' : x[0] === 'tag' && f.tag ? ' ·1' : '') + '</button>'; }).join('') + '</div>' +
+        '<div class="ai-hist-side-panel"' + (f.sideTab === 'dir' ? '' : ' hidden') + '><button class="ai-hist-dir' + (!f.dirId ? ' active' : '') + '" data-hist-dir="" type="button"><span>全部会话</span><em>' + st.sessions.length + '</em></button>' + aiDirTreeHtml('', 0) +
+        '<div class="ai-hist-side-actions"><button class="btn ghost" data-hist-add-dir type="button">新建子目录</button><button class="btn ghost" data-hist-rename-dir type="button">重命名</button><button class="btn ghost danger" data-hist-del-dir type="button">删除</button></div></div>' +
+        '<div class="ai-hist-side-panel"' + (f.sideTab === 'cat' ? '' : ' hidden') + '><div class="ai-cat-tree"><button class="ai-hist-dir' + (!f.categoryId ? ' active' : '') + '" data-hist-cat="" type="button"><span>全部分类</span><em>' + st.sessions.length + '</em></button>' + aiCategoryTreeHtml('', 0) + '</div>' +
+        '<div class="ai-hist-side-actions"><button class="btn ghost" data-hist-add-cat type="button">新建子分类</button><button class="btn ghost" data-hist-rename-cat type="button">重命名</button><button class="btn ghost danger" data-hist-del-cat type="button">删除</button></div></div>' +
+        '<div class="ai-hist-side-panel"' + (f.sideTab === 'tag' ? '' : ' hidden') + '><div class="ai-hist-chips"><button class="ai-chip' + (!f.tag ? ' active' : '') + '" data-hist-tag="" type="button">全部</button>' + tags.map(function (t) { return '<button class="ai-chip' + (f.tag === t ? ' active' : '') + '" data-hist-tag="' + esc(t) + '" type="button">#' + esc(t) + '</button>'; }).join('') + '</div></div></aside>' +
       '<main class="ai-hist-main">' + aiHistFilterHtml(f, st, tags) +
       '<div class="ai-hist-toolbar"><span>匹配 <b id="ai-hist-count">' + pg.total + '</b> / ' + st.sessions.length + ' 个会话 · 已选 <b id="ai-hist-selected">' + aiHistSelectedIds().length + '</b></span><details class="hist-batch-menu"><summary class="btn ghost">批量操作</summary><div class="hist-batch-actions"><button class="btn ghost" data-hist-select-all type="button">全选当前</button><button class="btn ghost" data-hist-select-none type="button">清空选择</button><button class="btn ghost" data-hist-move type="button">移动到目录</button><button class="btn ghost" data-hist-category type="button">设置分类</button><button class="btn ghost" data-hist-tags type="button">设置标签</button><button class="btn ghost" data-hist-export type="button">导出选中</button><button class="btn ghost" data-hist-import type="button">导入</button><button class="btn ghost danger" data-hist-delete type="button">批量删除</button></div></details></div>' +
       '<div class="ai-hist-listhead" id="hist-tablehead">' + aiHistHeadHtml() + '</div>' +

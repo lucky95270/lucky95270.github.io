@@ -1606,3 +1606,19 @@ details[open]>summary>.ai-tree-caret{transform:rotate(90deg)}
 .ai-tree-leaf>.ai-hist-dir .ai-tree-name{flex:1}
 .ai-tree-unclassified{margin-top:4px;border-top:1px dashed var(--line);padding-top:3px}
 .ai-cat-summary .ai-tree-name{cursor:pointer}
+
+/* 历史侧栏三个层级标签页 */
+.ai-hist-side-tabs{display:flex;gap:3px;border-bottom:1px solid var(--line);padding-bottom:6px;margin-bottom:4px}
+.ai-hist-side-tab{flex:1;border:0;background:transparent;color:var(--muted);font-size:12px;padding:5px 3px;border-radius:7px;cursor:pointer}
+.ai-hist-side-tab.active{background:color-mix(in srgb,var(--accent) 12%,var(--panel));color:var(--accent);font-weight:700}
+.ai-hist-side-panel[hidden]{display:none}
+.ai-hist-side-panel{max-height:calc(100dvh - 210px);overflow:auto;padding:1px 0}
+
+/* 历史表头在手机横向滚动，不挤压 */
+.ai-hist-listhead{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+.ai-hist-listhead .data-head{flex:1 1 100%;overflow-x:auto;min-width:0;padding-bottom:2px}
+.ai-hist-listhead .data-head::-webkit-scrollbar{height:5px}
+.ai-hist-listhead .data-head::-webkit-scrollbar-thumb{background:var(--line);border-radius:999px}
+.hist-head-tools{flex:1 1 100%;display:flex;justify-content:flex-end}
+.ai-hist-listhead .data-head [data-head-scope],.ai-hist-listhead .data-head{min-width:520px}
+@media(max-width:820px){.ai-hist-listhead .data-head{min-width:540px}}
