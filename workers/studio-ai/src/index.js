@@ -187,6 +187,12 @@ export class ChatRoom {
     if (!op || typeof op !== 'object') return null;
     const st = await this.load();
     const now = Date.now();
+    if (op.type === 'reset') {
+      const fresh = emptyRoom();
+      await this.save(fresh);
+      this.broadcast({ type: 'state', state: fresh });
+      return fresh;
+    }
     if (op.type === 'lease') {
       const sid = String(op.sessionId || '');
       if (!sid) return null;
