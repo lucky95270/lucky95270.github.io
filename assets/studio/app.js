@@ -2870,7 +2870,7 @@
     confirmAction('删除这条记录', '确定删除这条对话记录？').then(function (ok) {
       if (!ok) return;
       if (state.aiStream && state.aiStream.msgId === mid) abortChatStream();
-      s.messages.splice(idx, 1); s.updatedAt = Date.now(); chatPersist(); renderChatLog(); toast('已删除这条记录');
+      s.messages.splice(idx, 1); s.updatedAt = Date.now(); chatPersist(); renderChatLog(); updateChatControls(); toast('已删除这条记录');
     });
   }
   function deleteCurrentChatSession() {
