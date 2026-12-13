@@ -4562,6 +4562,80 @@
     dlg.addEventListener('click', function (e) { if (e.target === dlg) close(); });
     render(); dlg.showModal(); setTimeout(function () { dlg.querySelector('#hist-cat-input').focus(); }, 50);
   }
+  function aiTrashItemTitle(it) {
+    return it.type === 'session' ? (it.title || '会话') : (it.sessionTitle || '会话') + ' · 单条消息';
+  }
+  function aiTrashPreviewInfo(it) {
+    var st = chatLoadStore();
+    var lines = [];
+    if (it.type === 'session') {
+      var sid = it.sessionId || (it.session && it.session.id) || '';
+      var exists = st.sessions.find(function (s) { return s.id === sid; });
+      var title = (it.session && it.session.title) || it.title || '会话';
+      var finalTitle = aiUniqueSessionTitle(title, st);
+      if (exists) lines.push('原会话 ID 仍存在：恢复时会创建副本，使用新 ID，标题改为「' + finalTitle + '」。');
+      else if (finalTitle !== title) lines.push('已有同名会话：恢复标题会自动改为「' + finalTitle + '」。');
+      else lines.push('恢复为原会话，标题「' + finalTitle + '」。');
+      if (it.dirId && !st.dirs.some(function (d) { return d.id === it.dirId; })) {
+        lines.push(it.dirChain && it.dirChain.length ? ('原目录已不存在：将按原路径重建「' + (it.dirPath || '') + '」。') : '原目录已不存在：将恢复到根目录。');
+      } else if (!it.dirId) lines.push('原会话在根目录。');
+      if (it.categoryId && !st.categories.some(function (c) { return c.id === it.categoryId; })) lines.push(it.categoryName ? ('原分类已不存在：将重建「' + it.categoryName + '」。') : '原分类已不存在：将恢复为未分类。');
+    } else {
+      var s = st.sessions.find(function (x) { return x.id === it.sessionId; });
+      if (s) lines.push('原会话「' + s.title + '」仍在：消息会恢复到该会话。');
+      else {
+        var base = (it.sessionSnapshot && it.sessionSnapshot.title) || it.sessionTitle || '恢复的消息';
+        lines.push('原会话已删除：恢复时会新建会话「' + aiUniqueSessionTitle(base, st) + '」，并把这条消息放进去。');
+        if (it.dirId && !st.dirs.some(function (d) { return d.id === it.dirId; })) lines.push(it.dirPath ? ('原目录已不存在：将重建「' + it.dirPath + '」。') : '原目录已不存在：新会话会放在根目录。');
+      }
+    }
+    return lines;
+  }
+  function aiTrashMsgPreviewHtml(m) {
+    if (!m) return '';
+    var stats = chatMsgStats(m.content || '');
+    return '<div class="trash-preview-msg ' + (m.role === 'user' ? 'user' : 'assistant') + '"><div class="trash-preview-msg-head"><b>' + (m.role === 'user' ? '我' : 'AI') + '</b><span>' + esc(chatFormatDateTime(m.at)) + ' · ' + stats.lines + ' 行 · ' + stats.chars + ' 字符' + (m.duration ? ' · 耗时 ' + esc(chatFormatDuration(m.duration)) : '') + '</span></div><pre class="trash-preview-text">' + esc(String(m.content || '')) + '</pre></div>';
+  }
+  function openTrashPreview(itemId) {
+    var it = (chatLoadStore().trash || []).find(function (x) { return x.id === itemId; });
+    if (!it) { toast('回收站项不存在', 'fail'); return; }
+    var info = aiTrashPreviewInfo(it);
+    var isSession = it.type === 'session';
+    var msgs = isSession ? ((it.session && it.session.messages) || []) : (it.message ? [it.message] : []);
+    var meta = [];
+    meta.push((isSession ? '整个会话' : '单条消息') + ' · 删除于 ' + esc(chatFormatDateTime(it.deletedAt)));
+    if (it.dirPath) meta.push('原目录：' + esc(it.dirPath));
+    if (it.categoryName) meta.push('原分类：' + esc(it.categoryName));
+    if (it.tags && it.tags.length) meta.push('标签：#' + esc(it.tags.join(' #')));
+    var dlg = document.createElement('dialog');
+    dlg.className = 'dlg wide trash-preview-dlg';
+    dlg.innerHTML = '<div class="dlg-form"><div class="ai-chat-dlg-head"><h2>回收站预览</h2><button class="btn ghost" data-trash-preview-close type="button">关闭</button></div>' +
+      '<div class="trash-preview-title">' + esc(aiTrashItemTitle(it)) + '</div>' +
+      '<div class="trash-preview-meta">' + meta.join(' · ') + '</div>' +
+      '<div class="trash-preview-conflict"><b>恢复说明</b>' + info.map(function (x) { return '<div>· ' + esc(x) + '</div>'; }).join('') + '</div>' +
+      '<div class="trash-preview-list">' + (msgs.length ? msgs.map(aiTrashMsgPreviewHtml).join('') : '<div class="home-empty">没有可预览的消息</div>') + '</div>' +
+      '<div class="dlg-actions"><button class="btn ghost" data-trash-preview-close type="button">关闭</button><button class="btn primary" data-trash-preview-restore="' + esc(it.id) + '" type="button">恢复</button></div></div>';
+    document.body.appendChild(dlg);
+    function close() { try { dlg.close(); } catch (e) {} dlg.remove(); }
+    dlg.querySelectorAll('[data-trash-preview-close]').forEach(function (b) { b.onclick = close; });
+    dlg.querySelector('[data-trash-preview-restore]').onclick = function () {
+      close();
+      confirmAction('恢复回收站项', info.join(' ')).then(function (ok) {
+        if (!ok) return;
+        var res = chatRestoreTrash(it);
+        renderAITrashPage();
+        toast(aiRestoreToast(res), res && res.ok ? 'ok' : 'fail');
+      });
+    };
+    dlg.addEventListener('click', function (e) { if (e.target === dlg) close(); });
+    dlg.showModal();
+  }
+  function aiRestoreToast(res) {
+    if (!res || !res.ok) return '恢复失败';
+    if (res.copied) return '原会话仍存在，已恢复为副本「' + res.title + '」';
+    if (res.sessionCreated) return '原会话已删除，已新建会话「' + res.title + '」并恢复消息';
+    return '已恢复「' + res.title + '」';
+  }
   function renderAITrashPage() {
     var st = chatLoadStore(), items = (st.trash || []).slice().sort(function (a, b) { return Number(b.deletedAt || 0) - Number(a.deletedAt || 0); });
     var selected = state.aiTrashSelected || {};
