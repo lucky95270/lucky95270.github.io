@@ -2611,7 +2611,7 @@
     var m = aiFormModel(cur);
     if (!m.vendor || !m.model || !m.base) { toast('厂商、模型名、Base URL 必填', 'fail'); return; }
     if (!m.key && !(cur && cur.hasKey)) { toast('请填写 AppKey', 'fail'); return; }
-    var models = aiModels().map(function (x) { return { id: x.id, vendor: x.vendor, model: x.model, base: x.base, key: x.id === m.id ? m.key : '', hasKey: x.hasKey }; });
+    var models = aiModels().map(function (x) { return x.id === m.id ? { id: m.id, vendor: m.vendor, model: m.model, base: m.base, key: m.key, hasKey: x.hasKey } : { id: x.id, vendor: x.vendor, model: x.model, base: x.base, key: '', hasKey: x.hasKey }; });
     if (!models.some(function (x) { return x.id === m.id; })) models.push(m);
     try { await saveAIModels(models, m.id); state.aiEditingId = m.id; toast('模型已保存'); renderAIConfigPage(); } catch (e) { toast('保存失败：' + e.message, 'fail'); }
   }
