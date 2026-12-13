@@ -26,6 +26,8 @@
     docs: [],
     folders: [],
     media: [],
+    mediaLoaded: false,
+    projects: null,
     libraryKind: 'all',
     libraryFolder: '',
     libraryQuery: '',
@@ -246,13 +248,17 @@
       state.folders.forEach(function (f) { ids[f.id] = 1; });
       docs.forEach(function (d) { if (d.folder && !ids[d.folder]) { ids[d.folder] = 1; state.folders.push({ id: d.folder, name: d.folder }); } });
       renderSidebar();
-      renderList();
+      if (isPageView(state.view)) renderPage(state.view); else renderList();
       renderLandingRecent();
     } catch (e) {
       toast('加载失败：' + e.message, 'fail');
       $('#list-sub').textContent = '加载失败';
     } finally { state.loading = false; }
   }
+
+  // ---------- page views ----------
+  var PAGE_VIEWS = { home: 1, projects: 1, 'projects-github': 1, 'projects-gitcode': 1, 'projects-gitee': 1, categories: 1, tags: 1, transfer: 1, backup: 1, 'ai-config': 1, 'ai-chat': 1, 'menu-admin': 1, permissions: 1, tenants: 1, users: 1, announcements: 1, profile: 1 };
+  function isPageView(v) { return !!PAGE_VIEWS[v]; }
 
   // ---------- sidebar / list ----------
   function folderName(id) {
@@ -403,10 +409,32 @@
     state.selecting = false; state.selected.clear();
     closeSidebar();
     $('#app').setAttribute('data-view', view);
-    $('#crumb').textContent = view === 'media' ? '资源库' : view === 'drafts' ? '草稿' : view === 'starred' ? '收藏' : '全部文章';
+    var label = view === 'home' ? '首页' : view === 'media' ? '资源库' : view === 'drafts' ? '草稿' : view === 'starred' ? '我的收藏' : '全部文章';
+    $('#crumb').textContent = label;
+    if (isPageView(view)) {
+      $('#app').setAttribute('data-page', '1');
+      $('#pagePane').hidden = false;
+      $$('#side-nav .nav-item').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-view') === view); });
+      openActiveGroups();
+      renderPage(view);
+      return;
+    }
+    $('#app').setAttribute('data-page', '0');
+    $('#pagePane').hidden = true;
     if (window.innerWidth <= 960) setPane('list');
     if (view === 'media') { loadMedia(); }
     else renderList();
+  }
+  function openActiveGroups() {
+    $$('.nav-group').forEach(function (g) {
+      var items = g.querySelectorAll('[data-view]');
+      var active = Array.prototype.some.call(items, function (b) { return b.getAttribute('data-view') === state.view; });
+      if (active) g.classList.remove('collapsed');
+    });
+  }
+  function renderPage(view) {
+    var fn = { home: renderHome, projects: function () { renderProjects('all'); }, 'projects-github': function () { renderProjects('github'); }, 'projects-gitcode': function () { renderProjects('gitcode'); }, 'projects-gitee': function () { renderProjects('gitee'); }, categories: renderCategoriesPage, tags: renderTagsPage, transfer: renderTransferPage, backup: renderBackupPage, 'ai-config': renderAIConfigPage, 'ai-chat': renderAIChatPage, 'menu-admin': renderMenuAdminPage, permissions: renderPermissionsPage, tenants: renderTenantsPage, users: renderUsersPage, announcements: renderAnnouncementsPage, profile: renderProfilePage }[view];
+    if (fn) fn();
   }
   function setPane(pane) {
     state.mobilePane = pane;
@@ -745,6 +773,8 @@
     state.current = doc;
     state.selected.clear();
     state.selecting = false;
+    $('#app').setAttribute('data-page', '0');
+    $('#pagePane').hidden = true;
     $('#editorPane').hidden = false;
     $('#landing').hidden = true;
     $('#ed-title').value = doc.title;
@@ -1781,8 +1811,89 @@
       toast('目录已创建并打开：' + name);
     } catch (e) { toast('创建目录失败：' + e.message, 'fail'); }
   }
+  function onPageClick(e) {
+    var pv = e.target.closest('[data-page-view]'); if (pv) { setView(pv.getAttribute('data-page-view')); return; }
+    var doc = e.target.closest('[data-path]'); if (doc) { openDoc(doc.getAttribute('data-path')); return; }
+    if (e.target.closest('[data-home-new]')) { openNew(); return; }
+    if (e.target.closest('[data-home-import]')) { $('#file-import').click(); return; }
+    if (e.target.closest('[data-home-media]')) { setView('media'); return; }
+    if (e.target.closest('[data-home-ai]')) { setView('ai-chat'); return; }
+    if (e.target.closest('[data-new-folder]')) { openFolderDialog('article'); return; }
+    var cat = e.target.closest('[data-cat]'); if (cat) { setView('all'); state.folder = cat.getAttribute('data-cat'); renderSidebar(); renderList(); return; }
+    var tag = e.target.closest('[data-tag-filter]'); if (tag) { setView('all'); state.tag = tag.getAttribute('data-tag-filter'); renderSidebar(); renderList(); return; }
+    var proj = e.target.closest('[data-project-url]'); if (proj) { var u = proj.getAttribute('data-project-url'); if (u) window.open(u, '_blank'); return; }
+    var pf = e.target.closest('[data-project-fav]'); if (pf) {
+      var name = pf.getAttribute('data-project-fav');
+      var fav = []; try { fav = JSON.parse(localStorage.getItem('studio_fav_projects') || '[]'); } catch (er) {}
+      var i = fav.indexOf(name); if (i >= 0) fav.splice(i, 1); else fav.push(name);
+      localStorage.setItem('studio_fav_projects', JSON.stringify(fav));
+      toast(i >= 0 ? '已取消收藏' : '已收藏项目');
+      renderProjects(state.view === 'projects-github' ? 'github' : 'all'); return;
+    }
+    if (e.target.closest('[data-add-project]')) {
+      var n = prompt('项目名称'); if (!n) return;
+      var url = prompt('项目链接', 'https://'); if (!url) return;
+      var arr = []; try { arr = JSON.parse(localStorage.getItem('studio_projects_custom') || '[]'); } catch (er) {}
+      arr.push({ name: n, full_name: n, html_url: url, language: '项目' }); localStorage.setItem('studio_projects_custom', JSON.stringify(arr));
+      state.projects = (state.projects || []).concat([{ name: n, full_name: n, html_url: url, language: '项目' }]); renderProjects('all'); return;
+    }
+    if (e.target.closest('[data-export-all]')) { exportDocs(state.docs.map(function (d) { return d.path; }), 'blog-all-markdown.zip'); return; }
+    if (e.target.closest('[data-export-sel]')) { exportDocs(Array.from(state.selected), 'blog-selected-markdown.zip'); return; }
+    if (e.target.closest('[data-open-github]')) { window.open('https://github.com/lucky95270', '_blank'); return; }
+    if (e.target.closest('[data-announcement-save]')) { localStorage.setItem('studio_announcement', $('#announcement-text').value); toast('公告已保存到本机'); return; }
+    var mt = e.target.closest('[data-menu-toggle]');
+    if (mt) {
+      var key = mt.getAttribute('data-menu-toggle');
+      var hidden = []; try { hidden = JSON.parse(localStorage.getItem('studio_menu_hidden') || '[]'); } catch (er) {}
+      hidden = hidden.filter(function (x) { return x !== key; }); if (!mt.checked) hidden.push(key);
+      localStorage.setItem('studio_menu_hidden', JSON.stringify(hidden)); applyMenuVisibility(); return;
+    }
+    if (e.target.closest('[data-ai-save]')) {
+      localStorage.setItem('studio_ai_base', $('#ai-base').value.trim());
+      localStorage.setItem('studio_ai_model', $('#ai-model').value.trim());
+      localStorage.setItem('studio_ai_key', $('#ai-key').value.trim());
+      toast('AI 配置已保存'); return;
+    }
+    if (e.target.closest('[data-ai-chat-send]')) { sendPageAIChat(); return; }
+  }
+  function applyMenuVisibility() {
+    var hidden = []; try { hidden = JSON.parse(localStorage.getItem('studio_menu_hidden') || '[]'); } catch (e) {}
+    $$('#side-nav [data-view]').forEach(function (b) { b.style.display = hidden.indexOf(b.getAttribute('data-view')) >= 0 ? 'none' : ''; });
+  }
+  async function sendPageAIChat() {
+    var input = $('#page-chat-input'); if (!input) return;
+    var q = input.value.trim(); if (!q) return;
+    var log = $('#page-chat-log');
+    log.insertAdjacentHTML('beforeend', '<div style="align-self:flex-end;background:var(--panel-3);padding:7px 10px;border-radius:9px;max-width:86%;font-size:12px">' + esc(q) + '</div>');
+    input.value = '';
+    var base = (localStorage.getItem('studio_ai_base') || '').replace(/\/$/, '');
+    var key = localStorage.getItem('studio_ai_key') || '';
+    var model = localStorage.getItem('studio_ai_model') || '';
+    if (!base || !key) { log.insertAdjacentHTML('beforeend', '<div class="home-empty">请先在「AI 配置管理」填写 Base URL 与 Key</div>'); return; }
+    var bubble = document.createElement('div');
+    bubble.style.cssText = 'background:var(--panel-2);padding:7px 10px;border-radius:9px;max-width:90%;font-size:12px;white-space:pre-wrap';
+    bubble.textContent = '思考中…'; log.appendChild(bubble); log.scrollTop = log.scrollHeight;
+    try {
+      var res = await fetch(base + '/chat/completions', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify({ model: model || 'gpt-4o-mini', messages: [{ role: 'user', content: q }], temperature: 0.7 }) });
+      var data = await res.json();
+      bubble.textContent = (data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '没有返回内容';
+    } catch (err) { bubble.textContent = '调用失败：' + err.message; }
+    log.scrollTop = log.scrollHeight;
+  }
   function bindUI() {
     $$('#side-nav .nav-item').forEach(function (b) { b.addEventListener('click', function () { setView(b.getAttribute('data-view')); }); });
+    var groupState = {}; try { groupState = JSON.parse(localStorage.getItem('studio_nav_groups') || '{}'); } catch (e) {}
+    $$('[data-group-toggle]').forEach(function (b) {
+      var key = b.getAttribute('data-group-toggle');
+      var g = b.closest('.nav-group');
+      if (groupState[key]) g.classList.add('collapsed');
+      b.addEventListener('click', function () {
+        g.classList.toggle('collapsed');
+        groupState[key] = g.classList.contains('collapsed');
+        localStorage.setItem('studio_nav_groups', JSON.stringify(groupState));
+      });
+    });
+    $('#pagePane').addEventListener('click', onPageClick);
     $('#folders').addEventListener('click', function (e) {
       var t = e.target.closest('[data-toggle-folder]');
       if (t) {
@@ -2124,6 +2235,173 @@
     });
   }
 
+
+  // ---------- page views: home / projects / management ----------
+  function tagStats() {
+    var map = {};
+    state.docs.forEach(function (d) { (d.tags || []).forEach(function (t) { map[t] = (map[t] || 0) + 1; }); });
+    return Object.keys(map).sort(function (a, b) { return map[b] - map[a]; }).map(function (t) { return { name: t, count: map[t] }; });
+  }
+  function pageHead(title, sub) {
+    return '<div class="home-hero"><div><h1>' + esc(title) + '</h1><p>' + esc(sub || '') + '</p></div><div class="home-actions" id="page-actions"></div></div>';
+  }
+  function ensureMediaForPage(cb) {
+    if (state.mediaLoaded) { cb && cb(); return; }
+    var token = localStorage.getItem(LS.upload);
+    if (!token) { state.mediaLoaded = true; cb && cb(); return; }
+    fetch(MEDIA + '/list?limit=1000', { headers: { Authorization: 'Bearer ' + token } }).then(function (r) { return r.ok ? r.json() : { objects: [] }; }).then(function (d) {
+      state.media = d.objects || []; state.mediaLoaded = true; cb && cb();
+    }).catch(function () { state.mediaLoaded = true; cb && cb(); });
+  }
+  function ensureProjects(cb) {
+    if (state.projects) { cb && cb(); return; }
+    getFile('_data/projects.json').then(function (f) {
+      try { state.projects = JSON.parse(f.text) || []; } catch (e) { state.projects = []; }
+      cb && cb();
+    }).catch(function () { state.projects = []; cb && cb(); });
+  }
+  function creationMap() {
+    var map = {};
+    function add(day, n) { if (!day) return; map[day] = (map[day] || 0) + (n || 1); }
+    state.docs.forEach(function (d) { add(String(d.date || '').slice(0, 10)); });
+    state.media.forEach(function (o) { if (o.uploaded) add(String(o.uploaded).slice(0, 10)); });
+    return map;
+  }
+  function heatmapHtml(map) {
+    var today = new Date(); today.setHours(0, 0, 0, 0);
+    var start = new Date(today); start.setDate(start.getDate() - 364);
+    var cells = [], max = 1;
+    for (var i = 0; i < 365; i++) {
+      var d = new Date(start); d.setDate(start.getDate() + i);
+      var key = d.toISOString().slice(0, 10);
+      var n = map[key] || 0; max = Math.max(max, n);
+      var lv = n === 0 ? '' : n <= max * .25 ? 'l1' : n <= max * .5 ? 'l2' : n <= max * .75 ? 'l3' : 'l4';
+      cells.push('<i class="' + lv + '" title="' + key + ' · ' + n + ' 次"></i>');
+    }
+    var months = ['1月','2月','3月','4月','5月','6月','7月','8月','9月','10月','11月','12月'];
+    return '<div class="home-heat">' + cells.join('') + '</div><div class="home-months">' + months.map(function (m) { return '<span style="flex:1">' + m + '</span>'; }).join('') + '</div>';
+  }
+  function monthlyCounts() {
+    var map = {};
+    state.docs.forEach(function (d) { var m = String(d.date || '').slice(0, 7); if (m) map[m] = (map[m] || 0) + 1; });
+    var out = [], now = new Date();
+    for (var i = 11; i >= 0; i--) { var d = new Date(now.getFullYear(), now.getMonth() - i, 1); var key = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); out.push({ label: (d.getMonth() + 1) + '月', count: map[key] || 0 }); }
+    return out;
+  }
+  function renderHome() {
+    var pane = $('#pagePane');
+    var pub = state.docs.filter(function (d) { return !d.draft; });
+    var drafts = state.docs.filter(function (d) { return d.draft; });
+    var words = pub.reduce(function (n, d) { return n + (d.words || 0); }, 0);
+    var favs = state.docs.filter(function (d) { return d.fm && d.fm.starred; });
+    var map = creationMap();
+    var totalCreate = Object.keys(map).reduce(function (n, k) { return n + map[k]; }, 0);
+    var months = monthlyCounts(); var maxM = Math.max.apply(null, months.map(function (x) { return x.count; }).concat([1]));
+    var recent = pub.slice().sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); }).slice(0, 6);
+    var imgs = state.media.filter(function (o) { return /\.(png|jpe?g|gif|webp|avif|svg)(\?|$)/i.test(o.key || ''); }).slice(0, 8);
+    var projects = (state.projects || []).slice(0, 4);
+    var html = '<div class="home">' + pageHead('创作中枢', '文章、项目、资源与创作指数的集中呈现') +
+      '<div class="home-actions" style="margin-bottom:16px"><button class="btn primary" data-home-new type="button">＋ 新建文章</button><button class="btn ghost" data-home-media type="button">上传资源</button><button class="btn ghost" data-home-import type="button">导入 Markdown</button><button class="btn ghost" data-home-ai type="button">AI 助手</button></div>' +
+      '<div class="home-stats"><div class="home-stat"><b>' + pub.length + '</b><span>文章作品</span></div><div class="home-stat"><b>' + Math.round(words / 1000) + 'k</b><span>累计字数</span></div><div class="home-stat"><b>' + state.media.length + '</b><span>媒体资源</span></div><div class="home-stat"><b>' + totalCreate + '</b><span>过去一年创作</span></div></div>' +
+      '<div class="home-grid">' +
+      '<div class="home-card" style="grid-column:1/-1"><h2>创作指数</h2><div class="sub">过去 365 天文章与资源上传记录 · 当前 ' + totalCreate + ' 次</div>' + heatmapHtml(map) + '</div>' +
+      '<div class="home-card"><h2>最近文章</h2><div class="sub">按发布时间</div><div class="home-list">' + (recent.length ? recent.map(function (d) { return '<div class="home-row" data-path="' + esc(d.path) + '"><span class="dot"></span><b>' + esc(d.title) + '</b><small>' + esc(d.date) + '</small></div>'; }).join('') : '<div class="home-empty">还没有文章</div>') + '</div></div>' +
+      '<div class="home-card"><h2>月度创作</h2><div class="sub">最近 12 个月</div><div class="home-bars">' + months.map(function (m) { return '<div class="home-bar" title="' + m.count + ' 篇"><i style="height:' + Math.max(3, Math.round(m.count / maxM * 100)) + '%"></i><span>' + m.label + '</span></div>'; }).join('') + '</div></div>' +
+      '<div class="home-card"><h2>最近资源</h2><div class="sub">图片与文件</div><div class="home-media">' + (imgs.length ? imgs.map(function (o) { return '<img src="' + esc(o.url) + '" loading="lazy" alt="">'; }).join('') : '<div class="home-empty">还没有资源</div>') + '</div></div>' +
+      '<div class="home-card"><h2>项目</h2><div class="sub">GitHub / GitCode / Gitee</div><div class="home-projects">' + (projects.length ? projects.map(function (p) { return '<div class="home-project" data-project-url="' + esc(p.html_url || '') + '"><b>' + esc(p.name || p.full_name) + '</b><span>' + esc(p.language || '项目') + ' · ★' + (p.stargazers_count || 0) + '</span></div>'; }).join('') : '<div class="home-empty">尚未加载项目</div>') + '</div></div>' +
+      '<div class="home-card"><h2>我的收藏</h2><div class="sub">文章 ' + favs.length + ' 篇</div><div class="home-list">' + (favs.length ? favs.slice(0, 5).map(function (d) { return '<div class="home-row" data-path="' + esc(d.path) + '"><b>' + esc(d.title) + '</b><small>★</small></div>'; }).join('') : '<div class="home-empty">还没有收藏</div>') + '</div><button class="btn ghost" data-page-view="starred" type="button" style="margin-top:8px">打开收藏</button></div>' +
+      '</div></div>';
+    pane.innerHTML = html;
+    ensureMediaForPage(function () { if (state.view === 'home') renderHome(); });
+    ensureProjects(function () { if (state.view === 'home') renderHome(); });
+  }
+  function renderProjects(kind) {
+    var pane = $('#pagePane');
+    var map = { github: 'GitHub 项目', gitcode: 'GitCode 项目', gitee: 'Gitee 项目', all: '全部项目' };
+    var html = pageHead(map[kind] || '项目', '从 GitHub / GitCode / Gitee 汇总项目；可在本机收藏常用项目') +
+      '<div class="home-actions" style="margin-bottom:16px"><button class="btn primary" data-add-project type="button">＋ 添加项目</button><button class="btn ghost" data-page-view="home" type="button">返回首页</button></div>';
+    if (kind === 'gitcode' || kind === 'gitee') {
+      html += '<div class="home-card"><h2>' + (kind === 'gitcode' ? 'GitCode' : 'Gitee') + ' 项目</h2><div class="sub">尚未绑定 ' + (kind === 'gitcode' ? 'GitCode' : 'Gitee') + ' 账号；可以先在本机添加项目链接。</div><div class="home-empty">没有已同步项目</div></div>';
+    } else {
+      var list = state.projects || [];
+      var fav = []; try { fav = JSON.parse(localStorage.getItem('studio_fav_projects') || '[]'); } catch (e) {}
+      html += '<div class="home-projects">' + (list.length ? list.map(function (p) {
+        var name = p.full_name || p.name;
+        return '<div class="home-project" data-project-url="' + esc(p.html_url || '') + '"><b>' + esc(p.name || name) + '</b><span>' + esc(p.description || p.language || '') + '</span><span>★ ' + (p.stargazers_count || 0) + ' · ' + esc(p.language || '') + '</span><button class="btn ghost" data-project-fav="' + esc(name) + '" type="button">' + (fav.indexOf(name) >= 0 ? '★ 已收藏' : '☆ 收藏') + '</button></div>';
+      }).join('') : '<div class="home-empty">项目加载中…</div>') + '</div>';
+    }
+    pane.innerHTML = html;
+    ensureProjects(function () { if (state.view === kind) renderProjects(kind); });
+  }
+  function renderCategoriesPage() {
+    var tree = buildFolderTree();
+    var html = pageHead('分类管理', '文章目录层级、数量与快速筛选') + '<button class="btn primary" data-new-folder type="button" style="margin-bottom:14px">＋ 新建目录</button><div class="home-card"><div class="home-list">';
+    function walk(node, depth) {
+      html += '<div class="home-row" data-cat="' + esc(node.id) + '" style="padding-left:' + (4 + depth * 16) + 'px"><span class="dot"></span><b>' + esc(node.name) + '</b><small>' + (node.count || 0) + ' 篇</small></div>';
+      (node.children || []).forEach(function (c) { walk(c, depth + 1); });
+    }
+    tree.roots.forEach(function (r) { walk(r, 0); });
+    html += '</div></div>';
+    $('#pagePane').innerHTML = html;
+  }
+  function renderTagsPage() {
+    var tags = tagStats();
+    var html = pageHead('标签管理', '全部标签与文章数量') + '<div class="home-card"><div style="display:flex;flex-wrap:wrap;gap:8px">' +
+      (tags.length ? tags.map(function (t) { return '<button class="tag" data-tag-filter="' + esc(t.name) + '" type="button" style="font-size:12px;padding:6px 12px">' + esc(t.name) + ' · ' + t.count + '</button>'; }).join('') : '<div class="home-empty">暂无标签</div>') + '</div></div>';
+    $('#pagePane').innerHTML = html;
+  }
+  function renderTransferPage() {
+    $('#pagePane').innerHTML = pageHead('导入导出', 'Markdown / ZIP / 目录层级迁移') +
+      '<div class="home-grid"><div class="home-card"><h2>导入</h2><div class="sub">支持 Markdown、ZIP（保留原目录层级）</div><button class="btn primary" data-home-import type="button">选择文件导入</button></div>' +
+      '<div class="home-card"><h2>导出</h2><div class="sub">导出全部文章或当前筛选结果</div><button class="btn ghost" data-export-all type="button">导出全部 ZIP</button><button class="btn ghost" data-export-sel type="button" style="margin-left:6px">导出选中</button></div>' +
+      '<div class="home-card"><h2>目录迁移</h2><div class="sub">在「文章作品」里选择文章 → 移动，可迁移到任意层级目录</div><button class="btn ghost" data-page-view="all" type="button">打开文章作品</button></div></div>';
+  }
+  function renderBackupPage() {
+    $('#pagePane').innerHTML = pageHead('备份管理', 'GitHub 提交即备份；可导出本地包') +
+      '<div class="home-grid"><div class="home-card"><h2>仓库备份</h2><div class="sub">所有保存都会提交到 GitHub，可在提交历史恢复</div><button class="btn ghost" data-page-view="all" type="button">查看文章</button></div>' +
+      '<div class="home-card"><h2>本地导出</h2><div class="sub">导出 Markdown ZIP 作为离线备份</div><button class="btn primary" data-export-all type="button">导出全部</button></div>' +
+      '<div class="home-card"><h2>资源备份</h2><div class="sub">媒体资源存储在 Cloudflare R2，可单独导出链接清单</div><button class="btn ghost" data-page-view="media" type="button">打开资源库</button></div></div>';
+  }
+  function renderAIConfigPage() {
+    var base = localStorage.getItem('studio_ai_base') || '';
+    var model = localStorage.getItem('studio_ai_model') || '';
+    var key = localStorage.getItem('studio_ai_key') || '';
+    $('#pagePane').innerHTML = pageHead('AI 配置管理', '兼容 OpenAI 接口的 Base URL / 模型 / Key，仅保存在本机') +
+      '<div class="home-card" style="max-width:620px"><label>Base URL<input id="ai-base" class="input" value="' + esc(base) + '" placeholder="https://api.openai.com/v1"></label>' +
+      '<label>模型<input id="ai-model" class="input" value="' + esc(model) + '" placeholder="gpt-4o-mini"></label>' +
+      '<label>API Key<input id="ai-key" class="input" type="password" value="' + esc(key) + '" placeholder="sk-..."></label>' +
+      '<div style="display:flex;gap:8px;margin-top:12px"><button class="btn primary" data-ai-save type="button">保存配置</button><button class="btn ghost" data-page-view="ai-chat" type="button">去聊天</button></div></div>';
+  }
+  function renderAIChatPage() {
+    $('#pagePane').innerHTML = pageHead('AI 聊天', '用已配置的模型创作、改写、取标题') +
+      '<div class="home-card"><div id="page-chat-log" style="min-height:180px;max-height:46vh;overflow:auto;display:flex;flex-direction:column;gap:8px;margin-bottom:10px"><div class="home-empty">输入问题开始；未配置 Key 时无法调用。</div></div>' +
+      '<div style="display:flex;gap:6px"><input id="page-chat-input" class="input" placeholder="让 AI 帮你写一段…"><button class="btn primary" data-ai-chat-send type="button">发送</button></div></div>';
+  }
+  function renderMenuAdminPage() {
+    var items = [['home','首页'],['starred','我的收藏'],['projects','项目'],['all','文章作品'],['media','媒体资源库'],['categories','分类管理'],['tags','标签管理'],['transfer','导入导出'],['backup','备份管理'],['ai','AI 助手'],['settings','设置'],['profile','个人中心']];
+    var hidden = []; try { hidden = JSON.parse(localStorage.getItem('studio_menu_hidden') || '[]'); } catch (e) {}
+    $('#pagePane').innerHTML = pageHead('菜单管理', '控制侧栏菜单显示；配置保存在本机') + '<div class="home-card"><div class="home-list">' + items.map(function (it) { return '<label class="home-row"><input type="checkbox" data-menu-toggle="' + it[0] + '" ' + (hidden.indexOf(it[0]) < 0 ? 'checked' : '') + '> <b>' + it[1] + '</b></label>'; }).join('') + '</div></div>';
+  }
+  function renderPermissionsPage() {
+    $('#pagePane').innerHTML = pageHead('权限管理', '当前为单管理员模式；RBAC 需要接入服务端账号体系') +
+      '<div class="home-card"><div class="home-list"><div class="home-row"><b>管理员 · lucky95270</b><small>全部权限</small></div><div class="home-row"><b>编辑者</b><small>文章 / 资源</small></div><div class="home-row"><b>访客</b><small>只读</small></div></div><p class="home-empty">真实的多用户权限需要 Worker + D1/KV 账号服务，页面不会用本地勾选冒充安全权限。</p></div>';
+  }
+  function renderTenantsPage() {
+    $('#pagePane').innerHTML = pageHead('租户管理', '当前部署为单租户个人知识库') + '<div class="home-card"><div class="home-row"><b>默认租户</b><small>lucky95270.github.io</small></div><p class="home-empty">多租户需要服务端数据库与隔离策略，当前静态 GitHub 后台不支持。</p></div>';
+  }
+  function renderUsersPage() {
+    var u = state.user || {};
+    $('#pagePane').innerHTML = pageHead('用户管理', '当前登录账号') + '<div class="home-card"><div class="home-row"><b>@' + esc(u.login || 'lucky95270') + '</b><small>管理员</small></div><div class="home-row"><b>GitHub</b><small>' + esc(u.html_url || 'github.com/lucky95270') + '</small></div><p class="home-empty">账号注册、邮箱验证、找回密码需要服务端接口；当前只用 GitHub 登录。</p></div>';
+  }
+  function renderAnnouncementsPage() {
+    var text = localStorage.getItem('studio_announcement') || '';
+    $('#pagePane').innerHTML = pageHead('公告管理', '本机公告草稿；不会自动发布到公开站点') + '<div class="home-card"><textarea id="announcement-text" class="input" style="min-height:140px">' + esc(text) + '</textarea><button class="btn primary" data-announcement-save type="button" style="margin-top:10px">保存公告</button></div>';
+  }
+  function renderProfilePage() {
+    var u = state.user || {};
+    var favs = state.docs.filter(function (d) { return d.fm && d.fm.starred; }).length;
+    $('#pagePane').innerHTML = pageHead('个人中心', '账号与创作概况') + '<div class="home-grid"><div class="home-card"><h2>@' + esc(u.login || 'lucky95270') + '</h2><div class="sub">' + esc(u.bio || 'AI 创作者 · 硅上微光') + '</div><div class="home-list"><div class="home-row"><b>文章</b><small>' + state.docs.length + ' 篇</small></div><div class="home-row"><b>收藏</b><small>' + favs + ' 篇</small></div><div class="home-row"><b>GitHub</b><small>' + esc(u.public_repos || '') + ' 仓库</small></div></div></div><div class="home-card"><h2>账号</h2><button class="btn ghost" data-page-view="users" type="button">用户管理</button><button class="btn ghost" data-open-github type="button" style="margin-left:6px">打开 GitHub</button></div></div>';
+  }
   // ---------- init ----------
   async function init() {
     applyTheme(localStorage.getItem(LS.theme) || 'light');
@@ -2146,6 +2424,8 @@
     if (!ok) { showLogin(); return; }
     hideLogin();
     await loadAll();
+    applyMenuVisibility();
+    setView('home');
   }
   window.addEventListener('beforeunload', function (e) { if (state.dirty) { e.preventDefault(); e.returnValue = ''; } });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

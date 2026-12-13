@@ -20,27 +20,62 @@ layout: null
     <div class="side-head">
       <a class="brand" href="{{ '/' | relative_url }}" target="_blank" rel="noopener">
         <span class="brand-mark">微</span>
-        <span class="brand-text"><b>Studio</b><small>硅上微光 · 写作台</small></span>
+        <span class="brand-text"><b>Studio</b><small>硅上微光 · 创作中枢</small></span>
       </a>
       <button class="icon-btn" id="btn-side-close" type="button" aria-label="收起侧栏">‹</button>
     </div>
 
-    <button class="new-btn" id="btn-new" type="button"><span>＋</span> 新建文档 <kbd>N</kbd></button>
+    <div class="sidebar-scroll">
+      <button class="new-btn" id="btn-new" type="button"><span>＋</span> 新建文档 <kbd>N</kbd></button>
 
-    <nav class="side-nav" id="side-nav">
-      <button class="nav-item active" data-view="all" type="button"><span class="ni">▤</span> 全部文章 <em id="count-all">0</em></button>
-      <button class="nav-item" data-view="drafts" type="button"><span class="ni">◫</span> 草稿 <em id="count-drafts">0</em></button>
-      <button class="nav-item" data-view="starred" type="button"><span class="ni">★</span> 收藏 <em id="count-starred">0</em></button>
-      <button class="nav-item" data-view="media" type="button"><span class="ni">▨</span> 资源库</button>
-      <button class="nav-item" id="btn-side-import" type="button"><span class="ni">⇧</span> 导入 Markdown</button>
-      <button class="nav-item" id="btn-side-export" type="button"><span class="ni">⇩</span> 导出全部</button>
-    </nav>
+      <nav class="side-nav" id="side-nav">
+        <button class="nav-item" data-view="home" type="button"><span class="ni">⌂</span> 首页</button>
+        <button class="nav-item" data-view="starred" type="button"><span class="ni">★</span> 我的收藏 <em id="count-starred">0</em></button>
 
-    <div class="side-label">目录 <button class="mini" id="btn-folder" type="button" title="新建目录">＋</button></div>
-    <div class="folders" id="folders"></div>
+        <div class="nav-group" data-nav-group="projects">
+          <button class="nav-group-toggle" type="button" data-group-toggle="projects"><span class="ni">▱</span> 项目 <span class="g-arrow">▾</span></button>
+          <div class="nav-group-items" data-group-items="projects">
+            <button class="nav-item sub" data-view="projects" type="button"><span class="ni">·</span> 全部项目</button>
+            <button class="nav-item sub" data-view="projects-github" type="button"><span class="ni">·</span> GitHub 项目</button>
+            <button class="nav-item sub" data-view="projects-gitcode" type="button"><span class="ni">·</span> GitCode 项目</button>
+            <button class="nav-item sub" data-view="projects-gitee" type="button"><span class="ni">·</span> Gitee 项目</button>
+          </div>
+        </div>
 
-    <div class="side-label">标签</div>
-    <div class="tag-cloud" id="tag-cloud"></div>
+        <button class="nav-item" data-view="all" type="button"><span class="ni">▤</span> 文章作品 <em id="count-all">0</em></button>
+        <button class="nav-item sub" data-view="drafts" type="button"><span class="ni">·</span> 草稿 <em id="count-drafts">0</em></button>
+        <button class="nav-item" data-view="media" type="button"><span class="ni">▨</span> 媒体资源库</button>
+        <button class="nav-item" data-view="categories" type="button"><span class="ni">◫</span> 分类管理</button>
+        <button class="nav-item" data-view="tags" type="button"><span class="ni">#</span> 标签管理</button>
+        <button class="nav-item" data-view="transfer" type="button"><span class="ni">⇅</span> 导入导出</button>
+        <button class="nav-item" data-view="backup" type="button"><span class="ni">◷</span> 备份管理</button>
+
+        <div class="nav-group" data-nav-group="ai">
+          <button class="nav-group-toggle" type="button" data-group-toggle="ai"><span class="ni">✦</span> AI 助手 <span class="g-arrow">▾</span></button>
+          <div class="nav-group-items" data-group-items="ai">
+            <button class="nav-item sub" data-view="ai-config" type="button"><span class="ni">·</span> 配置管理</button>
+            <button class="nav-item sub" data-view="ai-chat" type="button"><span class="ni">·</span> AI 聊天</button>
+          </div>
+        </div>
+
+        <div class="nav-group" data-nav-group="settings">
+          <button class="nav-group-toggle" type="button" data-group-toggle="settings"><span class="ni">⚙</span> 设置 <span class="g-arrow">▾</span></button>
+          <div class="nav-group-items" data-group-items="settings">
+            <button class="nav-item sub" data-view="menu-admin" type="button"><span class="ni">·</span> 菜单管理</button>
+            <button class="nav-item sub" data-view="permissions" type="button"><span class="ni">·</span> 权限管理</button>
+            <button class="nav-item sub" data-view="tenants" type="button"><span class="ni">·</span> 租户管理</button>
+            <button class="nav-item sub" data-view="users" type="button"><span class="ni">·</span> 用户管理</button>
+            <button class="nav-item sub" data-view="announcements" type="button"><span class="ni">·</span> 公告管理</button>
+          </div>
+        </div>
+
+        <button class="nav-item" data-view="profile" type="button"><span class="ni">◉</span> 个人中心</button>
+      </nav>
+
+      <div class="side-label">文章目录 <button class="mini" id="btn-folder" type="button" title="新建目录">＋</button></div>
+      <div class="folders" id="folders"></div>
+      <div class="tag-cloud" id="tag-cloud" hidden></div>
+    </div>
 
     <div class="side-foot">
       <button class="nav-item" id="btn-ai" type="button"><span class="ni">✦</span> AI 助手</button>
@@ -156,6 +191,7 @@ layout: null
         </div>
       </section>
     </div>
+    <section class="page-pane" id="pagePane" hidden></section>
   </main>
 </div>
 
