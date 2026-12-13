@@ -2246,7 +2246,7 @@
     return '<div class="home-hero"><div><h1>' + esc(title) + '</h1><p>' + esc(sub || '') + '</p></div><div class="home-actions" id="page-actions"></div></div>';
   }
   function ensureMediaForPage(cb) {
-    if (state.mediaLoaded) { cb && cb(); return; }
+    if (state.mediaLoaded) return;
     var token = localStorage.getItem(LS.upload);
     if (!token) { state.mediaLoaded = true; cb && cb(); return; }
     fetch(MEDIA + '/list?limit=1000', { headers: { Authorization: 'Bearer ' + token } }).then(function (r) { return r.ok ? r.json() : { objects: [] }; }).then(function (d) {
@@ -2254,7 +2254,7 @@
     }).catch(function () { state.mediaLoaded = true; cb && cb(); });
   }
   function ensureProjects(cb) {
-    if (state.projects) { cb && cb(); return; }
+    if (state.projects) return;
     getFile('_data/projects.json').then(function (f) {
       try { state.projects = JSON.parse(f.text) || []; } catch (e) { state.projects = []; }
       cb && cb();
