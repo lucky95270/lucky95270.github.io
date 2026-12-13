@@ -175,8 +175,8 @@
   function resetPage(scope) { if (state.paging[scope]) state.paging[scope].page = 1; else pagerState(scope).page = 1; }
   function setPage(scope, page) {
     var p = pagerState(scope); var pages = Math.max(1, Number(page) || 1); p.page = pages;
-    if (scope === 'doc') renderList();
-    else if (scope === 'media') renderMedia();
+    if (scope === 'doc') { renderList(); var db = $('#doc-list'); if (db) db.scrollTop = 0; }
+    else if (scope === 'media') { renderMedia(); var mb = $('#doc-list'); if (mb) mb.scrollTop = 0; }
     else if (scope === 'hist') aiHistRefresh();
     else if (scope === 'trash') renderAITrashPage();
   }
@@ -184,8 +184,8 @@
     var n = Math.max(1, Math.min(500, Number(size) || 10));
     pagerState(scope).size = n; pagerState(scope).page = 1;
     if (n !== state.pageDefault) { state.pageDefault = n; try { localStorage.setItem('studio_page_size_default', String(n)); } catch (e) {} }
-    if (scope === 'doc') renderList();
-    else if (scope === 'media') renderMedia();
+    if (scope === 'doc') { renderList(); var db = $('#doc-list'); if (db) db.scrollTop = 0; }
+    else if (scope === 'media') { renderMedia(); var mb = $('#doc-list'); if (mb) mb.scrollTop = 0; }
     else if (scope === 'hist') aiHistRefresh();
     else if (scope === 'trash') renderAITrashPage();
   }
@@ -2126,8 +2126,8 @@
     } catch (e) { toast('创建目录失败：' + e.message, 'fail'); }
   }
   function rerenderScope(scope) {
-    if (scope === 'doc') renderList();
-    else if (scope === 'media') renderMedia();
+    if (scope === 'doc') { renderList(); var db = $('#doc-list'); if (db) db.scrollTop = 0; }
+    else if (scope === 'media') { renderMedia(); var mb = $('#doc-list'); if (mb) mb.scrollTop = 0; }
     else if (scope === 'hist') aiHistRefresh();
     else if (scope === 'trash') renderAITrashPage();
   }
@@ -2614,7 +2614,7 @@
     $('#btn-export-all').addEventListener('click', function () { exportDocs(state.docs.map(function (d) { return d.path; }), 'blog-all-markdown.zip'); });
     $('#file-import').addEventListener('change', function () { importFiles(Array.prototype.slice.call(this.files || [])); this.value = ''; });
     $('#file-resource').addEventListener('change', function () { resourceUpload(Array.prototype.slice.call(this.files || [])); this.value = ''; });
-    $('#filter-folder').addEventListener('change', function () { state.folder = this.value || 'all'; renderList(); });
+    $('#filter-folder').addEventListener('change', function () { state.folder = this.value || 'all'; resetPage('doc'); renderList(); });
     $('#filter-field').addEventListener('change', function () { state.searchField = this.value; renderList(); });
     $('#btn-select-all').addEventListener('click', function () {
       state.selecting = true;
@@ -2651,7 +2651,7 @@
       e.preventDefault();
       importFiles(Array.prototype.slice.call(e.dataTransfer.files));
     });
-    $('#q').addEventListener('input', debounce(function () { state.query = this.value; renderList(); }, 120));
+    $('#q').addEventListener('input', debounce(function () { state.query = this.value; resetPage('doc'); renderList(); }, 120));
     $('#sort').addEventListener('change', function () { state.sort = this.value; state.sorts.doc = [{ key: this.value === 'title' ? 'title' : this.value === 'date' ? 'date' : 'date', dir: 'desc' }]; resetPage('doc'); renderList(); });
     $('#btn-select').addEventListener('click', function () {
       state.selecting = !state.selecting; state.selected.clear(); renderList();
@@ -4490,6 +4490,7 @@
     return chain;
   }
   function aiCategoryPath(id) { return aiCategoryChain(id).map(function (x) { return x.name; }).join(' / '); }
+  function aiCategoryIds(id) { var st = chatLoadStore(), out = {}; if (!id) return out; out[id] = true; var changed = true; while (changed) { changed = false; st.categories.forEach(function (c) { if (!out[c.id] && out[c.parentId]) { out[c.id] = true; changed = true; } }); } return out; }
   function aiCategoryOptions(selected, includeRoot, excludeId) {
     var st = chatLoadStore(), rows = [];
     function walk(parent, depth, seen) {
@@ -4536,8 +4537,8 @@
       var open = aiTreeSelected(d.id, 'dir') || aiTreeAncestorSelected(d.id, 'dir');
       var inner = childDirs + articles;
       var head = '<span class="ai-tree-caret">▸</span><span class="ai-tree-name" data-hist-dir="' + esc(d.id) + '" title="' + esc(d.name) + '" style="--level:' + depth + '">' + esc(d.name) + '</span><em>' + count + '</em>';
-      if (!inner) return '<div class="ai-tree-leaf"><button class="ai-hist-dir" data-hist-dir="' + esc(d.id) + '" type="button" style="--level:' + depth + '"><span class="ai-tree-caret">·</span><span class="ai-tree-name">' + esc(d.name) + '</span><em>' + count + '</em></button></div>';
-      return '<details class="ai-tree-group"' + (open ? ' open' : '') + ' data-tree-dir="' + esc(d.id) + '"><summary class="ai-tree-summary" style="--level:' + depth + '">' + head + '</summary><div class="ai-tree-children">' + inner + '</div></details>';
+      if (!inner) return '<div class="ai-tree-leaf"><button class="ai-hist-dir' + (aiTreeSelected(d.id, 'dir') ? ' active' : '') + '" data-hist-dir="' + esc(d.id) + '" type="button" style="--level:' + depth + '"><span class="ai-tree-caret">·</span><span class="ai-tree-name">' + esc(d.name) + '</span><em>' + count + '</em></button></div>';
+      return '<details class="ai-tree-group"' + (open ? ' open' : '') + ' data-tree-dir="' + esc(d.id) + '"><summary class="ai-tree-summary' + (aiTreeSelected(d.id, 'dir') ? ' active' : '') + '" style="--level:' + depth + '">' + head + '</summary><div class="ai-tree-children">' + inner + '</div></details>';
     }).join('');
     if (!parent) {
       var rootSessions = aiDirSessions('').map(function (s) { return aiDirArticleRow(s, 0); }).join('');
@@ -4552,7 +4553,7 @@
       var count = aiCategorySessionCount(c.id);
       var open = aiTreeSelected(c.id, 'cat') || aiTreeAncestorSelected(c.id, 'cat');
       if (!child) return '<div class="ai-cat-leaf"><button class="ai-hist-dir" data-hist-cat="' + esc(c.id) + '" type="button" style="--level:' + depth + '"><span class="ai-tree-caret">·</span><span>' + esc(c.name) + '</span><em>' + count + '</em></button></div>';
-      return '<details class="ai-cat-tree-group"' + (open ? ' open' : '') + '><summary class="ai-tree-summary ai-cat-summary" style="--level:' + depth + '"><span class="ai-tree-caret">▸</span><span class="ai-tree-name" data-hist-cat="' + esc(c.id) + '">' + esc(c.name) + '</span><em>' + count + '</em></summary><div class="ai-tree-children">' + child + '</div></details>';
+      return '<details class="ai-cat-tree-group"' + (open ? ' open' : '') + '><summary class="ai-tree-summary ai-cat-summary' + (aiTreeSelected(c.id, 'cat') ? ' active' : '') + '" style="--level:' + depth + '"><span class="ai-tree-caret">▸</span><span class="ai-tree-name" data-hist-cat="' + esc(c.id) + '">' + esc(c.name) + '</span><em>' + count + '</em></summary><div class="ai-tree-children">' + child + '</div></details>';
     }).join('');
   }
   function aiHistHasText(hay, val, op) {
@@ -4592,7 +4593,7 @@
     if (f.qUser && f.qUser.trim()) quick.push(aiHistHasText(texts.users, f.qUser));
     if (f.qBot && f.qBot.trim()) quick.push(aiHistHasText(texts.bots, f.qBot));
     if (f.dirId && !aiDirIds(f.dirId)[s.dirId]) return false;
-    if (f.categoryId && s.categoryId !== f.categoryId) return false;
+    if (f.categoryId && !aiCategoryIds(f.categoryId)[s.categoryId]) return false;
     if (f.tag && !(s.tags || []).some(function (t) { return String(t).toLowerCase() === f.tag.toLowerCase(); })) return false;
     var cf = f.createdFrom ? new Date(f.createdFrom + 'T00:00').getTime() : 0, ct = f.createdTo ? new Date(f.createdTo + 'T23:59:59').getTime() : 0;
     if (cf && Number(s.createdAt || 0) < cf) return false;

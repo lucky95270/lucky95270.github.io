@@ -1688,3 +1688,4 @@ details[open]>summary>.ai-tree-caret{transform:rotate(90deg)}
   .ai-hist-results.hist-view-list .ai-hist-actions .btn{padding:3px 5px;font-size:10px}
   .ai-hist-results.hist-view-list .ai-hist-row-main{flex:1 1 auto;min-width:0}
 }
+.ai-tree-summary.active,.ai-tree-leaf .ai-hist-dir.active{background:color-mix(in srgb,var(--accent) 12%,var(--panel));color:var(--accent)}
