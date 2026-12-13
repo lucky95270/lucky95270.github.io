@@ -1590,3 +1590,19 @@ body.chat-fullscreen .ai-composer { border-radius: 0; padding-bottom: max(8px, e
   [data-head-scope="doc"]{grid-template-columns:18px minmax(0,1fr) 46px 62px}
   [data-head-scope="media"]{grid-template-columns:18px 22px minmax(0,1fr) 48px}
 }
+
+/* 可展开的层级树 */
+.ai-tree-group,.ai-cat-tree-group{margin:1px 0}
+.ai-tree-group>summary,.ai-cat-tree-group>summary{list-style:none;display:flex;align-items:center;gap:4px;min-height:29px;padding:4px 6px 4px calc(7px + var(--level,0) * 15px);border-radius:7px;cursor:pointer;font-size:12.5px;color:var(--text);user-select:none}
+.ai-tree-group>summary::-webkit-details-marker,.ai-cat-tree-group>summary::-webkit-details-marker{display:none}
+.ai-tree-group>summary:hover,.ai-cat-tree-group>summary:hover{background:var(--panel-2)}
+.ai-tree-caret{display:inline-block;width:12px;flex:none;color:var(--muted);font-size:10px;transition:transform .15s}
+details[open]>summary>.ai-tree-caret{transform:rotate(90deg)}
+.ai-tree-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+.ai-tree-name:hover{color:var(--accent);text-decoration:underline}
+.ai-tree-summary em,.ai-tree-leaf em{font-style:normal;font-size:10.5px;color:var(--muted);flex:none}
+.ai-tree-children{margin-left:calc(9px + var(--level,0) * 0px);border-left:1px dashed color-mix(in srgb,var(--line) 80%,transparent);padding-left:2px}
+.ai-tree-leaf>.ai-hist-dir{padding-left:calc(7px + var(--level,0) * 15px)}
+.ai-tree-leaf>.ai-hist-dir .ai-tree-name{flex:1}
+.ai-tree-unclassified{margin-top:4px;border-top:1px dashed var(--line);padding-top:3px}
+.ai-cat-summary .ai-tree-name{cursor:pointer}
