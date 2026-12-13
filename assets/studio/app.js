@@ -3006,6 +3006,7 @@
     store.categories = Array.isArray(store.categories) ? store.categories : [];
     store.trash = Array.isArray(store.trash) ? store.trash : [];
     store.tombstones = Array.isArray(store.tombstones) ? store.tombstones : [];
+    store.trashTombstones = Array.isArray(store.trashTombstones) ? store.trashTombstones : [];
     store.active = String(store.active || '');
     return store;
   }
@@ -3040,7 +3041,7 @@
   }
   function chatWorkspacePayload() {
     var st = chatLoadStore();
-    return { sessions: st.sessions.filter(function (s) { return (s.messages || []).length > 0 || (s.deletedMessages || []).length > 0; }), dirs: st.dirs, categories: st.categories, trash: st.trash, tombstones: st.tombstones };
+    return { sessions: st.sessions.filter(function (s) { return (s.messages || []).length > 0 || (s.deletedMessages || []).length > 0; }), dirs: st.dirs, categories: st.categories, trash: st.trash, tombstones: st.tombstones, trashTombstones: st.trashTombstones };
   }
   function chatClientId() {
     var id = '';
@@ -3103,11 +3104,13 @@
     (local.sessions || []).forEach(function (s) { smap.set(s.id, chatNormalizeSession(s)); });
     (remote.sessions || []).forEach(function (s) { smap.set(s.id, chatMergeSession(smap.get(s.id), chatNormalizeSession(s))); });
     var tomb = new Set([].concat(local.tombstones || [], remote.tombstones || []).map(String));
+    var trashTomb = new Set([].concat(local.trashTombstones || [], remote.trashTombstones || []).map(String));
     out.sessions = Array.from(smap.values()).filter(function (s) { return !tomb.has(String(s.id)); });
     out.dirs = chatMergeList(local.dirs, remote.dirs);
     out.categories = chatMergeList(local.categories, remote.categories);
-    out.trash = chatMergeList(local.trash, remote.trash);
+    out.trash = chatMergeList(local.trash, remote.trash).filter(function (x) { return !trashTomb.has(String(x.id)); });
     out.tombstones = Array.from(tomb);
+    out.trashTombstones = Array.from(trashTomb);
     out.active = local.active && out.sessions.some(function (s) { return s.id === local.active; }) ? local.active : ((out.sessions[0] && out.sessions[0].id) || '');
     out.sessions = out.sessions.filter(function (s) { return (s.messages || []).length > 0 || s.id === out.active; });
     if (!out.sessions.length) { var ns = chatMakeSession(); out.sessions.push(ns); out.active = ns.id; }
@@ -3416,6 +3419,7 @@
       if (!st.sessions.some(function (s) { return s.id === item.sessionId; })) st.sessions.unshift(chatNormalizeSession(item.session));
       st.tombstones = st.tombstones.filter(function (id) { return id !== item.sessionId; });
       st.trash = st.trash.filter(function (x) { return x.id !== item.id; });
+      st.trashTombstones = (st.trashTombstones || []).filter(function (id) { return id !== item.id; });
       st.active = item.sessionId;
       chatSyncSend({ type: 'restore', ids: [item.sessionId], clientId: state.aiSync.clientId });
       chatPersist(); return true;
@@ -3429,6 +3433,7 @@
         s.updatedAt = Date.now();
       }
       st.trash = st.trash.filter(function (x) { return x.id !== item.id; });
+      st.trashTombstones = (st.trashTombstones || []).filter(function (id) { return id !== item.id; });
       chatPersist(); return true;
     }
     return false;
@@ -3437,6 +3442,7 @@
     var st = chatLoadStore();
     var set = new Set((ids || []).map(String));
     st.trash = st.trash.filter(function (x) { return !set.has(String(x.id)); });
+    st.trashTombstones = Array.from(new Set([].concat(st.trashTombstones || [], Array.from(set))));
     chatSyncSend({ type: 'purge', ids: Array.from(set), clientId: state.aiSync.clientId });
     chatPersist();
     setTimeout(function () { chatBackupNow(true); }, 700);

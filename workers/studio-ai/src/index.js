@@ -118,7 +118,7 @@ async function callProvider(entry, messages, env, extra) {
 
 // ---------- sync room helpers ----------
 function emptyRoom() {
-  return { rev: 0, sessions: [], dirs: [], categories: [], trash: [], tombstones: [], leases: {}, updatedAt: Date.now() };
+  return { rev: 0, sessions: [], dirs: [], categories: [], trash: [], tombstones: [], trashTombstones: [], leases: {}, updatedAt: Date.now() };
 }
 function roomTicket(env, login) {
   const ticket = 't_' + [...crypto.getRandomValues(new Uint8Array(24))].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -314,6 +314,7 @@ export class ChatRoom {
     st.categories = Array.isArray(st.categories) ? st.categories : [];
     st.trash = Array.isArray(st.trash) ? st.trash : [];
     st.tombstones = Array.isArray(st.tombstones) ? st.tombstones : [];
+    st.trashTombstones = Array.isArray(st.trashTombstones) ? st.trashTombstones : [];
     st.leases = st.leases && typeof st.leases === 'object' ? st.leases : {};
     const now = Date.now();
     Object.keys(st.leases).forEach(k => { if (!st.leases[k] || st.leases[k].until < now) delete st.leases[k]; });
@@ -378,7 +379,8 @@ export class ChatRoom {
       }
       st.dirs = mergeList(st.dirs, incoming.dirs);
       st.categories = mergeList(st.categories, incoming.categories);
-      st.trash = mergeList(st.trash, incoming.trash);
+      st.trashTombstones = Array.from(new Set([].concat(st.trashTombstones || [], incoming.trashTombstones || []).map(String)));
+      st.trash = mergeList(st.trash, incoming.trash).filter(x => !st.trashTombstones.includes(String(x.id)));
       // leases preserved
       st.rev = Number(st.rev || 0) + 1;
       await this.save(st);
@@ -397,6 +399,7 @@ export class ChatRoom {
       // remove trash item permanently (client also does locally)
       const ids = new Set((op.ids || []).map(String));
       st.trash = st.trash.filter(x => !ids.has(String(x.id)));
+      st.trashTombstones = Array.from(new Set([].concat(st.trashTombstones || [], Array.from(ids))));
       st.rev = Number(st.rev || 0) + 1;
       await this.save(st);
       this.broadcast({ type: 'state', state: st });
