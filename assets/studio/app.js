@@ -1551,7 +1551,10 @@
     if (!doc) return;
     state.returnView = isPageView(state.view) ? state.view : null;
     if (state.current && state.current.path === path && state.tinymce) return;
-    if (state.current && state.current.path !== path && state.dirty) { saveDoc(false); }
+    if (state.current && state.current.path !== path && state.dirty) {
+      // 切换文档时只写本机恢复点，绝不静默提交到 GitHub。
+      try { autosave(serializeEditor()); } catch (e) {}
+    }
     state.current = doc;
     state.selected.clear();
     state.selecting = false;
@@ -1581,7 +1584,11 @@
     }
   }
   async function closeEditor() {
-    if (state.dirty) await saveDoc(false);
+    if (state.dirty) {
+      try { autosave(serializeEditor()); } catch (e) {}
+      setDirty(true);
+      toast('未保存内容已存入本机恢复点；需要提交请点保存', 'fail');
+    }
     state.current = null;
     $('#editorPane').hidden = true;
     $('#btn-back-top').classList.remove('show');
