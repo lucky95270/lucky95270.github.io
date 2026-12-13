@@ -41,7 +41,13 @@
     aiSideExpanded: {},
     refresh: null,
     softRefreshActive: false,
-    aiHistory: { qTitle: '', qUser: '', qBot: '', match: 'and', sort: 'desc', dirId: '', categoryId: '', tag: '', createdFrom: '', createdTo: '', msgFrom: '', msgTo: '', conditions: [], selected: {}, filterOn: false },
+    aiHistory: { qTitle: '', qUser: '', qBot: '', quick: '', match: 'and', sort: 'desc', dirId: '', categoryId: '', tag: '', createdFrom: '', createdTo: '', msgFrom: '', msgTo: '', conditions: [], selected: {}, filterOn: false, filterOpen: false, viewMode: 'list', page: 1, pageSize: 10, sorts: [{ key: 'updatedAt', dir: 'desc' }] },
+    articleMoreOpen: false,
+    libraryMoreOpen: false,
+    pageDefault: Number(localStorage.getItem('studio_page_size_default') || 10) || 10,
+    viewModes: (function () { try { return JSON.parse(localStorage.getItem('studio_view_modes_v1') || '{}') || {}; } catch (e) { return {}; } })(),
+    paging: { doc: { page: 1, size: Number(localStorage.getItem('studio_page_size_default') || 10) || 10 }, media: { page: 1, size: Number(localStorage.getItem('studio_page_size_default') || 10) || 10 }, hist: { page: 1, size: Number(localStorage.getItem('studio_page_size_default') || 10) || 10 } },
+    sorts: { doc: [{ key: 'date', dir: 'desc' }], media: [{ key: 'uploaded', dir: 'desc' }], hist: [{ key: 'updatedAt', dir: 'desc' }] },
     aiTrashSelected: {},
     chatQuote: null,
     chatNavIndex: null,
@@ -123,6 +129,151 @@
     var m = String(v).match(/\d{4}-\d{2}-\d{2}/);
     return m ? m[0] : '';
   }
+  var PAGE_SIZES = [10, 20, 50, 100, 200];
+  function saveViewModes() { try { localStorage.setItem('studio_view_modes_v1', JSON.stringify(state.viewModes || {})); } catch (e) {} }
+  function getViewMode(scope) { return (state.viewModes && state.viewModes[scope]) || 'list'; }
+  function setViewMode(scope, mode) {
+    state.viewModes[scope] = mode === 'card' ? 'card' : 'list';
+    saveViewModes();
+    if (scope === 'doc') renderList();
+    else if (scope === 'media') renderMedia();
+    else if (scope === 'hist') { state.aiHistory.viewMode = state.viewModes.hist; aiHistRefresh(); }
+  }
+  function viewToggleHtml(scope) {
+    var mode = getViewMode(scope);
+    return '<div class="view-toggle" role="group" aria-label="显示方式"><button class="view-toggle-btn' + (mode === 'list' ? ' active' : '') + '" data-view-mode="list" data-view-scope="' + scope + '" type="button" title="列表显示">☰ 列表</button><button class="view-toggle-btn' + (mode === 'card' ? ' active' : '') + '" data-view-mode="card" data-view-scope="' + scope + '" type="button" title="卡片显示">▦ 卡片</button></div>';
+  }
+  function pagerState(scope) {
+    if (!state.paging[scope]) state.paging[scope] = { page: 1, size: Number(localStorage.getItem('studio_page_size_default') || 10) || 10 };
+    return state.paging[scope];
+  }
+  function pageSlice(scope, arr) {
+    var p = pagerState(scope), size = Math.max(1, Number(p.size) || 10), total = arr.length;
+    var pages = Math.max(1, Math.ceil(total / size));
+    if (p.page > pages) p.page = pages;
+    if (p.page < 1) p.page = 1;
+    var start = (p.page - 1) * size;
+    return { total: total, pages: pages, page: p.page, size: size, start: start, rows: arr.slice(start, start + size) };
+  }
+  function pageSizeSelectHtml(scope) {
+    var p = pagerState(scope), size = Number(p.size) || 10;
+    var standard = PAGE_SIZES.indexOf(size) >= 0;
+    var opts = PAGE_SIZES.map(function (n) { return '<option value="' + n + '"' + (n === size ? ' selected' : '') + '>' + n + ' 条/页</option>'; }).join('');
+    if (!standard) opts += '<option value="' + size + '" selected>' + size + ' 条/页</option>';
+    opts += '<option value="custom">自定义…</option>';
+    return '<div class="pager-size-wrap"><select class="select pager-size-select" data-page-size="' + scope + '" aria-label="每页条数">' + opts + '</select><input class="input pager-custom" data-page-custom="' + scope + '" type="number" min="1" max="500" step="1" placeholder="条/页" hidden><button class="btn ghost pager-custom-ok" data-page-custom-ok="' + scope + '" type="button" hidden>确定</button></div>';
+  }
+  function pagerHtml(scope, total, page, pages, size, target) {
+    target = target || '#doc-list';
+    if (!total) return '<div class="pager-inner" data-pager-scope="' + scope + '" data-pager-total="0" data-pager-pages="1"><span class="pager-total">共 0 条</span>' + pageSizeSelectHtml(scope) + '</div>';
+    var jump = '<label class="pager-jump">跳至<input class="input" type="number" min="1" max="' + pages + '" value="' + page + '" data-pager-jump="' + scope + '" aria-label="跳转页码">页</label>';
+    var scroll = '<div class="pager-scroll-btns" data-scroll-target="' + target + '"><button data-pager-scroll="top" type="button" title="回到顶部">⇤ 到顶</button><button data-pager-scroll="up" type="button" title="向上一个屏幕">↑ 上一屏</button><button data-pager-scroll="down" type="button" title="向下一个屏幕">↓ 下一屏</button><button data-pager-scroll="bottom" type="button" title="跳到底部">⇥ 到底</button></div>';
+    return '<div class="pager-inner" data-pager-scope="' + scope + '" data-pager-total="' + total + '" data-pager-pages="' + pages + '">' +
+      '<span class="pager-total">共 <b>' + total + '</b> 条</span>' + pageSizeSelectHtml(scope) +
+      '<div class="pager-nav"><button data-pager-action="first" type="button" title="第一页">«</button><button data-pager-action="prev" type="button" title="上一页">‹</button><span class="pager-page">第 <b>' + page + '</b> / ' + pages + ' 页</span><button data-pager-action="next" type="button" title="下一页">›</button><button data-pager-action="last" type="button" title="最后一页">»</button>' + jump + '</div>' + scroll + '</div>';
+  }
+  function resetPage(scope) { if (state.paging[scope]) state.paging[scope].page = 1; else pagerState(scope).page = 1; }
+  function setPage(scope, page) {
+    var p = pagerState(scope); var pages = Math.max(1, Number(page) || 1); p.page = pages;
+    if (scope === 'doc') renderList();
+    else if (scope === 'media') renderMedia();
+    else if (scope === 'hist') aiHistRefresh();
+    else if (scope === 'trash') renderAITrashPage();
+  }
+  function setPageSize(scope, size) {
+    var n = Math.max(1, Math.min(500, Number(size) || 10));
+    pagerState(scope).size = n; pagerState(scope).page = 1;
+    if (n !== state.pageDefault) { state.pageDefault = n; try { localStorage.setItem('studio_page_size_default', String(n)); } catch (e) {} }
+    if (scope === 'doc') renderList();
+    else if (scope === 'media') renderMedia();
+    else if (scope === 'hist') aiHistRefresh();
+    else if (scope === 'trash') renderAITrashPage();
+  }
+  function pagerScroll(scope, dir) {
+    var pager = document.querySelector('[data-pager-scope="' + scope + '"]');
+    var sel = pager ? (pager.querySelector('[data-scroll-target]') || {}).getAttribute && pager.querySelector('[data-scroll-target]').getAttribute('data-scroll-target') : '#doc-list';
+    var box = sel ? document.querySelector(sel) : null;
+    if (!box) return;
+    if (dir === 'top') { box.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+    if (dir === 'bottom') { box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' }); return; }
+    var rows = Array.prototype.slice.call(box.querySelectorAll('[data-page-row]'));
+    if (!rows.length) return;
+    var boxRect = box.getBoundingClientRect();
+    var visible = rows.filter(function (r) { var x = r.getBoundingClientRect(); return x.bottom > boxRect.top + 2 && x.top < boxRect.bottom - 2; });
+    if (!visible.length) visible = [rows[0]];
+    var first = rows.indexOf(visible[0]);
+    var count = Math.max(1, visible.length);
+    var target = dir === 'down' ? rows[Math.min(rows.length - 1, first + count)] : rows[Math.max(0, first - count)];
+    if (!target) return;
+    var targetTop = target.getBoundingClientRect().top - boxRect.top + box.scrollTop;
+    box.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
+  }
+  function sortSpecs(scope) { if (!state.sorts[scope] || !state.sorts[scope].length) state.sorts[scope] = [{ key: scope === 'media' ? 'uploaded' : scope === 'hist' ? 'updatedAt' : 'date', dir: 'desc' }]; return state.sorts[scope]; }
+  function sortValue(scope, key, item) {
+    if (scope === 'hist') {
+      if (key === 'title') return String(item.title || '').toLowerCase();
+      if (key === 'messages') return (item.messages || []).length;
+      if (key === 'updatedAt') return Number(item.updatedAt || 0);
+      if (key === 'createdAt') return Number(item.createdAt || 0);
+      if (key === 'dirPath') return aiDirPath(item.dirId || '').toLowerCase();
+      if (key === 'categoryName') { var c = (chatLoadStore().categories || []).find(function (x) { return x.id === item.categoryId; }); return String(c ? aiCategoryPath(c.id) : '').toLowerCase(); }
+      if (key === 'tags') return (item.tags || []).join(',').toLowerCase();
+      return String(item.title || '');
+    }
+    if (scope === 'media') {
+      if (key === 'name') return String(item.key || '').split('/').pop().toLowerCase();
+      if (key === 'kind') return kindOf(item.key);
+      if (key === 'folder') return resourceFolder(item.key).toLowerCase();
+      if (key === 'size') return Number(item.size || 0);
+      if (key === 'uploaded') return String(item.uploaded || '');
+      return String(item.key || '');
+    }
+    if (key === 'title') return String(item.title || '').toLowerCase();
+    if (key === 'date') return String(item.date || '');
+    if (key === 'words') return Number(item.words || 0);
+    if (key === 'folder') return folderName(item.folder).toLowerCase();
+    if (key === 'draft') return item.draft ? 1 : 0;
+    return String(item.title || '');
+  }
+  function sortArray(scope, arr) {
+    var specs = sortSpecs(scope);
+    return arr.map(function (v, i) { return { v: v, i: i }; }).sort(function (a, b) {
+      for (var k = 0; k < specs.length; k++) {
+        var s = specs[k], va = sortValue(scope, s.key, a.v), vb = sortValue(scope, s.key, b.v), r = 0;
+        if (typeof va === 'number' && typeof vb === 'number') r = va - vb;
+        else r = String(va == null ? '' : va).localeCompare(String(vb == null ? '' : vb), 'zh');
+        if (r) return s.dir === 'asc' ? r : -r;
+      }
+      return a.i - b.i;
+    }).map(function (x) { return x.v; });
+  }
+  function sortToggle(scope, key, defaultDir) {
+    var specs = sortSpecs(scope), i = -1;
+    specs.forEach(function (s, idx) { if (s.key === key) i = idx; });
+    if (i < 0) specs.push({ key: key, dir: defaultDir || 'desc' });
+    else if (specs[i].dir === 'desc') specs[i].dir = 'asc';
+    else if (specs.length > 1) specs.splice(i, 1);
+    else specs[i].dir = 'desc';
+    resetPage(scope);
+    if (scope === 'doc') renderList();
+    else if (scope === 'media') renderMedia();
+    else if (scope === 'hist') aiHistRefresh();
+  }
+  function sortChipsHtml(scope) {
+    var specs = sortSpecs(scope);
+    return '<div class="sort-chips"><span class="sort-chips-label">排序</span>' + specs.map(function (s, i) {
+      var label = ({ title: '名称', messages: '消息数', updatedAt: '更新时间', createdAt: '创建时间', dirPath: '目录', categoryName: '分类', tags: '标签', date: '日期', words: '字数', folder: '目录', draft: '状态', name: '名称', kind: '类型', size: '大小', uploaded: '上传时间' })[s.key] || s.key;
+      return '<button class="sort-chip" data-sort-clear="' + esc(s.key) + '" data-sort-scope="' + scope + '" type="button" title="点击移除">' + (i + 1) + '. ' + esc(label) + ' ' + (s.dir === 'asc' ? '↑' : '↓') + ' ×</button>';
+    }).join('') + '<button class="sort-chip clear" data-sort-reset="' + scope + '" type="button">重置</button></div>';
+  }
+  function sortHeaderHtml(scope, cols, lead) {
+    var specs = sortSpecs(scope);
+    return '<div class="data-head" data-head-scope="' + scope + '">' + (lead || '') + cols.map(function (c) {
+      var idx = -1; specs.forEach(function (s, i) { if (s.key === c.key) idx = i; });
+      return '<button class="data-th' + (idx >= 0 ? ' active' : '') + '" data-sort-scope="' + scope + '" data-sort-key="' + c.key + '" data-sort-dir="' + (c.dir || 'desc') + '" type="button" title="点击排序；再次点击切换升/降序；点其他列可组合排序">' + esc(c.label) + (idx >= 0 ? '<b class="sort-idx">' + (idx + 1) + (specs[idx].dir === 'asc' ? '↑' : '↓') + '</b>' : '') + '</button>';
+    }).join('') + '</div>';
+  }
+
   function fmtAgo(iso) {
     if (!iso) return '';
     var t = new Date(iso).getTime(); if (isNaN(t)) return '';
@@ -290,7 +441,7 @@
   }
 
   // ---------- page views ----------
-  var PAGE_VIEWS = { home: 1, favorites: 1, projects: 1, 'projects-github': 1, 'projects-gitcode': 1, 'projects-gitee': 1, categories: 1, tags: 1, transfer: 1, backup: 1, 'ai-config': 1, 'ai-chat': 1, 'ai-history': 1, 'ai-trash': 1, 'menu-admin': 1, permissions: 1, tenants: 1, users: 1, announcements: 1, profile: 1 };
+  var PAGE_VIEWS = { home: 1, favorites: 1, projects: 1, 'projects-github': 1, 'projects-gitcode': 1, 'projects-gitee': 1, categories: 1, tags: 1, transfer: 1, backup: 1, 'time-tasks': 1, 'ai-config': 1, 'ai-chat': 1, 'ai-history': 1, 'ai-trash': 1, 'menu-admin': 1, permissions: 1, tenants: 1, users: 1, announcements: 1, profile: 1 };
   function isPageView(v) { return !!PAGE_VIEWS[v]; }
 
   // ---------- sidebar / list ----------
@@ -386,13 +537,7 @@
       }
       return true;
     });
-    list.sort(function (a, b) {
-      if (state.sort === 'title') return a.title.localeCompare(b.title, 'zh');
-      if (state.sort === 'date') return String(b.date).localeCompare(String(a.date));
-      return (b.words || 0) - (a.words || 0) || String(b.date).localeCompare(String(a.date));
-    });
-    if (state.sort === 'updated') list.sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); });
-    return list;
+    return sortArray('doc', list);
   }
   function currentListTitle() {
     if (state.view === 'drafts') return '草稿';
@@ -405,7 +550,7 @@
   function renderArticleChrome() {
     var show = state.view === 'all';
     var filters = $('#article-filters'), treeBox = $('#article-dir-tree');
-    if (filters) filters.style.display = show ? 'flex' : 'none';
+    if (filters) filters.style.display = show && state.articleMoreOpen ? 'flex' : 'none';
     if (treeBox) treeBox.style.display = show ? 'block' : 'none';
     if (!show) return;
     var fs = $('#filter-folder');
@@ -422,30 +567,49 @@
       treeBox.innerHTML = tree.roots.map(function (r) { return renderFolderTree(r, 0, collapsed); }).join('');
     }
   }
+  function docListHeaderHtml() {
+    var cols = [{ key: 'title', label: '文章标题', dir: 'asc' }, { key: 'folder', label: '目录' }, { key: 'date', label: '日期' }, { key: 'words', label: '字数' }, { key: 'draft', label: '状态' }];
+    return '<div class="listview-bar">' + sortHeaderHtml('doc', cols, '<span></span>') + '<div class="listview-tools">' + viewToggleHtml('doc') + '</div></div>' + sortChipsHtml('doc');
+  }
+  function docRowHtml(d) {
+    var active = state.current && state.current.path === d.path;
+    var checked = state.selected.has(d.path) ? ' checked' : '';
+    var mode = getViewMode('doc');
+    var folder = d.draft ? '草稿' : folderName(d.folder);
+    if (mode === 'card') {
+      return '<div class="doc-card' + (active ? ' active' : '') + '" draggable="true" data-drag-path="' + esc(d.path) + '" data-path="' + esc(d.path) + '" tabindex="0" data-page-row title="' + esc(d.title) + ' · ' + esc(folder) + ' · ' + esc(d.date) + ' · ' + d.words + ' 字">' +
+        '<div class="doc-card-top"><input class="doc-check" type="checkbox" data-check="' + esc(d.path) + '"' + checked + ' aria-label="选择">' + (d.fm && d.fm.image ? '<img class="doc-cover" src="' + esc(d.fm.image) + '" alt="" loading="lazy">' : '') + '<div class="doc-card-body"><h3 class="truncate" title="' + esc(d.title) + '">' + esc(d.title) + '</h3>' +
+        '<p class="doc-excerpt" title="' + esc(d.excerpt || '空白文档') + '">' + esc(d.excerpt || '空白文档') + '</p>' +
+        '<div class="doc-meta"><span>' + (d.fm && d.fm.starred ? '★ ' : '') + '</span><span class="truncate">' + esc(folder) + '</span><span class="dot"></span><span>' + esc(d.date) + '</span><span class="dot"></span><span>' + d.words + ' 字</span></div></div></div></div>';
+    }
+    return '<div class="doc-card doc-row' + (active ? ' active' : '') + '" draggable="true" data-drag-path="' + esc(d.path) + '" data-path="' + esc(d.path) + '" tabindex="0" data-page-row title="' + esc(d.title) + ' · ' + esc(folder) + ' · ' + esc(d.date) + ' · ' + d.words + ' 字">' +
+      '<input class="doc-check" type="checkbox" data-check="' + esc(d.path) + '"' + checked + ' aria-label="选择">' +
+      '<div class="doc-row-main"><h3 class="truncate" title="' + esc(d.title) + '">' + esc(d.title) + '</h3><p class="truncate" title="' + esc(d.excerpt || '空白文档') + '">' + esc(d.excerpt || '空白文档') + '</p></div>' +
+      '<div class="doc-row-folder truncate" title="' + esc(folder) + '">' + esc(folder) + '</div><div class="doc-row-date">' + esc(d.date) + '</div><div class="doc-row-words">' + d.words + ' 字</div><div class="doc-row-state">' + (d.draft ? '草稿' : '已发布') + '</div></div>';
+  }
   function renderList() {
     if (state.view === 'media') { renderMedia(); return; }
-    var list = filteredDocs();
+    var all = filteredDocs();
+    var pg = pageSlice('doc', all);
     renderArticleChrome();
     var title = currentListTitle();
     $('#list-title').textContent = title;
-    $('#list-sub').textContent = list.length + ' 篇 · ' + (state.query ? '搜索 “' + state.query + '”' : '按' + ({ updated: '最近编辑', date: '发布日期', title: '标题' })[state.sort] + '排序');
+    $('#list-sub').textContent = '共 ' + pg.total + ' 篇 · ' + (state.query ? '搜索 “' + state.query + '”' : '第 ' + pg.page + '/' + pg.pages + ' 页');
     $('#crumb').textContent = title;
     $('#doc-list').classList.toggle('selecting', state.selecting);
-    if (!list.length) {
+    $('#doc-list').className = 'list-scroll view-' + getViewMode('doc') + (state.selecting ? ' selecting' : '');
+    var extra = $('#list-extra');
+    if (extra) extra.innerHTML = docListHeaderHtml();
+    if (!pg.total) {
       $('#doc-list').innerHTML = '<div class="doc-empty"><b>' + (state.query ? '没有匹配的文章' : '这里还没有文章') + '</b>' + (state.query ? '换个关键词，或清空搜索' : '点击「新建文档」开始写作') + '</div>';
     } else {
-      $('#doc-list').innerHTML = list.map(function (d) {
-        var active = state.current && state.current.path === d.path;
-        var checked = state.selected.has(d.path) ? ' checked' : '';
-        return '<div class="doc-card' + (active ? ' active' : '') + '" draggable="true" data-drag-path="' + esc(d.path) + '" data-path="' + esc(d.path) + '" tabindex="0">' +
-          '<div class="doc-card-top"><input class="doc-check" type="checkbox" data-check="' + esc(d.path) + '"' + checked + ' aria-label="选择">' + (d.fm && d.fm.image ? '<img class="doc-cover" src="' + esc(d.fm.image) + '" alt="" loading="lazy">' : '') + '<div><h3>' + esc(d.title) + '</h3>' +
-          '<p class="doc-excerpt">' + esc(d.excerpt || '空白文档') + '</p>' +
-          '<div class="doc-meta">' + (d.fm && d.fm.starred ? '<span>★</span>' : '') + '<span' + (d.draft ? ' class="draft"' : '') + '>' + (d.draft ? '草稿' : folderName(d.folder)) + '</span><span class="dot"></span><span>' + esc(d.date) + '</span><span class="dot"></span><span>' + d.words + ' 字</span></div></div></div></div>';
-      }).join('');
+      $('#doc-list').innerHTML = pg.rows.map(docRowHtml).join('');
     }
+    var pager = $('#list-pager'); if (pager) { pager.innerHTML = pagerHtml('doc', pg.total, pg.page, pg.pages, pg.size, '#doc-list'); pager.hidden = false; }
     renderSidebar();
     renderLandingRecent();
     updateSelectBar();
+    var more = $('#btn-article-more'); if (more) more.textContent = state.articleMoreOpen ? '收起筛选' : '展开更多';
   }
   function renderLandingStats() {
     var el = $('#landing-stats');
@@ -473,7 +637,7 @@
     state.selecting = false; state.selected.clear();
     closeSidebar();
     $('#app').setAttribute('data-view', view);
-    var label = view === 'home' ? '首页' : view === 'media' ? '资源库' : view === 'drafts' ? '草稿' : view === 'favorites' ? '我的收藏' : view === 'starred' ? '我的收藏' : '全部文章';
+    var label = view === 'home' ? '首页' : view === 'media' ? '资源库' : view === 'drafts' ? '草稿' : view === 'favorites' ? '我的收藏' : view === 'starred' ? '我的收藏' : view === 'time-tasks' ? '定时任务' : '全部文章';
     $('#crumb').textContent = label;
     if (isPageView(view)) {
       $('#app').setAttribute('data-page', '1');
@@ -502,7 +666,7 @@
     });
   }
   function renderPage(view) {
-    var fn = { home: renderHome, favorites: renderFavoritesPage, projects: function () { renderProjects('all'); }, 'projects-github': function () { renderProjects('github'); }, 'projects-gitcode': function () { renderProjects('gitcode'); }, 'projects-gitee': function () { renderProjects('gitee'); }, categories: renderCategoriesPage, tags: renderTagsPage, transfer: renderTransferPage, backup: renderBackupPage, 'ai-config': renderAIConfigPage, 'ai-chat': renderAIChatPage, 'ai-history': renderAIHistoryPage, 'ai-trash': renderAITrashPage, 'menu-admin': renderMenuAdminPage, permissions: renderPermissionsPage, tenants: renderTenantsPage, users: renderUsersPage, announcements: renderAnnouncementsPage, profile: renderProfilePage }[view];
+    var fn = { home: renderHome, favorites: renderFavoritesPage, projects: function () { renderProjects('all'); }, 'projects-github': function () { renderProjects('github'); }, 'projects-gitcode': function () { renderProjects('gitcode'); }, 'projects-gitee': function () { renderProjects('gitee'); }, categories: renderCategoriesPage, tags: renderTagsPage, transfer: renderTransferPage, backup: renderBackupPage, 'time-tasks': renderTimeTasksPage, 'ai-config': renderAIConfigPage, 'ai-chat': renderAIChatPage, 'ai-history': renderAIHistoryPage, 'ai-trash': renderAITrashPage, 'menu-admin': renderMenuAdminPage, permissions: renderPermissionsPage, tenants: renderTenantsPage, users: renderUsersPage, announcements: renderAnnouncementsPage, profile: renderProfilePage }[view];
     if (fn) fn();
   }
   function setPane(pane) {
@@ -1114,6 +1278,18 @@
       $('#doc-list').innerHTML = '<div class="doc-empty"><b>资源库读取失败</b>' + esc(e.message) + '</div>';
     }
   }
+  function mediaItemHtml(o) {
+    var name = String(o.key || '').split('/').pop();
+    var k = kindOf(o.key);
+    var folder = resourceFolder(o.key);
+    var checked = state.librarySelected.has(o.key) ? ' checked' : '';
+    var preview = k === 'image' ? '<img src="' + esc(o.url) + '" loading="lazy" alt="" onerror="this.style.display=\'none\';this.parentNode.classList.add(\'no-preview\')">' : '<div class="res-icon">' + (k === 'video' ? '▶' : k === 'audio' ? '♪' : k === 'document' ? '▤' : '▧') + '</div>';
+    var fav = JSON.parse(localStorage.getItem('studio_fav_resources') || '[]').indexOf(o.key) >= 0 ? '★' : '☆';
+    if (getViewMode('media') === 'card') {
+      return '<div class="resource-card" data-page-row data-res-key="' + esc(o.key) + '" data-res-url="' + esc(o.url) + '" data-res-kind="' + k + '" title="' + esc(name + ' · ' + folder + ' · ' + k + ' · ' + Math.round((o.size || 0) / 1024) + 'KB') + '"><label class="res-check"><input type="checkbox" data-lib-check="' + esc(o.key) + '"' + checked + '></label>' + preview + '<div class="res-name" title="' + esc(name) + '">' + esc(name) + '</div><div class="res-meta truncate" title="' + esc(folder + ' · ' + k + ' · ' + Math.round((o.size || 0) / 1024) + 'KB') + '">' + esc(folder) + ' · ' + esc(k) + ' · ' + Math.round((o.size || 0) / 1024) + 'KB</div><div class="res-actions"><button class="" data-res-fav="' + esc(o.key) + '" type="button">' + fav + '</button><button class="" data-res-copy="' + esc(o.url) + '" type="button">复制</button><button class="danger" data-res-del="' + esc(o.key) + '" type="button">删除</button></div></div>';
+    }
+    return '<div class="resource-row" data-page-row data-res-key="' + esc(o.key) + '" data-res-url="' + esc(o.url) + '" data-res-kind="' + k + '" title="' + esc(name + ' · ' + folder + ' · ' + k + ' · ' + Math.round((o.size || 0) / 1024) + 'KB') + '"><label class="res-check"><input type="checkbox" data-lib-check="' + esc(o.key) + '"' + checked + '></label><div class="res-row-icon">' + (k === 'video' ? '▶' : k === 'audio' ? '♪' : k === 'document' ? '▤' : k === 'image' ? '▧' : '▧') + '</div><div class="res-row-main"><b class="truncate" title="' + esc(name) + '">' + esc(name) + '</b><small class="truncate" title="' + esc(folder) + '">' + esc(folder) + '</small></div><span class="res-row-kind">' + esc(k) + '</span><span class="res-row-size">' + Math.round((o.size || 0) / 1024) + 'KB</span><span class="res-row-time">' + esc(String(o.uploaded || '').slice(0, 10)) + '</span><div class="res-row-actions"><button class="" data-res-fav="' + esc(o.key) + '" type="button">' + fav + '</button><button class="" data-res-copy="' + esc(o.url) + '" type="button">复制</button><button class="danger" data-res-del="' + esc(o.key) + '" type="button">删除</button></div></div>';
+  }
   function renderMedia() {
     var kinds = { all: '全部', document: '文档库', image: '图片库', video: '视频库', audio: '音频库', file: '文件库' };
     var folders = libraryFolders();
@@ -1124,26 +1300,23 @@
       if (state.libraryFolder && resourceFolder(o.key) !== state.libraryFolder) return false;
       if (q.length) { var hay = (o.key + ' ' + (o.url || '')).toLowerCase(); return q.every(function (w) { return hay.indexOf(w) >= 0; }); }
       return true;
-    }).sort(function (a, b) { return String(b.uploaded || '').localeCompare(String(a.uploaded || '')); });
+    });
+    list = sortArray('media', list);
+    var pg = pageSlice('media', list);
     $('#list-title').textContent = '资源库';
-    $('#list-sub').textContent = list.length + ' 个资源 · ' + Object.keys(kinds).length + ' 类';
-    var html = '<div class="library-head"><div class="lib-tabs">' + Object.keys(kinds).map(function (k) {
-      return '<button class="lib-tab' + (state.libraryKind === k ? ' active' : '') + '" data-lib-kind="' + k + '" type="button">' + kinds[k] + '</button>';
-    }).join('') + '</div><div class="lib-tools"><input id="lib-q" class="lib-search" placeholder="多关键词搜索资源…" value="' + esc(state.libraryQuery || '') + '"><button class="btn primary" id="btn-lib-upload" type="button">上传</button><button class="btn ghost" id="btn-lib-ai" type="button">AI 搜</button>' + (state.libraryFolder ? '<button class="btn ghost" id="btn-lib-rename" type="button">重命名目录</button>' : '') + '</div>';
-    html += '<div class="lib-folderbar"><button class="lib-folder-chip' + (!state.libraryFolder ? ' active' : '') + '" data-lib-folder="" type="button">全部</button>' + folders.map(function (f) {
-      var depth = f.split('/').length - 1;
-      return '<button class="lib-folder-chip' + (state.libraryFolder === f ? ' active' : '') + '" data-lib-folder="' + esc(f) + '" type="button" style="padding-left:' + (8 + depth * 9) + 'px">' + esc(f) + '</button>';
-    }).join('') + '<button class="lib-folder-chip add" id="btn-lib-folder" type="button">＋ 新目录</button></div></div>';
-    if (!list.length) html += '<div class="doc-empty"><b>这个分类还没有资源</b>点击上传，或切换分类/目录</div>';
-    else html += '<div class="resource-grid">' + list.map(function (o) {
-      var name = String(o.key || '').split('/').pop();
-      var k = kindOf(o.key);
-      var preview = k === 'image' ? '<img src="' + esc(o.url) + '" loading="lazy" alt="" onerror="this.style.display=\'none\';this.parentNode.classList.add(\'no-preview\')">' : '<div class="res-icon">' + (k === 'video' ? '▶' : k === 'audio' ? '♪' : k === 'document' ? '▤' : '▧') + '</div>';
-      var checked = state.librarySelected.has(o.key) ? ' checked' : '';
-      return '<div class="resource-card" data-res-key="' + esc(o.key) + '" data-res-url="' + esc(o.url) + '" data-res-kind="' + k + '"><label class="res-check"><input type="checkbox" data-lib-check="' + esc(o.key) + '"' + checked + '></label>' + preview + '<div class="res-name" title="' + esc(name) + '">' + esc(name) + '</div><div class="res-meta">' + k + ' · ' + Math.round((o.size || 0) / 1024) + 'KB</div><div class="res-actions"><button class="" data-res-fav="' + esc(o.key) + '">' + (JSON.parse(localStorage.getItem('studio_fav_resources') || '[]').indexOf(o.key) >= 0 ? '★' : '☆') + '</button><button class="" data-res-copy="' + esc(o.url) + '" type="button">复制</button><button class="danger" data-res-del="' + esc(o.key) + '" type="button">删除</button></div></div>';
-    }).join('') + '</div>';
-    if (state.librarySelected.size) html += '<div class="res-batch"><span>已选 ' + state.librarySelected.size + ' 个</span><button class="btn ghost" id="btn-lib-move" type="button">迁移到目录</button><button class="btn danger" id="btn-lib-delete" type="button">删除</button><button class="btn ghost" id="btn-lib-clear" type="button">取消</button></div>';
-    $('#doc-list').innerHTML = html;
+    $('#list-sub').textContent = '共 ' + pg.total + ' 个资源 · 第 ' + pg.page + '/' + pg.pages + ' 页';
+    $('#crumb').textContent = '资源库';
+    var toolbar = '<div class="library-head"><div class="lib-search-row"><input id="lib-q" class="lib-search" placeholder="多关键词搜索资源…" value="' + esc(state.libraryQuery || '') + '"><button class="btn ghost" data-lib-more type="button">' + (state.libraryMoreOpen ? '收起更多' : '展开更多') + '</button><button class="btn primary" id="btn-lib-upload" type="button">上传</button><button class="btn ghost" id="btn-lib-ai" type="button">AI 搜</button>' + (state.libraryFolder ? '<button class="btn ghost" id="btn-lib-rename" type="button">重命名目录</button>' : '') + '</div>' +
+      '<div class="lib-advanced"' + (state.libraryMoreOpen ? '' : ' hidden') + '><div class="lib-tabs">' + Object.keys(kinds).map(function (k) { return '<button class="lib-tab' + (state.libraryKind === k ? ' active' : '') + '" data-lib-kind="' + k + '" type="button">' + kinds[k] + '</button>'; }).join('') + '</div><div class="lib-folderbar"><button class="lib-folder-chip' + (!state.libraryFolder ? ' active' : '') + '" data-lib-folder="" type="button">全部</button>' + folders.map(function (f) { var depth = f.split('/').length - 1; return '<button class="lib-folder-chip' + (state.libraryFolder === f ? ' active' : '') + '" data-lib-folder="' + esc(f) + '" type="button" style="padding-left:' + (8 + depth * 9) + 'px">' + esc(f) + '</button>'; }).join('') + '<button class="lib-folder-chip add" id="btn-lib-folder" type="button">＋ 新目录</button></div></div></div>';
+    var cols = [{ key: 'name', label: '资源名称', dir: 'asc' }, { key: 'kind', label: '类型' }, { key: 'folder', label: '目录' }, { key: 'size', label: '大小' }, { key: 'uploaded', label: '上传时间' }];
+    var extra = $('#list-extra');
+    if (extra) extra.innerHTML = toolbar + '<div class="listview-bar">' + sortHeaderHtml('media', cols, '<span></span><span></span>') + '<div class="listview-tools">' + viewToggleHtml('media') + '</div></div>' + sortChipsHtml('media');
+    $('#doc-list').className = 'list-scroll view-' + getViewMode('media');
+    if (!pg.total) $('#doc-list').innerHTML = '<div class="doc-empty"><b>这个分类还没有资源</b>点击上传，或切换分类/目录</div>';
+    else $('#doc-list').innerHTML = pg.rows.map(mediaItemHtml).join('');
+    var batch = '';
+    if (state.librarySelected.size) batch = '<div class="res-batch"><span>已选 ' + state.librarySelected.size + ' 个</span><button class="btn ghost" id="btn-lib-move" type="button">迁移到目录</button><button class="btn danger" id="btn-lib-delete" type="button">删除</button><button class="btn ghost" id="btn-lib-clear" type="button">取消</button></div>';
+    var pager = $('#list-pager'); if (pager) { pager.innerHTML = batch + pagerHtml('media', pg.total, pg.page, pg.pages, pg.size, '#doc-list'); pager.hidden = false; }
   }
   async function resourceUpload(files) {
     if (!files || !files.length) return;
@@ -1951,10 +2124,79 @@
       toast('目录已创建并打开：' + name);
     } catch (e) { toast('创建目录失败：' + e.message, 'fail'); }
   }
+  function rerenderScope(scope) {
+    if (scope === 'doc') renderList();
+    else if (scope === 'media') renderMedia();
+    else if (scope === 'hist') aiHistRefresh();
+    else if (scope === 'trash') renderAITrashPage();
+  }
+  function pagerBoxFrom(el) { return el.closest ? el.closest('[data-pager-scope]') : null; }
+  function handleDataUiClick(e) {
+    var t = e.target, el;
+    if ((el = t.closest('[data-hist-search]'))) { resetPage('hist'); aiHistRefresh(); return true; }
+    if ((el = t.closest('[data-hist-toggle-filter]'))) {
+      var f = state.aiHistory; f.filterOpen = !f.filterOpen;
+      var adv = $('#hist-filter-advanced'); if (adv) adv.hidden = !f.filterOpen;
+      var btn = $('[data-hist-toggle-filter]'); if (btn) btn.textContent = f.filterOpen ? '收起筛选' : '展开更多';
+      return true;
+    }
+    if ((el = t.closest('[data-sort-key]'))) { sortToggle(el.getAttribute('data-sort-scope'), el.getAttribute('data-sort-key'), el.getAttribute('data-sort-dir')); return true; }
+    if ((el = t.closest('[data-sort-clear]'))) {
+      var sc = el.getAttribute('data-sort-scope'), key = el.getAttribute('data-sort-clear');
+      var specs = sortSpecs(sc).filter(function (x) { return x.key !== key; });
+      if (!specs.length) specs = [{ key: sc === 'media' ? 'uploaded' : sc === 'hist' ? 'updatedAt' : 'date', dir: 'desc' }];
+      state.sorts[sc] = specs; resetPage(sc); rerenderScope(sc); return true;
+    }
+    if ((el = t.closest('[data-sort-reset]'))) { var s2 = el.getAttribute('data-sort-reset'); state.sorts[s2] = [{ key: s2 === 'media' ? 'uploaded' : s2 === 'hist' ? 'updatedAt' : 'date', dir: 'desc' }]; resetPage(s2); rerenderScope(s2); return true; }
+    if ((el = t.closest('[data-view-mode]'))) { setViewMode(el.getAttribute('data-view-scope'), el.getAttribute('data-view-mode')); return true; }
+    if ((el = t.closest('[data-pager-action]'))) {
+      var box = pagerBoxFrom(el); if (!box) return false;
+      var scope = box.getAttribute('data-pager-scope'), pages = Math.max(1, Number(box.getAttribute('data-pager-pages')) || 1), cur = pagerState(scope).page, target = cur;
+      var act = el.getAttribute('data-pager-action');
+      if (act === 'first') target = 1; else if (act === 'prev') target = cur - 1; else if (act === 'next') target = cur + 1; else if (act === 'last') target = pages;
+      setPage(scope, Math.max(1, Math.min(pages, target))); return true;
+    }
+    if ((el = t.closest('[data-pager-scroll]'))) { var pb = pagerBoxFrom(el); if (pb) pagerScroll(pb.getAttribute('data-pager-scope'), el.getAttribute('data-pager-scroll')); return true; }
+    if ((el = t.closest('[data-page-custom-ok]'))) { var cscope = el.getAttribute('data-page-custom-ok'); var input = document.querySelector('[data-page-custom="' + cscope + '"]'); setPageSize(cscope, input ? Number(input.value) : 10); return true; }
+    if ((el = t.closest('[data-page-size-default]'))) { /* reserved */ return true; }
+    return false;
+  }
+  function handleDataUiChange(e) {
+    var t = e.target, el;
+    if (t.matches && t.matches('[data-page-size]')) {
+      var scope = t.getAttribute('data-page-size'), v = t.value;
+      var wrap = t.closest('.pager-size-wrap');
+      if (v === 'custom') {
+        var inp = wrap && wrap.querySelector('[data-page-custom="' + scope + '"]'), ok = wrap && wrap.querySelector('[data-page-custom-ok="' + scope + '"]');
+        if (inp) { inp.hidden = false; inp.value = String(pagerState(scope).size); inp.focus(); }
+        if (ok) ok.hidden = false;
+        return true;
+      }
+      setPageSize(scope, Number(v)); return true;
+    }
+    return false;
+  }
+  function handleDataUiKey(e) {
+    if (e.key !== 'Enter') return false;
+    var t = e.target;
+    if (t.matches && t.matches('[data-pager-jump]')) {
+      var box = t.closest('[data-pager-scope]'); if (!box) return false;
+      var scope = box.getAttribute('data-pager-scope'), pages = Math.max(1, Number(box.getAttribute('data-pager-pages')) || 1);
+      setPage(scope, Math.max(1, Math.min(pages, Number(t.value) || 1))); return true;
+    }
+    if (t.matches && t.matches('[data-page-custom]')) {
+      setPageSize(t.getAttribute('data-page-custom'), Number(t.value) || 10); return true;
+    }
+    if (t.id && (t.id === 'hist-quick' || t.id.indexOf('hist-') === 0)) { resetPage('hist'); aiHistRefresh(); return true; }
+    return false;
+  }
   function onPageClick(e) {
     var h;
-    if (e.target.closest('[data-refresh-now]')) { refreshNow(false); return; }
-    if (e.target.closest('[data-refresh-settings]')) { openRefreshSettings(); return; }
+    if (handleDataUiClick(e)) { e.preventDefault(); return; }
+    if (e.target.closest('[data-refresh-now]') || e.target.closest('[data-tt-refresh-now]')) { refreshNow(false); return; }
+    if (e.target.closest('[data-tt-add]')) { var ti = $('#tt-new'); var tv = Number(ti && ti.value); if (!(tv >= 1 && tv <= 86400)) { toast('周期需在 1–86400 秒之间', 'fail'); return; } if ((state.refresh.intervals || []).indexOf(tv) < 0) state.refresh.intervals.push(tv); state.refresh.intervals.sort(function (a, b) { return a - b; }); refreshSaveConfig(); refreshSchedule(); renderTimeTasksPage(); toast('已添加周期'); return; }
+    if ((h = e.target.closest('[data-tt-remove]'))) { var rv = Number(h.getAttribute('data-tt-remove')); if ((state.refresh.intervals || []).length <= 1) { toast('至少保留一个周期', 'fail'); return; } state.refresh.intervals = state.refresh.intervals.filter(function (x) { return Number(x) !== rv; }); if (Number(state.refresh.defaultSec) === rv) state.refresh.defaultSec = state.refresh.intervals[0]; refreshSaveConfig(); refreshSchedule(); renderTimeTasksPage(); return; }
+    if (e.target.closest('[data-tt-page-save]')) { var pi = $('#tt-page-custom'); var pv = Number(pi && pi.value); if (!(pv >= 1 && pv <= 500)) { toast('每页条数需在 1–500 之间', 'fail'); return; } state.pageDefault = pv; try { localStorage.setItem('studio_page_size_default', String(pv)); } catch (err) {} Object.keys(state.paging).forEach(function (k) { state.paging[k].size = pv; state.paging[k].page = 1; }); renderTimeTasksPage(); toast('默认每页条数已保存'); return; }
     if (e.target.closest('[data-private-new]')) {
       var pn = ($('#private-new-name') || {}).value || '', pd = ($('#private-new-desc') || {}).value || '';
       if (!/^[A-Za-z0-9._-]{1,90}$/.test(pn.trim())) { toast('仓库名只能包含字母、数字、点、横线和下划线', 'fail'); return; }
@@ -2006,7 +2248,7 @@
     if (e.target.closest('[data-hist-del-cat]')) {
       var s5 = chatLoadStore(), cd = state.aiHistory.categoryId; if (!cd) { toast('先选中一个分类'); return; }
       var c5 = s5.categories.find(function (x) { return x.id === cd; }); if (!c5) return;
-      confirmAction('删除分类', '删除分类「' + c5.name + '」？会话本身不会删除，只会取消分类。').then(function (ok) { if (!ok) return; s5.sessions.forEach(function (s) { if (s.categoryId === cd) s.categoryId = ''; }); s5.categories = s5.categories.filter(function (x) { return x.id !== cd; }); state.aiHistory.categoryId = ''; chatPersist(); renderAIHistoryPage(); }); return;
+      confirmAction('删除分类', '删除分类「' + c5.name + '」？子分类会移到上一级，会话不会删除，分类关联会移到父级分类。').then(function (ok) { if (!ok) return; var cparent = c5.parentId || ''; s5.sessions.forEach(function (s) { if (s.categoryId === cd) s.categoryId = cparent; }); s5.categories.forEach(function (x) { if ((x.parentId || '') === cd) x.parentId = cparent; }); s5.categories = s5.categories.filter(function (x) { return x.id !== cd; }); state.aiHistory.categoryId = cparent; chatPersist(); renderAIHistoryPage(); }); return;
     }
     if (e.target.closest('[data-hist-add-cond]')) { state.aiHistory.conditions.push({ id: 'h' + Date.now().toString(36), field: 'title', op: 'contains', value: '' }); renderAIHistoryPage(); return; }
     if ((h = e.target.closest('[data-hist-del-cond]'))) { state.aiHistory.conditions = state.aiHistory.conditions.filter(function (c) { return c.id !== h.getAttribute('data-hist-del-cond'); }); renderAIHistoryPage(); return; }
@@ -2182,7 +2424,8 @@
     var t = e.target, id = t.id || '';
     if (!state.aiHistory) return;
     var f = state.aiHistory, changed = false;
-    if (id === 'hist-q-title') { f.qTitle = t.value; changed = true; }
+    if (id === 'hist-quick') { f.quick = t.value; changed = true; }
+    else if (id === 'hist-q-title') { f.qTitle = t.value; changed = true; }
     else if (id === 'hist-q-user') { f.qUser = t.value; changed = true; }
     else if (id === 'hist-q-bot') { f.qBot = t.value; changed = true; }
     else if (id === 'hist-tag') { f.tag = t.value; changed = true; }
@@ -2199,7 +2442,7 @@
     if (t.matches && t.matches('[data-private-desc]')) { var pdn = t.getAttribute('data-private-desc'), pdv = t.value.trim(); var rep = (state.aiSync.repos || []).find(function (x) { return x.name === pdn; }); if (rep) rep.description = pdv; aiFetch('/private/repos/' + encodeURIComponent(pdn), { method: 'PATCH', body: JSON.stringify({ description: pdv }) }).then(function (r) { return r.json(); }).then(function (d) { if (d.ok) state.aiSync.repos = d.repos; }).catch(function () {}); return; }
     if (t.matches && t.matches('[data-hist-check]')) { state.aiHistory.selected[t.getAttribute('data-hist-check')] = !!t.checked; var selEl = $('#ai-hist-selected'); if (selEl) selEl.textContent = aiHistSelectedIds().length; return; }
     if (t.matches && t.matches('[data-trash-check]')) { state.aiTrashSelected[t.getAttribute('data-trash-check')] = !!t.checked; renderAITrashPage(); return; }
-    if (t.id === 'hist-match' || t.id === 'hist-sort') { state.aiHistory[t.id === 'hist-match' ? 'match' : 'sort'] = t.value; renderAIHistoryPage(); return; }
+    if (t.id === 'hist-match') { state.aiHistory.match = t.value; resetPage('hist'); aiHistRefresh(); return; }
     if (t.hasAttribute && t.hasAttribute('data-hc-field')) { var c = state.aiHistory.conditions.find(function (x) { return x.id === t.getAttribute('data-hc-field'); }); if (c) { c.field = t.value; c.op = (t.value === 'sessionCreated' || t.value === 'messageAt') ? 'after' : (t.value === 'dir' || t.value === 'category' || t.value === 'tag') ? 'is' : 'contains'; c.value = ''; renderAIHistoryPage(); } return; }
     if (t.hasAttribute && t.hasAttribute('data-hc-op')) { var c2 = state.aiHistory.conditions.find(function (x) { return x.id === t.getAttribute('data-hc-op'); }); if (c2) { c2.op = t.value; aiHistRefresh(); } return; }
     if (t.hasAttribute && t.hasAttribute('data-hc-val')) { var c3 = state.aiHistory.conditions.find(function (x) { return x.id === t.getAttribute('data-hc-val'); }); if (c3) { c3.value = t.value; aiHistRefresh(); } return; }
@@ -2318,10 +2561,12 @@
       });
     });
     $('#pagePane').addEventListener('click', onPageClick);
+    document.addEventListener('click', function (e) { if (handleDataUiClick(e)) { e.preventDefault(); e.stopPropagation(); } }, true);
+    document.addEventListener('change', function (e) { if (handleDataUiChange(e)) { e.stopPropagation(); } }, true);
+    document.addEventListener('keydown', function (e) { if (handleDataUiKey(e)) { e.preventDefault(); e.stopPropagation(); } }, true);
     $('#pagePane').addEventListener('change', onPageChange);
     $('#pagePane').addEventListener('input', onPageInput);
     if ($('#btn-refresh')) $('#btn-refresh').addEventListener('click', function () { refreshNow(false); });
-    if ($('#btn-refresh-settings')) $('#btn-refresh-settings').addEventListener('click', openRefreshSettings);
     var scEl = document.querySelector('.sidebar-scroll'); if (scEl) scEl.addEventListener('scroll', updateSideScrollThumb);
     $('#article-dir-tree').addEventListener('click', function (e) {
       var t = e.target.closest('[data-toggle-folder]');
@@ -2405,7 +2650,7 @@
       importFiles(Array.prototype.slice.call(e.dataTransfer.files));
     });
     $('#q').addEventListener('input', debounce(function () { state.query = this.value; renderList(); }, 120));
-    $('#sort').addEventListener('change', function () { state.sort = this.value; renderList(); });
+    $('#sort').addEventListener('change', function () { state.sort = this.value; state.sorts.doc = [{ key: this.value === 'title' ? 'title' : this.value === 'date' ? 'date' : 'date', dir: 'desc' }]; resetPage('doc'); renderList(); });
     $('#btn-select').addEventListener('click', function () {
       state.selecting = !state.selecting; state.selected.clear(); renderList();
     });
@@ -2413,6 +2658,22 @@
     $('#btn-export-sel').addEventListener('click', function () { exportDocs(Array.from(state.selected), 'blog-selected-markdown.zip'); });
     $('#btn-move-sel').addEventListener('click', function () { if (state.selected.size) openMove(Array.from(state.selected)); });
     $('#btn-delete-sel').addEventListener('click', function () { if (state.selected.size) deleteDocs(Array.from(state.selected)); });
+    $('#listPane').addEventListener('input', function (e) {
+      if (state.view === 'media' && e.target && e.target.id === 'lib-q') { state.libraryQuery = e.target.value; resetPage('media'); renderMedia(); var q = document.getElementById('lib-q'); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }
+    });
+    $('#listPane').addEventListener('click', function (e) {
+      if (state.view !== 'media') return;
+      if (e.target.closest('[data-lib-more]')) { state.libraryMoreOpen = !state.libraryMoreOpen; renderMedia(); return; }
+      var tab = e.target.closest('[data-lib-kind]'); if (tab) { state.libraryKind = tab.getAttribute('data-lib-kind'); resetPage('media'); renderMedia(); return; }
+      var lf = e.target.closest('[data-lib-folder]'); if (lf) { state.libraryFolder = lf.getAttribute('data-lib-folder'); resetPage('media'); renderMedia(); return; }
+      if (e.target.closest('#btn-lib-upload')) { $('#file-resource').click(); return; }
+      if (e.target.closest('#btn-lib-ai')) { aiResourceSearch(); return; }
+      if (e.target.closest('#btn-lib-rename')) { renameResourceFolder(); return; }
+      if (e.target.closest('#btn-lib-folder')) { openFolderDialog('resource'); return; }
+      if (e.target.closest('#btn-lib-move')) { openResourceMove(); return; }
+      if (e.target.closest('#btn-lib-delete')) { deleteResources(Array.from(state.librarySelected)); return; }
+      if (e.target.closest('#btn-lib-clear')) { state.librarySelected.clear(); renderMedia(); return; }
+    });
     $('#doc-list').addEventListener('input', function (e) {
       if (e.target && e.target.id === 'lib-q') { state.libraryQuery = e.target.value; renderMedia(); var q = document.getElementById('lib-q'); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }
     });
@@ -2526,6 +2787,7 @@
     });
     if ($('#btn-settings')) $('#btn-settings').addEventListener('click', openSettings);
     $('#btn-theme').addEventListener('click', function () { applyTheme(document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light'); });
+    if ($('#btn-article-more')) $('#btn-article-more').addEventListener('click', function () { state.articleMoreOpen = !state.articleMoreOpen; renderList(); });
     $('#btn-excerpt').addEventListener('click', function () {
       state.hideExcerpt = !state.hideExcerpt;
       localStorage.setItem('studio_hide_excerpt', state.hideExcerpt ? '1' : '0');
@@ -2725,9 +2987,6 @@
   function refreshSaveConfig() { try { localStorage.setItem(REFRESH_KEY, JSON.stringify({ intervals: state.refresh.intervals, defaultSec: state.refresh.defaultSec, enabled: state.refresh.enabled, pageSecs: state.refresh.pageSecs })); } catch (e) {} }
   function refreshPageSec(view) {
     if (!state.refresh || !state.refresh.enabled) return 0;
-    var v = state.refresh.pageSecs[view];
-    if (v === 0 || v === '0') return 0;
-    if (Number(v) > 0) return Number(v);
     return Number(state.refresh.defaultSec) || 0;
   }
   function refreshSchedule() {
@@ -2738,24 +2997,11 @@
     if (sec > 0) state.refresh.timer = setInterval(function () { refreshNow(true); }, sec * 1000);
     refreshUpdateUi();
   }
-  function refreshToolbarHtml() {
-    if (!state.refresh) return '';
-    var sec = refreshPageSec(state.view);
-    var opts = '<option value="0"' + (!sec ? ' selected' : '') + '>关闭自动</option>' + state.refresh.intervals.map(function (x) { return '<option value="' + x + '"' + (Number(sec) === Number(x) ? ' selected' : '') + '>' + x + ' 秒</option>'; }).join('');
-    return '<div class="page-refresh"><button class="btn ghost refresh-now" data-refresh-now type="button" title="刷新当前页面">↻ 刷新</button><select class="select refresh-select" data-refresh-select title="当前页面自动刷新周期">' + opts + '</select><button class="btn ghost refresh-cfg" data-refresh-settings type="button" title="管理多个刷新周期和默认周期">周期设置</button><span class="refresh-status" data-refresh-status>' + (sec ? '自动 ' + sec + 's' : '自动刷新关闭') + '</span></div>';
-  }
   function refreshUpdateUi() {
     if (!state.refresh) return;
     var sec = refreshPageSec(state.view);
-    var text = sec > 0 ? '自动 ' + sec + 's' : '自动刷新关闭';
-    $$('[data-refresh-status]').forEach(function (el) { el.textContent = text; });
-    $$('[data-refresh-select]').forEach(function (el) {
-      var html = '<option value="0"' + (!sec ? ' selected' : '') + '>关闭自动</option>' + state.refresh.intervals.map(function (x) { return '<option value="' + x + '"' + (Number(sec) === Number(x) ? ' selected' : '') + '>' + x + ' 秒</option>'; }).join('');
-      if (el.innerHTML !== html) el.innerHTML = html;
-      el.value = String(sec || 0);
-    });
     var top = $('#btn-refresh'); if (top) top.title = '刷新当前页面' + (sec ? ' · 自动 ' + sec + ' 秒' : '');
-    var st = $('.refresh-status'); if (st) st.title = state.refresh.lastAt ? ('上次刷新 ' + new Date(state.refresh.lastAt).toLocaleTimeString('zh-CN', { hour12: false })) : '';
+    $$('[data-refresh-status]').forEach(function (el) { el.textContent = sec > 0 ? '自动 ' + sec + 's' : '自动刷新关闭'; });
   }
   function refreshCapture() {
     var cap = { scrolls: {}, forms: [], focusId: '', selStart: 0, selEnd: 0, details: [], winY: 0 };
@@ -2832,42 +3078,8 @@
     }
     Promise.all([refreshFetchLatest(), extra]).then(function () { if (state.view !== view) return; refreshRenderCurrent(); refreshRestore(cap); }).catch(function () { if (state.view === view) { refreshRenderCurrent(); refreshRestore(cap); } });
   }
-  function openRefreshSettings() {
-    if (!state.refresh) return;
-    var dlg = document.createElement('dialog');
-    dlg.className = 'dlg';
-    function listHtml() {
-      return state.refresh.intervals.map(function (x, i) { return '<div class="refresh-int-row"><input class="input refresh-int" type="number" min="1" max="86400" value="' + x + '"><span>秒</span><button class="btn ghost" data-refresh-remove="' + i + '" type="button">移除</button></div>'; }).join('');
-    }
-    function renderDialog() {
-      dlg.innerHTML = '<div class="dlg-form"><h2>刷新周期设置</h2><div class="dlg-sub">支持配置多个周期；每个页面可在刷新栏单独选择，未选择时使用默认周期。</div>' +
-        '<label class="refresh-check"><input type="checkbox" id="refresh-enabled"' + (state.refresh.enabled ? ' checked' : '') + '> 启用自动刷新</label>' +
-        '<div class="refresh-int-list" id="refresh-int-list">' + listHtml() + '</div>' +
-        '<div class="refresh-add-row"><input class="input" id="refresh-new-int" type="number" min="1" max="86400" placeholder="新增周期秒数"><button class="btn ghost" data-refresh-add-int type="button">添加周期</button></div>' +
-        '<label>默认周期<select class="select" id="refresh-default">' + state.refresh.intervals.map(function (x) { return '<option value="' + x + '"' + (Number(state.refresh.defaultSec) === Number(x) ? ' selected' : '') + '>' + x + ' 秒</option>'; }).join('') + '</select></label>' +
-        '<div class="dlg-actions"><button class="btn ghost" data-refresh-cancel type="button">取消</button><button class="btn primary" data-refresh-save type="button">保存</button></div></div>';
-      dlg.querySelectorAll('[data-refresh-remove]').forEach(function (b) { b.onclick = function () { var i = Number(b.getAttribute('data-refresh-remove')); state.refresh.intervals.splice(i, 1); if (!state.refresh.intervals.length) state.refresh.intervals = [30]; if (state.refresh.intervals.indexOf(state.refresh.defaultSec) < 0) state.refresh.defaultSec = state.refresh.intervals[0]; renderDialog(); }; });
-      dlg.querySelector('[data-refresh-add-int]').onclick = function () { var v = Number(dlg.querySelector('#refresh-new-int').value); if (!(v >= 1 && v <= 86400)) { toast('周期需在 1–86400 秒之间', 'fail'); return; } if (state.refresh.intervals.indexOf(v) < 0) state.refresh.intervals.push(v); state.refresh.intervals.sort(function (a, b) { return a - b; }); if (state.refresh.intervals.indexOf(state.refresh.defaultSec) < 0) state.refresh.defaultSec = state.refresh.intervals[0]; renderDialog(); };
-      dlg.querySelector('[data-refresh-cancel]').onclick = close;
-      dlg.querySelector('[data-refresh-save]').onclick = function () {
-        var vals = Array.prototype.map.call(dlg.querySelectorAll('.refresh-int'), function (x) { return Number(x.value); }).filter(function (x) { return x >= 1 && x <= 86400; });
-        vals = Array.from(new Set(vals)).sort(function (a, b) { return a - b; });
-        if (!vals.length) { toast('至少保留一个周期', 'fail'); return; }
-        state.refresh.intervals = vals;
-        var def = Number(dlg.querySelector('#refresh-default').value);
-        state.refresh.defaultSec = vals.indexOf(def) >= 0 ? def : vals[0];
-        state.refresh.enabled = dlg.querySelector('#refresh-enabled').checked;
-        Object.keys(state.refresh.pageSecs || {}).forEach(function (k) { var v = Number(state.refresh.pageSecs[k]); if (v && vals.indexOf(v) < 0) state.refresh.pageSecs[k] = state.refresh.defaultSec; });
-        refreshSaveConfig(); refreshSchedule(); close(); toast('刷新设置已保存');
-      };
-    }
-    function close() { try { dlg.close(); } catch (e) {} dlg.remove(); }
-    document.body.appendChild(dlg);
-    dlg.addEventListener('click', function (e) { if (e.target === dlg) close(); });
-    renderDialog(); dlg.showModal();
-  }
   function pageHead(title, sub) {
-    return '<div class="home-hero"><div><h1>' + esc(title) + '</h1><p>' + esc(sub || '') + '</p></div><div class="home-hero-tools">' + refreshToolbarHtml() + '<div class="home-actions" id="page-actions"></div></div></div>';
+    return '<div class="home-hero"><div><h1>' + esc(title) + '</h1><p>' + esc(sub || '') + '</p></div><div class="home-actions" id="page-actions"></div></div>';
   }
   function ensureMediaForPage(cb) {
     if (state.mediaLoaded) return;
@@ -3016,6 +3228,31 @@
       '<div class="home-card"><h2>导出</h2><div class="sub">导出全部文章或当前筛选结果</div><button class="btn ghost" data-export-all type="button">导出全部 ZIP</button><button class="btn ghost" data-export-sel type="button" style="margin-left:6px">导出选中</button></div>' +
       '<div class="home-card"><h2>目录迁移</h2><div class="sub">在「文章作品」里选择文章 → 移动，可迁移到任意层级目录</div><button class="btn ghost" data-page-view="all" type="button">打开文章作品</button></div></div>';
   }
+  function renderTimeTasksPage() {
+    var r = state.refresh || { intervals: [10, 30, 60, 300], defaultSec: 30, enabled: true };
+    var defaultSize = Number(state.pageDefault) || 10;
+    var sizeOpts = PAGE_SIZES.map(function (n) { return '<option value="' + n + '"' + (n === defaultSize ? ' selected' : '') + '>' + n + ' 条/页</option>'; }).join('');
+    if (PAGE_SIZES.indexOf(defaultSize) < 0) sizeOpts += '<option value="' + defaultSize + '" selected>' + defaultSize + ' 条/页</option>';
+    $('#pagePane').innerHTML = pageHead('定时任务', '自动刷新与列表默认显示设置；配置保存在本机') +
+      '<div class="tt-grid">' +
+        '<section class="tt-card"><div class="tt-card-head"><div><h2>自动刷新</h2><p>只刷新当前页面的数据，不重建侧栏菜单、不打断输入和滚动位置。</p></div><label class="tt-switch"><input type="checkbox" id="tt-enabled"' + (r.enabled ? ' checked' : '') + '><span></span></label></div>' +
+          '<div class="tt-row"><div><b>默认周期</b><small>所有页面使用这个周期；可在下方添加更多可选周期。</small></div><select class="select" id="tt-default">' + r.intervals.map(function (x) { return '<option value="' + x + '"' + (Number(x) === Number(r.defaultSec) ? ' selected' : '') + '>' + x + ' 秒</option>'; }).join('') + '</select></div>' +
+          '<div class="tt-hint">当前状态：' + (r.enabled ? '自动刷新已开启，每 ' + esc(String(r.defaultSec)) + ' 秒刷新一次' : '自动刷新已关闭，只使用顶栏 ↻ 手动刷新') + '</div>' +
+        '</section>' +
+        '<section class="tt-card"><div class="tt-card-head"><div><h2>周期选项</h2><p>选项默认折叠，需要时展开管理；不会在界面上铺开一整列。</p></div><details class="tt-manage"><summary>管理选项（' + r.intervals.length + '）</summary><div class="tt-option-chips">' + r.intervals.map(function (x) { return '<span class="tt-option-chip">' + esc(String(x)) + ' 秒<button type="button" data-tt-remove="' + esc(String(x)) + '" title="移除">×</button></span>'; }).join('') + '</div><div class="tt-add-row"><input class="input" id="tt-new" type="number" min="1" max="86400" placeholder="新增秒数，例如 15"><button class="btn ghost" data-tt-add type="button">添加</button></div><div class="tt-hint">最少保留一个周期；默认周期被移除时会自动切换到第一个可用周期。</div></details></section>' +
+        '<section class="tt-card"><div class="tt-card-head"><div><h2>默认每页条数</h2><p>列表、卡片、文章、媒体和历史记录默认每页显示的数量。</p></div></div><div class="tt-row"><div><b>默认每页</b><small>超过该数量会出现分页；可在列表下方的「条/页」中临时调整。</small></div><select class="select" id="tt-page-default">' + sizeOpts + '<option value="custom">自定义…</option></select></div><div class="tt-add-row" id="tt-page-custom-row" hidden><input class="input" id="tt-page-custom" type="number" min="1" max="500" placeholder="自定义每页条数"><button class="btn ghost" data-tt-page-save type="button">保存</button></div></section>' +
+        '<section class="tt-card"><div class="tt-card-head"><div><h2>手动刷新</h2><p>右上角只有一个小刷新图标；点击会重新拉取当前页面的真实数据。</p></div><button class="btn primary" data-tt-refresh-now type="button">立即刷新当前页</button></div><div class="tt-hint">编辑器打开或正在输入时不会自动刷新，避免丢失未保存内容。</div></section>' +
+      '</div>';
+    var en = $('#tt-enabled'), def = $('#tt-default'), ps = $('#tt-page-default');
+    if (en) en.onchange = function () { state.refresh.enabled = !!en.checked; refreshSaveConfig(); refreshSchedule(); renderTimeTasksPage(); };
+    if (def) def.onchange = function () { state.refresh.defaultSec = Number(def.value) || 30; refreshSaveConfig(); refreshSchedule(); renderTimeTasksPage(); toast('默认刷新周期已更新'); };
+    if (ps) ps.onchange = function () {
+      if (ps.value === 'custom') { $('#tt-page-custom-row').hidden = false; var ci = $('#tt-page-custom'); if (ci) { ci.value = String(state.pageDefault); ci.focus(); } return; }
+      state.pageDefault = Number(ps.value) || 10; try { localStorage.setItem('studio_page_size_default', String(state.pageDefault)); } catch (e) {}
+      Object.keys(state.paging).forEach(function (k) { state.paging[k].size = state.pageDefault; state.paging[k].page = 1; });
+      toast('默认每页条数已更新');
+    };
+  }
   function renderBackupPage() {
     $('#pagePane').innerHTML = pageHead('备份管理', 'GitHub 提交即备份；可导出本地包') +
       '<div class="home-grid"><div class="home-card"><h2>仓库备份</h2><div class="sub">所有保存都会提交到 GitHub，可在提交历史恢复</div><button class="btn ghost" data-page-view="all" type="button">查看文章</button></div>' +
@@ -3163,7 +3400,7 @@
     store = store && typeof store === 'object' ? store : {};
     store.sessions = Array.isArray(store.sessions) ? store.sessions : [];
     store.dirs = Array.isArray(store.dirs) ? store.dirs : [];
-    store.categories = Array.isArray(store.categories) ? store.categories : [];
+    store.categories = Array.isArray(store.categories) ? store.categories.filter(function (c) { return c && c.id; }).map(function (c) { return { id: String(c.id), name: String(c.name || '分类'), parentId: String(c.parentId || ''), createdAt: Number(c.createdAt) || Date.now(), updatedAt: Number(c.updatedAt) || Date.now() }; }) : [];
     store.trash = Array.isArray(store.trash) ? store.trash : [];
     store.tombstones = Array.isArray(store.tombstones) ? store.tombstones : [];
     store.trashTombstones = Array.isArray(store.trashTombstones) ? store.trashTombstones : [];
@@ -3598,14 +3835,31 @@
     }
     return { id: '', created: 0, reason: 'root' };
   }
+  function aiEnsureCategoryChain(chain) {
+    var st = chatLoadStore(), parent = '', created = 0;
+    (chain || []).forEach(function (node) {
+      if (!node || !node.name) return;
+      var found = st.categories.find(function (c) { return (c.parentId || '') === parent && c.name === node.name; });
+      if (found) { parent = found.id; return; }
+      var id = 'k' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+      st.categories.push({ id: id, name: String(node.name), parentId: parent, createdAt: Date.now(), updatedAt: Date.now() });
+      parent = id; created++;
+    });
+    return { id: parent, created: created };
+  }
   function aiResolveCategoryForItem(item) {
     var st = chatLoadStore();
     if (item.categoryId && st.categories.some(function (c) { return c.id === item.categoryId; })) return { id: item.categoryId, created: 0 };
+    if (item.categoryParentId && !st.categories.some(function (c) { return c.id === item.categoryParentId; })) item.categoryParentId = '';
     if (item.categoryName) {
-      var byName = st.categories.find(function (c) { return c.name === item.categoryName; });
+      var byName = st.categories.find(function (c) { return c.name === item.categoryName && (c.parentId || '') === (item.categoryParentId || ''); }) || st.categories.find(function (c) { return c.name === item.categoryName; });
       if (byName) return { id: byName.id, created: 0 };
+      if (Array.isArray(item.categoryChain) && item.categoryChain.length) {
+        var rc = aiEnsureCategoryChain(item.categoryChain);
+        if (rc.id) return { id: rc.id, created: rc.created };
+      }
       var id = 'k' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
-      st.categories.push({ id: id, name: String(item.categoryName), createdAt: Date.now(), updatedAt: Date.now() });
+      st.categories.push({ id: id, name: String(item.categoryName), parentId: item.categoryParentId || '', createdAt: Date.now(), updatedAt: Date.now() });
       return { id: id, created: 1 };
     }
     return { id: '', created: 0 };
@@ -3622,7 +3876,7 @@
       id: 'ts_' + s.id + '_' + Date.now().toString(36), type: 'session', sessionId: s.id,
       title: s.title || '新对话', session: JSON.parse(JSON.stringify(s)), deletedAt: Date.now(),
       dirId: s.dirId || '', dirPath: aiDirPath(s.dirId), dirChain: aiDirChain(s.dirId),
-      categoryId: s.categoryId || '', categoryName: ((st.categories.find(function (c) { return c.id === s.categoryId; }) || {}).name) || '',
+      categoryId: s.categoryId || '', categoryName: ((st.categories.find(function (c) { return c.id === s.categoryId; }) || {}).name) || '', categoryChain: aiCategoryChain(s.categoryId), categoryParentId: ((st.categories.find(function (c) { return c.id === s.categoryId; }) || {}).parentId) || '',
       tags: s.tags || []
     });
     st.sessions = st.sessions.filter(function (x) { return x.id !== s.id; });
@@ -3641,7 +3895,7 @@
       sessionTitle: s.title || '新对话', message: JSON.parse(JSON.stringify(m)), deletedAt: Date.now(),
       sessionSnapshot: { id: s.id, title: s.title, dirId: s.dirId || '', categoryId: s.categoryId || '', tags: s.tags || [], createdAt: s.createdAt, modelId: s.modelId || '' },
       dirId: s.dirId || '', dirPath: aiDirPath(s.dirId), dirChain: aiDirChain(s.dirId),
-      categoryId: s.categoryId || '', categoryName: ((st.categories.find(function (c) { return c.id === s.categoryId; }) || {}).name) || ''
+      categoryId: s.categoryId || '', categoryName: ((st.categories.find(function (c) { return c.id === s.categoryId; }) || {}).name) || '', categoryChain: aiCategoryChain(s.categoryId), categoryParentId: ((st.categories.find(function (c) { return c.id === s.categoryId; }) || {}).parentId) || ''
     });
     if (s.deletedMessages.indexOf(m.id) < 0) s.deletedMessages.push(m.id);
     s.messages = s.messages.filter(function (x) { return x.id !== m.id; });
@@ -4229,13 +4483,63 @@
     var html = includeRoot ? '<option value="">（根目录）</option>' : '';
     return html + rows.map(function (r) { return '<option value="' + esc(r.id) + '"' + (r.id === selected ? ' selected' : '') + '>' + esc(r.name) + '</option>'; }).join('');
   }
+  function aiCategoryChain(id) {
+    var st = chatLoadStore(), chain = [], guard = 0, cur = st.categories.find(function (c) { return c.id === id; });
+    while (cur && guard++ < 40) { chain.unshift({ id: cur.id, name: cur.name, parentId: cur.parentId || '' }); cur = st.categories.find(function (c) { return c.id === cur.parentId; }); }
+    return chain;
+  }
+  function aiCategoryPath(id) { return aiCategoryChain(id).map(function (x) { return x.name; }).join(' / '); }
+  function aiCategoryOptions(selected, includeRoot, excludeId) {
+    var st = chatLoadStore(), rows = [];
+    function walk(parent, depth, seen) {
+      if (depth > 30) return;
+      st.categories.filter(function (c) { return (c.parentId || '') === parent && c.id !== excludeId && !seen[c.id]; }).forEach(function (c) {
+        var next = Object.assign({}, seen); next[c.id] = true;
+        rows.push({ id: c.id, name: ('　'.repeat(depth)) + (depth ? '└ ' : '') + c.name, depth: depth });
+        walk(c.id, depth + 1, next);
+      });
+    }
+    walk('', 0, {});
+    var html = includeRoot ? '<option value="">（顶级分类）</option>' : '';
+    return html + rows.map(function (r) { return '<option value="' + esc(r.id) + '"' + (r.id === selected ? ' selected' : '') + '>' + esc(r.name) + '</option>'; }).join('');
+  }
+  function aiCategoryChildren(parentId) {
+    var st = chatLoadStore();
+    return st.categories.filter(function (c) { return (c.parentId || '') === parentId; });
+  }
+  function aiCategorySessionCount(id) {
+    var st = chatLoadStore(), ids = {};
+    (function mark(x) { ids[x] = true; st.categories.forEach(function (c) { if ((c.parentId || '') === x && !ids[c.id]) mark(c.id); }); })(id);
+    return st.sessions.filter(function (s) { return ids[s.categoryId]; }).length;
+  }
+  function aiCategoryTreeHtml(parent, depth) {
+    return aiCategoryChildren(parent).map(function (c) {
+      var child = aiCategoryTreeHtml(c.id, depth + 1);
+      var count = aiCategorySessionCount(c.id);
+      return '<div class="ai-cat-node" data-cat-depth="' + depth + '"><button class="ai-hist-dir ai-cat-dir' + (state.aiHistory.categoryId === c.id ? ' active' : '') + '" data-hist-cat="' + esc(c.id) + '" type="button" style="--level:' + depth + '"><span>' + (child ? '▾ ' : '· ') + esc(c.name) + '</span><em>' + count + '</em></button>' + child + '</div>';
+    }).join('');
+  }
+  function aiDirSessions(id) {
+    var st = chatLoadStore();
+    return st.sessions.filter(function (s) { return (s.dirId || '') === id; }).sort(function (a, b) { return Number(b.updatedAt || 0) - Number(a.updatedAt || 0); });
+  }
+  function aiDirArticleRow(s, depth) {
+    return '<button class="ai-tree-session' + (chatActive() && chatActive().id === s.id ? ' active' : '') + '" data-hist-open="' + esc(s.id) + '" type="button" style="--level:' + depth + '" title="' + esc(s.title || '新对话') + '"><span class="ai-tree-session-title">' + esc(s.title || '新对话') + '</span><small>' + (s.messages || []).length + '</small></button>';
+  }
   function aiDirTreeHtml(parent, depth) {
     var st = chatLoadStore();
-    return st.dirs.filter(function (d) { return (d.parentId || '') === parent; }).map(function (d) {
-      var child = aiDirTreeHtml(d.id, depth + 1);
-      var count = st.sessions.filter(function (s) { return s.dirId === d.id; }).length;
-      return '<div class="ai-hist-dir-node"><button class="ai-hist-dir' + (state.aiHistory.dirId === d.id ? ' active' : '') + '" data-hist-dir="' + esc(d.id) + '" type="button"><span style="padding-left:' + (depth * 12) + 'px">' + (child ? '▾ ' : '· ') + esc(d.name) + '</span><em>' + count + '</em></button>' + child + '</div>';
+    var dirs = st.dirs.filter(function (d) { return (d.parentId || '') === parent; }).sort(function (a, b) { return String(a.name).localeCompare(String(b.name), 'zh'); });
+    var html = dirs.map(function (d) {
+      var childDirs = aiDirTreeHtml(d.id, depth + 1);
+      var articles = aiDirSessions(d.id).map(function (s) { return aiDirArticleRow(s, depth + 1); }).join('');
+      var count = st.sessions.filter(function (s) { var ids = aiDirIds(d.id); return ids[s.dirId]; }).length;
+      return '<div class="ai-dir-node" data-dir-depth="' + depth + '"><button class="ai-hist-dir" data-hist-dir="' + esc(d.id) + '" type="button" style="--level:' + depth + '"><span>' + (childDirs || articles ? '▾ ' : '· ') + esc(d.name) + '</span><em>' + count + '</em></button>' + childDirs + articles + '</div>';
     }).join('');
+    if (!parent) {
+      var rootSessions = aiDirSessions('').map(function (s) { return aiDirArticleRow(s, 0); }).join('');
+      if (rootSessions) html = '<div class="ai-dir-root-group"><div class="ai-tree-root-label">未分类</div>' + rootSessions + '</div>' + html;
+    }
+    return html;
   }
   function aiHistHasText(hay, val, op) {
     var h = String(hay || '').toLowerCase(), v = String(val || '').trim().toLowerCase();
@@ -4268,8 +4572,9 @@
   function aiHistMatches(s) {
     var f = state.aiHistory;
     var quick = [];
-    if (f.qTitle && f.qTitle.trim()) quick.push(aiHistHasText(s.title, f.qTitle));
     var texts = aiHistSessionTexts(s);
+    if (f.quick && f.quick.trim()) { var allText = (s.title || '') + '\n' + texts.users + '\n' + texts.bots; if (!aiHistHasText(allText, f.quick)) return false; }
+    if (f.qTitle && f.qTitle.trim()) quick.push(aiHistHasText(s.title, f.qTitle));
     if (f.qUser && f.qUser.trim()) quick.push(aiHistHasText(texts.users, f.qUser));
     if (f.qBot && f.qBot.trim()) quick.push(aiHistHasText(texts.bots, f.qBot));
     if (f.dirId && !aiDirIds(f.dirId)[s.dirId]) return false;
@@ -4286,69 +4591,95 @@
     return f.match === 'or' ? vals.some(Boolean) : vals.every(Boolean);
   }
   function aiHistFilteredSessions() {
-    var st = chatLoadStore(), f = state.aiHistory;
-    var arr = st.sessions.filter(aiHistMatches);
-    var dir = f.sort === 'asc' ? 1 : -1;
-    if (f.sort === 'title') arr.sort(function (a, b) { return String(a.title).localeCompare(String(b.title), 'zh'); });
-    else if (f.sort === 'created') arr.sort(function (a, b) { return (Number(a.createdAt || 0) - Number(b.createdAt || 0)) * dir; });
-    else arr.sort(function (a, b) { return (Number(a.updatedAt || 0) - Number(b.updatedAt || 0)) * dir; });
-    return arr;
+    var st = chatLoadStore();
+    return sortArray('hist', st.sessions.filter(aiHistMatches));
   }
   function aiHistSnippet(s) {
-    var f = state.aiHistory, q = f.qUser || f.qBot || f.qTitle;
+    var f = state.aiHistory, q = f.qUser || f.qBot || f.qTitle || f.quick;
     var msgs = s.messages || [];
     var hit = q ? msgs.find(function (m) { return String(m.content).toLowerCase().indexOf(String(q).toLowerCase()) >= 0; }) : null;
     return hit ? chatSnippet(hit.content, String(q).split(/\s+/)[0]) : esc(String((msgs[msgs.length - 1] || {}).content || '（空会话）').replace(/\s+/g, ' ').slice(0, 140));
   }
+  function aiHistRowHtml(s) {
+    var st = chatLoadStore(), sel = state.aiHistory.selected || {};
+    var cat = st.categories.find(function (x) { return x.id === s.categoryId; });
+    var dirPath = aiDirPath(s.dirId || '');
+    var fullMeta = (s.messages || []).length + ' 条 · 创建 ' + chatFormatDateTime(s.createdAt) + (dirPath ? ' · 📁 ' + dirPath : ' · 根目录') + (cat ? ' · 🏷 ' + aiCategoryPath(cat.id) : '') + ((s.tags || []).length ? ' · #' + s.tags.join(' #') : '');
+    return '<div class="ai-hist-row" data-page-row data-hist-row="' + esc(s.id) + '">' +
+      '<label class="ai-hist-check"><input type="checkbox" data-hist-check="' + esc(s.id) + '"' + (sel[s.id] ? ' checked' : '') + ' aria-label="选择会话"></label>' +
+      '<div class="ai-hist-row-main" data-hist-open="' + esc(s.id) + '">' +
+        '<div class="ai-hist-row-top"><b class="truncate" title="' + esc(s.title || '新对话') + '">' + esc(s.title || '新对话') + '</b><span class="ai-hist-date" title="' + esc(chatFormatDateTime(s.updatedAt)) + '">' + esc(chatFormatDateTime(s.updatedAt)) + '</span></div>' +
+        '<div class="ai-hist-snippet" title="' + esc(String((s.messages || []).slice(-1)[0] && (s.messages || []).slice(-1)[0].content || '')) + '">' + aiHistSnippet(s) + '</div>' +
+        '<div class="ai-hist-meta" title="' + esc(fullMeta) + '">' + esc(fullMeta) + '</div>' +
+      '</div>' +
+      '<div class="ai-hist-actions"><button class="btn ghost" data-hist-continue="' + esc(s.id) + '" type="button">继续对话</button><button class="btn ghost danger" data-hist-trash="' + esc(s.id) + '" type="button">删除</button></div></div>';
+  }
+  function aiHistHeadHtml() {
+    var cols = [{ key: 'title', label: '会话主题', dir: 'asc' }, { key: 'messages', label: '消息数' }, { key: 'updatedAt', label: '更新时间' }, { key: 'createdAt', label: '创建时间' }, { key: 'dirPath', label: '目录' }, { key: 'categoryName', label: '分类' }];
+    return '<div class="ai-hist-listhead">' + sortHeaderHtml('hist', cols, '<span></span>') + '<div class="hist-head-tools">' + viewToggleHtml('hist') + '</div></div>' + sortChipsHtml('hist');
+  }
   function aiHistResultHtml() {
-    var arr = aiHistFilteredSessions(), st = chatLoadStore();
-    var sel = state.aiHistory.selected || {};
-    if (!arr.length) return '<div class="home-empty">没有匹配的历史会话，调整筛选条件试试</div>';
-    return arr.map(function (s, i) {
-      var cat = st.categories.find(function (x) { return x.id === s.categoryId; });
-      return '<div class="ai-hist-row" data-hist-row="' + esc(s.id) + '"><label class="ai-hist-check"><input type="checkbox" data-hist-check="' + esc(s.id) + '"' + (sel[s.id] ? ' checked' : '') + '></label>' +
-        '<div class="ai-hist-row-main" data-hist-open="' + esc(s.id) + '"><div class="ai-hist-row-top"><b>' + esc(s.title || '新对话') + '</b><span class="ai-hist-date">' + esc(chatFormatDateTime(s.updatedAt)) + '</span></div>' +
-        '<div class="ai-hist-snippet">' + aiHistSnippet(s) + '</div>' +
-        '<div class="ai-hist-meta">' + (s.messages || []).length + ' 条 · 创建 ' + esc(chatFormatDateTime(s.createdAt)) + (s.dirId ? ' · 📁 ' + esc(aiDirPath(s.dirId)) : ' · 根目录') + (cat ? ' · 🏷 ' + esc(cat.name) : '') + ((s.tags || []).length ? ' · #' + esc(s.tags.join(' #')) : '') + '</div></div>' +
-        '<div class="ai-hist-actions"><button class="btn ghost" data-hist-continue="' + esc(s.id) + '" type="button">继续对话</button><button class="btn ghost danger" data-hist-trash="' + esc(s.id) + '" type="button">删除</button></div></div>';
-    }).join('');
+    var pg = pageSlice('hist', aiHistFilteredSessions());
+    if (!pg.total) return '<div class="home-empty">没有匹配的历史会话，调整筛选条件试试</div>';
+    return pg.rows.map(aiHistRowHtml).join('');
+  }
+  function aiHistPagerHtml() {
+    var pg = pageSlice('hist', aiHistFilteredSessions());
+    return pagerHtml('hist', pg.total, pg.page, pg.pages, pg.size, '#hist-results-scroll');
   }
   function aiHistRefresh() {
-    var box = $('#ai-hist-results'); if (box) box.innerHTML = aiHistResultHtml();
-    var meta = $('#ai-hist-count'); if (meta) meta.textContent = aiHistFilteredSessions().length + ' / ' + chatLoadStore().sessions.length;
+    var pg = pageSlice('hist', aiHistFilteredSessions());
+    var box = $('#ai-hist-results');
+    if (box) {
+      box.className = 'ai-hist-results hist-view-' + getViewMode('hist');
+      box.innerHTML = aiHistResultHtml();
+      var sc = $('#hist-results-scroll'); if (sc) sc.scrollTop = 0;
+    }
+    var head = $('#hist-tablehead'); if (head) head.innerHTML = aiHistHeadHtml();
+    var pager = $('#hist-pager'); if (pager) { pager.innerHTML = aiHistPagerHtml(); pager.hidden = !pg.total; }
+    var meta = $('#ai-hist-count'); if (meta) meta.textContent = pg.total + ' / ' + chatLoadStore().sessions.length;
     var sel = $('#ai-hist-selected'); if (sel) sel.textContent = Object.keys(state.aiHistory.selected || {}).filter(function (k) { return state.aiHistory.selected[k]; }).length;
+    var badge = $('#hist-filter-badge'); if (badge) { var f = state.aiHistory; var n = [f.quick, f.qTitle, f.qUser, f.qBot, f.createdFrom, f.createdTo, f.msgFrom, f.msgTo, f.tag, f.dirId, f.categoryId].filter(Boolean).length + (f.conditions || []).filter(function (c) { return c.value !== '' && c.value != null; }).length; badge.hidden = !n; badge.textContent = n ? ('已启用 ' + n + ' 项筛选') : ''; }
   }
-  function aiHistSelectedIds() { return Object.keys(state.aiHistory.selected || {}).filter(function (k) { return state.aiHistory.selected[k]; }); }
+  function aiHistConditionHtml(c) {
+    var st = chatLoadStore();
+    var fields = [['title','会话主题'],['user','我的内容'],['assistant','机器人内容'],['tag','标签'],['dir','目录'],['category','分类'],['sessionCreated','会话创建时间'],['messageAt','对话时间']];
+    return '<div class="ai-hist-cond" data-hc-row="' + esc(c.id) + '"><select class="select" data-hc-field="' + esc(c.id) + '">' + fields.map(function (x) { return '<option value="' + x[0] + '"' + (x[0] === c.field ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select>' +
+      '<select class="select" data-hc-op="' + esc(c.id) + '">' + [['contains','包含'],['not_contains','不包含'],['equals','等于'],['before','早于'],['after','晚于'],['is','是'],['is_not','不是']].map(function (x) { return '<option value="' + x[0] + '"' + (x[1] === c.op || x[0] === c.op ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select>' +
+      (c.field === 'dir' ? '<select class="select" data-hc-val="' + esc(c.id) + '">' + aiDirOptions(c.value, true) + '</select>' : c.field === 'category' ? '<select class="select" data-hc-val="' + esc(c.id) + '"><option value="">（选择分类）</option>' + st.categories.map(function (x) { return '<option value="' + esc(x.id) + '"' + (x.id === c.value ? ' selected' : '') + '>' + esc(aiCategoryPath(x.id)) + '</option>'; }).join('') + '</select>' : c.field === 'tag' ? '<input class="input" data-hc-val="' + esc(c.id) + '" value="' + esc(c.value || '') + '" placeholder="标签名">' : (c.field === 'sessionCreated' || c.field === 'messageAt') ? '<input class="input" type="datetime-local" data-hc-val="' + esc(c.id) + '" value="' + esc(c.value || '') + '">' : '<input class="input" data-hc-val="' + esc(c.id) + '" value="' + esc(c.value || '') + '" placeholder="内容">') +
+      '<button class="btn ghost" data-hist-del-cond="' + esc(c.id) + '" type="button">移除</button></div>';
+  }
+  function aiHistFilterHtml(f, st, tags) {
+    var advanced = [
+      '<div class="ai-hist-filter-row"><label>会话主题<input class="input" id="hist-q-title" value="' + esc(f.qTitle) + '" placeholder="标题关键词"></label><label>我的内容<input class="input" id="hist-q-user" value="' + esc(f.qUser) + '" placeholder="我发过的内容"></label><label>机器人内容<input class="input" id="hist-q-bot" value="' + esc(f.qBot) + '" placeholder="机器人回复内容"></label><label>组合<select class="select" id="hist-match"><option value="and"' + (f.match === 'and' ? ' selected' : '') + '>同时满足（与）</option><option value="or"' + (f.match === 'or' ? ' selected' : '') + '>任一满足（或）</option></select></label></div>',
+      '<div class="ai-hist-filter-row"><label>会话创建从<input class="input" type="date" id="hist-created-from" value="' + esc(f.createdFrom) + '"></label><label>到<input class="input" type="date" id="hist-created-to" value="' + esc(f.createdTo) + '"></label><label>对话时间从<input class="input" type="date" id="hist-msg-from" value="' + esc(f.msgFrom) + '"></label><label>到<input class="input" type="date" id="hist-msg-to" value="' + esc(f.msgTo) + '"></label><label>标签<input class="input" id="hist-tag" value="' + esc(f.tag) + '" placeholder="精确标签"></label></div>',
+      '<div class="ai-hist-conds"><div class="ai-hist-conds-head"><b>高级组合条件</b><span>同一指标可多次添加</span><button class="btn ghost" data-hist-add-cond type="button">添加条件</button></div>' + ((f.conditions || []).map(aiHistConditionHtml).join('') || '<div class="home-empty">还没有高级条件</div>') + '</div>'
+    ].join('');
+    return '<div class="ai-hist-filter"><div class="hist-search-row"><input class="input hist-quick" id="hist-quick" value="' + esc(f.quick) + '" placeholder="搜索标题、我的内容、机器人内容…"><button class="btn primary" data-hist-search type="button">搜索</button><button class="btn ghost" data-hist-toggle-filter type="button">' + (f.filterOpen ? '收起筛选' : '展开更多') + '</button><span class="hist-filter-badge" id="hist-filter-badge" hidden></span></div><div class="ai-hist-filter-advanced" id="hist-filter-advanced"' + (f.filterOpen ? '' : ' hidden') + '>' + advanced + '</div></div>';
+  }
   function renderAIHistoryPage() {
     var st = chatLoadStore(), f = state.aiHistory;
+    if (!f.sorts || !f.sorts.length) f.sorts = state.sorts.hist || [{ key: 'updatedAt', dir: 'desc' }];
     var tags = Array.from(new Set(st.sessions.reduce(function (a, s) { return a.concat(s.tags || []); }, []))).sort();
-    var conds = (f.conditions || []).map(function (c, i) {
-      var fields = [['title','会话主题'],['user','我的内容'],['assistant','机器人内容'],['tag','标签'],['dir','目录'],['category','分类'],['sessionCreated','会话创建时间'],['messageAt','对话时间']];
-      return '<div class="ai-hist-cond" data-hc-row="' + esc(c.id) + '"><select class="select" data-hc-field="' + esc(c.id) + '">' + fields.map(function (x) { return '<option value="' + x[0] + '"' + (x[0] === c.field ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select>' +
-        '<select class="select" data-hc-op="' + esc(c.id) + '"><option value="contains"' + (c.op === 'contains' ? ' selected' : '') + '>包含</option><option value="not_contains"' + (c.op === 'not_contains' ? ' selected' : '') + '>不包含</option><option value="equals"' + (c.op === 'equals' ? ' selected' : '') + '>等于</option><option value="before"' + (c.op === 'before' ? ' selected' : '') + '>早于</option><option value="after"' + (c.op === 'after' ? ' selected' : '') + '>晚于</option><option value="is"' + (c.op === 'is' ? ' selected' : '') + '>是</option><option value="is_not"' + (c.op === 'is_not' ? ' selected' : '') + '>不是</option></select>' +
-        (c.field === 'dir' ? '<select class="select" data-hc-val="' + esc(c.id) + '">' + aiDirOptions(c.value, true) + '</select>' : c.field === 'category' ? '<select class="select" data-hc-val="' + esc(c.id) + '">' + '<option value="">（选择分类）</option>' + st.categories.map(function (x) { return '<option value="' + esc(x.id) + '"' + (x.id === c.value ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join('') + '</select>' : c.field === 'tag' ? '<input class="input" data-hc-val="' + esc(c.id) + '" value="' + esc(c.value || '') + '" placeholder="标签名">' : (c.field === 'sessionCreated' || c.field === 'messageAt') ? '<input class="input" type="datetime-local" data-hc-val="' + esc(c.id) + '" value="' + esc(c.value || '') + '">' : '<input class="input" data-hc-val="' + esc(c.id) + '" value="' + esc(c.value || '') + '" placeholder="内容">') +
-        '<button class="btn ghost" data-hist-del-cond="' + esc(c.id) + '" type="button">移除</button></div>';
-    }).join('');
-    $('#pagePane').innerHTML = pageHead('历史记录', '统一管理全部会话：目录、分类、标签、组合筛选、批量迁移与导入导出') +
-      '<div class="ai-hist-page"><aside class="ai-hist-side"><div class="ai-hist-side-title">目录</div>' +
+    var pg = pageSlice('hist', aiHistFilteredSessions());
+    $('#pagePane').innerHTML = pageHead('历史记录', '目录、分类、标签、组合筛选、批量迁移与导入导出') +
+      '<div class="ai-hist-page"><aside class="ai-hist-side"><div class="ai-hist-side-title">目录层级</div>' +
         '<button class="ai-hist-dir' + (!f.dirId ? ' active' : '') + '" data-hist-dir="" type="button"><span>全部会话</span><em>' + st.sessions.length + '</em></button>' + aiDirTreeHtml('', 0) +
         '<div class="ai-hist-side-actions"><button class="btn ghost" data-hist-add-dir type="button">新建子目录</button><button class="btn ghost" data-hist-rename-dir type="button">重命名</button><button class="btn ghost danger" data-hist-del-dir type="button">删除</button></div>' +
-        '<div class="ai-hist-side-title">分类</div><div class="ai-hist-chips"><button class="ai-chip' + (!f.categoryId ? ' active' : '') + '" data-hist-cat="" type="button">全部</button>' + st.categories.map(function (c) { return '<button class="ai-chip' + (f.categoryId === c.id ? ' active' : '') + '" data-hist-cat="' + esc(c.id) + '" type="button">' + esc(c.name) + '</button>'; }).join('') + '</div>' +
-        '<div class="ai-hist-side-actions"><button class="btn ghost" data-hist-add-cat type="button">新建分类</button><button class="btn ghost" data-hist-rename-cat type="button">重命名</button><button class="btn ghost danger" data-hist-del-cat type="button">删除</button></div>' +
-        '<div class="ai-hist-side-title">标签</div><div class="ai-hist-chips"><button class="ai-chip' + (!f.tag ? ' active' : '') + '" data-hist-tag="" type="button">全部</button>' + tags.map(function (t) { return '<button class="ai-chip' + (f.tag === t ? ' active' : '') + '" data-hist-tag="' + esc(t) + '" type="button">#' + esc(t) + '</button>'; }).join('') + '</div></aside>' +
-      '<main class="ai-hist-main"><div class="ai-hist-filter"><div class="ai-hist-filter-row">' +
-        '<label>会话主题<input class="input" id="hist-q-title" value="' + esc(f.qTitle) + '" placeholder="标题关键词"></label>' +
-        '<label>我的内容<input class="input" id="hist-q-user" value="' + esc(f.qUser) + '" placeholder="我发过的内容"></label>' +
-        '<label>机器人内容<input class="input" id="hist-q-bot" value="' + esc(f.qBot) + '" placeholder="机器人回复内容"></label>' +
-        '<label>组合<select class="select" id="hist-match"><option value="and"' + (f.match === 'and' ? ' selected' : '') + '>同时满足（与）</option><option value="or"' + (f.match === 'or' ? ' selected' : '') + '>任一满足（或）</option></select></label>' +
-        '<label>排序<select class="select" id="hist-sort"><option value="desc"' + (f.sort === 'desc' ? ' selected' : '') + '>最近更新优先</option><option value="asc"' + (f.sort === 'asc' ? ' selected' : '') + '>最早更新优先</option><option value="created"' + (f.sort === 'created' ? ' selected' : '') + '>创建时间</option><option value="title"' + (f.sort === 'title' ? ' selected' : '') + '>标题</option></select></label>' +
-      '</div><div class="ai-hist-filter-row"><label>会话创建从<input class="input" type="date" id="hist-created-from" value="' + esc(f.createdFrom) + '"></label><label>到<input class="input" type="date" id="hist-created-to" value="' + esc(f.createdTo) + '"></label><label>对话时间从<input class="input" type="date" id="hist-msg-from" value="' + esc(f.msgFrom) + '"></label><label>到<input class="input" type="date" id="hist-msg-to" value="' + esc(f.msgTo) + '"></label><label>标签<input class="input" id="hist-tag" value="' + esc(f.tag) + '" placeholder="精确标签"></label></div>' +
-      '<div class="ai-hist-conds"><div class="ai-hist-conds-head"><b>高级组合条件</b><span>同一指标可多次添加，按上方「与 / 或」组合</span><button class="btn ghost" data-hist-add-cond type="button">添加条件</button></div>' + (conds || '<div class="home-empty">还没有高级条件</div>') + '</div></div>' +
-      '<div class="ai-hist-toolbar"><span>匹配 <b id="ai-hist-count">' + aiHistFilteredSessions().length + '</b> / ' + st.sessions.length + ' 个会话 · 已选 <b id="ai-hist-selected">' + aiHistSelectedIds().length + '</b></span><div class="ai-hist-batch"><button class="btn ghost" data-hist-select-all type="button">全选当前</button><button class="btn ghost" data-hist-select-none type="button">清空选择</button><button class="btn ghost" data-hist-move type="button">移动到目录</button><button class="btn ghost" data-hist-category type="button">设置分类</button><button class="btn ghost" data-hist-tags type="button">设置标签</button><button class="btn ghost" data-hist-export type="button">导出选中</button><button class="btn ghost" data-hist-import type="button">导入</button><button class="btn ghost danger" data-hist-delete type="button">批量删除</button></div></div>' +
-      '<div class="ai-hist-results" id="ai-hist-results">' + aiHistResultHtml() + '</div>' +
+        '<div class="ai-hist-side-title">分类层级</div><div class="ai-cat-tree"><button class="ai-hist-dir' + (!f.categoryId ? ' active' : '') + '" data-hist-cat="" type="button"><span>全部分类</span><em>' + st.sessions.length + '</em></button>' + aiCategoryTreeHtml('', 0) + '</div>' +
+        '<div class="ai-hist-side-actions"><button class="btn ghost" data-hist-add-cat type="button">新建子分类</button><button class="btn ghost" data-hist-rename-cat type="button">重命名</button><button class="btn ghost danger" data-hist-del-cat type="button">删除</button></div>' +
+        '<details class="ai-hist-tags-fold"><summary>标签（' + tags.length + '）</summary><div class="ai-hist-chips"><button class="ai-chip' + (!f.tag ? ' active' : '') + '" data-hist-tag="" type="button">全部</button>' + tags.map(function (t) { return '<button class="ai-chip' + (f.tag === t ? ' active' : '') + '" data-hist-tag="' + esc(t) + '" type="button">#' + esc(t) + '</button>'; }).join('') + '</div></details></aside>' +
+      '<main class="ai-hist-main">' + aiHistFilterHtml(f, st, tags) +
+      '<div class="ai-hist-toolbar"><span>匹配 <b id="ai-hist-count">' + pg.total + '</b> / ' + st.sessions.length + ' 个会话 · 已选 <b id="ai-hist-selected">' + aiHistSelectedIds().length + '</b></span><details class="hist-batch-menu"><summary class="btn ghost">批量操作</summary><div class="hist-batch-actions"><button class="btn ghost" data-hist-select-all type="button">全选当前</button><button class="btn ghost" data-hist-select-none type="button">清空选择</button><button class="btn ghost" data-hist-move type="button">移动到目录</button><button class="btn ghost" data-hist-category type="button">设置分类</button><button class="btn ghost" data-hist-tags type="button">设置标签</button><button class="btn ghost" data-hist-export type="button">导出选中</button><button class="btn ghost" data-hist-import type="button">导入</button><button class="btn ghost danger" data-hist-delete type="button">批量删除</button></div></details></div>' +
+      '<div class="ai-hist-listhead" id="hist-tablehead">' + aiHistHeadHtml() + '</div>' +
+      '<div class="hist-scroll" id="hist-results-scroll"><div class="ai-hist-results hist-view-' + getViewMode('hist') + '" id="ai-hist-results">' + aiHistResultHtml() + '</div></div>' +
+      '<div class="pager" id="hist-pager"' + (pg.total ? '' : ' hidden') + '>' + aiHistPagerHtml() + '</div>' +
       '<input type="file" id="hist-import-file" accept="application/json,.json" hidden></main></div>';
     var file = $('#hist-import-file'); if (file) file.onchange = function () { var ff = file.files && file.files[0]; if (ff) aiHistImportFile(ff); file.value = ''; };
+    aiHistRefresh();
   }
+
+  function aiHistSelectedIds() { return Object.keys(state.aiHistory.selected || {}).filter(function (k) { return state.aiHistory.selected[k]; }); }
   function aiHistApply(patch, opts) {
     var ids = aiHistSelectedIds();
     if (!ids.length) { toast('先勾选会话'); return false; }
@@ -4409,20 +4740,21 @@
     var r = aiEnsureDirectoryChain(chain);
     return { id: r.id, created: r.created, path: aiDirPath(r.id) };
   }
-  function aiHistCategoryEnsure(name) {
-    var st = chatLoadStore(), q = String(name || '').trim();
+  function aiHistCategoryEnsure(name, parentId) {
+    var st = chatLoadStore(), q = String(name || '').trim(), pid = String(parentId || '');
+    if (pid && !st.categories.some(function (c) { return c.id === pid; })) pid = '';
     if (!q) return null;
-    var found = st.categories.find(function (c) { return c.name === q; });
-    if (found) return { id: found.id, created: 0, name: found.name };
+    var found = st.categories.find(function (c) { return c.name === q && (c.parentId || '') === pid; });
+    if (found) return { id: found.id, created: 0, name: found.name, parentId: found.parentId || '' };
     var id = 'k' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
-    st.categories.push({ id: id, name: q, createdAt: Date.now(), updatedAt: Date.now() });
-    return { id: id, created: 1, name: q };
+    st.categories.push({ id: id, name: q, parentId: pid, createdAt: Date.now(), updatedAt: Date.now() });
+    return { id: id, created: 1, name: q, parentId: pid };
   }
   function aiHistSuggestionHtml(list, kind, limit) {
     list = list.slice(0, limit || 12);
     if (!list.length) return '<div class="hist-pick-empty">没有匹配项，直接保存会在当前父级下新建</div>';
     return list.map(function (x) {
-      var label = kind === 'dir' ? x.path : x.name;
+      var label = x.path || x.name;
       return '<button class="hist-pick-item" type="button" data-pick-kind="' + kind + '" data-pick-id="' + esc(x.id) + '" data-pick-label="' + esc(label) + '"><span>' + esc(label) + '</span>' + (kind === 'dir' ? '<small>目录</small>' : '<small>分类</small>') + '</button>';
     }).join('');
   }
@@ -4432,7 +4764,7 @@
     var dlg = document.createElement('dialog');
     dlg.className = 'dlg wide hist-pick-dlg';
     var isDir = mode === 'dir', isCat = mode === 'category';
-    var parentSelect = isDir ? '<label class="hist-pick-field">新建目录的父级<select class="select" id="hist-pick-parent">' + aiDirOptions(state.aiHistory.dirId, true) + '</select></label>' : '';
+    var parentSelect = isDir ? '<label class="hist-pick-field">新建目录的父级<select class="select" id="hist-pick-parent">' + aiDirOptions(state.aiHistory.dirId, true) + '</select></label>' : (isCat ? '<label class="hist-pick-field">新建分类的父级<select class="select" id="hist-pick-parent">' + aiCategoryOptions(state.aiHistory.categoryId, true) + '</select></label>' : '');
     dlg.innerHTML = '<div class="dlg-form"><div class="ai-chat-dlg-head"><h2>' + esc(title) + '</h2><button class="btn ghost" data-hist-pick-cancel type="button">关闭</button></div>' +
       '<div class="dlg-sub">将应用到已选中的 ' + aiHistSelectedIds().length + ' 个会话；输入文字会实时列出已有选项，没有匹配时保存会新建并立即应用。</div>' +
       parentSelect +
@@ -4447,7 +4779,7 @@
     function close() { try { dlg.close(); } catch (e) {} dlg.remove(); }
     function allOptions() {
       if (isDir) return aiHistAllDirs();
-      if (isCat) return st.categories.map(function (c) { return { id: c.id, name: c.name, path: c.name }; });
+      if (isCat) return st.categories.map(function (c) { return { id: c.id, name: c.name, path: aiCategoryPath(c.id) || c.name, parentId: c.parentId || '' }; });
       var set = {};
       st.sessions.forEach(function (s) { (s.tags || []).forEach(function (t) { set[t] = 1; }); });
       return Object.keys(set).sort().map(function (t) { return { id: t, name: t, path: t }; });
@@ -4494,7 +4826,7 @@
         aiHistApply({ tags: tags }, { msg: '已添加标签' }); close(); return;
       }
       if (isCat) {
-        var c = pickedId ? { id: pickedId, name: pickedLabel, created: 0 } : aiHistCategoryEnsure(v);
+        var c = pickedId ? { id: pickedId, name: pickedLabel, created: 0 } : aiHistCategoryEnsure(v, parentSel ? parentSel.value : '');
         if (!c) { toast('请输入分类名称或选择已有分类'); return; }
         aiHistApply({ categoryId: c.id }, { msg: c.created ? '已新建分类并应用' : '已设置分类' }); close(); return;
       }
@@ -4554,7 +4886,8 @@
     var st = chatLoadStore();
     var dlg = document.createElement('dialog');
     dlg.className = 'dlg';
-    dlg.innerHTML = '<div class="dlg-form"><h2>新建分类</h2><div class="dlg-sub">输入文字会实时列出已有分类；没有匹配时保存会新建。</div>' +
+    dlg.innerHTML = '<div class="dlg-form"><h2>新建分类</h2><div class="dlg-sub">输入文字会实时列出已有分类；没有匹配时保存会新建。支持父级分类，形成多级层级。</div>' +
+      '<label>父级分类<select class="select" id="hist-cat-parent">' + aiCategoryOptions(state.aiHistory.categoryId, true) + '</select></label>' +
       '<label>分类名<input class="input" id="hist-cat-input" autocomplete="off" placeholder="例如：灵感"></label>' +
       '<div class="hist-pick-suggest" id="hist-cat-suggest"></div>' +
       '<div class="dlg-actions"><button class="btn ghost" data-hist-cat-cancel type="button">取消</button><button class="btn primary" data-hist-cat-ok type="button">保存</button></div></div>';
@@ -4562,9 +4895,9 @@
     function close() { try { dlg.close(); } catch (e) {} dlg.remove(); }
     function render() {
       var q = dlg.querySelector('#hist-cat-input').value.trim().toLowerCase();
-      var list = st.categories.filter(function (c) { return !q || c.name.toLowerCase().indexOf(q) >= 0; });
+      var list = st.categories.filter(function (c) { var p = aiCategoryPath(c.id) || c.name; return !q || p.toLowerCase().indexOf(q) >= 0 || c.name.toLowerCase().indexOf(q) >= 0; }).map(function (c) { return { id: c.id, name: c.name, path: aiCategoryPath(c.id) || c.name, parentId: c.parentId || '' }; });
       var box = dlg.querySelector('#hist-cat-suggest');
-      box.innerHTML = list.slice(0, 10).map(function (c) { return '<button class="hist-pick-item" type="button" data-create-cat="' + esc(c.id) + '"><span>' + esc(c.name) + '</span><small>已存在</small></button>'; }).join('') || '<div class="hist-pick-empty">没有匹配分类，保存会新建</div>';
+      box.innerHTML = list.slice(0, 10).map(function (c) { return '<button class="hist-pick-item" type="button" data-create-cat="' + esc(c.id) + '"><span>' + esc(c.path) + '</span><small>已存在</small></button>'; }).join('') || '<div class="hist-pick-empty">没有匹配分类，保存会新建</div>';
       box.querySelectorAll('[data-create-cat]').forEach(function (b) { b.onclick = function () { state.aiHistory.categoryId = b.getAttribute('data-create-cat'); close(); renderAIHistoryPage(); toast('已定位到已有分类'); }; });
     }
     dlg.querySelector('#hist-cat-input').addEventListener('input', render);
@@ -4572,7 +4905,7 @@
     dlg.querySelector('[data-hist-cat-ok]').onclick = function () {
       var v = dlg.querySelector('#hist-cat-input').value.trim();
       if (!v) { toast('请输入分类名'); return; }
-      var c = aiHistCategoryEnsure(v);
+      var c = aiHistCategoryEnsure(v, dlg.querySelector('#hist-cat-parent') ? dlg.querySelector('#hist-cat-parent').value : '');
       state.aiHistory.categoryId = c.id; close(); chatPersist(); renderAIHistoryPage(); toast(c.created ? '分类已创建' : '分类已存在，已定位');
     };
     dlg.addEventListener('click', function (e) { if (e.target === dlg) close(); });
@@ -4685,7 +5018,6 @@
         '<div class="ai-chat-bar">' +
           '<button class="ai-session-btn" data-ai-sessions-open type="button" title="打开会话窗口"><span>会话</span><b>' + esc(session.title) + '</b></button>' +
           '<button class="ai-icon-btn" data-ai-session-new type="button" title="新对话">＋</button>' +
-          '<button class="ai-icon-btn" data-refresh-now type="button" title="刷新聊天状态">↻</button>' +
           '<span id="chat-sync-status" class="ai-sync-status" title="实时同步">连接中</span>' +
           '<button class="ai-tool-btn" data-ai-chat-search type="button" title="搜索聊天内容">搜索</button>' +
           '<button class="ai-tool-btn" data-ai-chat-jump type="button" title="跳到某一轮对话">跳转</button>' +
@@ -4749,7 +5081,7 @@
     }
   }
   function renderMenuAdminPage() {
-    var items = [['home','首页'],['starred','我的收藏'],['projects','项目'],['all','文章作品'],['media','媒体资源库'],['categories','分类管理'],['tags','标签管理'],['transfer','导入导出'],['backup','备份管理'],['ai','AI 助手'],['settings','设置'],['profile','个人中心']];
+    var items = [['home','首页'],['starred','我的收藏'],['projects','项目'],['all','文章作品'],['media','媒体资源库'],['categories','分类管理'],['tags','标签管理'],['transfer','导入导出'],['backup','备份管理'],['time-tasks','定时任务'],['ai','AI 助手'],['settings','设置'],['profile','个人中心']];
     var hidden = []; try { hidden = JSON.parse(localStorage.getItem('studio_menu_hidden') || '[]'); } catch (e) {}
     $('#pagePane').innerHTML = pageHead('菜单管理', '控制侧栏菜单显示；配置保存在本机') + '<div class="home-card"><div class="home-list">' + items.map(function (it) { return '<label class="home-row"><input type="checkbox" data-menu-toggle="' + it[0] + '" ' + (hidden.indexOf(it[0]) < 0 ? 'checked' : '') + '> <b>' + it[1] + '</b></label>'; }).join('') + '</div></div>';
   }

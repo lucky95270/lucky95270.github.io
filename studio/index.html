@@ -63,6 +63,7 @@ layout: null
         <div class="nav-group" data-nav-group="settings">
           <button class="nav-group-toggle" type="button" data-group-toggle="settings"><span class="ni">⚙</span> 设置 <span class="g-arrow">▾</span></button>
           <div class="nav-group-items" data-group-items="settings">
+            <button class="nav-item sub" data-view="time-tasks" type="button"><span class="ni">·</span> 定时任务</button>
             <button class="nav-item sub" data-view="menu-admin" type="button"><span class="ni">·</span> 菜单管理</button>
             <button class="nav-item sub" data-view="permissions" type="button"><span class="ni">·</span> 权限管理</button>
             <button class="nav-item sub" data-view="tenants" type="button"><span class="ni">·</span> 租户管理</button>
@@ -95,7 +96,6 @@ layout: null
       <label class="searchbox"><span>⌕</span><input id="q" type="search" placeholder="搜索标题、正文、标签…  Ctrl K" autocomplete="off"></label>
       <div class="top-actions">
         <button class="icon-btn" id="btn-refresh" type="button" title="刷新当前页面">↻</button>
-        <button class="icon-btn" id="btn-refresh-settings" type="button" title="刷新周期设置">⏱</button>
         <button class="btn ghost" id="btn-import" type="button">导入</button>
         <button class="btn ghost" id="btn-export-all" type="button">导出</button>
         <button class="icon-btn" id="btn-theme" type="button" title="切换明暗">◐</button>
@@ -112,6 +112,7 @@ layout: null
               <option value="date">发布日期</option>
               <option value="title">标题</option>
             </select>
+            <button class="btn ghost" id="btn-article-more" type="button" title="展开或收起筛选">展开更多</button>
             <button class="btn ghost" id="btn-excerpt" type="button" title="隐藏/显示文章摘要">▤</button>
             <button class="btn primary mobile-new" id="btn-new-mobile" type="button">＋ 新建</button>
             <button class="btn ghost" id="btn-select" type="button">选择</button>
@@ -125,6 +126,7 @@ layout: null
           <button class="btn ghost" id="btn-select-all" type="button">全选</button>
         </div>
         <div class="article-dir-tree" id="article-dir-tree"></div>
+        <div class="list-extra" id="list-extra"></div>
         <div class="select-bar" id="select-bar" hidden>
           <span id="select-count">已选 0 篇</span>
           <button class="btn ghost" id="btn-export-sel" type="button">导出</button>
@@ -133,6 +135,7 @@ layout: null
           <button class="btn ghost" id="btn-cancel-sel" type="button">取消</button>
         </div>
         <div class="list-scroll" id="doc-list"></div>
+        <div class="pager" id="list-pager" hidden></div>
       </section>
 
       <section class="editor-pane" id="editorPane" hidden>
