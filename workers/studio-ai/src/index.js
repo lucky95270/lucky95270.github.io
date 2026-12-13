@@ -266,6 +266,13 @@ export class ChatRoom {
       const st = await this.load();
       return new Response(JSON.stringify({ ok: true, state: st }), { headers: { 'Content-Type': 'application/json; charset=utf-8' } });
     }
+    if (url.pathname === '/lease/check') {
+      let body; try { body = await request.json(); } catch { body = {}; }
+      const st = await this.load();
+      const lease = st.leases[String(body.sessionId || '')];
+      const ok = !!(lease && lease.clientId === String(body.clientId || '') && Number(lease.until) > Date.now());
+      return new Response(JSON.stringify({ ok, lease: lease || null }), { status: ok ? 200 : 409, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
+    }
     if (url.pathname === '/op') {
       let body; try { body = await request.json(); } catch { return new Response(JSON.stringify({ ok: false, error: 'invalid_json' }), { status: 400, headers: { 'Content-Type': 'application/json' } }); }
       const st = await this.applyOp(body);
@@ -456,6 +463,11 @@ export default {
     }
     if (request.method === 'POST' && url.pathname === '/chat') {
       let body; try { body = await request.json(); } catch { return json({ ok: false, error: 'invalid_json' }, 400, origin, env); }
+      if (body.sessionId) {
+        const stub = env.CHAT_ROOM.get(env.CHAT_ROOM.idFromName('owner:' + (env.OWNER_LOGIN || 'lucky95270')));
+        const lr = await stub.fetch(new Request('https://room/lease/check', { method: 'POST', body: JSON.stringify({ sessionId: body.sessionId, clientId: body.clientId || '' }), headers: { 'Content-Type': 'application/json' } }));
+        if (!lr.ok) return json({ ok: false, error: 'session_locked', message: 'another terminal is sending in this session' }, 409, origin, env);
+      }
       const cfg = await readConfig(env);
       const m = (cfg.models || []).find(x => x.id === body.modelId);
       if (!m) return json({ ok: false, error: 'model_not_found' }, 404, origin, env);

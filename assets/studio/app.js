@@ -2246,7 +2246,9 @@
     var startedAt = Date.now();
     updateChatControls();
     try {
-      var res = await aiFetch('/chat', { method: 'POST', body: JSON.stringify({ modelId: modelId, messages: history, stream: true }), signal: controller.signal });
+      var chatBody = { modelId: modelId, messages: history, stream: true };
+      if (state.aiSync.connected) { chatBody.sessionId = session.id; chatBody.clientId = state.aiSync.clientId; }
+      var res = await aiFetch('/chat', { method: 'POST', body: JSON.stringify(chatBody), signal: controller.signal });
       var ct = (res.headers.get('content-type') || '').toLowerCase();
       if (ct.indexOf('text/event-stream') < 0) {
         var data = await res.json();
