@@ -4104,7 +4104,7 @@
       st.tombstones = st.tombstones.filter(function (id) { return id !== s.id; });
       chatSyncSend({ type: 'restore', ids: [s.id], clientId: state.aiSync.clientId });
     });
-    chatPersist(); renderAIHistoryPage(); toast('导入完成：新增 ' + added + ' 个会话');
+    chatPersist(); if (state.view === 'ai-history') renderAIHistoryPage(); toast('导入完成：新增 ' + added + ' 个会话');
   }
   function openAIHistPick(title, mode) {
     var st = chatLoadStore();
