@@ -2218,7 +2218,7 @@
     }
     if ((h = e.target.closest('[data-hist-dir]'))) { e.preventDefault(); e.stopPropagation(); state.aiHistory.dirId = h.getAttribute('data-hist-dir') || ''; state.aiHistory.page = 1; renderAIHistoryPage(); return; }
     if ((h = e.target.closest('[data-hist-cat]'))) { e.preventDefault(); e.stopPropagation(); state.aiHistory.categoryId = h.getAttribute('data-hist-cat') || ''; state.aiHistory.page = 1; renderAIHistoryPage(); return; }
-    if ((h = e.target.closest('[data-hist-tag]'))) { state.aiHistory.tag = h.getAttribute('data-hist-tag') || ''; renderAIHistoryPage(); return; }
+    if ((h = e.target.closest('[data-hist-tag]'))) { state.aiHistory.tag = h.getAttribute('data-hist-tag') || ''; state.aiHistory.page = 1; renderAIHistoryPage(); return; }
     if (e.target.closest('[data-hist-continue]') || e.target.closest('[data-hist-open]')) { var hid = (e.target.closest('[data-hist-continue]') || e.target.closest('[data-hist-open]')).getAttribute('data-hist-continue') || (e.target.closest('[data-hist-open]') && e.target.closest('[data-hist-open]').getAttribute('data-hist-open')); if (hid) switchChatSession(hid); return; }
     if ((h = e.target.closest('[data-hist-trash]'))) { var hts = chatLoadStore().sessions.find(function (x) { return x.id === h.getAttribute('data-hist-trash'); }); if (hts) { confirmAction('删除会话', '把「' + hts.title + '」移入回收站？').then(function (ok) { if (!ok) return; chatTrashSession(hts); renderAIHistoryPage(); toast('已移入回收站'); }); } return; }
     if ((h = e.target.closest('[data-hist-side-tab]'))) { state.aiHistory.sideTab = h.getAttribute('data-hist-side-tab'); renderAIHistoryPage(); return; }
@@ -3040,7 +3040,7 @@
   function refreshCapture() {
     var cap = { scrolls: {}, forms: [], focusId: '', selStart: 0, selEnd: 0, details: [], winY: 0 };
     try { cap.winY = window.scrollY || 0; } catch (e) {}
-    var sels = ['#pagePane', '#page-chat-log', '#chat-side .ai-side-list', '.ai-hist-results', '.ai-hist-side', '.ai-trash-list', '#doc-list', '.media-grid', '#article-dir-tree', '.sidebar-scroll'];
+    var sels = ['#pagePane', '#page-chat-log', '#chat-side .ai-side-list', '#hist-results-scroll', '.ai-hist-results', '.ai-hist-side', '.ai-hist-side-panel', '.ai-trash-list', '#doc-list', '.media-grid', '#article-dir-tree', '.sidebar-scroll'];
     sels.forEach(function (sel) { var el = document.querySelector(sel); if (el) cap.scrolls[sel] = el.scrollTop; });
     var pane = $('#pagePane');
     if (pane) {
