@@ -3653,9 +3653,10 @@
     st.sessions.unshift(snap);
     st.tombstones = st.tombstones.filter(function (id) { return id !== snap.id; });
     st.trash = st.trash.filter(function (x) { return x.id !== item.id; });
-    st.trashTombstones = (st.trashTombstones || []).filter(function (id) { return id !== item.id; });
+    st.trashTombstones = Array.from(new Set([].concat(st.trashTombstones || [], [item.id])));
     st.active = snap.id;
     chatSyncSend({ type: 'restore', ids: [snap.id], clientId: state.aiSync.clientId });
+    chatSyncSend({ type: 'purge', ids: [item.id], clientId: state.aiSync.clientId });
     chatPersist();
     return { ok: true, type: 'session', id: snap.id, title: snap.title, copied: copied, dirCreated: dirInfo.created, categoryCreated: catInfo.created, dirReason: dirInfo.reason };
   }
@@ -3687,8 +3688,9 @@
     s.messages.sort(function (a, b) { return Number(a.at || 0) - Number(b.at || 0); });
     s.updatedAt = Date.now();
     st.trash = st.trash.filter(function (x) { return x.id !== item.id; });
-    st.trashTombstones = (st.trashTombstones || []).filter(function (id) { return id !== item.id; });
+    st.trashTombstones = Array.from(new Set([].concat(st.trashTombstones || [], [item.id])));
     st.active = s.id;
+    chatSyncSend({ type: 'purge', ids: [item.id], clientId: state.aiSync.clientId });
     chatPersist();
     return { ok: true, type: 'message', id: s.id, title: s.title, messageId: msg.id, sessionCreated: sessionCreated };
   }
