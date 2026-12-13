@@ -287,7 +287,7 @@ function mergeSession(a, b) {
   const merged = normaliseMeta(a, newer);
   merged.messages = Array.from(map.values()).sort((x, y) => Number(x.at || 0) - Number(y.at || 0));
   merged.deletedMessages = Array.from(dels);
-  merged.updatedAt = Math.max(Number(a.updatedAt || 0), Number(b.updatedAt || 0), Date.now());
+  merged.updatedAt = Math.max(Number(a.updatedAt || 0), Number(b.updatedAt || 0));
   return normalizeSession(merged);
 }
 function normaliseMeta(a, b) {

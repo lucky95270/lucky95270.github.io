@@ -4268,9 +4268,9 @@
     var ok = await verifyToken();
     if (!ok) { showLogin(); return; }
     hideLogin();
-    await loadAll();
-    chatLoadBackupConfig();
     chatConnectSync();
+    chatLoadBackupConfig();
+    await loadAll();
     applyMenuVisibility();
     setView('home');
   }
