@@ -1469,13 +1469,40 @@
     $('#btn-theme').title = theme === 'light' ? '切换到深色' : '切换到浅色';
   }
   function copyText(text) {
-    if (navigator.clipboard) navigator.clipboard.writeText(text).then(function () { toast('已复制'); }, function () { fallbackCopy(text); });
-    else fallbackCopy(text);
+    text = String(text == null ? '' : text);
+    var ok = false;
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', 'readonly');
+      ta.setAttribute('aria-hidden', 'true');
+      ta.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;padding:0;border:0;outline:none;opacity:0.01;font-size:16px;background:transparent;color:transparent;z-index:2147483647;';
+      var host = document.querySelector('dialog[open]') || document.body;
+      host.appendChild(ta);
+      ta.focus();
+      ta.select();
+      if (ta.setSelectionRange) ta.setSelectionRange(0, text.length);
+      ok = document.execCommand('copy');
+      host.removeChild(ta);
+    } catch (e) { ok = false; }
+    if (ok) { toast('已复制'); return; }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { toast('已复制'); }, function () { showCopyFallback(text); });
+    } else showCopyFallback(text);
   }
-  function fallbackCopy(text) {
-    var ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select();
-    try { document.execCommand('copy'); toast('已复制'); } catch (e) { toast('复制失败', 'fail'); }
-    ta.remove();
+  function showCopyFallback(text) {
+    var dlg = document.createElement('dialog');
+    dlg.className = 'dlg copy-fallback-dlg';
+    dlg.innerHTML = '<div class="dlg-form"><h2>手动复制</h2><p class="copy-fallback-tip">浏览器没有允许自动复制，内容已选中，请按 Ctrl+C / 长按复制。</p><textarea class="input copy-fallback-text" readonly></textarea><div class="dlg-actions"><button class="btn ghost" data-copy-dlg-close type="button">关闭</button><button class="btn primary" data-copy-dlg-select type="button">全选</button></div></div>';
+    document.body.appendChild(dlg);
+    var ta = dlg.querySelector('.copy-fallback-text');
+    ta.value = text;
+    dlg.querySelector('[data-copy-dlg-close]').onclick = function () { dlg.close(); dlg.remove(); };
+    dlg.querySelector('[data-copy-dlg-select]').onclick = function () { ta.focus(); ta.select(); };
+    dlg.addEventListener('click', function (e) { if (e.target === dlg) { dlg.close(); dlg.remove(); } });
+    dlg.showModal();
+    setTimeout(function () { ta.focus(); ta.select(); }, 60);
+    toast('自动复制失败，请手动复制', 'fail');
   }
   function articleUrl(doc) {
     var slug = (doc.path || '').split('/').pop().replace(/^\d{4}-\d{2}-\d{2}-/, '').replace(/\.md$/, '');
@@ -1949,6 +1976,14 @@
       var cbtn = e.target.closest('[data-code-collapse]'); if (cbtn) cbtn.textContent = cbl.classList.contains('collapsed') ? '展开' : '折叠';
       return;
     }
+    if (e.target.closest('[data-msg-top]')) { scrollToChatMessage(e.target.closest('[data-msg-top]').getAttribute('data-msg-top')); return; }
+    if (e.target.closest('[data-msg-fold]')) {
+      var fmsg = e.target.closest('.ai-msg'); if (!fmsg) return;
+      fmsg.classList.toggle('folded');
+      var fbtn = e.target.closest('[data-msg-fold]'); if (fbtn) fbtn.textContent = fmsg.classList.contains('folded') ? '展开' : '折叠';
+      return;
+    }
+    if (e.target.closest('[data-msg-format]')) { openChatMsgFormat(e.target.closest('[data-msg-format]').getAttribute('data-msg-format')); return; }
     if (e.target.closest('[data-copy-msg]')) {
       var cmid = e.target.closest('[data-copy-msg]').getAttribute('data-copy-msg'), cs = chatActive();
       var cm = cs.messages.find(function (m) { return m.id === cmid; }); if (cm) copyText(cm.content); return;
@@ -2803,13 +2838,30 @@
     if (tail.trim() || !out.length) out.push({ type: 'text', text: tail || ' ' });
     return out;
   }
+  function chatPrismLang(key) {
+    var map = { js: 'javascript', ts: 'typescript', html: 'markup', htm: 'markup', xml: 'markup', dockerfile: 'docker', docker: 'docker', sh: 'bash', shell: 'bash', zsh: 'bash', yml: 'yaml', md: 'markdown', 'c++': 'cpp', cxx: 'cpp', plaintext: 'text', txt: 'text' };
+    var k = map[String(key || '').toLowerCase()] || String(key || '').toLowerCase();
+    if (window.Prism && Prism.languages && Prism.languages[k]) return k;
+    return 'text';
+  }
   function chatCodeHtml(block, codeId) {
     var lines = String(block.code || '').split('\n').length;
+    var plang = chatPrismLang(block.lang.key);
     return '<div class="ai-codeblock" data-code-id="' + esc(codeId) + '">' +
       '<div class="ai-code-head"><span class="ai-code-lines">' + lines + ' 行</span>' +
       '<span class="ai-code-tools"><button data-code-copy type="button">复制</button><button data-code-top type="button">行首</button><button data-code-collapse type="button">折叠</button></span>' +
       '<span class="ai-code-lang">' + esc(block.lang.label) + '</span></div>' +
-      '<pre class="ai-code"><code>' + esc(block.code) + '</code></pre></div>';
+      '<pre class="ai-code line-numbers"><code class="language-' + plang + '" data-lang="' + esc(block.lang.key) + '">' + esc(block.code) + '</code></pre></div>';
+  }
+  function chatMsgFormat(content) {
+    var c = String(content || '');
+    if (/```/.test(c)) return '含代码块';
+    if (/(^|\n)\s*(#{1,4}\s|[-*+]\s|\d+\.\s|>\s)/.test(c)) return 'Markdown';
+    return '纯文本';
+  }
+  function chatMsgStats(content) {
+    var c = String(content || '');
+    return { lines: c.split('\n').length, chars: c.length };
   }
   function chatContentHtml(text, mid) {
     var blocks = chatParseBlocks(text), out = '', ci = 0;
@@ -2821,8 +2873,44 @@
   }
   function chatMsgHtml(m) {
     var role = m.role === 'user' ? 'user' : 'assistant';
-    var actions = '<div class="ai-msg-actions"><button data-copy-msg="' + esc(m.id || '') + '" type="button">复制</button><button class="danger" data-del-msg="' + esc(m.id || '') + '" type="button">删除</button></div>';
+    var st = chatMsgStats(m.content), fmt = chatMsgFormat(m.content);
+    var actions = '<div class="ai-msg-meta"><span class="ai-msg-stats">' + st.lines + ' 行 · ' + st.chars + ' 字符</span><span class="ai-msg-format">' + esc(fmt) + '</span><span class="ai-msg-actions">' +
+      '<button data-copy-msg="' + esc(m.id || '') + '" type="button">复制</button>' +
+      '<button data-msg-top="' + esc(m.id || '') + '" type="button">行首</button>' +
+      '<button data-msg-fold="' + esc(m.id || '') + '" type="button">折叠</button>' +
+      '<button data-msg-format="' + esc(m.id || '') + '" type="button">格式</button>' +
+      '<button class="danger" data-del-msg="' + esc(m.id || '') + '" type="button">删除</button></span></div>';
     return '<div class="ai-msg ' + role + '" data-mid="' + esc(m.id || '') + '"><div class="ai-msg-stack"><div class="ai-msg-body">' + chatContentHtml(m.content, m.id) + '</div>' + actions + '</div></div>';
+  }
+  function openChatMsgFormat(mid) {
+    var s = chatActive();
+    var m = s.messages.find(function (x) { return x.id === mid; });
+    if (!m) return;
+    var st = chatMsgStats(m.content), fmt = chatMsgFormat(m.content);
+    var dlg = document.createElement('dialog');
+    dlg.className = 'dlg ai-chat-dialog';
+    dlg.innerHTML = '<div class="dlg-form"><div class="ai-chat-dlg-head"><h2>消息格式</h2><button class="btn ghost" data-chat-dlg-close type="button">关闭</button></div>' +
+      '<div class="ai-chat-dlg-sub">' + esc(fmt) + ' · ' + st.lines + ' 行 · ' + st.chars + ' 字符</div>' +
+      '<textarea class="input chat-format-raw" readonly></textarea>' +
+      '<div class="dlg-actions"><button class="btn ghost" data-chat-dlg-close type="button">关闭</button><button class="btn primary" data-chat-format-copy type="button">复制全文</button></div></div>';
+    document.body.appendChild(dlg);
+    var ta = dlg.querySelector('.chat-format-raw'); ta.value = m.content;
+    dlg.querySelectorAll('[data-chat-dlg-close]').forEach(function (b) { b.onclick = function () { closeChatDialog(dlg); }; });
+    dlg.querySelector('[data-chat-format-copy]').onclick = function () { copyText(m.content); };
+    dlg.addEventListener('click', function (e) { if (e.target === dlg) closeChatDialog(dlg); });
+    dlg.showModal();
+  }
+  function highlightChatCodeBlocks(root) {
+    if (!window.Prism || !root) return;
+    if (!Prism.languages.text) Prism.languages.text = {};
+    var nodes = root.querySelectorAll ? root.querySelectorAll('pre.ai-code code') : [];
+    nodes.forEach(function (code) {
+      if (code.getAttribute('data-highlighted') === '1') return;
+      var lang = code.getAttribute('data-lang') || 'text';
+      if (!Prism.languages[lang]) lang = 'text';
+      code.className = 'language-' + lang;
+      try { Prism.highlightElement(code); code.setAttribute('data-highlighted', '1'); } catch (e) {}
+    });
   }
   function chatCollectCode(session) {
     var out = [];
@@ -2894,6 +2982,7 @@
       return;
     }
     log.innerHTML = s.messages.map(chatMsgHtml).join('');
+    highlightChatCodeBlocks(log);
     requestAnimationFrame(function () { log.scrollTop = log.scrollHeight; });
   }
   function chatNearBottom(log) { if (!log) return true; return (log.scrollHeight - log.scrollTop - log.clientHeight) < 90; }
@@ -2903,6 +2992,13 @@
     if (state.view !== 'ai-chat' || chatActive().id !== session.id) return;
     var log = $('#page-chat-log'), near = chatNearBottom(log);
     el.innerHTML = chatContentHtml(msg.content, msg.id);
+    highlightChatCodeBlocks(el);
+    var wrap = el.closest('.ai-msg');
+    if (wrap) {
+      var stats = chatMsgStats(msg.content), stEl = wrap.querySelector('.ai-msg-stats'), fmtEl = wrap.querySelector('.ai-msg-format');
+      if (stEl) stEl.textContent = stats.lines + ' 行 · ' + stats.chars + ' 字符';
+      if (fmtEl) fmtEl.textContent = chatMsgFormat(msg.content);
+    }
     if (near && log) log.scrollTop = log.scrollHeight;
   }
   function updateChatControls() {
