@@ -1223,3 +1223,4 @@ html[data-theme="dark"] .ai-codeblock .token.regex, html[data-theme="dark"] .ai-
   .cs-actions { position: absolute; right: 9px; bottom: 7px; width: auto; flex-direction: row; margin-top: 0; }
   .cs-actions button { padding: 4px 7px; }
 }
+.cs-list { padding-bottom: 4px; }

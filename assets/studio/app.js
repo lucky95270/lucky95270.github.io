@@ -2812,7 +2812,7 @@
     try { store = JSON.parse(localStorage.getItem(AI_CHAT_KEY) || 'null'); } catch (e) {}
     if (!store || !Array.isArray(store.sessions)) store = { active: '', sessions: [] };
     store.sessions = store.sessions.filter(function (s) { return s && s.id; }).map(function (s) {
-      var msgs = Array.isArray(s.messages) ? s.messages.filter(function (m) { return m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string'; }).map(function (m) { return { id: m.id || ('m' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5)), role: m.role, content: m.content, at: m.at || s.createdAt || Date.now(), duration: Number(m.duration) || 0 }; }) : [];
+      var msgs = Array.isArray(s.messages) ? s.messages.filter(function (m) { return m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string'; }).map(function (m, mi) { return { id: m.id || ('m' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5)), role: m.role, content: m.content, at: m.at || ((s.createdAt || Date.now()) + mi * 1000), duration: Number(m.duration) || 0 }; }) : [];
       return { id: String(s.id), title: s.title || '新对话', messages: msgs, modelId: s.modelId || '', createdAt: s.createdAt || Date.now(), updatedAt: s.updatedAt || Date.now() };
     });
     if (!store.sessions.length) { var ns = chatMakeSession(); store.sessions.push(ns); store.active = ns.id; }
@@ -3233,7 +3233,7 @@
     dlg.innerHTML = '<div class="dlg-form"><div class="ai-chat-dlg-head"><h2>会话窗口</h2><button class="btn ghost" data-cs-close type="button">关闭</button></div>' +
       '<div class="cs-headline"><span>共 <b id="cs-total">0</b> 个会话</span><span id="cs-result">显示 0 / 0</span></div>' +
       '<div class="cs-search">' +
-        '<input id="cs-q" class="input" placeholder="搜索标题、消息内容或日期" autocomplete="off">' +
+        '<input id="cs-q" class="input" placeholder="搜索标题或消息内容" autocomplete="off">' +
         '<div class="cs-search-row"><select id="cs-mode" class="select"><option value="fuzzy">模糊搜索</option><option value="exact">精准搜索</option></select><select id="cs-dir" class="select"><option value="desc">正向 · 最新在前</option><option value="asc">反向 · 最早在前</option></select></div>' +
         '<div class="cs-search-row"><label>从<input id="cs-from" class="input" type="datetime-local"></label><label>到<input id="cs-to" class="input" type="datetime-local"></label></div>' +
         '<div class="cs-search-foot"><span>时间按会话更新时间筛选</span><button class="btn ghost" data-cs-clear type="button">清除筛选</button></div>' +
