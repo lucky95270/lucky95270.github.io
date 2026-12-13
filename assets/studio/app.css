@@ -1654,3 +1654,20 @@ details[open]>summary>.ai-tree-caret{transform:rotate(90deg)}
   [data-head-scope="media"] [data-col="kind"],[data-head-scope="media"] [data-col="folder"],[data-head-scope="media"] [data-col="size"]{display:none}
   [data-head-scope="media"]{grid-template-columns:18px 22px minmax(0,1fr) 70px}
 }
+
+/* 媒体列表行显式列定位：复选框回到行内 */
+.list-scroll.view-list .resource-row>.res-check{position:static;grid-column:1;grid-row:1;margin:0;padding:0;background:transparent}
+.list-scroll.view-list .resource-row>.res-row-icon{grid-column:2;grid-row:1}
+.list-scroll.view-list .resource-row>.res-row-main{grid-column:3;grid-row:1}
+.list-scroll.view-list .resource-row>.res-row-kind{grid-column:4;grid-row:1}
+.list-scroll.view-list .resource-row>.res-row-size{grid-column:5;grid-row:1}
+.list-scroll.view-list .resource-row>.res-row-time{grid-column:6;grid-row:1}
+.list-scroll.view-list .resource-row>.res-row-actions{grid-column:7;grid-row:1}
+@media(max-width:820px){
+  .list-scroll.view-list .resource-row>.res-row-actions{grid-column:4}
+}
+#app[data-view="media"] #btn-article-more,
+#app[data-view="media"] #btn-excerpt,
+#app[data-view="media"] #btn-select,
+#app[data-view="media"] #sort,
+#app[data-view="media"] #btn-new-mobile{display:none}
