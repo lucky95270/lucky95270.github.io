@@ -128,7 +128,22 @@
       .replace(/[\s_]+/g, '-').replace(/[^\w\u4e00-\u9fa5-]+/g, '').replace(/-+/g, '-').replace(/^-|-$/g, '') || 'untitled';
   }
   function today() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
-  function nowStamp() { var d = new Date(); return today() + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') + ':' + String(d.getSeconds()).padStart(2, '0') + ' +0800'; }
+  function pad2(n) { return (Number(n) < 10 ? '0' : '') + Number(n); }
+  function dateTimeText(d) { return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds()); }
+  // 统一的可读时间：24 小时制、年-月-日 时:分:秒。文章 / 代码框 / 列表 / 历史记录都走这里。
+  function fmtDateTime(v) {
+    if (v == null || v === '') return '';
+    if (v instanceof Date) return isNaN(v.getTime()) ? '' : dateTimeText(v);
+    if (typeof v === 'number') { var dn = new Date(v); return isNaN(dn.getTime()) ? '' : dateTimeText(dn); }
+    var s = String(v).trim();
+    if (!s) return '';
+    var m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?/);
+    if (m && !/[zZ]$/.test(s)) return m[1] + '-' + m[2] + '-' + m[3] + ' ' + (m[4] || '00') + ':' + (m[5] || '00') + ':' + (m[6] || '00');
+    var d = new Date(s);
+    if (!isNaN(d.getTime())) return dateTimeText(d);
+    return s;
+  }
+  function nowStamp() { var d = new Date(); return dateTimeText(d) + ' +0800'; }
   function fmtDate(v) {
     if (!v) return '';
     if (v instanceof Date) return v.toISOString().slice(0, 10);
@@ -290,7 +305,7 @@
     if (diff < 3600) return Math.floor(diff / 60) + ' 分钟前';
     if (diff < 86400) return Math.floor(diff / 3600) + ' 小时前';
     if (diff < 86400 * 7) return Math.floor(diff / 86400) + ' 天前';
-    return fmtDate(iso);
+    return fmtDateTime(iso);
   }
   function debounce(fn, ms) { var t; return function () { var a = arguments, c = this; clearTimeout(t); t = setTimeout(function () { fn.apply(c, a); }, ms); }; }
   function splitList(v) { return String(v || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean); }
@@ -384,7 +399,7 @@
     return {
       path: path, sha: sha, fm: fm, body: body, draft: draft, folder: folder,
       title: String(fm.title || parts[parts.length - 1].replace(/^\d{4}-\d{2}-\d{2}-/, '').replace(/\.md$/, '') || '无标题'),
-      date: fmtDate(fm.date) || today(),
+      date: fmtDateTime(fm.date) || fmtDateTime(new Date()),
       categories: Array.isArray(fm.categories) ? fm.categories : (fm.categories ? [fm.categories] : []),
       tags: Array.isArray(fm.tags) ? fm.tags : (fm.tags ? [fm.tags] : []),
       words: wordCount(body),
@@ -603,7 +618,7 @@
     return '<div class="doc-card doc-row' + (active ? ' active' : '') + '" draggable="true" data-drag-path="' + esc(d.path) + '" data-path="' + esc(d.path) + '" tabindex="0" data-page-row title="' + esc(d.title) + ' · ' + esc(folder) + ' · ' + esc(d.date) + ' · ' + d.words + ' 字">' +
       '<input class="doc-check" type="checkbox" data-check="' + esc(d.path) + '"' + checked + ' aria-label="选择">' +
       '<div class="doc-row-main"><h3 class="truncate" title="' + esc(d.title) + '">' + esc(d.title) + '</h3><p class="truncate" title="' + esc(d.excerpt || '空白文档') + '">' + esc(d.excerpt || '空白文档') + '</p></div>' +
-      '<div class="doc-row-folder truncate" title="' + esc(folder) + '">' + esc(folder) + '</div><div class="doc-row-date">' + esc(d.date) + '</div><div class="doc-row-words">' + d.words + ' 字</div><div class="doc-row-state">' + (d.draft ? '草稿' : '已发布') + '</div></div>';
+      '<div class="doc-row-folder truncate" title="' + esc(folder) + '">' + esc(folder) + '</div><div class="doc-row-date">' + (function (v) { var a = String(v || '').split(' '); return esc(a[0] || '') + (a[1] ? '<br>' + esc(a.slice(1).join(' ')) : ''); })(d.date) + '</div><div class="doc-row-words">' + d.words + ' 字</div><div class="doc-row-state">' + (d.draft ? '草稿' : '已发布') + '</div></div>';
   }
   function renderList() {
     if (state.view === 'media') { renderMedia(); return; }
@@ -642,7 +657,7 @@
     var el = $('#landing-recent');
     if (!el) return;
     el.innerHTML = recent.length ? '<h4>最近文章</h4>' + recent.map(function (d) {
-      return '<button class="recent-item" data-path="' + esc(d.path) + '" type="button"><span class="rt">' + esc(d.title) + '</span><time>' + esc(d.date.slice(5)) + '</time></button>';
+      return '<button class="recent-item" data-path="' + esc(d.path) + '" type="button"><span class="rt">' + esc(d.title) + '</span><time>' + esc(d.date) + '</time></button>';
     }).join('') : '';
   }
   function updateSelectBar() {
@@ -1688,10 +1703,15 @@
     try { var a = JSON.parse(raw); if (Array.isArray(a) && a.length) return a; } catch (e) {}
     return codeDefaultMeta();
   }
-  function nowCodeTime() {
-    var d = new Date();
-    function p(n){ return (n<10?'0':'')+n; }
-    return p(d.getMonth()+1)+'/'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes());
+  function nowCodeTime() { return dateTimeText(new Date()); }
+  function normalizeCodeTime(v) {
+    var s = String(v || '').trim();
+    if (!s) return '';
+    var ym = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?/);
+    if (ym) return ym[1] + '-' + ym[2] + '-' + ym[3] + ' ' + (ym[4] || '00') + ':' + (ym[5] || '00') + ':' + (ym[6] || '00');
+    var old = s.match(/^(\d{2})\/(\d{2}) (\d{2}):(\d{2})$/);
+    if (old) return new Date().getFullYear() + '-' + old[1] + '-' + old[2] + ' ' + old[3] + ':' + old[4] + ':00';
+    return s;
   }
   function themeOptionsHtml(sel) {
     return CODE_THEMES.map(function (t) { return '<option value="' + t[0] + '"' + (t[0]===sel?' selected':'') + '>' + esc(t[1]) + (t[2]==='浅色'?' ☀':' ☾') + '</option>'; }).join('');
@@ -1709,18 +1729,34 @@
     if (!frame.getAttribute('data-code-size')) frame.setAttribute('data-code-size', '14');
     if (!frame.getAttribute('data-code-meta')) frame.setAttribute('data-code-meta', JSON.stringify(codeDefaultMeta()));
     if (!frame.getAttribute('data-code-wrap')) frame.setAttribute('data-code-wrap', 'wrap');
+    ['data-code-created','data-code-modified'].forEach(function (key) {
+      var v = frame.getAttribute(key);
+      if (v) { var n = normalizeCodeTime(v); if (n && n !== v) frame.setAttribute(key, n); }
+    });
+    if (!frame.getAttribute('data-code-picker-mode')) frame.setAttribute('data-code-picker-mode', getCodePickerMode());
+  }
+  function getCodePickerMode() {
+    try { return localStorage.getItem('studio_code_picker_mode') === 'sheet' ? 'sheet' : 'select'; } catch (e) { return 'select'; }
+  }
+  function setCodePickerMode(mode) {
+    mode = mode === 'sheet' ? 'sheet' : 'select';
+    try { localStorage.setItem('studio_code_picker_mode', mode); } catch (e) {}
+    codeFrames().forEach(function (f) {
+      f.setAttribute('data-code-picker-mode', mode);
+      renderCodeFrame(f);
+    });
   }
   function codeToolsHtml(frame) {
     var theme = frame.getAttribute('data-code-theme') || 'paper';
     var lang = frame.getAttribute('data-code-lang') || 'auto';
-    return '<button class="tm-code-theme-btn" type="button" title="选择代码框主题" aria-label="选择代码框主题"><span class="tm-code-btn-label">' + esc(codeThemeLabel(theme)) + '</span><span class="tm-code-caret">▾</span></button>' +
+    return '<select class="tm-code-theme-sel" aria-label="代码框主题" title="直接选择代码框主题">' + themeOptionsHtml(theme) + '</select>' +
+      '<select class="tm-code-lang-sel" aria-label="代码框格式" title="直接选择代码框格式">' + langOptionsHtml(lang) + '</select>' +
+      '<button class="tm-code-theme-btn" type="button" title="选择代码框主题" aria-label="选择代码框主题"><span class="tm-code-btn-label">' + esc(codeThemeLabel(theme)) + '</span><span class="tm-code-caret">▾</span></button>' +
       '<button class="tm-code-lang-btn" type="button" title="选择代码格式" aria-label="选择代码格式"><span class="tm-code-btn-label">' + esc(codeLangLabel(lang)) + '</span><span class="tm-code-caret">▾</span></button>' +
       '<button class="tm-code-before-btn" type="button" title="在代码框前添加信息" aria-label="在代码框前添加信息">＋</button>' +
       '<button class="tm-code-copy-btn" type="button" title="复制代码">复制</button>' +
       '<button class="tm-code-style-btn" type="button" title="字体、字号与信息行">Aa</button>' +
-      '<button class="tm-code-more-btn" type="button" title="更多代码框操作">⋯</button>' +
-      '<select class="tm-code-theme-sel" aria-label="代码主题" aria-hidden="true" tabindex="-1" style="display:none">' + themeOptionsHtml(theme) + '</select>' +
-      '<select class="tm-code-lang-sel" aria-label="代码格式" aria-hidden="true" tabindex="-1" style="display:none">' + langOptionsHtml(lang) + '</select>';
+      '<button class="tm-code-more-btn" type="button" title="更多代码框操作">⋯</button>';
   }
   function codeHeadHtml(frame) {
     return '<div class="tm-code-head" contenteditable="false"><div class="tm-code-meta"></div><div class="tm-code-tools">' + codeToolsHtml(frame) + '</div></div>';
@@ -1772,6 +1808,7 @@
     }
     var theme = frame.getAttribute('data-code-theme') || 'paper';
     var lang = frame.getAttribute('data-code-lang') || 'auto';
+    frame.setAttribute('data-code-picker-mode', getCodePickerMode());
     var ts = frame.querySelector('.tm-code-theme-sel'); if (ts) ts.value = theme;
     var ls = frame.querySelector('.tm-code-lang-sel'); if (ls) ls.value = lang;
     var tb = frame.querySelector('.tm-code-theme-btn .tm-code-btn-label'); if (tb) tb.textContent = codeThemeLabel(theme);
@@ -2103,7 +2140,9 @@
     if (!frame) return;
     var wrap = frame.getAttribute('data-code-wrap') !== 'nowrap';
     var collapsed = frame.getAttribute('data-code-collapsed') === '1';
-    var html = '<div class="code-more-grid">' +
+    var pickMode = getCodePickerMode();
+    var html = '<div class="code-picker-mode-config"><div><b>主题 / 格式选择方式</b><small>默认直接下拉；需要大面板预览时切换弹窗</small></div><div class="code-picker-mode-btns"><button type="button" class="' + (pickMode === 'select' ? 'is-active' : '') + '" data-code-picker-choice="select">直接下拉</button><button type="button" class="' + (pickMode === 'sheet' ? 'is-active' : '') + '" data-code-picker-choice="sheet">弹出面板</button></div></div>' +
+      '<div class="code-more-grid">' +
       '<button type="button" class="code-more-item" data-code-more="before"><b>＋ 在代码框前添加信息</b><small>插入一段说明、标题或背景</small></button>' +
       '<button type="button" class="code-more-item" data-code-more="after"><b>＋ 在代码框后添加段落</b><small>继续写解释或结论</small></button>' +
       '<button type="button" class="code-more-item" data-code-more="duplicate"><b>⧉ 复制代码框</b><small>保留主题、格式、信息行</small></button>' +
@@ -2122,6 +2161,14 @@
     var body = $('#ed-sheet-body');
     body.addEventListener('click', function (e) {
       if (e.target.closest('#code-more-done')) { closeEdSheet(); return; }
+      var pickChoice = e.target.closest('[data-code-picker-choice]');
+      if (pickChoice) {
+        var nextMode = pickChoice.getAttribute('data-code-picker-choice');
+        setCodePickerMode(nextMode);
+        openCodeMoreSheet(frame);
+        toast(nextMode === 'select' ? '已切换为直接下拉' : '已切换为弹出面板');
+        return;
+      }
       var b = e.target.closest('[data-code-more]'); if (!b) return;
       var act = b.getAttribute('data-code-more');
       if (act === 'before') { closeEdSheet(); focusParagraphBeforeCode(frame); toast('已定位到代码框前，可直接输入说明'); return; }
@@ -3130,7 +3177,7 @@
     if (getViewMode('media') === 'card') {
       return '<div class="resource-card" data-page-row data-res-key="' + esc(o.key) + '" data-res-url="' + esc(o.url) + '" data-res-kind="' + k + '" title="' + esc(name + ' · ' + folder + ' · ' + k + ' · ' + Math.round((o.size || 0) / 1024) + 'KB') + '"><label class="res-check"><input type="checkbox" data-lib-check="' + esc(o.key) + '"' + checked + '></label>' + preview + '<div class="res-name" title="' + esc(name) + '">' + esc(name) + '</div><div class="res-meta truncate" title="' + esc(folder + ' · ' + k + ' · ' + Math.round((o.size || 0) / 1024) + 'KB') + '">' + esc(folder) + ' · ' + esc(k) + ' · ' + Math.round((o.size || 0) / 1024) + 'KB</div><div class="res-actions"><button class="" data-res-fav="' + esc(o.key) + '" type="button">' + fav + '</button><button class="" data-res-copy="' + esc(o.url) + '" type="button">复制</button><button class="danger" data-res-del="' + esc(o.key) + '" type="button">删除</button></div></div>';
     }
-    return '<div class="resource-row" data-page-row data-res-key="' + esc(o.key) + '" data-res-url="' + esc(o.url) + '" data-res-kind="' + k + '" title="' + esc(name + ' · ' + folder + ' · ' + k + ' · ' + Math.round((o.size || 0) / 1024) + 'KB') + '"><label class="res-check"><input type="checkbox" data-lib-check="' + esc(o.key) + '"' + checked + '></label><div class="res-row-icon">' + (k === 'video' ? '▶' : k === 'audio' ? '♪' : k === 'document' ? '▤' : k === 'image' ? '▧' : '▧') + '</div><div class="res-row-main"><b class="truncate" title="' + esc(name) + '">' + esc(name) + '</b><small class="truncate" title="' + esc(folder) + '">' + esc(folder) + '</small></div><span class="res-row-kind">' + esc(k) + '</span><span class="res-row-size">' + Math.round((o.size || 0) / 1024) + 'KB</span><span class="res-row-time">' + esc(String(o.uploaded || '').slice(0, 10)) + '</span><div class="res-row-actions"><button class="" data-res-fav="' + esc(o.key) + '" type="button">' + fav + '</button><button class="" data-res-copy="' + esc(o.url) + '" type="button">复制</button><button class="danger" data-res-del="' + esc(o.key) + '" type="button">删除</button></div></div>';
+    return '<div class="resource-row" data-page-row data-res-key="' + esc(o.key) + '" data-res-url="' + esc(o.url) + '" data-res-kind="' + k + '" title="' + esc(name + ' · ' + folder + ' · ' + k + ' · ' + Math.round((o.size || 0) / 1024) + 'KB') + '"><label class="res-check"><input type="checkbox" data-lib-check="' + esc(o.key) + '"' + checked + '></label><div class="res-row-icon">' + (k === 'video' ? '▶' : k === 'audio' ? '♪' : k === 'document' ? '▤' : k === 'image' ? '▧' : '▧') + '</div><div class="res-row-main"><b class="truncate" title="' + esc(name) + '">' + esc(name) + '</b><small class="truncate" title="' + esc(folder) + '">' + esc(folder) + '</small></div><span class="res-row-kind">' + esc(k) + '</span><span class="res-row-size">' + Math.round((o.size || 0) / 1024) + 'KB</span><span class="res-row-time">' + esc(fmtDateTime(o.uploaded)) + '</span><div class="res-row-actions"><button class="" data-res-fav="' + esc(o.key) + '" type="button">' + fav + '</button><button class="" data-res-copy="' + esc(o.url) + '" type="button">复制</button><button class="danger" data-res-del="' + esc(o.key) + '" type="button">删除</button></div></div>';
   }
   function renderMedia() {
     var kinds = { all: '全部', document: '文档库', image: '图片库', video: '视频库', audio: '音频库', file: '文件库' };
@@ -3399,7 +3446,7 @@
     state.current.categories = fm.categories;
     state.current.tags = fm.tags;
     state.current.folder = $('#meta-folder').value;
-    state.current.date = fmtDate(fm.date);
+    state.current.date = fmtDateTime(fm.date);
     applyTypo(fm);
     setDirty(true);
   }
@@ -3430,7 +3477,7 @@
       var commits = await listCommits(state.current.path);
       if (!commits.length) { $('#history-list').innerHTML = '<div class="hint">暂无历史版本</div>'; return; }
       $('#history-list').innerHTML = commits.map(function (c) {
-        return '<button class="history-item" data-sha="' + esc(c.sha) + '" type="button"><span class="hmsg">' + esc(c.commit.message.split('\n')[0]) + '</span><time>' + fmtAgo(c.commit.author.date) + '</time></button>';
+        return '<button class="history-item" data-sha="' + esc(c.sha) + '" type="button"><span class="hmsg">' + esc(c.commit.message.split('\n')[0]) + '</span><time>' + fmtDateTime(c.commit.author.date) + '</time></button>';
       }).join('');
     } catch (e) { $('#history-list').innerHTML = '<div class="hint">读取失败：' + esc(e.message) + '</div>'; }
   }
@@ -3599,7 +3646,7 @@
   }
   function articleUrl(doc) {
     var slug = (doc.path || '').split('/').pop().replace(/^\d{4}-\d{2}-\d{2}-/, '').replace(/\.md$/, '');
-    var d = doc.date || today();
+    var d = fmtDate(doc.date) || today();
     return 'https://lucky95270.github.io/' + d.replace(/-/g, '/') + '/' + slug + '/';
   }
   async function toggleDraft() {

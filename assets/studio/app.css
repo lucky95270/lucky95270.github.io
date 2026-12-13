@@ -1587,7 +1587,7 @@ body.chat-fullscreen .ai-composer { border-radius: 0; padding-bottom: max(8px, e
 [data-head-scope="hist"]{grid-template-columns:26px minmax(0,1.7fr) 54px 92px 92px 100px 84px}
 @media(max-width:820px){
   #app:not([data-view="media"]) .list-scroll.view-card{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
-  [data-head-scope="doc"]{grid-template-columns:18px minmax(0,1fr) 46px 62px}
+  [data-head-scope="doc"]{grid-template-columns:18px minmax(0,1fr) 44px 76px}
   [data-head-scope="media"]{grid-template-columns:18px 22px minmax(0,1fr) 48px}
 }
 
@@ -1647,10 +1647,11 @@ details[open]>summary>.ai-tree-caret{transform:rotate(90deg)}
 @media(max-width:820px){
   .list-scroll.view-list .doc-row>.doc-row-date{grid-column:3}
   .list-scroll.view-list .doc-row>.doc-row-state{grid-column:4}
+  .list-scroll.view-list .doc-row{grid-template-columns:18px minmax(0,1fr) 44px 76px}
 }
 @media(max-width:820px){
   [data-head-scope="doc"] [data-col="folder"],[data-head-scope="doc"] [data-col="words"]{display:none}
-  [data-head-scope="doc"]{grid-template-columns:18px minmax(0,1fr) 46px 62px}
+  [data-head-scope="doc"]{grid-template-columns:18px minmax(0,1fr) 44px 76px}
   [data-head-scope="media"] [data-col="kind"],[data-head-scope="media"] [data-col="folder"],[data-head-scope="media"] [data-col="size"]{display:none}
   [data-head-scope="media"]{grid-template-columns:18px 22px minmax(0,1fr) 70px}
 }
@@ -1914,3 +1915,15 @@ details[open]>summary>.ai-tree-caret{transform:rotate(90deg)}
 .code-meta-presets { display: flex; flex-wrap: wrap; gap: 4px; margin: 7px 0 4px; }
 .code-meta-presets .eq-btn { font-size: 10.5px; padding: 3px 7px; }
 .field-row textarea { width: 100%; min-height: 54px; box-sizing: border-box; resize: vertical; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-soft); color: var(--text); font-family: inherit; font-size: 12.5px; line-height: 1.6; }
+
+/* 代码框“更多”：主题/格式选择方式配置 */
+.code-picker-mode-config { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 0 0 12px; padding: 10px 11px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-soft); }
+.code-picker-mode-config b { display: block; font-size: 12.5px; font-weight: 650; }
+.code-picker-mode-config small { display: block; margin-top: 2px; color: var(--muted); font-size: 10.5px; line-height: 1.4; }
+.code-picker-mode-btns { display: flex; gap: 5px; flex: 0 0 auto; }
+.code-picker-mode-btns button { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text); padding: 6px 9px; font-size: 11px; font-weight: 600; cursor: pointer; }
+.code-picker-mode-btns button.is-active { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--panel)); }
+
+/* 文章列表的完整时间：列宽较窄时按“日期 / 时间”两行显示 */
+.list-scroll.view-list .doc-row-date { white-space: normal; line-height: 1.16; font-variant-numeric: tabular-nums; word-break: keep-all; }
+.doc-meta { flex-wrap: wrap; row-gap: 1px; }

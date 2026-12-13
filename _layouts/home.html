@@ -48,7 +48,7 @@ layout: default
       <h2 class="v3-featured-title">{{ featured.title }}</h2>
       {% if featured.description %}<p class="v3-featured-desc">{{ featured.description }}</p>{% endif %}
       <div class="v3-featured-meta">
-        <span>{{ featured.date | date: '%Y-%m-%d' }}</span>
+        <span>{{ featured.date | date: '%Y-%m-%d %H:%M:%S' }}</span>
         <span>·</span>
         <span data-reading-for="{{ featured.content | strip_html | strip_newlines | size }}">—</span>
       </div>

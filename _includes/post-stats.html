@@ -4,7 +4,7 @@
      data-enabled="{{ site.analytics.enabled | default: true }}">
   <div class="stat">
     <span class="stat-label" data-i18n="stats.created">创建时间</span>
-    <span class="stat-value" data-stat="created">{{ page.date | date: '%Y-%m-%d' }}</span>
+    <span class="stat-value" data-stat="created">{{ page.date | date: '%Y-%m-%d %H:%M:%S' }}</span>
   </div>
   <div class="stat">
     <span class="stat-label" data-i18n="stats.today">今日访问</span>

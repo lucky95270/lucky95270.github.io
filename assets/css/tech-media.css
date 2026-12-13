@@ -258,7 +258,7 @@ pre.tm-code[data-theme="graphite"]::before { background:rgba(255,255,255,.06); c
   align-items: center;
   justify-content: flex-end;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: 4px;
 }
 .tm-code-tools select,
 .tm-code-tools button {
@@ -404,8 +404,24 @@ pre.tm-code[data-theme="graphite"]::before { background:rgba(255,255,255,.06); c
   white-space: nowrap;
 }
 .tm-code-tools .tm-code-more-btn { max-width: 28px; padding: 0 6px; font-size: 13px; }
+/* 主题/格式：默认直接下拉；在代码框“更多”里可切换为弹窗面板 */
 .tm-code-tools .tm-code-theme-sel,
-.tm-code-tools .tm-code-lang-sel { display: none !important; }
+.tm-code-tools .tm-code-lang-sel,
+.tm-code-tools .tm-code-theme-btn,
+.tm-code-tools .tm-code-lang-btn { display: none !important; }
+.tm-code-frame[data-code-picker-mode="select"] .tm-code-theme-sel,
+.tm-code-frame[data-code-picker-mode="select"] .tm-code-lang-sel { display: inline-block !important; }
+.tm-code-frame[data-code-picker-mode="sheet"] .tm-code-theme-btn,
+.tm-code-frame[data-code-picker-mode="sheet"] .tm-code-lang-btn { display: inline-block !important; }
+.tm-code-tools select {
+  max-width: 120px;
+  padding: 0 20px 0 8px;
+  appearance: auto;
+  -webkit-appearance: menulist;
+  text-overflow: ellipsis;
+}
+.tm-code-tools .tm-code-theme-sel { min-width: 78px; max-width: 88px; }
+.tm-code-tools .tm-code-lang-sel { min-width: 92px; max-width: 100px; }
 .tm-code-tools .tm-code-caret { font-size: 8px; opacity: .66; margin-left: 2px; }
 .tm-code-tools .tm-code-btn-label { display: inline-block; max-width: 74px; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
 
@@ -433,6 +449,8 @@ p.tm-code-preface {
 /* 文章页 / 预览页只保留复制，主题、格式、Aa、更多属于编辑操作 */
 .post-content .tm-code-tools .tm-code-theme-btn,
 .post-content .tm-code-tools .tm-code-lang-btn,
+.post-content .tm-code-tools .tm-code-theme-sel,
+.post-content .tm-code-tools .tm-code-lang-sel,
 .post-content .tm-code-tools .tm-code-style-btn,
 .post-content .tm-code-tools .tm-code-more-btn { display: none !important; }
 
@@ -468,3 +486,14 @@ p.tm-code-preface {
 .tm-code-frame .token.operator,
 .tm-code-frame .token.entity,
 .tm-code-frame .token.url { background: transparent !important; }
+
+/* 深色主题的原生下拉也使用深色系统菜单 */
+.tm-code-frame[data-code-theme="slate"],
+.tm-code-frame[data-code-theme="navy"],
+.tm-code-frame[data-code-theme="forest"],
+.tm-code-frame[data-code-theme="plum"],
+.tm-code-frame[data-code-theme="ocean"],
+.tm-code-frame[data-code-theme="ember"],
+.tm-code-frame[data-code-theme="graphite"],
+.tm-code-frame[data-code-theme="rosewood"],
+.tm-code-frame[data-code-theme="aurora"] { color-scheme: dark; }

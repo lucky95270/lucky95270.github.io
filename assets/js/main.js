@@ -340,10 +340,17 @@
     var key = slug.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '');
     var today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
     function setStat(name, val) { var el = $('[data-stat="' + name + '"]', box); if (el) el.textContent = val; }
+    function fmtDateTime(v) {
+      if (!v) return '';
+      var d = v instanceof Date ? v : new Date(v);
+      if (isNaN(d.getTime())) return String(v);
+      function p(n) { return (n < 10 ? '0' : '') + n; }
+      return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+    }
     var last = null;
     try { last = localStorage.getItem('mg-last-' + key); } catch (e) {}
-    setStat('last', last || '—');
-    try { localStorage.setItem('mg-last-' + key, new Date().toLocaleString('zh-CN')); } catch (e) {}
+    setStat('last', last ? fmtDateTime(last) : '—');
+    try { localStorage.setItem('mg-last-' + key, fmtDateTime(new Date())); } catch (e) {}
     if (!enabled) return;
     var base = 'https://abacus.jasoncameron.dev';
     function hit(path) {
