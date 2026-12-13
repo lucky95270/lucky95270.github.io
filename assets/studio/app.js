@@ -756,6 +756,12 @@
   function htmlToMarkdown(html) {
     if (!html) return '';
     try {
+      var richCodeParts = [];
+      html = String(html).replace(/<pre\b[^>]*class="[^"]*\btm-code\b[^"]*"[^>]*>[\s\S]*?<\/pre>/gi, function (m) {
+        var token = '@@TMCODE' + richCodeParts.length + '@@';
+        richCodeParts.push(m);
+        return '\n\n' + token + '\n\n';
+      });
       var td = new TurndownService({ headingStyle: 'atx', codeBlockStyle: 'fenced', bulletListMarker: '-', emDelimiter: '*', strongDelimiter: '**' });
       if (window.turndownPluginGfm) td.use(turndownPluginGfm.gfm);
       td.addRule('techHtmlBlock', {
@@ -775,6 +781,7 @@
         filter: function (node) { return node.nodeName === 'PRE'; },
         replacement: function (content, node) {
           var cls = node.getAttribute('class') || '';
+          if (/(^|\s)tm-code(\s|$)/.test(cls)) return '\n\n' + node.outerHTML + '\n\n';
           var m = cls.match(/language-([\w-]+)/); var lang = m ? m[1] : '';
           var code = node.querySelector('code'); var text = code ? code.textContent : node.textContent;
           return '\n\n```' + lang + '\n' + text.replace(/\n$/, '') + '\n```\n\n';
@@ -794,7 +801,9 @@
         },
         replacement: function (content, node) { return '<p style="text-align:' + node.style.textAlign + '">' + content + '</p>'; }
       });
-      return td.turndown(html).replace(/&nbsp;/g, ' ').replace(/\n{3,}/g, '\n\n').replace(/^\n+/, '').trim();
+      var out = td.turndown(html).replace(/&nbsp;/g, ' ');
+      out = out.replace(/@@TMCODE(\d+)@@/g, function (_, i) { return richCodeParts[Number(i)] || ''; });
+      return out.replace(/\n{3,}/g, '\n\n').replace(/^\n+/, '').trim();
     } catch (e) { return ''; }
   }
   function markdownToHtml(md) {
@@ -877,7 +886,13 @@
       base_url: '/assets/studio/vendor/tinymce',
       suffix: '.min',
       skin: document.documentElement.getAttribute('data-theme') === 'light' ? 'oxide' : 'oxide-dark',
-      content_css: document.documentElement.getAttribute('data-theme') === 'light' ? 'default' : 'dark',
+      content_css: [document.documentElement.getAttribute('data-theme') === 'light' ? 'default' : 'dark', '/assets/css/tech-media.css'],
+      formats: {
+        wavy: { inline: 'span', styles: { 'text-decoration': 'underline wavy #d69e2e', 'text-underline-offset': '3px' } },
+        h7: { block: 'p', classes: 'tm-h7' },
+        customheading: { block: 'p', classes: 'tm-custom-heading' }
+      },
+      extended_valid_elements: 'figure[class|style|data-*],figcaption[class],pre[class|style|data-*],code[class|style],span[class|style|title],video[class|style|src|poster|controls|autoplay|muted|loop|playsinline],audio[class|style|src|controls|autoplay|muted|loop]',
       height: editorHostHeight(),
       min_height: 300,
       initialValue: markdownToHtml(md),
@@ -888,13 +903,13 @@
       elementpath: false,
       resize: false,
       toolbar_mode: window.innerWidth <= 960 ? 'sliding' : 'wrap',
-      plugins: 'autolink lists table code codesample image link autoresize wordcount fullscreen advlist',
-      toolbar: 'undo redo | blocks | bold italic strikethrough | forecolor backcolor | fontsize | bullist numlist | table image link codesample | alignleft aligncenter alignright | removeformat | fullscreen',
+      plugins: 'autolink lists table code image link autoresize wordcount fullscreen advlist',
+      toolbar: 'undo redo | blocks | bold italic strikethrough | forecolor backcolor | fontsize | bullist numlist | table image link | alignleft aligncenter alignright | removeformat | fullscreen',
       block_formats: '正文=p; 标题 2=h2; 标题 3=h3; 标题 4=h4',
       font_size_formats: '12px 14px 16px 18px 20px 24px 28px 32px',
       automatic_uploads: true,
       paste_data_images: true,
-      content_style: editorStyle,
+      content_style: editorStyle + ' h1{font-size:2.55em;line-height:1.22;margin:.8em 0 .55em;letter-spacing:-.03em} h2{font-size:2.05em;line-height:1.28;margin:1.35em 0 .55em} h3{font-size:1.67em;line-height:1.32;margin:1.25em 0 .5em} h4{font-size:1.38em;line-height:1.38;margin:1.15em 0 .45em} h5{font-size:1.16em;line-height:1.45;margin:1.05em 0 .4em} h6{font-size:1.02em;line-height:1.5;margin:1em 0 .35em} .tm-h7{font-size:.9em;line-height:1.5;margin:1em 0 .35em;opacity:.86} .tm-custom-heading{line-height:1.5;margin:1em 0 .35em;font-weight:750}',
       images_upload_handler: function (blobInfo) {
         return uploadBlob(blobInfo.blob(), blobInfo.filename()).then(function (url) { return url; });
       },
@@ -910,6 +925,7 @@
         setDirty(false);
         updateWordCount();
         renderOutline();
+        refreshCodeMeta();
         syncEditorQuickbar();
         setTimeout(function () { try { ed.theme.resizeTo(null, editorHostHeight()); } catch (e) {} }, 80);
         try {
@@ -928,6 +944,12 @@
         });
         ed.on('click', function (e) {
           var t = e.target;
+          var img = ed.dom.getParent(t, 'figure.tm-ed-img');
+          if (img) { openImagePanel(img); return; }
+          var pre = ed.dom.getParent(t, 'pre.tm-code');
+          if (pre && !ed.dom.getParent(t, 'code')) { openCodePanel(pre); return; }
+          var media = ed.dom.getParent(t, 'figure.tm-ed-media');
+          if (media) { openMediaPanel(media); return; }
           if (t && t.nodeName === 'IMG') { state.replaceImg = t; openMediaPicker('replace'); }
         });
       }
@@ -975,6 +997,7 @@
     setDirty(true);
     updateWordCount();
     syncEditorQuickbar();
+    refreshCodeMeta();
     clearTimeout(autosaveTimer);
     autosaveTimer = setTimeout(function () { autosave(serializeEditor()); }, 1800);
     scheduleOutline();
@@ -988,7 +1011,7 @@
 
   // 把 Markdown 中的 data-tm 媒体 HTML 折叠成短标记，保存时再原样展开。
   function findHtmlBlockEnd(src, start) {
-    var m = /^<(figure|div)\b/i.exec(src.slice(start));
+    var m = /^<(figure|div|pre)\b/i.exec(src.slice(start));
     if (!m) return -1;
     var tag = m[1].toLowerCase();
     var re = new RegExp('</?' + tag + '\\b[^>]*>', 'gi');
@@ -1002,13 +1025,13 @@
     return -1;
   }
   function mediaTypeLabel(type) {
-    return ({ image: '图片', chart: '动态图表', audio: '音频', video: '视频', timeline: '时间线', note: '提示块' })[String(type || '').toLowerCase()] || '内容块';
+    return ({ image: '图片', chart: '动态图表', audio: '音频', video: '视频', timeline: '时间线', note: '提示块', code: '代码框' })[String(type || '').toLowerCase()] || '内容块';
   }
   function foldMediaBlocks(md) {
     var text = String(md || '');
     state.mdTokens = [];
     if (state.mdShowHtml) return text;
-    var re = /<(figure|div)\b[^>]*(?:\bdata-tm\s*=\s*["']([^"']+)["']|class\s*=\s*["']([^"']*(?:tm-|tech-)[^"']*)["'])[^>]*>/gi;
+    var re = /<(figure|div|pre)\b[^>]*(?:\bdata-tm\s*=\s*["']([^"']+)["']|class\s*=\s*["']([^"']*(?:tm-|tech-)[^"']*)["'])[^>]*>/gi;
     var out = [], cursor = 0, m;
     while ((m = re.exec(text))) {
       var start = m.index;
@@ -1025,6 +1048,7 @@
       if (!type) {
         if (/tm-timeline/i.test(tagOpen)) type = 'timeline';
         else if (/tech-note/i.test(tagOpen)) type = 'note';
+        else if (/tm-code/i.test(tagOpen)) type = 'code';
       }
       var label = mediaTypeLabel(type);
       state.mdTokens.push({ id: id, type: type, label: label, html: text.slice(start, end) });
@@ -1081,20 +1105,69 @@
   }
 
   function openFindBar() {
-    if (state.mode !== 'markdown') { toast('查找替换目前用于 Markdown 源码模式', 'fail'); return; }
     var bar = $('#md-findbar'); if (!bar) return;
     bar.hidden = false;
-    var ta = mdEl(), sel = ta ? ta.value.slice(ta.selectionStart, ta.selectionEnd) : '';
-    if (sel && sel.indexOf('\n') < 0 && sel.length < 40) $('#md-find-input').value = sel;
+    var selected = '';
+    if (state.mode === 'markdown') {
+      var ta = mdEl(); selected = ta ? ta.value.slice(ta.selectionStart, ta.selectionEnd) : '';
+    } else if (state.tinymce) {
+      try { selected = state.tinymce.selection.getContent({format:'text'}) || ''; } catch (e) {}
+    }
+    if (selected && selected.indexOf('\n') < 0 && selected.length < 40) $('#md-find-input').value = selected;
     setTimeout(function () { $('#md-find-input').focus(); $('#md-find-input').select(); }, 30);
     syncEditorQuickbar();
   }
   function closeFindBar() {
     var bar = $('#md-findbar'); if (bar) bar.hidden = true;
-    mdFocus();
+    if (state.mode === 'markdown') mdFocus(); else if (state.tinymce) state.tinymce.focus();
     syncEditorQuickbar();
   }
+  function richTextMap() {
+    if (!state.tinymce) return null;
+    var doc = state.tinymce.getDoc();
+    var walker = doc.createTreeWalker(state.tinymce.getBody(), NodeFilter.SHOW_TEXT, null);
+    var nodes = [], map = [], full = '', n;
+    while ((n = walker.nextNode())) {
+      if (!n.nodeValue) continue;
+      var start = full.length;
+      nodes.push({ node: n, start: start });
+      full += n.nodeValue;
+      map.push({ node: n, start: start, end: start + n.nodeValue.length });
+    }
+    return { nodes: nodes, map: map, text: full };
+  }
+  function richSelectAt(m) {
+    if (!state.tinymce || !m) return;
+    try {
+      var doc = state.tinymce.getDoc(), range = doc.createRange();
+      range.setStart(m.node, m.start); range.setEnd(m.node, m.end);
+      state.tinymce.selection.setRng(range); state.tinymce.focus();
+    } catch (e) {}
+  }
+  function richFindNext(dir) {
+    var needle = $('#md-find-input').value;
+    if (!needle) { $('#md-find-input').focus(); return; }
+    var data = richTextMap(); if (!data) return;
+    var n = needle.toLowerCase(), hay = data.text.toLowerCase();
+    var offset = 0;
+    try {
+      var rng = state.tinymce.selection.getRng();
+      if (!rng.collapsed) offset = data.map.reduce(function (acc, m) { return m.node === rng.endContainer ? m.start + rng.endOffset : acc; }, 0) || (rng.collapsed ? 0 : 0);
+      else {
+        var c = state.tinymce.selection.getNode();
+        for (var i=0;i<data.map.length;i++) { if (data.map[i].node === c || data.map[i].node.parentNode === c) { offset = data.map[i].start + (state.tinymce.selection.getRng().startOffset || 0); break; } }
+      }
+    } catch (e) {}
+    var idx = dir < 0 ? hay.lastIndexOf(n, Math.max(0, offset - 1)) : hay.indexOf(n, offset);
+    if (idx < 0) idx = dir < 0 ? hay.lastIndexOf(n) : hay.indexOf(n);
+    if (idx < 0) { toast('没有找到：' + needle, 'fail'); return; }
+    for (var j=0;j<data.map.length;j++) {
+      var m = data.map[j];
+      if (idx >= m.start && idx + needle.length <= m.end) { richSelectAt({ node: m.node, start: idx - m.start, end: idx - m.start + needle.length }); return; }
+    }
+  }
   function findNext(dir) {
+    if (state.mode === 'wysiwyg' && state.tinymce) { richFindNext(dir); return; }
     var ta = mdEl(); if (!ta) return;
     var needle = $('#md-find-input').value;
     if (!needle) { $('#md-find-input').focus(); return; }
@@ -1107,23 +1180,36 @@
     ta.focus();
   }
   function replaceOne() {
-    var ta = mdEl(); if (!ta) return;
     var needle = $('#md-find-input').value, repl = $('#md-replace-input').value;
     if (!needle) { $('#md-find-input').focus(); return; }
+    if (state.mode === 'wysiwyg' && state.tinymce) {
+      var selText = '';
+      try { selText = state.tinymce.selection.getContent({format:'text'}) || ''; } catch (e) {}
+      if (selText.toLowerCase() !== needle.toLowerCase()) { richFindNext(1); return; }
+      try { state.tinymce.selection.setContent(repl); setDirty(true); } catch (e) {}
+      richFindNext(1); return;
+    }
+    var ta = mdEl(); if (!ta) return;
     if (ta.value.slice(ta.selectionStart, ta.selectionEnd).toLowerCase() !== needle.toLowerCase()) { findNext(1); return; }
     var start = ta.selectionStart;
     mdReplaceRange(start, ta.selectionEnd, repl, start + repl.length, start + repl.length);
     findNext(1);
   }
   function replaceAll() {
-    var ta = mdEl(); if (!ta) return;
     var needle = $('#md-find-input').value, repl = $('#md-replace-input').value;
     if (!needle) { $('#md-find-input').focus(); return; }
-    var count = ta.value.split(needle).length - 1;
-    if (!count) { toast('没有找到：' + needle, 'fail'); return; }
+    if (state.mode === 'wysiwyg' && state.tinymce) {
+      var data = richTextMap(); if (!data) return;
+      var count = 0;
+      data.map.forEach(function (m) { var v = m.node.nodeValue; if (!v || v.indexOf(needle) < 0) return; var c = v.split(needle).length - 1; m.node.nodeValue = v.split(needle).join(repl); count += c; });
+      setDirty(true); refreshCodeMeta(); toast(count ? '已替换 ' + count + ' 处' : '没有找到：' + needle, count ? 'ok' : 'fail'); return;
+    }
+    var ta = mdEl(); if (!ta) return;
+    var count2 = ta.value.split(needle).length - 1;
+    if (!count2) { toast('没有找到：' + needle, 'fail'); return; }
     var next = ta.value.split(needle).join(repl);
     mdReplaceRange(0, ta.value.length, next, 0, 0);
-    toast('已替换 ' + count + ' 处');
+    toast('已替换 ' + count2 + ' 处');
   }
   function autosizeTitle() {
     var el = $('#ed-title'); if (!el) return;
@@ -1330,14 +1416,61 @@
     if (!state.tinymce) return;
     try { state.tinymce.focus(); if (state.richSel) state.tinymce.selection.moveToBookmark(state.richSel); } catch (e) {}
   }
+
+  function richSmartInline(name, cmd) {
+    var ed = state.tinymce; if (!ed) return;
+    restoreRichSelection(); ed.focus();
+    var sel = ed.selection;
+    if (sel.isCollapsed()) {
+      var node = sel.getNode();
+      var special = ed.dom.getParent(node, 'td,th,pre');
+      var block = special || ed.dom.getParent(node, 'p,li,h1,h2,h3,h4,h5,h6,blockquote,.tm-h7,.tm-custom-heading');
+      if (block && String(block.textContent || '').trim()) {
+        try { if (block.nodeName === 'PRE') sel.select(block.querySelector('code') || block, true); else sel.select(block, true); } catch (e) {}
+      }
+    }
+    try {
+      if (name === 'wavy') ed.formatter.apply('wavy');
+      else ed.execCommand(cmd);
+    } catch (e) {}
+    setDirty(true); updateWordCount();
+  }
+  function openCustomHeadingPanel() {
+    if (!state.tinymce) return;
+    restoreRichSelection();
+    var sel = state.tinymce.selection;
+    var block = state.tinymce.dom.getParent(sel.getNode(), 'p,h1,h2,h3,h4,h5,h6,.tm-h7,.tm-custom-heading');
+    var current = block ? parseInt(String(block.style.fontSize || ''), 10) || 22 : 22;
+    var html = '<div class="field-row"><label>字号</label><input type="range" id="custom-heading-size" min="14" max="52" value="' + current + '"><span class="hint" id="custom-heading-size-v">' + current + 'px</span></div>' +
+      '<div class="field-row"><label>字重</label><select id="custom-heading-weight"><option value="600">半粗</option><option value="700" selected>粗体</option><option value="800">特粗</option></select></div>' +
+      '<div class="field-row"><label>颜色</label><input type="color" id="custom-heading-color" value="#1f2937"></div>' +
+      '<div class="panel-actions"><button class="btn primary" id="custom-heading-apply" type="button">应用自定义标题</button></div>';
+    openEdSheet('自定义标题', html);
+    $('#custom-heading-size').addEventListener('input', function () { $('#custom-heading-size-v').textContent = this.value + 'px'; });
+    $('#custom-heading-apply').addEventListener('click', function () {
+      var size = $('#custom-heading-size').value + 'px', weight = $('#custom-heading-weight').value, color = $('#custom-heading-color').value;
+      restoreRichSelection();
+      var ed = state.tinymce;
+      if (!block || !block.textContent.trim()) {
+        ed.insertContent('<p class="tm-custom-heading" style="font-size:' + size + ';font-weight:' + weight + ';color:' + color + '">自定义标题</p><p><br></p>');
+      } else {
+        try { ed.formatter.apply('customheading'); } catch (e) {}
+        ed.dom.setStyle(block, 'font-size', size); ed.dom.setStyle(block, 'font-weight', weight); ed.dom.setStyle(block, 'color', color);
+        ed.dom.addClass(block, 'tm-custom-heading');
+      }
+      setDirty(true); closeEdSheet();
+    });
+  }
   function richAction(name) {
     var ed = state.tinymce; if (!ed) return;
     restoreRichSelection();
     ed.focus();
     try {
-      if (name === 'bold') ed.execCommand('Bold');
-      else if (name === 'italic') ed.execCommand('Italic');
-      else if (name === 'strike') ed.execCommand('StrikeThrough');
+      if (name === 'bold') richSmartInline('bold', 'Bold');
+      else if (name === 'italic') richSmartInline('italic', 'Italic');
+      else if (name === 'strike') richSmartInline('strike', 'StrikeThrough');
+      else if (name === 'underline') richSmartInline('underline', 'Underline');
+      else if (name === 'wavy') richSmartInline('wavy', '');
       else if (name === 'quote') ed.execCommand('FormatBlock', false, 'blockquote');
       else if (name === 'ul') ed.execCommand('InsertUnorderedList');
       else if (name === 'ol') ed.execCommand('InsertOrderedList');
@@ -1352,13 +1485,30 @@
       else if (name === 'redo') ed.undoManager.redo();
     } catch (e) { toast('操作失败：' + e.message, 'fail'); }
   }
+
+  function mdWrapSmart(before, after) {
+    var r = mdRange(); if (!r) return;
+    if (!r.text) {
+      var ta = r.ta, value = ta.value;
+      var lineStart = value.lastIndexOf('\n', r.start - 1) + 1;
+      var lineEnd = value.indexOf('\n', r.end); if (lineEnd < 0) lineEnd = value.length;
+      var line = value.slice(lineStart, lineEnd);
+      var lead = (line.match(/^\s*(?:#{1,6}\s+|>\s?|[-*+]\s+|\d+\.\s+|- \[[ xX]\]\s+)?/) || [''])[0].length;
+      var textStart = lineStart + lead, textEnd = lineEnd;
+      while (textEnd > textStart && /\s/.test(value.charAt(textEnd - 1))) textEnd--;
+      if (textEnd <= textStart) { mdWrap(before, after, ''); return; }
+      mdSetSelection(textStart, textEnd);
+    }
+    mdWrap(before, after, '');
+  }
   function mdAction(name) {
     if (name === 'undo') { mdUndo(); return; }
     if (name === 'redo') { mdRedo(); return; }
-    if (name === 'bold') { mdWrap('**', '**', '加粗文字'); return; }
-    if (name === 'italic') { mdWrap('*', '*', '斜体文字'); return; }
-    if (name === 'strike') { mdWrap('~~', '~~', '删除线文字'); return; }
-    if (name === 'underline') { mdWrap('<u>', '</u>', '下划线文字'); return; }
+    if (name === 'bold') { mdWrapSmart('**', '**'); return; }
+    if (name === 'italic') { mdWrapSmart('*', '*'); return; }
+    if (name === 'strike') { mdWrapSmart('~~', '~~'); return; }
+    if (name === 'underline') { mdWrapSmart('<u>', '</u>'); return; }
+    if (name === 'wavy') { mdWrapSmart('<u style="text-decoration:underline wavy #d69e2e">', '</u>'); return; }
     if (name === 'inlinecode') { mdWrap('`', '`', '行内代码'); return; }
     if (name === 'quote') { mdPrefixLines('> '); return; }
     if (name === 'ul') { mdPrefixLines('- '); return; }
@@ -1439,6 +1589,376 @@
       }
     }
   }
+
+  // ---------- advanced rich-editor panels ----------
+  var CODE_LANGS = [
+    ['plaintext','纯文本'],['javascript','JavaScript'],['typescript','TypeScript'],['jsx','JSX'],['tsx','TSX'],['html','HTML'],['css','CSS'],['scss','SCSS'],['json','JSON'],['yaml','YAML'],['markdown','Markdown'],['bash','Bash'],['shell','Shell'],['python','Python'],['java','Java'],['kotlin','Kotlin'],['go','Go'],['rust','Rust'],['c','C'],['cpp','C++'],['csharp','C#'],['php','PHP'],['ruby','Ruby'],['swift','Swift'],['dart','Dart'],['sql','SQL'],['graphql','GraphQL'],['dockerfile','Dockerfile'],['nginx','Nginx'],['ini','INI'],['toml','TOML'],['xml','XML'],['powershell','PowerShell'],['objectivec','Objective-C'],['scala','Scala'],['r','R'],['lua','Lua'],['matlab','MATLAB'],['haskell','Haskell'],['elixir','Elixir'],['clojure','Clojure']
+  ];
+  var CODE_THEMES = [
+    ['paper','白纸','#ffffff'],['ink','墨黑','#10151d'],['ocean','深海','#0d2730'],['forest','森林','#12251b'],['sunset','晚霞','#2b1820'],['night','夜空','#080b16'],['sakura','樱花','#fff5f7'],['mint','薄荷','#effcf7'],['sand','沙丘','#fbf7ee'],['graphite','石墨','#202327']
+  ];
+  function codeLangLabel(id) { for (var i=0;i<CODE_LANGS.length;i++) if (CODE_LANGS[i][0]===id) return CODE_LANGS[i][1]; return id || '纯文本'; }
+  function codeLangOrder() {
+    var out = [];
+    try { out = JSON.parse(localStorage.getItem('studio_code_lang_order') || '[]'); } catch (e) {}
+    var seen = {};
+    var ordered = [];
+    out.forEach(function (id) { if (CODE_LANGS.some(function (x) { return x[0]===id; }) && !seen[id]) { seen[id]=1; ordered.push(id); } });
+    CODE_LANGS.forEach(function (x) { if (!seen[x[0]]) ordered.push(x[0]); });
+    return ordered;
+  }
+  function saveCodeLangOrder(arr) { try { localStorage.setItem('studio_code_lang_order', JSON.stringify(arr)); } catch (e) {} }
+  function activeCodeBlock() {
+    if (state.activeCode && state.tinymce && state.tinymce.dom.getParent(state.activeCode, 'body')) return state.activeCode;
+    return null;
+  }
+  function refreshCodeMeta() {
+    if (!state.tinymce) return;
+    state.tinymce.dom.select('pre.tm-code').forEach(function (pre) {
+      var text = (pre.innerText != null ? pre.innerText : pre.textContent) || '';
+      var lines = text.indexOf('\n') >= 0 ? text.split('\n').length : (text.length ? 1 : 0);
+      var lang = pre.getAttribute('data-lang') || 'plaintext';
+      var created = pre.getAttribute('data-created') || '';
+      pre.setAttribute('data-lines', String(lines));
+      pre.setAttribute('data-chars', String(text.length));
+      pre.setAttribute('data-meta', codeLangLabel(lang) + ' · ' + lines + ' 行 · ' + text.length + ' 字' + (created ? ' · ' + created : ''));
+    });
+  }
+  function applyCodeLanguage(pre, id) {
+    if (!pre) return;
+    id = id || 'plaintext';
+    var old = pre.getAttribute('data-lang') || '';
+    if (old) { pre.classList.remove('language-' + old); var c0 = pre.querySelector('code'); if (c0) c0.classList.remove('language-' + old); }
+    pre.setAttribute('data-lang', id);
+    pre.setAttribute('data-lang-label', codeLangLabel(id));
+    pre.classList.add('language-' + id);
+    var code = pre.querySelector('code'); if (code) code.classList.add('language-' + id);
+    refreshCodeMeta();
+  }
+  function applyCodeTheme(pre, id) { if (pre) pre.setAttribute('data-theme', id || 'paper'); }
+  function openEdSheet(title, html) {
+    $('#ed-sheet-title').textContent = title;
+    var old = document.getElementById('ed-sheet-body');
+    if (old) { var fresh = old.cloneNode(false); old.parentNode.replaceChild(fresh, old); fresh.innerHTML = html; }
+    else { $('#ed-sheet-body').innerHTML = html; }
+    $('#ed-sheet-layer').hidden = false;
+  }
+  function closeEdSheet() { $('#ed-sheet-layer').hidden = true; }
+  function codeThemeButtons(current) {
+    return CODE_THEMES.map(function (t) {
+      return '<button type="button" class="theme-dot' + (t[0]===current ? ' active' : '') + '" data-code-theme="' + t[0] + '" style="background:' + t[2] + ';color:' + (t[0]==='paper'||t[0]==='sakura'||t[0]==='mint'||t[0]==='sand' ? '#333' : '#ddd') + '">' + esc(t[1]) + '</button>';
+    }).join('');
+  }
+  function openCodePanel(pre) {
+    if (!pre) return;
+    state.activeCode = pre;
+    refreshCodeMeta();
+    var name = pre.getAttribute('data-name') || '代码框';
+    var lang = pre.getAttribute('data-lang') || 'plaintext';
+    var theme = pre.getAttribute('data-theme') || 'paper';
+    var order = codeLangOrder();
+    var langOpts = order.map(function (id) { return '<option value="' + id + '"' + (id === lang ? ' selected' : '') + '>' + esc(codeLangLabel(id)) + '</option>'; }).join('');
+    var html = '<div class="field-row"><label>名称</label><input type="text" id="code-name" value="' + esc(name) + '"></div>' +
+      '<div class="field-row"><label>语言</label><select id="code-lang">' + langOpts + '</select><button class="btn ghost" id="code-lang-order" type="button">排序</button></div>' +
+      '<div class="field-row" style="align-items:flex-start"><label>主题</label><div class="theme-grid" id="code-themes">' + codeThemeButtons(theme) + '</div></div>' +
+      '<p class="hint" id="code-meta-line">' + esc(pre.getAttribute('data-meta') || '') + '</p>' +
+      '<div class="panel-actions"><button class="btn ghost" id="code-apply-all" type="button">主题应用到全部</button><button class="btn ghost" id="code-manager" type="button">批量选择代码框</button><button class="btn primary" id="code-done" type="button">完成</button></div>';
+    openEdSheet('代码框设置', html);
+    $('#code-name').addEventListener('input', function () { pre.setAttribute('data-name', this.value || '代码框'); setDirty(true); });
+    $('#code-lang').addEventListener('change', function () { applyCodeLanguage(pre, this.value); setDirty(true); });
+    $('#code-lang-order').addEventListener('click', openLangOrderPanel);
+    $('#code-themes').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-code-theme]'); if (!b) return;
+      applyCodeTheme(pre, b.getAttribute('data-code-theme'));
+      Array.prototype.forEach.call($('#code-themes').children, function (x) { x.classList.toggle('active', x === b); });
+      setDirty(true);
+    });
+    $('#code-apply-all').addEventListener('click', function () {
+      var lang = pre.getAttribute('data-lang') || 'plaintext', theme = pre.getAttribute('data-theme') || 'paper';
+      state.tinymce.dom.select('pre.tm-code').forEach(function (p) { applyCodeLanguage(p, lang); applyCodeTheme(p, theme); });
+      refreshCodeMeta(); setDirty(true); toast('已应用到本文全部代码框');
+    });
+    $('#code-manager').addEventListener('click', openCodeManager);
+    $('#code-done').addEventListener('click', closeEdSheet);
+  }
+  function openCodeManager() {
+    if (!state.tinymce) return;
+    var pres = state.tinymce.dom.select('pre.tm-code');
+    if (!pres.length) { toast('本文还没有代码框', 'fail'); return; }
+    var html = '<div class="code-list">' + pres.map(function (p, i) {
+      return '<label><input type="checkbox" data-code-pick="' + i + '"> <b>' + esc(p.getAttribute('data-name') || ('代码框 ' + (i+1))) + '</b> <span class="hint">' + esc(p.getAttribute('data-meta') || '') + '</span></label>';
+    }).join('') + '</div>' +
+      '<div class="field-row"><label>主题</label><select id="bulk-code-theme">' + CODE_THEMES.map(function (t) { return '<option value="' + t[0] + '">' + esc(t[1]) + '</option>'; }).join('') + '</select></div>' +
+      '<div class="field-row"><label>语言</label><select id="bulk-code-lang"><option value="">保持不变</option>' + codeLangOrder().map(function (id) { return '<option value="' + id + '">' + esc(codeLangLabel(id)) + '</option>'; }).join('') + '</select></div>' +
+      '<div class="panel-actions"><button class="btn ghost" id="bulk-code-checkall" type="button">全选</button><button class="btn primary" id="bulk-code-apply" type="button">应用到选中</button></div>';
+    openEdSheet('批量代码框', html);
+    $('#bulk-code-checkall').addEventListener('click', function () { state.tinymce.dom.select('pre.tm-code').forEach(function (_, i) { var cb = document.querySelector('[data-code-pick="' + i + '"]'); if (cb) cb.checked = true; }); });
+    $('#bulk-code-apply').addEventListener('click', function () {
+      var theme = $('#bulk-code-theme').value, lang = $('#bulk-code-lang').value;
+      var n = 0;
+      state.tinymce.dom.select('pre.tm-code').forEach(function (p, i) {
+        var cb = document.querySelector('[data-code-pick="' + i + '"]'); if (!cb || !cb.checked) return;
+        applyCodeTheme(p, theme); if (lang) applyCodeLanguage(p, lang); n++;
+      });
+      refreshCodeMeta(); setDirty(true); closeEdSheet(); toast('已更新 ' + n + ' 个代码框');
+    });
+  }
+  function openLangOrderPanel() {
+    var order = codeLangOrder();
+    var html = '<p class="hint">上移/下移调整代码语言下拉顺序，保存后记住这台设备。</p><div class="code-list">' + order.map(function (id, i) {
+      return '<div style="display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:7px;padding:5px 7px"><span style="flex:1;font-size:11px">' + esc(codeLangLabel(id)) + '</span><button class="eq-btn" data-lang-up="' + i + '" type="button">↑</button><button class="eq-btn" data-lang-down="' + i + '" type="button">↓</button></div>';
+    }).join('') + '</div><div class="panel-actions"><button class="btn primary" id="lang-order-save" type="button">保存排序</button></div>';
+    openEdSheet('代码语言排序', html);
+    function move(e, dir) {
+      var b = e.target.closest('[data-lang-' + dir + ']'); if (!b) return;
+      var i = Number(b.getAttribute('data-lang-' + dir)); var j = i + (dir === 'up' ? -1 : 1);
+      if (j < 0 || j >= order.length) return;
+      var tmp = order[i]; order[i] = order[j]; order[j] = tmp; openLangOrderPanel2(order);
+    }
+    function openLangOrderPanel2(arr) {
+      var h = '<div class="code-list">' + arr.map(function (id, i) {
+        return '<div style="display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:7px;padding:5px 7px"><span style="flex:1;font-size:11px">' + esc(codeLangLabel(id)) + '</span><button class="eq-btn" data-lang-up="' + i + '" type="button">↑</button><button class="eq-btn" data-lang-down="' + i + '" type="button">↓</button></div>';
+      }).join('') + '</div><div class="panel-actions"><button class="btn primary" id="lang-order-save" type="button">保存排序</button></div>';
+      openEdSheet('代码语言排序', h);
+      bindOrder(arr);
+    }
+    function bindOrder(arr) {
+      $('#ed-sheet-body').addEventListener('click', function handler(e) {
+        var up = e.target.closest('[data-lang-up]'), down = e.target.closest('[data-lang-down]');
+        if (!up && !down) return;
+        var i = Number((up || down).getAttribute(up ? 'data-lang-up' : 'data-lang-down'));
+        var j = i + (up ? -1 : 1); if (j < 0 || j >= arr.length) return;
+        var tmp = arr[i]; arr[i] = arr[j]; arr[j] = tmp; openLangOrderPanel2(arr);
+      });
+      $('#lang-order-save').addEventListener('click', function () { saveCodeLangOrder(arr); closeEdSheet(); toast('代码语言排序已保存'); });
+    }
+    bindOrder(order);
+  }
+  function insertRichCode() {
+    if (state.mode === 'markdown') { insertMarkdownAtCursor('\n```javascript\n// 在这里写代码\n```\n'); return; }
+    if (!state.tinymce) return;
+    restoreRichSelection();
+    var count = state.tinymce.dom.select('pre.tm-code').length + 1;
+    var created = new Date().toLocaleString('zh-CN', { month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit' });
+    var name = '代码框 ' + count;
+    var html = '<pre class="tm-code language-javascript" data-lang="javascript" data-lang-label="JavaScript" data-name="' + esc(name) + '" data-theme="paper" data-created="' + esc(created) + '"><code class="language-javascript">// 在这里写代码…</code></pre><p><br></p>';
+    state.tinymce.insertContent(html);
+    refreshCodeMeta();
+    setDirty(true);
+    var pres = state.tinymce.dom.select('pre.tm-code');
+    var pre = pres[pres.length - 1];
+    setTimeout(function () {
+      try {
+        var codeEl = pre.querySelector('code') || pre;
+        var rng = state.tinymce.dom.createRng();
+        rng.selectNodeContents(codeEl);
+        state.tinymce.selection.setRng(rng);
+        state.tinymce.focus();
+      } catch (e) {}
+    }, 60);
+    toast('代码框已插入，可直接输入；点代码框顶栏可设置语言/主题');
+  }
+  function makeImageFigure(url, alt, name) {
+    var caption = esc(name || alt || '图片');
+    var fig = '<figure class="tm-ed-img" data-width="100" data-opacity="1" data-fit="cover" data-posx="50" data-posy="50" data-border="0" data-border-color="#dfe3e8" data-bg="transparent"><div class="tm-img-crop" style="aspect-ratio:auto"><img src="' + esc(url) + '" alt="' + esc(alt || '') + '"></div><figcaption>' + caption + '</figcaption></figure><p><br></p>';
+    return fig;
+  }
+  function insertRichImage(url, name, alt) {
+    if (!state.tinymce || state.mode === 'markdown') { insertMarkdownAtCursor('![' + (alt || name || '图片') + '](' + url + ')'); return; }
+    restoreRichSelection();
+    state.tinymce.insertContent(makeImageFigure(url, alt || name, name));
+    setDirty(true);
+    var figs = state.tinymce.dom.select('figure.tm-ed-img');
+    var fig = figs[figs.length - 1];
+    setTimeout(function () { if (fig) openImagePanel(fig); }, 60);
+  }
+  function openImagePanel(fig) {
+    if (!fig) return;
+    state.activeImage = fig;
+    var img = fig.querySelector('img'); if (!img) return;
+    var crop = fig.querySelector('.tm-img-crop') || fig;
+    var width = parseInt(String(fig.style.width || fig.getAttribute('data-width') || '100'), 10) || 100;
+    var opacity = parseFloat(fig.style.opacity || fig.getAttribute('data-opacity') || '1') || 1;
+    var border = parseInt(String(fig.style.borderWidth || fig.getAttribute('data-border') || '0'), 10) || 0;
+    var borderColor = (fig.getAttribute('data-border-color') || '#dfe3e8');
+    var bg = (fig.getAttribute('data-bg') || 'transparent');
+    var aspect = (fig.getAttribute('data-aspect') || 'auto');
+    var posx = parseInt(fig.getAttribute('data-posx') || '50', 10);
+    var posy = parseInt(fig.getAttribute('data-posy') || '50', 10);
+    var caption = fig.querySelector('figcaption') ? fig.querySelector('figcaption').textContent : '';
+    function colorInputs(id, val) { return '<input type="color" id="' + id + '" value="' + (val === 'transparent' ? '#ffffff' : val) + '"><button class="btn ghost" data-img-clear="' + id + '" type="button">透明</button>'; }
+    var html = '<div class="field-row"><label>宽度</label><input type="range" id="img-width" min="20" max="100" value="' + width + '"><span id="img-width-v" class="hint">' + width + '%</span></div>' +
+      '<div class="field-row"><label>透明度</label><input type="range" id="img-opacity" min="10" max="100" value="' + Math.round(opacity*100) + '"><span id="img-opacity-v" class="hint">' + Math.round(opacity*100) + '%</span></div>' +
+      '<div class="field-row"><label>边框宽度</label><input type="range" id="img-border" min="0" max="16" value="' + border + '"><span id="img-border-v" class="hint">' + border + 'px</span></div>' +
+      '<div class="field-row"><label>边框色</label>' + colorInputs('img-border-color', borderColor) + '</div>' +
+      '<div class="field-row"><label>背景色</label>' + colorInputs('img-bg', bg) + '</div>' +
+      '<div class="field-row"><label>裁剪比例</label><select id="img-aspect"><option value="auto">原始比例</option><option value="1/1">1:1 方形</option><option value="4/3">4:3</option><option value="16/9">16:9</option><option value="3/4">3:4 竖版</option><option value="9/16">9:16 竖屏</option></select></div>' +
+      '<div class="field-row"><label>裁剪位置</label><input type="range" id="img-posx" min="0" max="100" value="' + posx + '"><span class="hint">左右 ' + posx + '%</span></div>' +
+      '<div class="field-row"><label>上下位置</label><input type="range" id="img-posy" min="0" max="100" value="' + posy + '"><span class="hint">上下 ' + posy + '%</span></div>' +
+      '<div class="field-row"><label>图片说明</label><input type="text" id="img-caption" value="' + esc(caption) + '"></div>' +
+      '<div class="panel-actions"><button class="btn ghost" id="img-reset" type="button">恢复默认</button><button class="btn primary" id="img-done" type="button">完成</button></div>';
+    openEdSheet('图片设置', html);
+    $('#img-aspect').value = aspect;
+    function apply() {
+      var w = $('#img-width').value + '%';
+      fig.style.width = w; fig.setAttribute('data-width', $('#img-width').value);
+      fig.style.opacity = $('#img-opacity').value / 100; fig.setAttribute('data-opacity', $('#img-opacity').value / 100);
+      fig.style.borderWidth = $('#img-border').value + 'px'; fig.style.borderStyle = 'solid';
+      fig.style.borderColor = $('#img-border-color').value; fig.setAttribute('data-border', $('#img-border').value); fig.setAttribute('data-border-color', $('#img-border-color').value);
+      fig.style.backgroundColor = $('#img-bg').value; fig.setAttribute('data-bg', $('#img-bg').value);
+      var a = $('#img-aspect').value; crop.style.aspectRatio = a === 'auto' ? '' : a; fig.setAttribute('data-aspect', a);
+      img.style.objectFit = a === 'auto' ? 'contain' : 'cover'; img.style.objectPosition = $('#img-posx').value + '% ' + $('#img-posy').value + '%';
+      fig.setAttribute('data-posx', $('#img-posx').value); fig.setAttribute('data-posy', $('#img-posy').value);
+      var cap = $('#img-caption').value; var fc = fig.querySelector('figcaption'); if (fc) fc.textContent = cap; else { fc = document.createElement('figcaption'); fc.textContent = cap; fig.appendChild(fc); }
+      setDirty(true);
+    }
+    ['img-width','img-opacity','img-border','img-border-color','img-bg','img-aspect','img-posx','img-posy','img-caption'].forEach(function (id) {
+      var el = $('#' + id); if (el) el.addEventListener('input', apply); if (el) el.addEventListener('change', apply);
+    });
+    $('#img-width').addEventListener('input', function () { $('#img-width-v').textContent = this.value + '%'; });
+    $('#img-opacity').addEventListener('input', function () { $('#img-opacity-v').textContent = this.value + '%'; });
+    $('#img-border').addEventListener('input', function () { $('#img-border-v').textContent = this.value + 'px'; });
+    $('#ed-sheet-body').addEventListener('click', function (e) {
+      var clear = e.target.closest('[data-img-clear]'); if (clear) { var c = $('#' + clear.getAttribute('data-img-clear')); if (c) c.value = '#ffffff'; }
+    });
+    $('#img-reset').addEventListener('click', function () { fig.removeAttribute('style'); fig.removeAttribute('data-width'); fig.removeAttribute('data-opacity'); fig.removeAttribute('data-aspect'); crop.style.aspectRatio=''; img.style.objectFit=''; img.style.objectPosition=''; apply(); });
+    $('#img-done').addEventListener('click', function () { apply(); closeEdSheet(); });
+  }
+  function openFormatPanel() {
+    var colors = ['#111827','#374151','#6b7280','#dc2626','#ea580c','#ca8a04','#16a34a','#0891b2','#2563eb','#7c3aed'];
+    var bgs = ['#ffffff','#f8fafc','#fef3c7','#dcfce7','#dbeafe','#fce7f3','#ede9fe','#e5e7eb','#111827','#fef2f2'];
+    var html = '<div class="field-row"><label>对齐</label><div class="swatches"><button class="btn ghost" data-fmt="alignleft" type="button">左</button><button class="btn ghost" data-fmt="aligncenter" type="button">中</button><button class="btn ghost" data-fmt="alignright" type="button">右</button><button class="btn ghost" data-fmt="justify" type="button">两端</button></div></div>' +
+      '<div class="field-row"><label>缩进</label><div class="swatches"><button class="btn ghost" data-fmt="indent" type="button">增加缩进</button><button class="btn ghost" data-fmt="outdent" type="button">减少缩进</button></div></div>' +
+      '<div class="field-row"><label>字号</label><select id="fmt-fontsize"><option value="">选择字号</option><option value="12px">12px</option><option value="14px">14px</option><option value="16px">16px</option><option value="18px">18px</option><option value="20px">20px</option><option value="24px">24px</option><option value="28px">28px</option><option value="32px">32px</option></select></div>' +
+      '<div class="field-row" style="align-items:flex-start"><label>文字色</label><div class="swatches">' + colors.map(function (c) { return '<button class="swatch" data-fmt-color="' + c + '" style="background:' + c + '" type="button"></button>'; }).join('') + '</div></div>' +
+      '<div class="field-row" style="align-items:flex-start"><label>背景色</label><div class="swatches">' + bgs.map(function (c) { return '<button class="swatch" data-fmt-bg="' + c + '" style="background:' + c + '" type="button"></button>'; }).join('') + '</div></div>' +
+      '<div class="field-row"><label>样式</label><div class="swatches"><button class="btn ghost" data-fmt="bold" type="button">加粗</button><button class="btn ghost" data-fmt="italic" type="button">斜体</button><button class="btn ghost" data-fmt="underline" type="button">下划线</button><button class="btn ghost" data-fmt="strike" type="button">中划线</button><button class="btn ghost" data-fmt="clear" type="button">清除格式</button></div></div>' +
+      '<div class="panel-actions"><button class="btn primary" id="fmt-close" type="button">完成</button></div>';
+    openEdSheet('批量格式', html);
+    $('#ed-sheet-body').addEventListener('click', function (e) {
+      var f = e.target.closest('[data-fmt]'); var c = e.target.closest('[data-fmt-color]'); var b = e.target.closest('[data-fmt-bg]');
+      if (f) { applyRichFormat(f.getAttribute('data-fmt')); }
+      else if (c) { applyRichColor('foreColor', c.getAttribute('data-fmt-color')); }
+      else if (b) { applyRichColor('hiliteColor', b.getAttribute('data-fmt-bg')); }
+    });
+    var fs = $('#fmt-fontsize'); fs.addEventListener('change', function () { if (this.value) applyRichFontSize(this.value); });
+    $('#fmt-close').addEventListener('click', closeEdSheet);
+  }
+  function openInsertPanel() {
+    var html = '<div class="swatches" style="gap:7px">' +
+      '<button class="btn ghost" data-insert="image" type="button">图片</button>' +
+      '<button class="btn ghost" data-insert="video" type="button">视频</button>' +
+      '<button class="btn ghost" data-insert="audio" type="button">音频</button>' +
+      '<button class="btn ghost" data-insert="chart" type="button">动态图表</button>' +
+      '<button class="btn ghost" data-insert="codeblock" type="button">代码框</button>' +
+      '<button class="btn ghost" data-insert="table" type="button">表格</button>' +
+      '<button class="btn ghost" data-insert="link" type="button">软链接</button>' +
+      '<button class="btn ghost" data-insert="quote" type="button">引用</button>' +
+      '<button class="btn ghost" data-insert="annotation" type="button">批注</button>' +
+      '<button class="btn ghost" data-insert="hr" type="button">分割线</button>' +
+      '<button class="btn ghost" data-insert="file" type="button">文件附件</button>' +
+      '</div><p class="hint">选择后立即插入到当前光标/选区；图片和代码框可在插入后直接设置。</p>';
+    openEdSheet('插入内容', html);
+    $('#ed-sheet-body').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-insert]'); if (!b) return;
+      var kind = b.getAttribute('data-insert');
+      if (kind === 'image') { closeEdSheet(); rememberRichSelection(); openMediaPicker('insert', 'image'); }
+      else if (kind === 'video') { closeEdSheet(); rememberRichSelection(); openMediaPicker('insert', 'video'); }
+      else if (kind === 'audio') { closeEdSheet(); rememberRichSelection(); openMediaPicker('insert', 'audio'); }
+      else if (kind === 'codeblock') { closeEdSheet(); insertRichCode(); }
+      else if (kind === 'table') { closeEdSheet(); openInsertTable(); }
+      else if (kind === 'link') { closeEdSheet(); openLinkDialog(); }
+      else if (kind === 'quote') { closeEdSheet(); applyRichFormat('quote'); }
+      else if (kind === 'hr') { closeEdSheet(); richAction('hr'); }
+      else if (kind === 'file') { closeEdSheet(); $('#file-attach').click(); }
+      else if (kind === 'annotation') { closeEdSheet(); openAnnotationPanel(); }
+      else if (kind === 'chart') { closeEdSheet(); openChartBuilder(); }
+    });
+  }
+  function openAnnotationPanel() {
+    var selText = ''; if (state.tinymce) { try { selText = state.tinymce.selection.getContent({format:'text'}); } catch (e) {} }
+    var html = '<div class="field-row"><label>批注内容</label><textarea id="annotation-text" rows="4" placeholder="写给未来的自己或读者…">' + esc(selText) + '</textarea></div><div class="panel-actions"><button class="btn primary" id="annotation-apply" type="button">插入批注</button></div>';
+    openEdSheet('批注', html);
+    $('#annotation-apply').addEventListener('click', function () {
+      var note = $('#annotation-text').value.trim();
+      if (!note) { toast('请填写批注内容', 'fail'); return; }
+      if (!state.tinymce) return;
+      restoreRichSelection();
+      var text = state.tinymce.selection.getContent({format:'html'}) || '批注';
+      state.tinymce.insertContent('<span class="tm-annotation" title="' + esc(note) + '">' + text + '</span>');
+      setDirty(true); closeEdSheet(); toast('批注已插入');
+    });
+  }
+  function openChartBuilder() {
+    var html = '<div class="field-row"><label>标题</label><input type="text" id="chart-title" value="趋势示意图"></div>' +
+      '<div class="field-row"><label>类型</label><select id="chart-type"><option value="line">折线图</option><option value="bar">柱状图</option></select></div>' +
+      '<div class="field-row"><label>标签</label><input type="text" id="chart-labels" value="2020, 2022, 2024, 2026"></div>' +
+      '<div class="field-row"><label>数值</label><input type="text" id="chart-values" value="20, 45, 70, 92"></div>' +
+      '<p class="hint">数值用逗号分隔；插入后可点图表修改。</p><div class="panel-actions"><button class="btn primary" id="chart-insert" type="button">插入动态图表</button></div>';
+    openEdSheet('动态图表', html);
+    $('#chart-insert').addEventListener('click', function () {
+      var labels = $('#chart-labels').value.split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+      var vals = $('#chart-values').value.split(',').map(function (s) { return Number(String(s).trim()); }).filter(function (n) { return !isNaN(n); });
+      if (!labels.length || labels.length !== vals.length) { toast('标签和数值数量需要一致', 'fail'); return; }
+      var data = { title: $('#chart-title').value, labels: labels, series: [{ name: '示意指数', color: '#0ea5a4', values: vals }] };
+      var chart = '<figure class="tm-ed-chart" data-chart="' + esc(JSON.stringify(data)) + '">' + richChartHtml(data, $('#chart-type').value) + '<figcaption>' + esc(data.title) + '</figcaption></figure><p><br></p>';
+      if (state.tinymce) { restoreRichSelection(); state.tinymce.insertContent(chart); setDirty(true); }
+      closeEdSheet(); toast('图表已插入');
+    });
+  }
+  function richChartHtml(data, type) {
+    var vals = data.series[0].values || [];
+    var max = Math.max.apply(null, vals.concat([1]));
+    var bars = vals.map(function (v, i) {
+      var h = Math.max(4, Math.round(v / max * 100));
+      var color = data.series[0].color || '#0ea5a4';
+      return '<div class="tm-chart-col"><div class="tm-chart-value">' + v + '</div><div class="tm-chart-bar" style="height:' + h + '%;background:' + color + ';animation-delay:' + (i * 70) + 'ms"></div><div class="tm-chart-label">' + esc(data.labels[i] || '') + '</div></div>';
+    }).join('');
+    return '<div class="tm-chart-bars ' + (type === 'line' ? 'is-line' : 'is-bar') + '">' + bars + '</div>';
+  }
+  function applyRichFormat(name) {
+    if (!state.tinymce) return;
+    restoreRichSelection();
+    var ed = state.tinymce;
+    try {
+      if (name === 'bold' || name === 'italic' || name === 'strike' || name === 'underline' || name === 'wavy' || name === 'quote') richAction(name);
+      else if (name === 'clear') ed.execCommand('RemoveFormat');
+      else if (name === 'indent') ed.execCommand('Indent');
+      else if (name === 'outdent') ed.execCommand('Outdent');
+      else if (name === 'alignleft') ed.execCommand('JustifyLeft');
+      else if (name === 'aligncenter') ed.execCommand('JustifyCenter');
+      else if (name === 'alignright') ed.execCommand('JustifyRight');
+      else if (name === 'justify') ed.execCommand('JustifyFull');
+    } catch (e) { toast('格式操作失败', 'fail'); }
+    setDirty(true); updateWordCount(); refreshCodeMeta();
+  }
+  function applyRichColor(cmd, color) {
+    if (!state.tinymce) return;
+    restoreRichSelection();
+    var ed = state.tinymce; ed.focus();
+    try {
+      var sel = ed.selection;
+      if (sel.isCollapsed()) {
+        var block = ed.dom.getParent(sel.getNode(), 'p,li,td,th,pre,h1,h2,h3,h4,h5,h6,blockquote,.tm-h7,.tm-custom-heading');
+        if (block && String(block.textContent || '').trim()) { if (block.nodeName === 'PRE') sel.select(block.querySelector('code') || block, true); else sel.select(block, true); }
+      }
+      ed.execCommand(cmd, false, color); setDirty(true);
+    } catch (e) {}
+  }
+  function applyRichFontSize(size) {
+    if (!state.tinymce) return;
+    restoreRichSelection();
+    var ed = state.tinymce;
+    try {
+      var sel = ed.selection;
+      if (sel.isCollapsed()) {
+        var block = ed.dom.getParent(sel.getNode(), 'p,li,td,th,pre,h1,h2,h3,h4,h5,h6,blockquote,.tm-h7,.tm-custom-heading');
+        if (block && String(block.textContent || '').trim()) sel.select(block, true);
+      }
+      var html = '<span style="font-size:' + size + '">' + (sel.getContent({format:'html'}) || '文字') + '</span>';
+      sel.setContent(html); setDirty(true);
+    } catch (e) {}
+  }
   function quickAction(name) {
     if (!state.current) return;
     if (name === 'preview') {
@@ -1451,7 +1971,10 @@
     if (name === 'link') { openLinkDialog(); return; }
     if (name === 'find') { openFindBar(); return; }
     if (name === 'mediahtml') { toggleMediaHtml(); return; }
-    if (name === 'image') { mdRememberSelection(); rememberRichSelection(); openMediaPicker('insert'); return; }
+    if (name === 'codeblock') { insertRichCode(); return; }
+    if (name === 'insert') { rememberRichSelection(); openInsertPanel(); return; }
+    if (name === 'format') { rememberRichSelection(); openFormatPanel(); return; }
+    if (name === 'image') { mdRememberSelection(); rememberRichSelection(); openMediaPicker('insert', 'image'); return; }
     if (name === 'table') { openInsertTable(); return; }
     if (state.mode === 'markdown' || !state.tinymce) {
       mdRememberSelection();
@@ -2063,7 +2586,7 @@
     $('#new-title').value = '';
     $('#new-categories').value = '';
     $('#new-tags').value = '';
-    $('#new-mode').value = 'markdown';
+    $('#new-mode').value = 'wysiwyg';
     fillFolderSelect($('#new-folder'), state.folder !== 'all' ? state.folder : 'root', false);
     $('#new-draft').checked = state.view === 'drafts';
     updateNewPath();
@@ -2137,6 +2660,8 @@
   }
   function openPreview() {
     if (!state.current) return;
+    closeEdSheet();
+    try { if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur(); } catch (e) {}
     $('#preview-title').textContent = $('#ed-title').value || state.current.title;
     var html = '';
     if (state.tinymce && state.mode !== 'markdown') {
@@ -2555,9 +3080,50 @@
   }
   function insertImageUrl(url, name) {
     if (state.mode === 'markdown' || !state.tinymce) { insertMarkdownAtCursor('![' + (name || '图片') + '](' + url + ')'); return; }
+    insertRichImage(url, name || '图片', name || '图片');
+  }
+  function insertRichMedia(url, kind, name) {
+    var label = kind === 'audio' ? '音频' : '视频';
+    if (state.mode === 'markdown' || !state.tinymce) {
+      insertMarkdownAtCursor('<figure class="tm-ed-media" data-kind="' + kind + '"><' + kind + ' src="' + esc(url) + '" controls></' + kind + '><figcaption>' + esc(name || label) + '</figcaption></figure>');
+      return;
+    }
     restoreRichSelection();
-    state.tinymce.insertContent('<img src="' + esc(url) + '" alt="' + esc(name || '图片') + '">');
-    setDirty(true); updateWordCount(); scheduleOutline();
+    var tag = kind === 'audio' ? 'audio' : 'video';
+    var html = '<figure class="tm-ed-media" data-kind="' + kind + '" data-autoplay="0" data-loop="0" data-speed="1" data-volume="1"><' + tag + ' src="' + esc(url) + '" controls preload="metadata"></' + tag + '><figcaption>' + esc(name || label) + '</figcaption></figure><p><br></p>';
+    state.tinymce.insertContent(html);
+    setDirty(true);
+    var figs = state.tinymce.dom.select('figure.tm-ed-media');
+    var fig = figs[figs.length - 1];
+    setTimeout(function () { if (fig) openMediaPanel(fig); }, 60);
+  }
+  function openMediaPanel(fig) {
+    if (!fig) return;
+    state.activeMedia = fig;
+    var media = fig.querySelector('video,audio'); if (!media) return;
+    var kind = fig.getAttribute('data-kind') || media.tagName.toLowerCase();
+    var html = '<div class="field-row"><label>类型</label><span class="hint">' + (kind === 'audio' ? '音频' : '视频') + '</span></div>' +
+      '<div class="field-row"><label>默认速度</label><select id="media-speed"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></div>' +
+      '<div class="field-row"><label>音量</label><input type="range" id="media-volume" min="0" max="100" value="100"></div>' +
+      '<div class="field-row"><label>自动播放</label><input type="checkbox" id="media-autoplay"></div>' +
+      '<div class="field-row"><label>循环</label><input type="checkbox" id="media-loop"></div>' +
+      '<p class="hint">发布页会保留原生播放/拖动进度/音量/全屏控件；自动播放受浏览器静音策略限制，默认静音。</p>' +
+      '<div class="panel-actions"><button class="btn primary" id="media-done" type="button">完成</button></div>';
+    openEdSheet('媒体设置', html);
+    var speed = fig.getAttribute('data-speed') || '1'; $('#media-speed').value = speed;
+    $('#media-volume').value = Math.round(Number(fig.getAttribute('data-volume') || '1') * 100);
+    $('#media-autoplay').checked = fig.getAttribute('data-autoplay') === '1';
+    $('#media-loop').checked = fig.getAttribute('data-loop') === '1';
+    function apply() {
+      var sp = Number($('#media-speed').value) || 1, vol = Number($('#media-volume').value) / 100;
+      fig.setAttribute('data-speed', sp); fig.setAttribute('data-volume', vol);
+      fig.setAttribute('data-autoplay', $('#media-autoplay').checked ? '1' : '0');
+      fig.setAttribute('data-loop', $('#media-loop').checked ? '1' : '0');
+      try { media.playbackRate = sp; media.volume = vol; media.loop = $('#media-loop').checked; media.muted = false; } catch (e) {}
+      setDirty(true);
+    }
+    ['media-speed','media-volume','media-autoplay','media-loop'].forEach(function (id) { var el = $('#' + id); if (el) el.addEventListener('input', apply); if (el) el.addEventListener('change', apply); });
+    $('#media-done').addEventListener('click', function () { apply(); closeEdSheet(); });
   }
   function insertFileLink(url, name) {
     if (state.mode === 'markdown' || !state.tinymce) { insertMarkdownAtCursor('[' + (name || '附件') + '](' + url + ')'); return; }
@@ -2581,28 +3147,36 @@
     $('#dlg-media-picker').close();
     toast('图片已应用');
   }
-  async function openMediaPicker(mode) {
+  async function openMediaPicker(mode, mediaKind) {
     if (mode !== 'cover') { mdRememberSelection(); rememberRichSelection(); }
     state.mediaPickerMode = mode || 'insert';
-    $('#media-picker-title').textContent = mode === 'cover' ? '选择封面图' : mode === 'replace' ? '替换图片' : '选择媒体图片';
-    $('#media-picker-hint').textContent = mode === 'cover' ? '点击图片设为封面' : mode === 'replace' ? '点击图片替换当前图片' : '点击图片插入到光标位置';
+    state.mediaPickerKind = mediaKind || (mode === 'cover' || mode === 'replace' ? 'image' : 'image');
+    var kind = state.mediaPickerKind;
+    var labels = { image: '图片', video: '视频', audio: '音频' };
+    $('#media-picker-title').textContent = mode === 'cover' ? '选择封面图' : mode === 'replace' ? '替换图片' : '选择' + labels[kind];
+    $('#media-picker-hint').textContent = mode === 'cover' ? '点击图片设为封面' : mode === 'replace' ? '点击图片替换当前图片' : '点击' + labels[kind] + '插入到光标位置';
     $('#btn-picker-upload').style.display = '';
-    $('#btn-picker-camera').style.display = '';
+    $('#btn-picker-camera').style.display = kind === 'image' ? '' : 'none';
+    $('#file-picker-upload').setAttribute('accept', kind === 'image' ? 'image/*' : kind + '/*');
     $('#media-picker-grid').innerHTML = '<div class="hint">加载中…</div>';
     $('#dlg-media-picker').showModal();
     try {
       var objs = await fetchMediaObjects();
-      objs = objs.filter(function (o) { return /\.(png|jpe?g|gif|webp|avif|svg)(\?|$)/i.test(o.key || ''); });
+      var re = kind === 'image' ? /\.(png|jpe?g|gif|webp|avif|svg)(\?|$)/i : kind === 'video' ? /\.(mp4|webm|mov|mkv)(\?|$)/i : /\.(mp3|wav|ogg|flac|m4a|aac)(\?|$)/i;
+      objs = objs.filter(function (o) { return re.test(o.key || ''); });
       $('#media-picker-grid').innerHTML = objs.length ? objs.map(function (o) {
         var name = (o.key || '').split('/').pop();
-        return '<div class="media-card pick" data-url="' + esc(o.url) + '" data-name="' + esc(name) + '"><img src="' + esc(o.url) + '" loading="lazy" alt=""><div class="media-name">' + esc(name) + '</div></div>';
-      }).join('') : '<div class="hint">媒体库为空</div>';
+        var preview = kind === 'image' ? '<img src="' + esc(o.url) + '" loading="lazy" alt="">' : kind === 'video' ? '<video src="' + esc(o.url) + '" muted preload="metadata"></video>' : '<div class="res-icon" style="font-size:34px;text-align:center;padding:24px 0">♪</div>';
+        return '<div class="media-card pick" data-url="' + esc(o.url) + '" data-name="' + esc(name) + '">' + preview + '<div class="media-name">' + esc(name) + '</div></div>';
+      }).join('') : '<div class="hint">媒体库没有' + labels[kind] + '</div>';
     } catch (e) { $('#media-picker-grid').innerHTML = '<div class="hint">' + esc(e.message) + '</div>'; }
   }
   function pickMediaCard(card) {
     var url = card.getAttribute('data-url'), name = card.getAttribute('data-name');
+    var kind = state.mediaPickerKind || 'image';
     if (state.mediaPickerMode === 'cover') { $('#meta-image').value = url; setDirty(true); }
     else if (state.mediaPickerMode === 'replace' && state.replaceImg) { state.replaceImg.setAttribute('src', url); setDirty(true); }
+    else if (kind === 'video' || kind === 'audio') { insertRichMedia(url, kind, name); }
     else if (/\.(png|jpe?g|gif|webp|avif|svg)(\?|$)/i.test(url)) { insertImageUrl(url, name); }
     else { insertFileLink(url, name); }
     $('#dlg-media-picker').close();
@@ -3464,6 +4038,15 @@
         quickAction(b.getAttribute('data-eq'));
       });
     }
+    document.addEventListener('click', function (e) {
+      var b = e.target.closest && e.target.closest('#btn-preview-close');
+      if (b) { var d = b.closest('dialog'); if (d) d.close(); }
+    }, true);
+    var sheetLayer = $('#ed-sheet-layer');
+    if (sheetLayer) {
+      sheetLayer.addEventListener('click', function (e) { if (e.target === sheetLayer) closeEdSheet(); });
+      $('#ed-sheet-close').addEventListener('click', closeEdSheet);
+    }
     var mediaStrip = $('#ed-media-strip');
     if (mediaStrip) mediaStrip.addEventListener('click', function (e) {
       var b = e.target.closest('[data-media-token]'); if (b) scrollMdToToken(Number(b.getAttribute('data-media-token')));
@@ -3487,11 +4070,15 @@
       eqBlock.addEventListener('change', function () {
         var value = this.value;
         if (state.mode === 'markdown' || !state.tinymce) {
+          if (value === 'h7' || value === 'custom') { toast('7 级标题和自定义标题请切到富文本模式', 'fail'); return; }
           if (state.mdSel) mdSetSelection(state.mdSel.start, state.mdSel.end);
           mdBlockAction(value);
         } else {
           restoreRichSelection();
-          try { state.tinymce.execCommand('FormatBlock', false, value); } catch (e) {}
+          if (value === 'custom') { openCustomHeadingPanel(); return; }
+          if (value === 'h7') { try { state.tinymce.formatter.apply('h7'); } catch (e) {} }
+          else if (value === 'pre') { insertRichCode(); return; }
+          else { try { state.tinymce.execCommand('FormatBlock', false, value); } catch (e) {} }
           setDirty(true); updateWordCount(); scheduleOutline();
         }
         syncEditorQuickbar();
@@ -3573,7 +4160,11 @@
     $('#file-picker-upload').addEventListener('change', async function () {
       var f = this.files && this.files[0]; this.value = '';
       if (!f) return;
-      try { var url = await uploadBlob(f, f.name); applyPickedImage(url, f.name); } catch (e) { toast('上传失败：' + e.message, 'fail'); }
+      try {
+        var url = await uploadBlob(f, f.name);
+        if (state.mediaPickerKind === 'video' || state.mediaPickerKind === 'audio') { insertRichMedia(url, state.mediaPickerKind, f.name); $('#dlg-media-picker').close(); }
+        else applyPickedImage(url, f.name);
+      } catch (e) { toast('上传失败：' + e.message, 'fail'); }
     });
     $('#file-camera').addEventListener('change', async function () {
       var f = this.files && this.files[0]; this.value = '';

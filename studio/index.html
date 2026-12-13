@@ -176,15 +176,22 @@ layout: null
                 <span class="eq-sep" aria-hidden="true"></span>
                 <select id="eq-block" class="eq-select" aria-label="段落格式">
                   <option value="p">正文</option>
+                  <option value="h1">标题 1</option>
                   <option value="h2">标题 2</option>
                   <option value="h3">标题 3</option>
                   <option value="h4">标题 4</option>
+                  <option value="h5">标题 5</option>
+                  <option value="h6">标题 6</option>
+                  <option value="h7">标题 7</option>
+                  <option value="custom">自定义标题…</option>
                   <option value="blockquote">引用</option>
                   <option value="pre">代码块</option>
                 </select>
                 <button class="eq-btn" data-eq="bold" type="button" title="加粗（Ctrl/⌘+B）" aria-label="加粗"><b>B</b></button>
                 <button class="eq-btn" data-eq="italic" type="button" title="斜体（Ctrl/⌘+I）" aria-label="斜体"><i>I</i></button>
                 <button class="eq-btn" data-eq="strike" type="button" title="删除线" aria-label="删除线"><s>S</s></button>
+                <button class="eq-btn" data-eq="underline" type="button" title="下划线" aria-label="下划线"><u>U</u></button>
+                <button class="eq-btn" data-eq="wavy" type="button" title="波浪下划线" aria-label="波浪下划线" style="text-decoration:underline wavy">W</button>
                 <button class="eq-btn eq-code" data-eq="inlinecode" type="button" title="行内代码" aria-label="行内代码">&lt;/&gt;</button>
                 <button class="eq-btn" data-eq="quote" type="button" title="引用" aria-label="引用">❝</button>
                 <button class="eq-btn" data-eq="ul" type="button" title="无序列表" aria-label="无序列表">• 列表</button>
@@ -197,6 +204,9 @@ layout: null
                 <button class="eq-btn" data-eq="hr" type="button" title="分割线" aria-label="分割线">分割线</button>
                 <button class="eq-btn" data-eq="clear" type="button" title="清除格式" aria-label="清除格式">清除</button>
                 <span class="eq-sep" aria-hidden="true"></span>
+                <button class="eq-btn" data-eq="codeblock" type="button" title="插入代码框" aria-label="插入代码框">代码框</button>
+                <button class="eq-btn" data-eq="insert" type="button" title="插入更多内容" aria-label="插入更多内容">插入</button>
+                <button class="eq-btn" data-eq="format" type="button" title="批量格式" aria-label="批量格式">格式</button>
                 <button class="eq-btn eq-view" data-eq="find" type="button" title="查找与替换" aria-label="查找与替换">查找</button>
                 <button class="eq-btn eq-view" data-eq="mediahtml" type="button" title="显示/折叠媒体 HTML" aria-label="显示或折叠媒体 HTML">媒体HTML</button>
                 <button class="eq-btn eq-view" data-eq="preview" type="button" title="预览" aria-label="预览">预览</button>
@@ -287,7 +297,7 @@ layout: null
       <label>标签<input id="new-tags" list="tag-list" placeholder="用逗号分隔，如 教程, 笔记"></label>
     </div>
     <div class="grid2">
-      <label>打开方式<select id="new-mode" class="select"><option value="markdown" selected>Markdown 源码</option><option value="wysiwyg">富文本</option></select></label>
+      <label>打开方式<select id="new-mode" class="select"><option value="markdown">Markdown 源码</option><option value="wysiwyg" selected>富文本</option></select></label>
       <label class="check" style="align-self:end;margin-bottom:16px"><input type="checkbox" id="new-draft"> 保存为草稿</label>
     </div>
     <p class="hint" id="new-path">将创建：_posts/…</p>
@@ -359,7 +369,7 @@ layout: null
 
 <dialog class="dlg wide" id="dlg-preview">
   <div class="dlg-form">
-    <div class="preview-head"><h2 id="preview-title">预览</h2><button class="btn ghost" id="btn-preview-close" type="button">关闭</button></div>
+    <div class="preview-head"><h2 id="preview-title">预览</h2><button class="btn ghost" id="btn-preview-close" type="button" onclick="this.closest('dialog').close()">关闭</button></div>
     <article class="preview-body prose" id="preview-body"></article>
   </div>
 </dialog>
@@ -487,6 +497,13 @@ layout: null
         <p class="hint">代码主题/换行会写入 frontmatter，同步到文章页。</p>
       </div>
     </div>
+  </div>
+</div>
+
+<div class="ed-sheet-layer" id="ed-sheet-layer" hidden>
+  <div class="ed-sheet" id="ed-sheet">
+    <div class="ed-sheet-head"><strong id="ed-sheet-title">编辑</strong><button class="icon-btn" id="ed-sheet-close" type="button" aria-label="关闭">×</button></div>
+    <div class="ed-sheet-body" id="ed-sheet-body"></div>
   </div>
 </div>
 
