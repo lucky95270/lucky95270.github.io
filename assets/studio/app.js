@@ -3114,7 +3114,6 @@
     var el = log.querySelector('[data-mid="' + String(mid).replace(/"/g, '') + '"]'); if (!el) return;
     var body = el.querySelector('.ai-msg-body'); if (body) { body.scrollTop = 0; body.scrollLeft = 0; }
     el.querySelectorAll('.ai-code-scroll').forEach(function (sc) { sc.scrollTop = 0; sc.scrollLeft = 0; });
-    var log = $('#page-chat-log');
     if (log) { var top = el.getBoundingClientRect().top - log.getBoundingClientRect().top + log.scrollTop; log.scrollTo({ top: Math.max(0, top - 2), behavior: 'smooth' }); }
     el.classList.remove('jump-flash'); void el.offsetWidth; el.classList.add('jump-flash');
     setTimeout(function () { el.classList.remove('jump-flash'); }, 1800);
@@ -3379,7 +3378,7 @@
     dlg.innerHTML = '<div class="fullscreen-shell"><div class="fullscreen-head"><div class="fullscreen-title"><b>' + (m.role === 'user' ? '我的输入' : 'AI 回复') + '</b><small>' + esc(chatFormatDateTime(m.at)) + ' · ' + fmt + ' · ' + st.lines + ' 行 · ' + st.chars + ' 字符</small></div><div class="fullscreen-tools"><button class="btn ghost" data-fs-copy type="button">复制全文</button><button class="btn primary" data-fs-close type="button">退出全屏</button></div></div><div class="fullscreen-content fullscreen-msg-body"></div></div>';
     document.body.appendChild(dlg);
     var body = dlg.querySelector('.fullscreen-msg-body');
-    body.innerHTML = chatContentHtml(m.content, m.id);
+    body.innerHTML = chatQuoteInMsg(m) + chatContentHtml(m.content, m.id);
     highlightChatCodeBlocks(body);
     bindFullscreenCodeActions(body);
     dlg.querySelector('[data-fs-copy]').onclick = function () { copyText(m.content); };
