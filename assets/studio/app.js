@@ -304,7 +304,7 @@
     function sortNode(node) { node.children.sort(function (a, b) { return a.name.localeCompare(b.name, 'zh'); }); node.children.forEach(sortNode); }
     root.children = [];
     roots.forEach(sortNode);
-    roots.sort(function (a, b) { return a.id === 'root' ? -1 : b.id === 'root' ? 1 : a.name.localeCompare(b.name, 'zh'); });
+    roots.sort(function (a, b) { return (b.count || 0) - (a.count || 0) || (a.id === 'root' ? -1 : b.id === 'root' ? 1 : a.name.localeCompare(b.name, 'zh')); });
     return { nodes: map, roots: roots };
   }
   function renderFolderTree(node, depth, collapsed) {
