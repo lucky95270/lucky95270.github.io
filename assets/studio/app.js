@@ -3570,7 +3570,10 @@
     renderChatQuote();
     setTimeout(function () { positionChatNav(); resetChatNavIdle(); }, 30);
     var navLog = $('#page-chat-log');
-    if (navLog && !navLog.__navBound) { navLog.__navBound = true; navLog.addEventListener('scroll', function () { if (!state.chatNavLock) state.chatNavIndex = null; }); }
+    if (navLog && !navLog.__navBound) {
+      navLog.__navBound = true;
+      ['touchmove', 'wheel'].forEach(function (ev) { navLog.addEventListener(ev, function () { state.chatNavIndex = null; }, { passive: true }); });
+    }
     updateChatControls();
     var ta = $('#page-chat-input');
     if (ta) {
