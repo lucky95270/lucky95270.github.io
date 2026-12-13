@@ -2,14 +2,14 @@
 layout: null
 ---
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="light">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="theme-color" content="#0b0f14">
   <meta name="robots" content="noindex,nofollow">
   <title>Studio · 硅上微光</title>
-  <link rel="stylesheet" href="{{ '/assets/studio/app.css' | relative_url }}">
+  <link rel="stylesheet" href="{{ '/assets/studio/app.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 </head>
 <body>
 <div id="app" class="app" data-state="loading" data-view="list">
@@ -73,6 +73,7 @@ layout: null
               <option value="date">发布日期</option>
               <option value="title">标题</option>
             </select>
+            <button class="btn ghost" id="btn-excerpt" type="button" title="隐藏/显示文章摘要">▤</button>
             <button class="btn primary mobile-new" id="btn-new-mobile" type="button">＋ 新建</button>
             <button class="btn ghost" id="btn-select" type="button">选择</button>
           </div>
@@ -436,6 +437,6 @@ layout: null
 <script src="{{ '/assets/studio/vendor/turndown.min.js' | relative_url }}"></script>
 <script src="{{ '/assets/studio/vendor/turndown-gfm.min.js' | relative_url }}"></script>
 <script src="{{ '/assets/studio/vendor/jszip.min.js' | relative_url }}"></script>
-<script src="{{ '/assets/studio/app.js' | relative_url }}"></script>
+<script src="{{ '/assets/studio/app.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>
 </body>
 </html>
