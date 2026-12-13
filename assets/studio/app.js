@@ -2546,6 +2546,7 @@
     $('#folder-name').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); createFolderFromDialog(); } });
     $('#btn-new-mobile').addEventListener('click', function () { openNew(); });
     window.addEventListener('resize', debounce(function () {
+      positionChatNav();
       if (state.tinymce && $('#editorPane').offsetParent) {
         try { state.tinymce.theme.resizeTo(null, editorHostHeight()); } catch (e) {}
       }
@@ -3415,14 +3416,39 @@
   }
 
   var chatQuoteTap = { id: '', t: 0 };
+  var chatNavTimer = null;
+  function resetChatNavIdle() {
+    var dock = document.querySelector('.ai-nav-dock'); if (!dock) return;
+    dock.classList.remove('retracted');
+    clearTimeout(chatNavTimer);
+    chatNavTimer = setTimeout(function () { dock.classList.add('retracted'); }, 3000);
+  }
+  function positionChatNav() {
+    var tab = document.querySelector('.ai-side-tab'), dock = document.querySelector('.ai-nav-dock');
+    if (!tab || !dock) return;
+    var r = tab.getBoundingClientRect();
+    dock.style.top = Math.max(8, r.bottom + 20) + 'px';
+    dock.style.right = '0px';
+  }
   function chatNav(dir) {
     var log = $('#page-chat-log'); if (!log) return;
+    if (dir === 'toggle') {
+      var dock = document.querySelector('.ai-nav-dock');
+      if (!dock) return;
+      if (dock.classList.contains('retracted')) { dock.classList.remove('retracted'); resetChatNavIdle(); }
+      else { dock.classList.add('retracted'); clearTimeout(chatNavTimer); }
+      return;
+    }
+    resetChatNavIdle();
     if (dir === 'top') { log.scrollTo({ top: 0, behavior: 'smooth' }); return; }
     if (dir === 'bottom') { log.scrollTo({ top: log.scrollHeight, behavior: 'smooth' }); return; }
     var msgs = Array.prototype.slice.call(log.querySelectorAll('.ai-msg'));
     if (!msgs.length) return;
-    var rect = log.getBoundingClientRect(), idx = 0;
-    msgs.forEach(function (el, i) { if (el.getBoundingClientRect().top < rect.top + log.clientHeight * 0.45) idx = i; });
+    var top = log.getBoundingClientRect().top + 6;
+    var idx = msgs.length - 1;
+    for (var i = 0; i < msgs.length; i++) {
+      if (msgs[i].getBoundingClientRect().bottom > top) { idx = i; break; }
+    }
     var target = dir === 'prev' ? Math.max(0, idx - 1) : Math.min(msgs.length - 1, idx + 1);
     var mid = msgs[target].getAttribute('data-mid'); if (mid) scrollToChatMessage(mid);
   }
@@ -3525,6 +3551,7 @@
       '<aside class="ai-chat-side' + (state.aiSidebarOpen ? ' open' : '') + '" id="chat-side"></aside>' +
       '<button class="ai-side-tab" data-ai-side-toggle type="button" title="我的消息记录">消息</button>' +
       '<div class="ai-nav-dock">' +
+        '<button class="ai-nav-btn ai-nav-handle" data-chat-nav="toggle" type="button" title="展开/收起导航" aria-label="展开或收起导航"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 6l-6 6 6 6"/></svg></button>' +
         '<button class="ai-nav-btn" data-chat-nav="top" type="button" title="回到顶部" aria-label="回到顶部"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12l6-6 6 6M6 18l6-6 6 6"/></svg></button>' +
         '<button class="ai-nav-btn" data-chat-nav="prev" type="button" title="上一个对话" aria-label="上一个对话"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button>' +
         '<button class="ai-nav-btn" data-chat-nav="next" type="button" title="下一个对话" aria-label="下一个对话"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>' +
@@ -3533,6 +3560,7 @@
     renderChatLog();
     renderChatSidebar();
     renderChatQuote();
+    setTimeout(function () { positionChatNav(); resetChatNavIdle(); }, 30);
     updateChatControls();
     var ta = $('#page-chat-input');
     if (ta) {

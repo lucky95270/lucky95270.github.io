@@ -1305,3 +1305,14 @@ body.chat-fullscreen .ai-composer { border-radius: 0; padding-bottom: max(8px, e
   .ai-nav-btn { width: 29px; height: 29px; }
   .ai-nav-btn svg { width: 15px; height: 15px; }
 }
+
+/* Right-edge icon nav, docked under the 消息 tab, auto-retracts after 3s */
+.ai-nav-dock { left: auto !important; right: 0; top: 42%; transform: none; border-radius: 12px 0 0 12px; border-right: 0; padding: 3px; gap: 3px; transition: opacity .18s, padding .18s; }
+.ai-nav-dock.retracted { opacity: .72; padding: 2px; }
+.ai-nav-dock.retracted .ai-nav-btn:not(.ai-nav-handle) { display: none; }
+.ai-nav-handle { color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.ai-nav-handle svg { transform: rotate(180deg); transition: transform .18s; }
+.ai-nav-dock.retracted .ai-nav-handle svg { transform: rotate(0deg); }
+@media (max-width: 960px) {
+  .ai-nav-dock { left: auto !important; right: 0; }
+}
