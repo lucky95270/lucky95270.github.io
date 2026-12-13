@@ -939,7 +939,7 @@ html[data-theme="dark"] .sidebar .folder-item.active, html[data-theme="dark"] .s
 .ai-chat-empty .btn { margin-top: 6px; }
 .ai-msg { display: flex; width: 100%; min-width: 0; }
 .ai-msg.user { justify-content: flex-end; }
-.ai-msg-body { max-width: min(88%, 760px); min-width: 0; max-height: min(55vh, 520px); overflow: auto; padding: 9px 12px; border-radius: 14px; font-size: 13.5px; line-height: 1.62; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
+.ai-msg-body { scrollbar-width: thin; max-width: min(88%, 760px); min-width: 0; max-height: min(55vh, 520px); overflow: auto; padding: 9px 12px; border-radius: 14px; font-size: 13.5px; line-height: 1.62; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
 .ai-msg.assistant .ai-msg-body { background: var(--panel-2); border: 1px solid var(--line); color: var(--text); }
 .ai-msg.user .ai-msg-body { background: var(--accent); border: 1px solid var(--accent); color: #fff; }
 .ai-msg-body::-webkit-scrollbar { width: 6px; height: 6px; }

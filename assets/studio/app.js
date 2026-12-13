@@ -1981,6 +1981,7 @@
     session.messages.push(userMsg);
     if (!session.title || session.title === '新对话') session.title = chatTitleFrom(q);
     session.modelId = modelId; session.updatedAt = now;
+    var sessSel = $('#chat-session-select'); if (sessSel) { var opt = sessSel.options[sessSel.selectedIndex]; if (opt) opt.textContent = session.title; }
     var placeholder = { id: 'm' + (now + 1).toString(36) + Math.random().toString(36).slice(2, 5), role: 'assistant', content: '' };
     session.messages.push(placeholder);
     renderChatLog();
@@ -1997,7 +1998,7 @@
       if (ct.indexOf('text/event-stream') < 0) {
         var data = await res.json();
         if (!data.ok) throw new Error(data.error || '调用失败');
-        placeholder.content = data.content || '';
+        placeholder.content = data.content || '（没有返回内容）';
         updateChatBubble(session, placeholder);
         return;
       }
@@ -2017,15 +2018,15 @@
             if (line.indexOf('data:') !== 0) continue;
             var payload = line.slice(5).trim();
             if (!payload || payload === '[DONE]') continue;
-            try {
-              var jd = JSON.parse(payload);
-              var delta = jd.choices && jd.choices[0] && jd.choices[0].delta;
-              var piece = delta && delta.content;
-              if (piece) { placeholder.content += piece; updateChatBubble(session, placeholder); }
-            } catch (e) {}
+            var jd; try { jd = JSON.parse(payload); } catch (e) { continue; }
+            if (jd.error) throw new Error((jd.error && (jd.error.message || jd.error)) || 'provider_error');
+            var delta = jd.choices && jd.choices[0] && jd.choices[0].delta;
+            var piece = delta && delta.content;
+            if (piece) { placeholder.content += piece; updateChatBubble(session, placeholder); }
           }
         }
       }
+      if (!placeholder.content) placeholder.content = '（没有返回内容）';
     } catch (err) {
       if (err.name === 'AbortError' || stream.stopped) {
         placeholder.content = placeholder.content ? placeholder.content + '\n\n（已停止）' : '（已停止）';
