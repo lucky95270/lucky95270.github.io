@@ -168,6 +168,40 @@ layout: null
               <button class="chip plain" id="btn-meta" type="button">文章设置</button>
               <button class="chip warn" id="chip-restore" type="button" hidden>恢复未保存内容</button>
             </div>
+            <div class="ed-quickbar" id="ed-quickbar" role="toolbar" aria-label="编辑工具栏">
+              <div class="eq-track">
+                <button class="eq-btn" data-eq="undo" type="button" title="撤销" aria-label="撤销">↶</button>
+                <button class="eq-btn" data-eq="redo" type="button" title="重做" aria-label="重做">↷</button>
+                <span class="eq-sep" aria-hidden="true"></span>
+                <select id="eq-block" class="eq-select" aria-label="段落格式">
+                  <option value="p">正文</option>
+                  <option value="h2">标题 2</option>
+                  <option value="h3">标题 3</option>
+                  <option value="h4">标题 4</option>
+                  <option value="blockquote">引用</option>
+                  <option value="pre">代码块</option>
+                </select>
+                <button class="eq-btn" data-eq="bold" type="button" title="加粗（Ctrl/⌘+B）" aria-label="加粗"><b>B</b></button>
+                <button class="eq-btn" data-eq="italic" type="button" title="斜体（Ctrl/⌘+I）" aria-label="斜体"><i>I</i></button>
+                <button class="eq-btn" data-eq="strike" type="button" title="删除线" aria-label="删除线"><s>S</s></button>
+                <button class="eq-btn eq-code" data-eq="inlinecode" type="button" title="行内代码" aria-label="行内代码">&lt;/&gt;</button>
+                <button class="eq-btn" data-eq="quote" type="button" title="引用" aria-label="引用">❝</button>
+                <button class="eq-btn" data-eq="ul" type="button" title="无序列表" aria-label="无序列表">• 列表</button>
+                <button class="eq-btn" data-eq="ol" type="button" title="有序列表" aria-label="有序列表">1. 列表</button>
+                <button class="eq-btn" data-eq="task" type="button" title="任务清单" aria-label="任务清单">☐ 待办</button>
+                <span class="eq-sep" aria-hidden="true"></span>
+                <button class="eq-btn" data-eq="link" type="button" title="插入链接（Ctrl/⌘+K）" aria-label="插入链接">链接</button>
+                <button class="eq-btn" data-eq="image" type="button" title="插入图片" aria-label="插入图片">图片</button>
+                <button class="eq-btn" data-eq="table" type="button" title="插入表格" aria-label="插入表格">表格</button>
+                <button class="eq-btn" data-eq="hr" type="button" title="分割线" aria-label="分割线">分割线</button>
+                <button class="eq-btn" data-eq="clear" type="button" title="清除格式" aria-label="清除格式">清除</button>
+                <span class="eq-sep" aria-hidden="true"></span>
+                <button class="eq-btn eq-view" data-eq="preview" type="button" title="预览" aria-label="预览">预览</button>
+                <button class="eq-btn eq-view" data-eq="full" type="button" title="专注模式" aria-label="专注模式">专注</button>
+                <button class="eq-btn eq-mode" data-eq="mode" type="button" title="切换富文本/Markdown" aria-label="切换编辑模式">富文本</button>
+                <button class="eq-btn" data-eq="more" type="button" title="更多格式与插入" aria-label="更多格式与插入">更多</button>
+              </div>
+            </div>
             <div class="editor-host" id="editor-host">
               <div class="rich-wrap" id="rich-wrap"><textarea id="rich-input"></textarea></div>
               <div class="editor-loading" id="editor-loading" hidden>编辑器加载中…</div>
@@ -450,6 +484,16 @@ layout: null
     <h2>插入表格</h2>
     <div class="grid2"><label>行数<input type="number" id="table-rows" min="2" max="30" value="2"></label><label>列数<input type="number" id="table-cols" min="2" max="12" value="2"></label></div>
     <label class="check"><input type="checkbox" id="table-header" checked> 首行为表头</label>
+    <div class="dlg-actions"><button class="btn ghost" value="cancel" formnovalidate>取消</button><button class="btn primary" value="ok">插入</button></div>
+  </form>
+</dialog>
+
+<dialog class="dlg" id="dlg-link">
+  <form method="dialog" class="dlg-form" id="form-link">
+    <h2>插入链接</h2>
+    <label>显示文字<input id="link-text" placeholder="链接文字"></label>
+    <label>链接地址<input id="link-url" placeholder="https://example.com" inputmode="url"></label>
+    <p class="hint">留空显示文字时会使用地址本身；支持站内相对路径，如 /about/。</p>
     <div class="dlg-actions"><button class="btn ghost" value="cancel" formnovalidate>取消</button><button class="btn primary" value="ok">插入</button></div>
   </form>
 </dialog>

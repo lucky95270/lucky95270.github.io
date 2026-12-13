@@ -1693,3 +1693,77 @@ details[open]>summary>.ai-tree-caret{transform:rotate(90deg)}
 /* 截断文字悬停/长按完整信息 */
 .ui-tip{position:fixed;z-index:9999;max-width:min(86vw,520px);padding:7px 9px;border-radius:8px;background:#111827;color:#f9fafb;font-size:12px;line-height:1.55;box-shadow:0 8px 24px rgba(0,0,0,.28);pointer-events:none;white-space:normal;word-break:break-word}
 .ui-tip[hidden]{display:none}
+
+/* ---------- Editor quickbar: always visible, mobile-first ---------- */
+.ed-quickbar {
+  flex: none; position: relative; z-index: 18;
+  margin: 0 0 8px; border: 1px solid var(--line); border-radius: 9px;
+  background: var(--panel-2); overflow: hidden;
+}
+.eq-track {
+  display: flex; align-items: center; gap: 3px; padding: 4px;
+  overflow-x: auto; overflow-y: hidden; white-space: nowrap;
+  scrollbar-width: thin; -webkit-overflow-scrolling: touch;
+}
+.eq-btn, .eq-select {
+  flex: none; height: 30px; min-width: 30px; padding: 0 7px;
+  border: 1px solid transparent; border-radius: 6px; background: transparent;
+  color: var(--text); font-size: 11px; line-height: 1; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; gap: 3px;
+}
+.eq-btn:hover, .eq-btn:focus-visible, .eq-select:hover { background: var(--panel); border-color: var(--line); outline: 0; }
+.eq-btn:active { transform: translateY(1px); }
+.eq-btn b, .eq-btn i { font-size: 12px; }
+.eq-btn.eq-code { font-family: var(--mono); font-size: 10px; }
+.eq-btn.eq-view { color: var(--muted); }
+.eq-btn.eq-mode { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 28%, var(--line)); }
+.eq-select { background: var(--panel); border-color: var(--line); padding-right: 18px; }
+.eq-sep { flex: none; width: 1px; height: 18px; background: var(--line); margin: 0 2px; }
+/* Markdown source/preview */
+.md-editor { display: flex; flex-direction: column; height: 100%; min-height: 0; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: var(--panel); }
+.md-editor .md-input { flex: 1; min-height: 0; width: 100%; resize: none; border: 0; outline: 0; padding: 14px 14px 92px; background: var(--panel); color: var(--text); font-family: var(--mono); font-size: 12.5px; line-height: 1.75; tab-size: 2; }
+.md-editor .md-preview { flex: 1; min-height: 0; overflow: auto; border-top: 1px solid var(--line); padding: 12px 14px 60px; background: var(--panel); }
+.md-editor.preview-off .md-preview { display: none; }
+.md-editor.preview-off .md-input { flex: 1; }
+.md-editor .md-preview:empty::before { content: '预览会显示在这里'; color: var(--faint); font-size: 12px; }
+/* Rich editor gives more room */
+#rich-wrap { height: 100%; }
+#rich-wrap .tox-tinymce { height: 100% !important; border: 1px solid var(--line) !important; border-radius: 9px !important; }
+/* Editor should not show floating list scroll buttons over the text */
+.app[data-pane="editor"] .back-top { display: none !important; }
+/* Mobile: hide legacy bottom bar; quickbar is the single toolbar */
+@media (max-width: 960px) {
+  .mobile-bar { display: none !important; }
+  .ed-main { padding-bottom: 8px; }
+  .ed-quickbar { margin-bottom: 6px; border-radius: 7px; }
+  .eq-track { padding: 3px; }
+  .eq-btn, .eq-select { height: 32px; min-width: 34px; font-size: 11px; }
+  .save-state { display: block; min-width: 38px; font-size: 9px; }
+  .ed-actions { gap: 2px; }
+  .ed-topbar { padding: 0 6px; }
+  #btn-preview { display: none; }
+  .ed-meta { padding-bottom: 6px; }
+}
+@media (max-width: 620px) {
+  .ed-quickbar { margin: 0 -2px 6px; }
+  .eq-track { gap: 1px; }
+  .eq-btn, .eq-select { height: 31px; padding: 0 6px; min-width: 31px; }
+  .eq-sep { margin: 0 1px; }
+  .ed-actions .mode-switch { display: none; }
+}
+/* focus mode: hide chrome while writing */
+.app.editor-focus .topbar, .app.editor-focus .sidebar, .app.editor-focus .outline { display: none !important; }
+.app.editor-focus .list-pane, .app.editor-focus .landing { display: none !important; }
+.app.editor-focus .editor-pane { position: fixed; inset: 0; z-index: 90; }
+.app.editor-focus .ed-main { max-width: 980px; margin: 0 auto; width: 100%; }
+
+/* Keep mode switch visible on phones: it is a primary editor control */
+@media (max-width: 620px) {
+  .ed-actions .mode-switch { display: flex !important; }
+  .mode-switch button { padding: 2px 5px; font-size: 9px; }
+  .ed-actions { gap: 2px; }
+  .ed-actions .save-state { min-width: 32px; }
+}
+
+/* Single toolbar: use the Studio quickbar instead of TinyMCE's header */
+#rich-wrap .tox-editor-header { display: none !important; }
