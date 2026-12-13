@@ -1224,3 +1224,32 @@ html[data-theme="dark"] .ai-codeblock .token.regex, html[data-theme="dark"] .ai-
   .cs-actions button { padding: 4px 7px; }
 }
 .cs-list { padding-bottom: 4px; }
+
+/* Fullscreen conversation, message and code */
+body.chat-fullscreen { overflow: hidden; }
+body.chat-fullscreen .topbar, body.chat-fullscreen .sidebar, body.chat-fullscreen .side-track { display: none !important; }
+body.chat-fullscreen #pagePane.chat-page { position: fixed; inset: 0; z-index: 200; padding: 0; background: var(--bg); display: flex; }
+body.chat-fullscreen .ai-chat-shell { max-width: none; height: 100dvh; border: 0; border-radius: 0; box-shadow: none; }
+body.chat-fullscreen .ai-chat-bar { border-radius: 0; padding-top: max(8px, env(safe-area-inset-top)); }
+body.chat-fullscreen .ai-composer { border-radius: 0; padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+.ai-fullscreen-dlg { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; padding: 0; border: 0; border-radius: 0; background: var(--bg); }
+.ai-fullscreen-dlg::backdrop { background: #000; }
+.fullscreen-shell { display: flex; flex-direction: column; height: 100dvh; background: var(--bg); }
+.fullscreen-head { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: max(12px, env(safe-area-inset-top)) 14px 10px; border-bottom: 1px solid var(--line); }
+.fullscreen-title { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.fullscreen-title b { font-size: 15px; font-family: var(--serif); }
+.fullscreen-title small { color: var(--faint); font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fullscreen-tools { display: flex; gap: 6px; flex-shrink: 0; }
+.fullscreen-tools .btn { min-height: 32px; font-size: 11px; padding: 4px 10px; }
+.fullscreen-content { flex: 1; min-height: 0; padding: 10px 12px max(10px, env(safe-area-inset-bottom)); overflow: hidden; display: flex; }
+.fullscreen-content > .ai-codeblock { flex: 1; min-height: 0; width: 100%; display: flex; flex-direction: column; margin: 0 !important; }
+.fullscreen-codeblock .ai-code-scroll { flex: 1; min-height: 0; max-height: none !important; }
+.fullscreen-msg-body { display: block; overflow-y: auto; }
+.fullscreen-msg-body .ai-msg-body { max-width: none; max-height: none; overflow: visible; background: transparent; border: 0; padding: 0; font-size: 15px; line-height: 1.7; }
+.fullscreen-msg-body .ai-codeblock { margin-top: 12px; }
+.fullscreen-msg-body .ai-text { white-space: pre-wrap; }
+@media (max-width: 960px) {
+  .fullscreen-head { padding-left: 12px; padding-right: 12px; }
+  .fullscreen-tools .btn { font-size: 10px; padding: 5px 8px; }
+  .fullscreen-content { padding: 8px 8px max(8px, env(safe-area-inset-bottom)); }
+}
