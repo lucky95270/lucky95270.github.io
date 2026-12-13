@@ -39,6 +39,8 @@
     aiWrap: localStorage.getItem('studio_ai_wrap') !== '0',
     aiSidebarOpen: false,
     aiSideExpanded: {},
+    refresh: null,
+    softRefreshActive: false,
     aiHistory: { qTitle: '', qUser: '', qBot: '', match: 'and', sort: 'desc', dirId: '', categoryId: '', tag: '', createdFrom: '', createdTo: '', msgFrom: '', msgTo: '', conditions: [], selected: {}, filterOn: false },
     aiTrashSelected: {},
     chatQuote: null,
@@ -481,6 +483,7 @@
       $$('#side-nav .nav-item').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-view') === view); });
       openActiveGroups();
       renderPage(view);
+      refreshSchedule();
       return;
     }
     $('#app').setAttribute('data-page', '0');
@@ -489,6 +492,7 @@
     if (window.innerWidth <= 960) setPane('list');
     if (view === 'media') { loadMedia(); }
     else renderList();
+    refreshSchedule();
   }
   function openActiveGroups() {
     $$('.nav-group').forEach(function (g) {
@@ -1949,6 +1953,8 @@
   }
   function onPageClick(e) {
     var h;
+    if (e.target.closest('[data-refresh-now]')) { refreshNow(false); return; }
+    if (e.target.closest('[data-refresh-settings]')) { openRefreshSettings(); return; }
     if (e.target.closest('[data-private-new]')) {
       var pn = ($('#private-new-name') || {}).value || '', pd = ($('#private-new-desc') || {}).value || '';
       if (!/^[A-Za-z0-9._-]{1,90}$/.test(pn.trim())) { toast('仓库名只能包含字母、数字、点、横线和下划线', 'fail'); return; }
@@ -1972,12 +1978,7 @@
     if ((h = e.target.closest('[data-hist-trash]'))) { var hts = chatLoadStore().sessions.find(function (x) { return x.id === h.getAttribute('data-hist-trash'); }); if (hts) { confirmAction('删除会话', '把「' + hts.title + '」移入回收站？').then(function (ok) { if (!ok) return; chatTrashSession(hts); renderAIHistoryPage(); toast('已移入回收站'); }); } return; }
     if (e.target.closest('[data-hist-select-all]')) { var arr = aiHistFilteredSessions(); state.aiHistory.selected = {}; arr.forEach(function (s) { state.aiHistory.selected[s.id] = true; }); renderAIHistoryPage(); return; }
     if (e.target.closest('[data-hist-select-none]')) { state.aiHistory.selected = {}; renderAIHistoryPage(); return; }
-    if (e.target.closest('[data-hist-add-dir]')) {
-      var name = prompt('新建目录名称'); if (!name || !name.trim()) return;
-      var st = chatLoadStore(); var parent = state.aiHistory.dirId || '';
-      st.dirs.push({ id: 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: name.trim(), parentId: parent, createdAt: Date.now(), updatedAt: Date.now() });
-      chatPersist(); renderAIHistoryPage(); return;
-    }
+    if (e.target.closest('[data-hist-add-dir]')) { openAIHistCreateDir(); return; }
     if (e.target.closest('[data-hist-rename-dir]')) {
       var st2 = chatLoadStore(), did = state.aiHistory.dirId; if (!did) { toast('先选中一个目录'); return; }
       var d = st2.dirs.find(function (x) { return x.id === did; }); if (!d) return;
@@ -1995,11 +1996,7 @@
         state.aiHistory.dirId = parent; chatPersist(); renderAIHistoryPage();
       }); return;
     }
-    if (e.target.closest('[data-hist-add-cat]')) {
-      var cn = prompt('新建分类名称'); if (!cn || !cn.trim()) return;
-      var sc = chatLoadStore(); sc.categories.push({ id: 'k' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: cn.trim(), createdAt: Date.now(), updatedAt: Date.now() });
-      chatPersist(); renderAIHistoryPage(); return;
-    }
+    if (e.target.closest('[data-hist-add-cat]')) { openAIHistCreateCategory(); return; }
     if (e.target.closest('[data-hist-rename-cat]')) {
       var s4 = chatLoadStore(), cid = state.aiHistory.categoryId; if (!cid) { toast('先选中一个分类'); return; }
       var c4 = s4.categories.find(function (x) { return x.id === cid; }); if (!c4) return;
@@ -2024,13 +2021,14 @@
       return;
     }
     if (e.target.closest('[data-trash-select-all]')) { var tids = (chatLoadStore().trash || []).map(function (x) { return x.id; }); state.aiTrashSelected = {}; tids.forEach(function (id) { state.aiTrashSelected[id] = true; }); renderAITrashPage(); return; }
-    if (e.target.closest('[data-trash-restore]')) { var rids = Object.keys(state.aiTrashSelected || {}).filter(function (k) { return state.aiTrashSelected[k]; }); if (!rids.length) { toast('先勾选'); return; } confirmAction('恢复', '恢复选中的 ' + rids.length + ' 项？').then(function (ok) { if (!ok) return; var stt = chatLoadStore(); rids.forEach(function (id) { var it = stt.trash.find(function (x) { return x.id === id; }); if (it) chatRestoreTrash(it); }); state.aiTrashSelected = {}; renderAITrashPage(); toast('已恢复'); }); return; }
+    if (e.target.closest('[data-trash-restore]')) { var rids = Object.keys(state.aiTrashSelected || {}).filter(function (k) { return state.aiTrashSelected[k]; }); if (!rids.length) { toast('先勾选'); return; } confirmAction('恢复回收站项', '恢复选中的 ' + rids.length + ' 项？如原会话仍存在或名称被占用，会自动恢复为副本并改名；原目录/分类不存在时会自动重建。').then(function (ok) { if (!ok) return; var stt = chatLoadStore(); var results = []; rids.forEach(function (id) { var it = stt.trash.find(function (x) { return x.id === id; }); if (it) results.push(chatRestoreTrash(it)); }); state.aiTrashSelected = {}; renderAITrashPage(); var copied = results.filter(function (r) { return r && r.copied; }).length; var created = results.filter(function (r) { return r && r.sessionCreated; }).length; toast('已恢复 ' + results.length + ' 项' + (copied ? '（' + copied + ' 项因冲突存为副本）' : '') + (created ? '（' + created + ' 条消息新建了会话）' : '')); }); return; }
     if (e.target.closest('[data-trash-purge]') || e.target.closest('[data-trash-empty]') || e.target.closest('[data-trash-one-purge]')) {
       var isOne = e.target.closest('[data-trash-one-purge]'); var purgeIds = isOne ? [isOne.getAttribute('data-trash-one-purge')] : (e.target.closest('[data-trash-empty]') ? (chatLoadStore().trash || []).map(function (x) { return x.id; }) : Object.keys(state.aiTrashSelected || {}).filter(function (k) { return state.aiTrashSelected[k]; }));
       if (!purgeIds.length) { toast('先勾选'); return; }
       confirmDangerText('彻底删除', '将永久删除 ' + purgeIds.length + ' 项，无法恢复。', '确认彻底删除').then(function (ok) { if (!ok) return; chatPurgeTrash(purgeIds); state.aiTrashSelected = {}; renderAITrashPage(); toast('已彻底删除'); }); return;
     }
-    if ((h = e.target.closest('[data-trash-one-restore]'))) { var oid = h.getAttribute('data-trash-one-restore'); var oit = chatLoadStore().trash.find(function (x) { return x.id === oid; }); if (oit) { confirmAction('恢复', '恢复这一项？').then(function (ok) { if (!ok) return; chatRestoreTrash(oit); renderAITrashPage(); toast('已恢复'); }); } return; }
+    if ((h = e.target.closest('[data-trash-one-restore]'))) { var oid = h.getAttribute('data-trash-one-restore'); var oit = chatLoadStore().trash.find(function (x) { return x.id === oid; }); if (oit) { var oinfo = aiTrashPreviewInfo(oit); confirmAction('恢复回收站项', oinfo.join(' ')).then(function (ok) { if (!ok) return; var ores = chatRestoreTrash(oit); renderAITrashPage(); toast(aiRestoreToast(ores), ores && ores.ok ? 'ok' : 'fail'); }); } return; }
+    if ((h = e.target.closest('[data-trash-preview]'))) { openTrashPreview(h.getAttribute('data-trash-preview')); return; }
     if (e.target.closest('[data-ai-new]')) { state.aiEditingId = ''; state.aiTestResult = null; renderAIConfigPage(); return; }
     if (e.target.closest('[data-ai-save-model]')) { saveAIModel(); return; }
     if (e.target.closest('[data-ai-test-current]')) {
@@ -2197,6 +2195,7 @@
   }
   function onPageChange(e) {
     var t = e.target;
+    if (t.matches && t.matches('[data-refresh-select]')) { var rv = Number(t.value) || 0; state.refresh.pageSecs[state.view] = rv; refreshSaveConfig(); refreshSchedule(); return; }
     if (t.matches && t.matches('[data-private-desc]')) { var pdn = t.getAttribute('data-private-desc'), pdv = t.value.trim(); var rep = (state.aiSync.repos || []).find(function (x) { return x.name === pdn; }); if (rep) rep.description = pdv; aiFetch('/private/repos/' + encodeURIComponent(pdn), { method: 'PATCH', body: JSON.stringify({ description: pdv }) }).then(function (r) { return r.json(); }).then(function (d) { if (d.ok) state.aiSync.repos = d.repos; }).catch(function () {}); return; }
     if (t.matches && t.matches('[data-hist-check]')) { state.aiHistory.selected[t.getAttribute('data-hist-check')] = !!t.checked; var selEl = $('#ai-hist-selected'); if (selEl) selEl.textContent = aiHistSelectedIds().length; return; }
     if (t.matches && t.matches('[data-trash-check]')) { state.aiTrashSelected[t.getAttribute('data-trash-check')] = !!t.checked; renderAITrashPage(); return; }
@@ -2321,6 +2320,8 @@
     $('#pagePane').addEventListener('click', onPageClick);
     $('#pagePane').addEventListener('change', onPageChange);
     $('#pagePane').addEventListener('input', onPageInput);
+    if ($('#btn-refresh')) $('#btn-refresh').addEventListener('click', function () { refreshNow(false); });
+    if ($('#btn-refresh-settings')) $('#btn-refresh-settings').addEventListener('click', openRefreshSettings);
     var scEl = document.querySelector('.sidebar-scroll'); if (scEl) scEl.addEventListener('scroll', updateSideScrollThumb);
     $('#article-dir-tree').addEventListener('click', function (e) {
       var t = e.target.closest('[data-toggle-folder]');
@@ -2706,8 +2707,155 @@
     state.docs.forEach(function (d) { (d.tags || []).forEach(function (t) { map[t] = (map[t] || 0) + 1; }); });
     return Object.keys(map).sort(function (a, b) { return map[b] - map[a]; }).map(function (t) { return { name: t, count: map[t] }; });
   }
+  var REFRESH_KEY = 'studio_refresh_config_v1';
+  function refreshInit() {
+    var cfg = null;
+    try { cfg = JSON.parse(localStorage.getItem(REFRESH_KEY) || 'null'); } catch (e) {}
+    var intervals = cfg && Array.isArray(cfg.intervals) ? cfg.intervals.map(Number).filter(function (x) { return x >= 1 && x <= 86400; }) : [];
+    intervals = Array.from(new Set(intervals.length ? intervals : [10, 30, 60, 300])).sort(function (a, b) { return a - b; });
+    var def = cfg && Number(cfg.defaultSec) > 0 && intervals.indexOf(Number(cfg.defaultSec)) >= 0 ? Number(cfg.defaultSec) : intervals[Math.min(1, intervals.length - 1)];
+    state.refresh = {
+      intervals: intervals, defaultSec: def,
+      enabled: cfg ? cfg.enabled !== false : true,
+      pageSecs: cfg && cfg.pageSecs && typeof cfg.pageSecs === 'object' ? cfg.pageSecs : {},
+      timer: null, lastAt: 0
+    };
+    refreshSchedule();
+  }
+  function refreshSaveConfig() { try { localStorage.setItem(REFRESH_KEY, JSON.stringify({ intervals: state.refresh.intervals, defaultSec: state.refresh.defaultSec, enabled: state.refresh.enabled, pageSecs: state.refresh.pageSecs })); } catch (e) {} }
+  function refreshPageSec(view) {
+    if (!state.refresh || !state.refresh.enabled) return 0;
+    var v = state.refresh.pageSecs[view];
+    if (v === 0 || v === '0') return 0;
+    if (Number(v) > 0) return Number(v);
+    return Number(state.refresh.defaultSec) || 0;
+  }
+  function refreshSchedule() {
+    if (!state.refresh) return;
+    clearInterval(state.refresh.timer);
+    state.refresh.timer = null;
+    var sec = refreshPageSec(state.view);
+    if (sec > 0) state.refresh.timer = setInterval(function () { refreshNow(true); }, sec * 1000);
+    refreshUpdateUi();
+  }
+  function refreshToolbarHtml() {
+    if (!state.refresh) return '';
+    var sec = refreshPageSec(state.view);
+    var opts = '<option value="0"' + (!sec ? ' selected' : '') + '>关闭自动</option>' + state.refresh.intervals.map(function (x) { return '<option value="' + x + '"' + (Number(sec) === Number(x) ? ' selected' : '') + '>' + x + ' 秒</option>'; }).join('');
+    return '<div class="page-refresh"><button class="btn ghost refresh-now" data-refresh-now type="button" title="刷新当前页面">↻ 刷新</button><select class="select refresh-select" data-refresh-select title="当前页面自动刷新周期">' + opts + '</select><button class="btn ghost refresh-cfg" data-refresh-settings type="button" title="管理多个刷新周期和默认周期">周期设置</button><span class="refresh-status" data-refresh-status>' + (sec ? '自动 ' + sec + 's' : '自动刷新关闭') + '</span></div>';
+  }
+  function refreshUpdateUi() {
+    if (!state.refresh) return;
+    var sec = refreshPageSec(state.view);
+    var text = sec > 0 ? '自动 ' + sec + 's' : '自动刷新关闭';
+    $$('[data-refresh-status]').forEach(function (el) { el.textContent = text; });
+    $$('[data-refresh-select]').forEach(function (el) { if (Number(el.value) !== Number(sec) && !(el.value === '0' && !sec)) el.value = String(sec || 0); });
+    var top = $('#btn-refresh'); if (top) top.title = '刷新当前页面' + (sec ? ' · 自动 ' + sec + ' 秒' : '');
+    var st = $('.refresh-status'); if (st && state.refresh.lastAt) st.textContent = text + ' · ' + new Date(state.refresh.lastAt).toLocaleTimeString('zh-CN', { hour12: false });
+  }
+  function refreshCapture() {
+    var cap = { scrolls: {}, forms: [], focusId: '', selStart: 0, selEnd: 0, details: [], winY: 0 };
+    try { cap.winY = window.scrollY || 0; } catch (e) {}
+    var sels = ['#pagePane', '#page-chat-log', '#chat-side .ai-side-list', '.ai-hist-results', '#doc-list', '.media-grid', '#article-dir-tree'];
+    sels.forEach(function (sel) { var el = document.querySelector(sel); if (el) cap.scrolls[sel] = el.scrollTop; });
+    var pane = $('#pagePane');
+    if (pane) {
+      pane.querySelectorAll('input,textarea,select').forEach(function (el) {
+        if (!el.id) return;
+        cap.forms.push({ id: el.id, value: el.value, checked: !!el.checked });
+      });
+      pane.querySelectorAll('details').forEach(function (d, i) { if (d.open) cap.details.push(i); });
+    }
+    var a = document.activeElement;
+    if (a && a.id && pane && pane.contains(a)) {
+      cap.focusId = a.id;
+      try { cap.selStart = a.selectionStart || 0; cap.selEnd = a.selectionEnd || 0; } catch (e) {}
+    }
+    return cap;
+  }
+  function refreshRestore(cap) {
+    if (!cap) return;
+    setTimeout(function () {
+      Object.keys(cap.scrolls || {}).forEach(function (sel) { var el = document.querySelector(sel); if (el) el.scrollTop = cap.scrolls[sel]; });
+      (cap.forms || []).forEach(function (f) { var el = document.getElementById(f.id); if (!el) return; if (el.type === 'checkbox' || el.type === 'radio') el.checked = f.checked; else if (el.tagName === 'SELECT') { var ok = Array.prototype.some.call(el.options, function (o) { return o.value === f.value; }); if (ok) el.value = f.value; } else if (el.value !== f.value) el.value = f.value; });
+      var pane = $('#pagePane');
+      if (pane) pane.querySelectorAll('details').forEach(function (d, i) { if (cap.details.indexOf(i) >= 0) d.open = true; });
+      if (cap.focusId) { var f = document.getElementById(cap.focusId); if (f && f.focus) { try { f.focus({ preventScroll: true }); if (f.setSelectionRange && cap.selStart != null) f.setSelectionRange(cap.selStart, cap.selEnd); } catch (e) {} } }
+      try { if (cap.winY) window.scrollTo(0, cap.winY); } catch (e) {}
+      refreshUpdateUi();
+    }, 80);
+  }
+  function refreshShouldSkip() {
+    if (document.hidden) return true;
+    if (document.querySelector('dialog[open]')) return true;
+    var a = document.activeElement;
+    if (a && (a.matches && a.matches('input,textarea,select') || a.isContentEditable)) return true;
+    if (state.view === 'ai-chat') {
+      if (state.aiStream) return true;
+      var inp = $('#page-chat-input'); if (inp && String(inp.value || '').trim()) return true;
+    }
+    return false;
+  }
+  function refreshFetchLatest() {
+    var view = state.view;
+    if (view === 'ai-chat' || view === 'ai-history' || view === 'ai-trash') {
+      return aiFetch('/sync/state').then(function (r) { return r.json(); }).then(function (d) { if (d.ok && d.state) { state.softRefreshActive = true; try { chatApplyRemote(d.state); } finally { state.softRefreshActive = false; } } }).catch(function () {});
+    }
+    if (view === 'ai-config') {
+      return Promise.all([loadAIConfig().catch(function () {}), chatLoadBackupConfig().catch(function () {})]);
+    }
+    return Promise.resolve();
+  }
+  function refreshRenderCurrent() {
+    var view = state.view;
+    if (isPageView(view)) renderPage(view);
+    else if (view === 'media') renderMedia();
+    else renderList();
+  }
+  function refreshNow(auto) {
+    if (!state.refresh || !state.token) return;
+    if (auto && refreshShouldSkip()) return;
+    var view = state.view, cap = refreshCapture();
+    state.refresh.lastAt = Date.now();
+    refreshUpdateUi();
+    refreshFetchLatest().then(function () { if (state.view !== view) return; refreshRenderCurrent(); refreshRestore(cap); }).catch(function () { if (state.view === view) { refreshRenderCurrent(); refreshRestore(cap); } });
+  }
+  function openRefreshSettings() {
+    if (!state.refresh) return;
+    var dlg = document.createElement('dialog');
+    dlg.className = 'dlg';
+    function listHtml() {
+      return state.refresh.intervals.map(function (x, i) { return '<div class="refresh-int-row"><input class="input refresh-int" type="number" min="1" max="86400" value="' + x + '"><span>秒</span><button class="btn ghost" data-refresh-remove="' + i + '" type="button">移除</button></div>'; }).join('');
+    }
+    function renderDialog() {
+      dlg.innerHTML = '<div class="dlg-form"><h2>刷新周期设置</h2><div class="dlg-sub">支持配置多个周期；每个页面可在刷新栏单独选择，未选择时使用默认周期。</div>' +
+        '<label class="refresh-check"><input type="checkbox" id="refresh-enabled"' + (state.refresh.enabled ? ' checked' : '') + '> 启用自动刷新</label>' +
+        '<div class="refresh-int-list" id="refresh-int-list">' + listHtml() + '</div>' +
+        '<div class="refresh-add-row"><input class="input" id="refresh-new-int" type="number" min="1" max="86400" placeholder="新增周期秒数"><button class="btn ghost" data-refresh-add-int type="button">添加周期</button></div>' +
+        '<label>默认周期<select class="select" id="refresh-default">' + state.refresh.intervals.map(function (x) { return '<option value="' + x + '"' + (Number(state.refresh.defaultSec) === Number(x) ? ' selected' : '') + '>' + x + ' 秒</option>'; }).join('') + '</select></label>' +
+        '<div class="dlg-actions"><button class="btn ghost" data-refresh-cancel type="button">取消</button><button class="btn primary" data-refresh-save type="button">保存</button></div></div>';
+      dlg.querySelectorAll('[data-refresh-remove]').forEach(function (b) { b.onclick = function () { var i = Number(b.getAttribute('data-refresh-remove')); state.refresh.intervals.splice(i, 1); if (!state.refresh.intervals.length) state.refresh.intervals = [30]; if (state.refresh.intervals.indexOf(state.refresh.defaultSec) < 0) state.refresh.defaultSec = state.refresh.intervals[0]; renderDialog(); }; });
+      dlg.querySelector('[data-refresh-add-int]').onclick = function () { var v = Number(dlg.querySelector('#refresh-new-int').value); if (!(v >= 1 && v <= 86400)) { toast('周期需在 1–86400 秒之间', 'fail'); return; } if (state.refresh.intervals.indexOf(v) < 0) state.refresh.intervals.push(v); state.refresh.intervals.sort(function (a, b) { return a - b; }); if (state.refresh.intervals.indexOf(state.refresh.defaultSec) < 0) state.refresh.defaultSec = state.refresh.intervals[0]; renderDialog(); };
+      dlg.querySelector('[data-refresh-cancel]').onclick = close;
+      dlg.querySelector('[data-refresh-save]').onclick = function () {
+        var vals = Array.prototype.map.call(dlg.querySelectorAll('.refresh-int'), function (x) { return Number(x.value); }).filter(function (x) { return x >= 1 && x <= 86400; });
+        vals = Array.from(new Set(vals)).sort(function (a, b) { return a - b; });
+        if (!vals.length) { toast('至少保留一个周期', 'fail'); return; }
+        state.refresh.intervals = vals;
+        var def = Number(dlg.querySelector('#refresh-default').value);
+        state.refresh.defaultSec = vals.indexOf(def) >= 0 ? def : vals[0];
+        state.refresh.enabled = dlg.querySelector('#refresh-enabled').checked;
+        Object.keys(state.refresh.pageSecs || {}).forEach(function (k) { var v = Number(state.refresh.pageSecs[k]); if (v && vals.indexOf(v) < 0) state.refresh.pageSecs[k] = state.refresh.defaultSec; });
+        refreshSaveConfig(); refreshSchedule(); close(); toast('刷新设置已保存');
+      };
+    }
+    function close() { try { dlg.close(); } catch (e) {} dlg.remove(); }
+    document.body.appendChild(dlg);
+    dlg.addEventListener('click', function (e) { if (e.target === dlg) close(); });
+    renderDialog(); dlg.showModal();
+  }
   function pageHead(title, sub) {
-    return '<div class="home-hero"><div><h1>' + esc(title) + '</h1><p>' + esc(sub || '') + '</p></div><div class="home-actions" id="page-actions"></div></div>';
+    return '<div class="home-hero"><div><h1>' + esc(title) + '</h1><p>' + esc(sub || '') + '</p></div><div class="home-hero-tools">' + refreshToolbarHtml() + '<div class="home-actions" id="page-actions"></div></div></div>';
   }
   function ensureMediaForPage(cb) {
     if (state.mediaLoaded) return;
@@ -3135,6 +3283,7 @@
       if (!state.aiSync.backupScheduledOnce && merged.sessions.some(function (s) { return (s.messages || []).length; })) { state.aiSync.backupScheduledOnce = true; scheduleChatBackup(); }
     } finally { state.aiSync.applying = false; }
     var input = document.activeElement;
+    if (state.softRefreshActive) { chatSyncStatus(); return; }
     var typing = !!(input && /^(INPUT|TEXTAREA|SELECT)$/.test(input.tagName || ''));
     if (state.view === 'ai-chat' && !typing && !state.aiStream) renderAIChatPage();
     else if (state.view === 'ai-history' && !typing) renderAIHistoryPage();
@@ -3388,6 +3537,67 @@
     var code = el.querySelector('code'); if (!code) return;
     copyText(code.textContent, code);
   }
+  function aiDirChain(id) {
+    var st = chatLoadStore(), chain = [], guard = 0, cur = st.dirs.find(function (x) { return x.id === id; });
+    while (cur && guard++ < 40) { chain.unshift({ id: cur.id, name: cur.name, parentId: cur.parentId || '' }); cur = st.dirs.find(function (x) { return x.id === cur.parentId; }); }
+    return chain;
+  }
+  function aiUniqueSessionId(st) {
+    var id;
+    do { id = 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); } while (st.sessions.some(function (s) { return s.id === id; }));
+    return id;
+  }
+  function aiUniqueMessageId(session) {
+    var id;
+    do { id = 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); } while ((session.messages || []).some(function (m) { return m.id === id; }));
+    return id;
+  }
+  function aiUniqueSessionTitle(base, st) {
+    var root = String(base || '新对话').replace(/（恢复(?: \d+)?）\s*$/, '').trim() || '新对话';
+    var titles = new Set((st.sessions || []).map(function (s) { return String(s.title || ''); }));
+    if (!titles.has(root)) return root;
+    if (!titles.has(root + '（恢复）')) return root + '（恢复）';
+    var n = 2;
+    while (titles.has(root + '（恢复 ' + n + '）')) n++;
+    return root + '（恢复 ' + n + '）';
+  }
+  function aiEnsureDirectoryChain(chain) {
+    var st = chatLoadStore(), parent = '', created = 0;
+    (chain || []).forEach(function (node) {
+      if (!node || !node.name) return;
+      var found = st.dirs.find(function (d) { return (d.parentId || '') === parent && d.name === node.name; });
+      if (found) { parent = found.id; return; }
+      var id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      st.dirs.push({ id: id, name: String(node.name), parentId: parent, createdAt: Date.now(), updatedAt: Date.now() });
+      parent = id; created++;
+    });
+    return { id: parent, created: created };
+  }
+  function aiResolveDirectoryForItem(item) {
+    var st = chatLoadStore();
+    if (item.dirId && st.dirs.some(function (d) { return d.id === item.dirId; })) return { id: item.dirId, created: 0, reason: 'existing_id' };
+    if (item.dirPath) {
+      var byPath = st.dirs.find(function (d) { return aiDirPath(d.id) === item.dirPath; });
+      if (byPath) return { id: byPath.id, created: 0, reason: 'existing_path' };
+    }
+    if (Array.isArray(item.dirChain) && item.dirChain.length) {
+      var r = aiEnsureDirectoryChain(item.dirChain);
+      if (r.id) return { id: r.id, created: r.created, reason: 'recreated_chain' };
+    }
+    return { id: '', created: 0, reason: 'root' };
+  }
+  function aiResolveCategoryForItem(item) {
+    var st = chatLoadStore();
+    if (item.categoryId && st.categories.some(function (c) { return c.id === item.categoryId; })) return { id: item.categoryId, created: 0 };
+    if (item.categoryName) {
+      var byName = st.categories.find(function (c) { return c.name === item.categoryName; });
+      if (byName) return { id: byName.id, created: 0 };
+      var id = 'k' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+      st.categories.push({ id: id, name: String(item.categoryName), createdAt: Date.now(), updatedAt: Date.now() });
+      return { id: id, created: 1 };
+    }
+    return { id: '', created: 0 };
+  }
   function chatTrashAdd(item) {
     var st = chatLoadStore();
     if (!item || !item.id) return;
@@ -3396,7 +3606,13 @@
   function chatTrashSession(s) {
     if (!s) return;
     var st = chatLoadStore();
-    chatTrashAdd({ id: 'ts_' + s.id + '_' + Date.now().toString(36), type: 'session', sessionId: s.id, title: s.title || '新对话', session: JSON.parse(JSON.stringify(s)), deletedAt: Date.now(), dirId: s.dirId || '', categoryId: s.categoryId || '', tags: s.tags || [] });
+    chatTrashAdd({
+      id: 'ts_' + s.id + '_' + Date.now().toString(36), type: 'session', sessionId: s.id,
+      title: s.title || '新对话', session: JSON.parse(JSON.stringify(s)), deletedAt: Date.now(),
+      dirId: s.dirId || '', dirPath: aiDirPath(s.dirId), dirChain: aiDirChain(s.dirId),
+      categoryId: s.categoryId || '', categoryName: ((st.categories.find(function (c) { return c.id === s.categoryId; }) || {}).name) || '',
+      tags: s.tags || []
+    });
     st.sessions = st.sessions.filter(function (x) { return x.id !== s.id; });
     if (st.tombstones.indexOf(s.id) < 0) st.tombstones.push(s.id);
     if (!st.sessions.length) { var ns = chatMakeSession(); st.sessions.push(ns); st.active = ns.id; }
@@ -3407,37 +3623,80 @@
   }
   function chatTrashMessage(s, m) {
     if (!s || !m) return;
-    chatTrashAdd({ id: 'tm_' + s.id + '_' + m.id + '_' + Date.now().toString(36), type: 'message', sessionId: s.id, sessionTitle: s.title || '新对话', message: JSON.parse(JSON.stringify(m)), deletedAt: Date.now() });
+    var st = chatLoadStore();
+    chatTrashAdd({
+      id: 'tm_' + s.id + '_' + m.id + '_' + Date.now().toString(36), type: 'message', sessionId: s.id,
+      sessionTitle: s.title || '新对话', message: JSON.parse(JSON.stringify(m)), deletedAt: Date.now(),
+      sessionSnapshot: { id: s.id, title: s.title, dirId: s.dirId || '', categoryId: s.categoryId || '', tags: s.tags || [], createdAt: s.createdAt, modelId: s.modelId || '' },
+      dirId: s.dirId || '', dirPath: aiDirPath(s.dirId), dirChain: aiDirChain(s.dirId),
+      categoryId: s.categoryId || '', categoryName: ((st.categories.find(function (c) { return c.id === s.categoryId; }) || {}).name) || ''
+    });
     if (s.deletedMessages.indexOf(m.id) < 0) s.deletedMessages.push(m.id);
     s.messages = s.messages.filter(function (x) { return x.id !== m.id; });
     s.updatedAt = Date.now();
     chatPersist();
   }
-  function chatRestoreTrash(item) {
-    if (!item) return false;
+  function aiRestoreSessionItem(item) {
     var st = chatLoadStore();
-    if (item.type === 'session' && item.session) {
-      if (!st.sessions.some(function (s) { return s.id === item.sessionId; })) st.sessions.unshift(chatNormalizeSession(item.session));
+    var snap = chatNormalizeSession(item.session || { id: item.sessionId, title: item.title, messages: [] });
+    var originalId = snap.id;
+    var existing = st.sessions.find(function (s) { return s.id === originalId; });
+    var copied = !!existing;
+    if (copied) snap.id = aiUniqueSessionId(st);
+    var dirInfo = aiResolveDirectoryForItem(item);
+    var catInfo = aiResolveCategoryForItem(item);
+    snap.dirId = dirInfo.id;
+    snap.categoryId = catInfo.id;
+    snap.tags = (item.tags && item.tags.length ? item.tags : snap.tags) || [];
+    snap.title = aiUniqueSessionTitle(snap.title, st);
+    snap.updatedAt = Date.now();
+    st.sessions.unshift(snap);
+    st.tombstones = st.tombstones.filter(function (id) { return id !== snap.id; });
+    st.trash = st.trash.filter(function (x) { return x.id !== item.id; });
+    st.trashTombstones = (st.trashTombstones || []).filter(function (id) { return id !== item.id; });
+    st.active = snap.id;
+    chatSyncSend({ type: 'restore', ids: [snap.id], clientId: state.aiSync.clientId });
+    chatPersist();
+    return { ok: true, type: 'session', id: snap.id, title: snap.title, copied: copied, dirCreated: dirInfo.created, categoryCreated: catInfo.created, dirReason: dirInfo.reason };
+  }
+  function aiRestoreMessageItem(item) {
+    var st = chatLoadStore();
+    var msg = JSON.parse(JSON.stringify(item.message || {}));
+    msg.id = String(msg.id || 'msg' + Date.now().toString(36));
+    var s = st.sessions.find(function (x) { return x.id === item.sessionId; });
+    var sessionCreated = false;
+    if (!s) {
+      var snap = item.sessionSnapshot || {};
+      var dirInfo = aiResolveDirectoryForItem(item);
+      var catInfo = aiResolveCategoryForItem(item);
+      var title = aiUniqueSessionTitle(snap.title || item.sessionTitle || '恢复的消息', st);
+      s = {
+        id: aiUniqueSessionId(st), title: title, messages: [], modelId: snap.modelId || '',
+        dirId: dirInfo.id, categoryId: catInfo.id, tags: (snap.tags || []), deletedMessages: [],
+        createdAt: Number(snap.createdAt) || Date.now(), updatedAt: Date.now()
+      };
+      st.sessions.unshift(s);
+      sessionCreated = true;
       st.tombstones = st.tombstones.filter(function (id) { return id !== item.sessionId; });
-      st.trash = st.trash.filter(function (x) { return x.id !== item.id; });
-      st.trashTombstones = (st.trashTombstones || []).filter(function (id) { return id !== item.id; });
-      st.active = item.sessionId;
-      chatSyncSend({ type: 'restore', ids: [item.sessionId], clientId: state.aiSync.clientId });
-      chatPersist(); return true;
     }
-    if (item.type === 'message' && item.message) {
-      var s = st.sessions.find(function (x) { return x.id === item.sessionId; });
-      if (s) {
-        s.deletedMessages = (s.deletedMessages || []).filter(function (id) { return id !== item.message.id; });
-        if (!s.messages.some(function (m) { return m.id === item.message.id; })) s.messages.push(item.message);
-        s.messages.sort(function (a, b) { return Number(a.at || 0) - Number(b.at || 0); });
-        s.updatedAt = Date.now();
-      }
-      st.trash = st.trash.filter(function (x) { return x.id !== item.id; });
-      st.trashTombstones = (st.trashTombstones || []).filter(function (id) { return id !== item.id; });
-      chatPersist(); return true;
-    }
-    return false;
+    s.deletedMessages = (s.deletedMessages || []).filter(function (id) { return id !== msg.id; });
+    if ((s.messages || []).some(function (m) { return m.id === msg.id; })) msg.id = aiUniqueMessageId(s);
+    msg.at = Number(msg.at) || Date.now();
+    msg.updatedAt = Date.now();
+    s.messages.push(msg);
+    s.messages.sort(function (a, b) { return Number(a.at || 0) - Number(b.at || 0); });
+    s.updatedAt = Date.now();
+    st.trash = st.trash.filter(function (x) { return x.id !== item.id; });
+    st.trashTombstones = (st.trashTombstones || []).filter(function (id) { return id !== item.id; });
+    st.active = s.id;
+    chatPersist();
+    return { ok: true, type: 'message', id: s.id, title: s.title, messageId: msg.id, sessionCreated: sessionCreated };
+  }
+  function chatRestoreTrash(item) {
+    if (!item) return { ok: false, error: 'missing' };
+    if (item.type === 'session' && item.session) return aiRestoreSessionItem(item);
+    if (item.type === 'message' && item.message) return aiRestoreMessageItem(item);
+    return { ok: false, error: 'invalid_type' };
   }
   function chatPurgeTrash(ids) {
     var st = chatLoadStore();
@@ -4121,28 +4380,187 @@
     });
     chatPersist(); if (state.view === 'ai-history') renderAIHistoryPage(); toast('导入完成：新增 ' + added + ' 个会话');
   }
+  function aiHistAllDirs() {
+    var st = chatLoadStore();
+    return st.dirs.map(function (d) { return { id: d.id, name: d.name, path: aiDirPath(d.id), parentId: d.parentId || '' }; });
+  }
+  function aiHistDirCreatePath(parentId, raw) {
+    var st = chatLoadStore();
+    var parentChain = aiDirChain(parentId || '');
+    var pieces = String(raw || '').split('/').map(function (x) { return x.trim(); }).filter(Boolean);
+    if (!pieces.length) return { id: parentId || '', created: 0, path: parentId ? aiDirPath(parentId) : '' };
+    var chain = parentChain.concat(pieces.map(function (name) { return { name: name }; }));
+    var r = aiEnsureDirectoryChain(chain);
+    return { id: r.id, created: r.created, path: aiDirPath(r.id) };
+  }
+  function aiHistCategoryEnsure(name) {
+    var st = chatLoadStore(), q = String(name || '').trim();
+    if (!q) return null;
+    var found = st.categories.find(function (c) { return c.name === q; });
+    if (found) return { id: found.id, created: 0, name: found.name };
+    var id = 'k' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+    st.categories.push({ id: id, name: q, createdAt: Date.now(), updatedAt: Date.now() });
+    return { id: id, created: 1, name: q };
+  }
+  function aiHistSuggestionHtml(list, kind, limit) {
+    list = list.slice(0, limit || 12);
+    if (!list.length) return '<div class="hist-pick-empty">没有匹配项，直接保存会在当前父级下新建</div>';
+    return list.map(function (x) {
+      var label = kind === 'dir' ? x.path : x.name;
+      return '<button class="hist-pick-item" type="button" data-pick-kind="' + kind + '" data-pick-id="' + esc(x.id) + '" data-pick-label="' + esc(label) + '"><span>' + esc(label) + '</span>' + (kind === 'dir' ? '<small>目录</small>' : '<small>分类</small>') + '</button>';
+    }).join('');
+  }
   function openAIHistPick(title, mode) {
     var st = chatLoadStore();
     if (!aiHistSelectedIds().length) { toast('先勾选会话'); return; }
     var dlg = document.createElement('dialog');
-    dlg.className = 'dlg';
-    var field = '';
-    if (mode === 'dir') field = '<label>目录<select class="select" id="hist-pick-value">' + aiDirOptions('', true) + '</select></label>';
-    else if (mode === 'category') field = '<label>分类<select class="select" id="hist-pick-value"><option value="">（取消分类）</option>' + st.categories.map(function (c) { return '<option value="' + esc(c.id) + '">' + esc(c.name) + '</option>'; }).join('') + '</select></label>';
-    else field = '<label>标签（多个用逗号分隔，会追加）<input class="input" id="hist-pick-value" placeholder="例如：工作, 重要"></label>';
-    dlg.innerHTML = '<div class="dlg-form"><h2>' + esc(title) + '</h2><div class="dlg-sub">将应用到已选中的 ' + aiHistSelectedIds().length + ' 个会话</div>' + field + '<div class="dlg-actions"><button class="btn ghost" data-hist-pick-cancel type="button">取消</button><button class="btn primary" data-hist-pick-ok type="button">确定</button></div></div>';
+    dlg.className = 'dlg wide hist-pick-dlg';
+    var isDir = mode === 'dir', isCat = mode === 'category';
+    var parentSelect = isDir ? '<label class="hist-pick-field">新建目录的父级<select class="select" id="hist-pick-parent">' + aiDirOptions(state.aiHistory.dirId, true) + '</select></label>' : '';
+    dlg.innerHTML = '<div class="dlg-form"><div class="ai-chat-dlg-head"><h2>' + esc(title) + '</h2><button class="btn ghost" data-hist-pick-cancel type="button">关闭</button></div>' +
+      '<div class="dlg-sub">将应用到已选中的 ' + aiHistSelectedIds().length + ' 个会话；输入文字会实时列出已有选项，没有匹配时保存会新建并立即应用。</div>' +
+      parentSelect +
+      '<label class="hist-pick-field">搜索或输入新名称<input class="input" id="hist-pick-input" autocomplete="off" placeholder="' + (isDir ? '例如：工作/项目' : isCat ? '例如：灵感' : '例如：重要, 工作') + '"></label>' +
+      '<div class="hist-pick-suggest" id="hist-pick-suggest"></div>' +
+      '<div class="hist-pick-hint" id="hist-pick-hint">输入名称搜索已有项，或直接保存新建</div>' +
+      '<div class="dlg-actions"><button class="btn ghost" data-hist-pick-cancel type="button">取消</button><button class="btn primary" data-hist-pick-ok type="button">保存并应用</button></div></div>';
     document.body.appendChild(dlg);
+    var input = dlg.querySelector('#hist-pick-input'), suggest = dlg.querySelector('#hist-pick-suggest'), hint = dlg.querySelector('#hist-pick-hint'), okBtn = dlg.querySelector('[data-hist-pick-ok]');
+    var parentSel = dlg.querySelector('#hist-pick-parent');
+    var pickedId = '', pickedLabel = '';
     function close() { try { dlg.close(); } catch (e) {} dlg.remove(); }
-    dlg.querySelector('[data-hist-pick-cancel]').onclick = close;
-    dlg.querySelector('[data-hist-pick-ok]').onclick = function () {
-      var v = dlg.querySelector('#hist-pick-value').value;
-      if (mode === 'dir') aiHistApply({ dirId: v }, { msg: '已移动' });
-      else if (mode === 'category') aiHistApply({ categoryId: v }, { msg: '已设置分类' });
-      else { var tags = String(v || '').split(/[,，;；\s]+/).map(function (x) { return x.trim(); }).filter(Boolean); if (!tags.length) { toast('请输入标签'); return; } aiHistApply({ tags: tags }, { msg: '已添加标签' }); }
-      close();
+    function allOptions() {
+      if (isDir) return aiHistAllDirs();
+      if (isCat) return st.categories.map(function (c) { return { id: c.id, name: c.name, path: c.name }; });
+      var set = {};
+      st.sessions.forEach(function (s) { (s.tags || []).forEach(function (t) { set[t] = 1; }); });
+      return Object.keys(set).sort().map(function (t) { return { id: t, name: t, path: t }; });
+    }
+    function renderSuggest() {
+      var q = input.value.trim().toLowerCase();
+      var list = allOptions().filter(function (x) { return !q || String(x.path).toLowerCase().indexOf(q) >= 0 || String(x.name).toLowerCase().indexOf(q) >= 0; });
+      suggest.innerHTML = aiHistSuggestionHtml(list, isDir ? 'dir' : isCat ? 'cat' : 'tag', 14);
+      suggest.querySelectorAll('[data-pick-id]').forEach(function (b) {
+        b.onclick = function () {
+          pickedId = b.getAttribute('data-pick-id'); pickedLabel = b.getAttribute('data-pick-label');
+          input.value = pickedLabel;
+          updateHint();
+        };
+      });
+      updateHint();
+    }
+    function updateHint() {
+      var v = input.value.trim();
+      if (!v && !pickedId) { hint.textContent = isDir ? '留空则移动到根目录' : '请输入名称或选择已有项'; okBtn.textContent = '保存并应用'; return; }
+      if (pickedId) { hint.textContent = (isDir ? '将移动到已有目录：' : '将使用已有分类：') + pickedLabel; okBtn.textContent = isDir ? '移动' : '设置分类'; return; }
+      if (isDir) {
+        var match = aiHistAllDirs().find(function (x) { return x.path === v || x.name === v; });
+        if (match) { hint.textContent = '将移动到已有目录：' + match.path; okBtn.textContent = '移动'; }
+        else { hint.textContent = '没有匹配目录：保存后会在所选父级下新建「' + v + '」并移动'; okBtn.textContent = '新建并移动'; }
+      } else if (isCat) {
+        var cm = st.categories.find(function (c) { return c.name === v; });
+        if (cm) { hint.textContent = '将使用已有分类：' + cm.name; okBtn.textContent = '设置分类'; }
+        else { hint.textContent = '没有匹配分类：保存后新建「' + v + '」并应用到会话'; okBtn.textContent = '新建并设置'; }
+      } else {
+        hint.textContent = '多个标签用逗号或空格分隔，会追加到会话';
+        okBtn.textContent = '添加标签';
+      }
+    }
+    input.addEventListener('input', function () { pickedId = ''; pickedLabel = ''; renderSuggest(); });
+    if (parentSel) parentSel.addEventListener('change', function () { pickedId = ''; renderSuggest(); });
+    renderSuggest();
+    dlg.querySelectorAll('[data-hist-pick-cancel]').forEach(function (b) { b.onclick = close; });
+    okBtn.onclick = function () {
+      var v = input.value.trim();
+      if (mode === 'tags') {
+        var tags = String(v || '').split(/[,，;；\s]+/).map(function (x) { return x.trim(); }).filter(Boolean);
+        if (!tags.length) { toast('请输入标签'); return; }
+        aiHistApply({ tags: tags }, { msg: '已添加标签' }); close(); return;
+      }
+      if (isCat) {
+        var c = pickedId ? { id: pickedId, name: pickedLabel, created: 0 } : aiHistCategoryEnsure(v);
+        if (!c) { toast('请输入分类名称或选择已有分类'); return; }
+        aiHistApply({ categoryId: c.id }, { msg: c.created ? '已新建分类并应用' : '已设置分类' }); close(); return;
+      }
+      if (isDir) {
+        var targetId = pickedId;
+        var created = 0;
+        if (!targetId) {
+          if (!v) targetId = '';
+          else {
+            var match = aiHistAllDirs().find(function (x) { return x.path === v || x.name === v; });
+            if (match) targetId = match.id;
+            else { var r = aiHistDirCreatePath(parentSel.value, v); targetId = r.id; created = r.created; }
+          }
+        }
+        aiHistApply({ dirId: targetId }, { msg: created ? '已新建目录并移动 ' + aiHistSelectedIds().length + ' 个会话' : '已移动到目录' }); close(); return;
+      }
     };
     dlg.addEventListener('click', function (e) { if (e.target === dlg) close(); });
     dlg.showModal();
+    setTimeout(function () { input.focus(); }, 50);
+  }
+  function openAIHistCreateDir() {
+    var st = chatLoadStore();
+    var parent = state.aiHistory.dirId || '';
+    var dlg = document.createElement('dialog');
+    dlg.className = 'dlg';
+    dlg.innerHTML = '<div class="dlg-form"><h2>新建目录</h2><div class="dlg-sub">支持输入多级路径，例如「工作/项目」；父级为当前选中的目录。</div>' +
+      '<label>父级<select class="select" id="hist-create-parent">' + aiDirOptions(parent, true) + '</select></label>' +
+      '<label>目录名/路径<input class="input" id="hist-create-input" placeholder="工作/项目" autocomplete="off"></label>' +
+      '<div class="hist-pick-suggest" id="hist-create-suggest"></div>' +
+      '<div class="dlg-actions"><button class="btn ghost" data-hist-create-cancel type="button">取消</button><button class="btn primary" data-hist-create-ok type="button">保存</button></div></div>';
+    document.body.appendChild(dlg);
+    function close() { try { dlg.close(); } catch (e) {} dlg.remove(); }
+    function render() {
+      var q = dlg.querySelector('#hist-create-input').value.trim().toLowerCase();
+      var list = aiHistAllDirs().filter(function (x) { return !q || x.path.toLowerCase().indexOf(q) >= 0 || x.name.toLowerCase().indexOf(q) >= 0; });
+      var box = dlg.querySelector('#hist-create-suggest');
+      box.innerHTML = list.slice(0, 10).map(function (x) { return '<button class="hist-pick-item" type="button" data-create-dir="' + esc(x.id) + '"><span>' + esc(x.path) + '</span><small>已存在</small></button>'; }).join('') || '<div class="hist-pick-empty">没有匹配目录，保存会新建</div>';
+      box.querySelectorAll('[data-create-dir]').forEach(function (b) { b.onclick = function () { state.aiHistory.dirId = b.getAttribute('data-create-dir'); close(); renderAIHistoryPage(); toast('已定位到已有目录'); }; });
+    }
+    dlg.querySelector('#hist-create-input').addEventListener('input', render);
+    dlg.querySelector('[data-hist-create-cancel]').onclick = close;
+    dlg.querySelector('[data-hist-create-ok]').onclick = function () {
+      var parentId = dlg.querySelector('#hist-create-parent').value;
+      var raw = dlg.querySelector('#hist-create-input').value.trim();
+      if (!raw) { toast('请输入目录名'); return; }
+      var existing = aiHistAllDirs().find(function (x) { return x.path === raw || x.name === raw; });
+      if (existing) { state.aiHistory.dirId = existing.id; close(); renderAIHistoryPage(); toast('目录已存在，已定位'); return; }
+      var r = aiHistDirCreatePath(parentId, raw);
+      if (!r.id) { toast('创建失败', 'fail'); return; }
+      state.aiHistory.dirId = r.id; close(); chatPersist(); renderAIHistoryPage(); toast('目录已创建');
+    };
+    dlg.addEventListener('click', function (e) { if (e.target === dlg) close(); });
+    render(); dlg.showModal(); setTimeout(function () { dlg.querySelector('#hist-create-input').focus(); }, 50);
+  }
+  function openAIHistCreateCategory() {
+    var st = chatLoadStore();
+    var dlg = document.createElement('dialog');
+    dlg.className = 'dlg';
+    dlg.innerHTML = '<div class="dlg-form"><h2>新建分类</h2><div class="dlg-sub">输入文字会实时列出已有分类；没有匹配时保存会新建。</div>' +
+      '<label>分类名<input class="input" id="hist-cat-input" autocomplete="off" placeholder="例如：灵感"></label>' +
+      '<div class="hist-pick-suggest" id="hist-cat-suggest"></div>' +
+      '<div class="dlg-actions"><button class="btn ghost" data-hist-cat-cancel type="button">取消</button><button class="btn primary" data-hist-cat-ok type="button">保存</button></div></div>';
+    document.body.appendChild(dlg);
+    function close() { try { dlg.close(); } catch (e) {} dlg.remove(); }
+    function render() {
+      var q = dlg.querySelector('#hist-cat-input').value.trim().toLowerCase();
+      var list = st.categories.filter(function (c) { return !q || c.name.toLowerCase().indexOf(q) >= 0; });
+      var box = dlg.querySelector('#hist-cat-suggest');
+      box.innerHTML = list.slice(0, 10).map(function (c) { return '<button class="hist-pick-item" type="button" data-create-cat="' + esc(c.id) + '"><span>' + esc(c.name) + '</span><small>已存在</small></button>'; }).join('') || '<div class="hist-pick-empty">没有匹配分类，保存会新建</div>';
+      box.querySelectorAll('[data-create-cat]').forEach(function (b) { b.onclick = function () { state.aiHistory.categoryId = b.getAttribute('data-create-cat'); close(); renderAIHistoryPage(); toast('已定位到已有分类'); }; });
+    }
+    dlg.querySelector('#hist-cat-input').addEventListener('input', render);
+    dlg.querySelector('[data-hist-cat-cancel]').onclick = close;
+    dlg.querySelector('[data-hist-cat-ok]').onclick = function () {
+      var v = dlg.querySelector('#hist-cat-input').value.trim();
+      if (!v) { toast('请输入分类名'); return; }
+      var c = aiHistCategoryEnsure(v);
+      state.aiHistory.categoryId = c.id; close(); chatPersist(); renderAIHistoryPage(); toast(c.created ? '分类已创建' : '分类已存在，已定位');
+    };
+    dlg.addEventListener('click', function (e) { if (e.target === dlg) close(); });
+    render(); dlg.showModal(); setTimeout(function () { dlg.querySelector('#hist-cat-input').focus(); }, 50);
   }
   function renderAITrashPage() {
     var st = chatLoadStore(), items = (st.trash || []).slice().sort(function (a, b) { return Number(b.deletedAt || 0) - Number(a.deletedAt || 0); });
@@ -4153,7 +4571,7 @@
         var isSession = it.type === 'session';
         var title = isSession ? (it.title || '会话') : (it.sessionTitle || '会话') + ' · 单条消息';
         var preview = isSession ? ((it.session && it.session.messages || []).slice(-1)[0] || {}).content : (it.message && it.message.content);
-        return '<div class="ai-trash-row"><label class="ai-hist-check"><input type="checkbox" data-trash-check="' + esc(it.id) + '"' + (selected[it.id] ? ' checked' : '') + '></label><div class="ai-trash-main"><b>' + esc(title) + '</b><div class="ai-trash-preview">' + esc(String(preview || '（无内容）').replace(/\s+/g, ' ').slice(0, 160)) + '</div><small>' + esc(chatFormatDateTime(it.deletedAt)) + ' · ' + (isSession ? '整个会话' : '单条消息') + '</small></div><button class="btn ghost" data-trash-one-restore="' + esc(it.id) + '" type="button">恢复</button><button class="btn ghost danger" data-trash-one-purge="' + esc(it.id) + '" type="button">彻底删除</button></div>';
+        return '<div class="ai-trash-row"><label class="ai-hist-check"><input type="checkbox" data-trash-check="' + esc(it.id) + '"' + (selected[it.id] ? ' checked' : '') + '></label><div class="ai-trash-main" data-trash-preview="' + esc(it.id) + '"><b>' + esc(title) + '</b><div class="ai-trash-preview">' + esc(String(preview || '（无内容）').replace(/\s+/g, ' ').slice(0, 160)) + '</div><small>' + esc(chatFormatDateTime(it.deletedAt)) + ' · ' + (isSession ? '整个会话' : '单条消息') + '</small></div><button class="btn ghost" data-trash-preview="' + esc(it.id) + '" type="button">预览</button><button class="btn ghost" data-trash-one-restore="' + esc(it.id) + '" type="button">恢复</button><button class="btn ghost danger" data-trash-one-purge="' + esc(it.id) + '" type="button">彻底删除</button></div>';
       }).join('') + '</div>' : '<div class="home-empty">回收站是空的</div>') + '</div>';
   }
   function renderAIChatPage() {
@@ -4266,6 +4684,7 @@
   }
   // ---------- init ----------
   async function init() {
+    refreshInit();
     applyTheme(localStorage.getItem(LS.theme) || 'light');
     $('#app').classList.toggle('sidebar-collapsed', state.sidebarCollapsed);
     $('#app').classList.toggle('hide-excerpt', state.hideExcerpt);
