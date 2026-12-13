@@ -3034,7 +3034,7 @@
   }
   function chatWorkspacePayload() {
     var st = chatLoadStore();
-    return { sessions: st.sessions, dirs: st.dirs, categories: st.categories, trash: st.trash, tombstones: st.tombstones };
+    return { sessions: st.sessions.filter(function (s) { return (s.messages || []).length > 0 || (s.deletedMessages || []).length > 0; }), dirs: st.dirs, categories: st.categories, trash: st.trash, tombstones: st.tombstones };
   }
   function chatClientId() {
     var id = '';
@@ -3078,7 +3078,8 @@
   function chatMergeSession(a, b) {
     if (!a) return chatNormalizeSession(b);
     if (!b) return a;
-    var dels = new Set([].concat(a.deletedMessages || [], b.deletedMessages || []).map(String));
+    var delSource = Number(b.updatedAt || 0) >= Number(a.updatedAt || 0) ? b : a;
+    var dels = new Set([].concat(delSource.deletedMessages || []).map(String));
     var messages = chatMergeMessage(a.messages, b.messages).filter(function (m) { return !dels.has(String(m.id)); });
     var newer = Number(b.updatedAt || 0) >= Number(a.updatedAt || 0) ? b : a;
     var out = Object.assign({}, a, newer, { id: String(a.id || b.id), messages: messages, deletedMessages: Array.from(dels), updatedAt: Math.max(Number(a.updatedAt || 0), Number(b.updatedAt || 0)) });
@@ -3096,6 +3097,7 @@
     (remote.sessions || []).forEach(function (s) { smap.set(s.id, chatMergeSession(smap.get(s.id), chatNormalizeSession(s))); });
     var tomb = new Set([].concat(local.tombstones || [], remote.tombstones || []).map(String));
     out.sessions = Array.from(smap.values()).filter(function (s) { return !tomb.has(String(s.id)); });
+    out.sessions = out.sessions.filter(function (s) { return (s.messages || []).length > 0 || s.id === out.active; });
     out.dirs = chatMergeList(local.dirs, remote.dirs);
     out.categories = chatMergeList(local.categories, remote.categories);
     out.trash = chatMergeList(local.trash, remote.trash);
@@ -3968,7 +3970,7 @@
     if (f === 'assistant') return aiHistHasText(texts.bots, val, op);
     if (f === 'tag') { var has = (s.tags || []).some(function (t) { return String(t).toLowerCase() === String(val).toLowerCase(); }); return op === 'is_not' ? !has : has; }
     if (f === 'dir') { var want = aiDirIds(val); var hasDir = !!want[s.dirId]; return op === 'is_not' ? !hasDir : hasDir; }
-    if (f === 'category') { var cat = (chatLoadStore().categories.find(function (x) { return x.id === val; }) || {}).name || ''; var catS = (chatLoadStore().categories.find(function (x) { return x.id === s.categoryId; }) || {}).name || ''; var eq = !!cat && cat === catS; return op === 'is_not' ? !eq : eq; }
+    if (f === 'category') { var eq = !!val && s.categoryId === val; return op === 'is_not' ? !eq : eq; }
     if (f === 'sessionCreated') { var t = Number(s.createdAt) || 0, v = val ? new Date(val).getTime() : 0; if (!v) return true; return op === 'before' ? t <= v : t >= v; }
     if (f === 'messageAt') { var from = 0, to = 0; if (val) { from = new Date(val).getTime(); to = from + 86399999; } return aiHistMsgTimes(s, from, to); }
     return true;

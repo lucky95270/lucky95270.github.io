@@ -275,7 +275,8 @@ export class ChatRoom {
 }
 function mergeSession(a, b) {
   if (!a) return normalizeSession(b);
-  const dels = new Set([...(a.deletedMessages || []), ...(b.deletedMessages || [])].map(String));
+  const delSource = Number(b.updatedAt || 0) >= Number(a.updatedAt || 0) ? b : a;
+  const dels = new Set((delSource.deletedMessages || []).map(String));
   const map = new Map();
   [...(a.messages || []), ...(b.messages || [])].forEach(m => {
     if (!m || !m.id || dels.has(String(m.id))) return;
