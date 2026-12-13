@@ -824,6 +824,6 @@ html[data-theme="dark"] .sidebar .folder-item.active, html[data-theme="dark"] .s
 .scroll-hint { color: var(--faint); font-size: 9px; text-align: center; padding: 3px 0 5px; }
 
 /* Custom visible sidebar scroll track */
-.sidebar { position: relative; }
+@media (min-width: 961px) { .sidebar { position: relative; } }
 .side-track { display: none; position: absolute; right: 3px; top: 76px; bottom: 92px; width: 3px; border-radius: 3px; background: color-mix(in srgb, var(--muted) 14%, transparent); z-index: 3; pointer-events: none; }
 .side-track i { display: block; width: 100%; border-radius: 3px; background: color-mix(in srgb, var(--accent) 55%, transparent); }
