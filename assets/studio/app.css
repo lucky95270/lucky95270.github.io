@@ -1767,3 +1767,56 @@ details[open]>summary>.ai-tree-caret{transform:rotate(90deg)}
 
 /* Single toolbar: use the Studio quickbar instead of TinyMCE's header */
 #rich-wrap .tox-editor-header { display: none !important; }
+
+/* ---------- Markdown media folding + find bar ---------- */
+.ed-title { display: block; resize: none; overflow: hidden; min-height: 1.3em; max-height: 4.2em; }
+.ed-media-strip {
+  display: flex; align-items: center; gap: 5px; flex-wrap: wrap;
+  padding: 5px 6px; margin: 0 0 6px; border: 1px dashed var(--line); border-radius: 8px;
+  background: var(--panel-2); font-size: 10px; color: var(--faint);
+}
+.ed-media-strip[hidden] { display: none; }
+.ed-media-strip > span { flex: none; color: var(--faint); }
+.md-media-chip {
+  border: 1px solid var(--line); border-radius: 999px; background: var(--panel);
+  color: var(--muted); font-size: 10px; padding: 3px 7px; cursor: pointer;
+  max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.md-media-chip:hover { color: var(--text); border-color: var(--accent); }
+.md-findbar {
+  display: flex; align-items: center; gap: 4px; flex-wrap: wrap; padding: 5px;
+  margin: 0 0 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2);
+}
+.md-findbar[hidden] { display: none; }
+.md-findbar input {
+  min-width: 0; flex: 1 1 110px; height: 29px; padding: 0 8px;
+  border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--text); font-size: 11px;
+}
+.md-findbar .eq-btn { height: 29px; min-width: 29px; border-color: var(--line); background: var(--panel); }
+@media (max-width: 960px) {
+  .eq-track { flex-wrap: wrap; overflow: visible; white-space: normal; row-gap: 3px; }
+  .eq-track .eq-sep { display: none; }
+  .eq-btn, .eq-select { flex: 0 0 auto; }
+  .ed-quickbar { max-height: none; overflow: visible; }
+  .ed-title { font-size: 21px; max-height: 3.9em; }
+  .ed-media-strip { margin-bottom: 5px; }
+}
+
+/* Compact Markdown toolbar on phones: topbar already has mode/more */
+@media (max-width: 960px) {
+  #ed-quickbar [data-eq="mode"], #ed-quickbar [data-eq="full"], #ed-quickbar [data-eq="more"] { display: none !important; }
+  .ed-quickbar { margin-bottom: 5px; }
+}
+
+/* keep the Markdown quickbar to two compact rows on phones */
+@media (max-width: 960px) {
+  #ed-quickbar [data-eq="task"], #ed-quickbar [data-eq="hr"] { display: none !important; }
+  .eq-btn, .eq-select { min-height: 29px; }
+}
+
+@media (max-width: 960px) {
+  .ed-media-strip { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+  .ed-media-strip::-webkit-scrollbar { display: none; }
+  .ed-media-strip > span { position: sticky; left: 0; z-index: 1; background: var(--panel-2); padding-right: 4px; }
+  .md-media-chip { flex: 0 0 auto; }
+}

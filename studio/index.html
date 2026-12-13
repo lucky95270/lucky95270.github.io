@@ -158,7 +158,7 @@ layout: null
         <div class="ed-body" id="ed-body">
           <div class="ed-main">
             <div class="ed-title-row">
-              <input id="ed-title" class="ed-title" placeholder="无标题文档" autocomplete="off">
+              <textarea id="ed-title" class="ed-title" rows="1" placeholder="无标题文档" autocomplete="off"></textarea>
             </div>
             <div class="ed-meta">
               <button class="chip" id="chip-folder" type="button">未分类</button>
@@ -168,6 +168,7 @@ layout: null
               <button class="chip plain" id="btn-meta" type="button">文章设置</button>
               <button class="chip warn" id="chip-restore" type="button" hidden>恢复未保存内容</button>
             </div>
+            <div class="ed-media-strip" id="ed-media-strip" hidden></div>
             <div class="ed-quickbar" id="ed-quickbar" role="toolbar" aria-label="编辑工具栏">
               <div class="eq-track">
                 <button class="eq-btn" data-eq="undo" type="button" title="撤销" aria-label="撤销">↶</button>
@@ -196,11 +197,22 @@ layout: null
                 <button class="eq-btn" data-eq="hr" type="button" title="分割线" aria-label="分割线">分割线</button>
                 <button class="eq-btn" data-eq="clear" type="button" title="清除格式" aria-label="清除格式">清除</button>
                 <span class="eq-sep" aria-hidden="true"></span>
+                <button class="eq-btn eq-view" data-eq="find" type="button" title="查找与替换" aria-label="查找与替换">查找</button>
+                <button class="eq-btn eq-view" data-eq="mediahtml" type="button" title="显示/折叠媒体 HTML" aria-label="显示或折叠媒体 HTML">媒体HTML</button>
                 <button class="eq-btn eq-view" data-eq="preview" type="button" title="预览" aria-label="预览">预览</button>
                 <button class="eq-btn eq-view" data-eq="full" type="button" title="专注模式" aria-label="专注模式">专注</button>
                 <button class="eq-btn eq-mode" data-eq="mode" type="button" title="切换富文本/Markdown" aria-label="切换编辑模式">富文本</button>
                 <button class="eq-btn" data-eq="more" type="button" title="更多格式与插入" aria-label="更多格式与插入">更多</button>
               </div>
+            </div>
+            <div class="md-findbar" id="md-findbar" hidden>
+              <input id="md-find-input" type="search" placeholder="查找…" autocomplete="off" aria-label="查找内容">
+              <input id="md-replace-input" type="text" placeholder="替换为…" autocomplete="off" aria-label="替换内容">
+              <button class="eq-btn" id="md-find-prev" type="button" title="上一个">↑</button>
+              <button class="eq-btn" id="md-find-next" type="button" title="下一个">↓</button>
+              <button class="eq-btn" id="md-replace-one" type="button">替换</button>
+              <button class="eq-btn" id="md-replace-all" type="button">全部</button>
+              <button class="eq-btn" id="md-find-close" type="button" title="关闭">×</button>
             </div>
             <div class="editor-host" id="editor-host">
               <div class="rich-wrap" id="rich-wrap"><textarea id="rich-input"></textarea></div>
@@ -263,14 +275,22 @@ layout: null
     <label>标题<input id="new-title" placeholder="文章标题" required></label>
     <label>目录<select id="new-folder" class="select"></select></label>
     <label>模板<select id="new-template" class="select">
-      <option value="blank">空白</option>
+      <option value="blank">空白 Markdown</option>
       <option value="essay">随笔</option>
       <option value="tutorial">教程</option>
       <option value="engineering">工程笔记</option>
       <option value="weekly">周报</option>
       <option value="checklist">清单</option>
     </select></label>
-    <label class="check"><input type="checkbox" id="new-draft"> 保存为草稿</label>
+    <div class="grid2">
+      <label>分类<input id="new-categories" list="cat-list" placeholder="用逗号分隔，如 tech, AI"></label>
+      <label>标签<input id="new-tags" list="tag-list" placeholder="用逗号分隔，如 教程, 笔记"></label>
+    </div>
+    <div class="grid2">
+      <label>打开方式<select id="new-mode" class="select"><option value="markdown" selected>Markdown 源码</option><option value="wysiwyg">富文本</option></select></label>
+      <label class="check" style="align-self:end;margin-bottom:16px"><input type="checkbox" id="new-draft"> 保存为草稿</label>
+    </div>
+    <p class="hint" id="new-path">将创建：_posts/…</p>
     <div class="dlg-actions"><button class="btn ghost" value="cancel" formnovalidate>取消</button><button class="btn primary" value="create">创建</button></div>
   </form>
 </dialog>
