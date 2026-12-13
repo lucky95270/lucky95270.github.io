@@ -2913,6 +2913,8 @@
     if (send) { send.textContent = busy ? '插话' : '发送'; send.classList.toggle('busy', busy); }
     if (stop) stop.hidden = !busy;
     if (input) input.placeholder = busy ? '正在回复，输入后可插话…' : '给 AI 发消息…';
+    var codeBtn = document.querySelector('[data-ai-code-panel]');
+    if (codeBtn) codeBtn.textContent = '代码块（' + chatCollectCode(chatActive()).length + '）';
   }
   function growChatInput(ta) { if (!ta) return; ta.style.height = 'auto'; ta.style.height = Math.min(132, Math.max(46, ta.scrollHeight)) + 'px'; }
   function abortChatStream() { var st = state.aiStream; if (!st) return false; st.stopped = true; try { st.controller.abort(); } catch (e) {} state.aiStream = null; return true; }
