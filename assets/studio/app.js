@@ -270,7 +270,7 @@
     var specs = sortSpecs(scope);
     return '<div class="data-head" data-head-scope="' + scope + '">' + (lead || '') + cols.map(function (c) {
       var idx = -1; specs.forEach(function (s, i) { if (s.key === c.key) idx = i; });
-      return '<button class="data-th' + (idx >= 0 ? ' active' : '') + '" data-sort-scope="' + scope + '" data-sort-key="' + c.key + '" data-sort-dir="' + (c.dir || 'desc') + '" type="button" title="点击排序；再次点击切换升/降序；点其他列可组合排序">' + esc(c.label) + (idx >= 0 ? '<b class="sort-idx">' + (idx + 1) + (specs[idx].dir === 'asc' ? '↑' : '↓') + '</b>' : '') + '</button>';
+      return '<button class="data-th' + (idx >= 0 ? ' active' : '') + '" data-col="' + c.key + '" data-sort-scope="' + scope + '" data-sort-key="' + c.key + '" data-sort-dir="' + (c.dir || 'desc') + '" type="button" title="点击排序；再次点击切换升/降序；点其他列可组合排序">' + esc(c.label) + (idx >= 0 ? '<b class="sort-idx">' + (idx + 1) + (specs[idx].dir === 'asc' ? '↑' : '↓') + '</b>' : '') + '</button>';
     }).join('') + '</div>';
   }
 
@@ -551,7 +551,7 @@
     var show = state.view === 'all';
     var filters = $('#article-filters'), treeBox = $('#article-dir-tree');
     if (filters) filters.style.display = show && state.articleMoreOpen ? 'flex' : 'none';
-    if (treeBox) treeBox.style.display = show ? 'block' : 'none';
+    if (treeBox) treeBox.style.display = show && state.articleMoreOpen ? 'block' : 'none';
     if (!show) return;
     var fs = $('#filter-folder');
     if (fs) {
@@ -1263,6 +1263,7 @@
     toast('搜索：' + q);
   }
   async function loadMedia() {
+    var lx = $('#list-extra'); if (lx) lx.innerHTML = ''; var lp = $('#list-pager'); if (lp) lp.hidden = true;
     $('#list-title').textContent = '资源库';
     $('#list-sub').textContent = '文档 / 文件 / 视频 / 音频 / 图片';
     $('#doc-list').innerHTML = '<div class="doc-empty">加载中…</div>';
@@ -3242,7 +3243,6 @@
         '</section>' +
         '<section class="tt-card"><div class="tt-card-head"><div><h2>周期选项</h2><p>选项默认折叠，需要时展开管理；不会在界面上铺开一整列。</p></div><details class="tt-manage"><summary>管理选项（' + r.intervals.length + '）</summary><div class="tt-option-chips">' + r.intervals.map(function (x) { return '<span class="tt-option-chip">' + esc(String(x)) + ' 秒<button type="button" data-tt-remove="' + esc(String(x)) + '" title="移除">×</button></span>'; }).join('') + '</div><div class="tt-add-row"><input class="input" id="tt-new" type="number" min="1" max="86400" placeholder="新增秒数，例如 15"><button class="btn ghost" data-tt-add type="button">添加</button></div><div class="tt-hint">最少保留一个周期；默认周期被移除时会自动切换到第一个可用周期。</div></details></section>' +
         '<section class="tt-card"><div class="tt-card-head"><div><h2>默认每页条数</h2><p>列表、卡片、文章、媒体和历史记录默认每页显示的数量。</p></div></div><div class="tt-row"><div><b>默认每页</b><small>超过该数量会出现分页；可在列表下方的「条/页」中临时调整。</small></div><select class="select" id="tt-page-default">' + sizeOpts + '<option value="custom">自定义…</option></select></div><div class="tt-add-row" id="tt-page-custom-row" hidden><input class="input" id="tt-page-custom" type="number" min="1" max="500" placeholder="自定义每页条数"><button class="btn ghost" data-tt-page-save type="button">保存</button></div></section>' +
-        '<section class="tt-card"><div class="tt-card-head"><div><h2>手动刷新</h2><p>右上角只有一个小刷新图标；点击会重新拉取当前页面的真实数据。</p></div><button class="btn primary" data-tt-refresh-now type="button">立即刷新当前页</button></div><div class="tt-hint">编辑器打开或正在输入时不会自动刷新，避免丢失未保存内容。</div></section>' +
       '</div>';
     var en = $('#tt-enabled'), def = $('#tt-default'), ps = $('#tt-page-default');
     if (en) en.onchange = function () { state.refresh.enabled = !!en.checked; refreshSaveConfig(); refreshSchedule(); renderTimeTasksPage(); };
@@ -3328,7 +3328,7 @@
     if (!state.aiConfig) {
       pane.innerHTML = pageHead('AI 配置管理', '企业级多模型控制台') + '<div class="home-card"><div class="home-empty">正在读取私有配置…</div></div>';
       loadAIConfig().then(function () { if (state.view === 'ai-config') { state.aiEditingId = aiModels()[0] ? aiModels()[0].id : ''; renderAIConfigPage(); } }).catch(function (e) {
-        pane.innerHTML = pageHead('AI 配置管理', '企业级多模型控制台') + '<div class="home-card"><div class="home-empty">' + esc(e.message) + '</div><button class="btn ghost" data-page-view="ai-config" type="button">刷新配置</button></div>';
+        pane.innerHTML = pageHead('AI 配置管理', '企业级多模型控制台') + '<div class="home-card"><div class="home-empty">' + esc(e.message) + '</div><button class="btn ghost" data-page-view="ai-config" type="button">重试</button></div>';
       });
       return;
     }
