@@ -3187,7 +3187,7 @@
       });
     }
     input.addEventListener('input', debounce(run, 120));
-    [mode, dir, fromEl, toEl].forEach(function (el) { el.addEventListener('change', run); });
+    [mode, dir, fromEl, toEl].forEach(function (el) { el.addEventListener('change', run); if (el === fromEl || el === toEl) el.addEventListener('input', debounce(run, 120)); });
     dlg.showModal(); setTimeout(function () { input.focus(); }, 60);
     run();
   }
@@ -3225,7 +3225,7 @@
     return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':' + p(d.getMinutes());
   }
   function chatSessionHaystack(s) {
-    return ((s.title || '') + ' ' + chatFormatDateTime(s.createdAt) + ' ' + chatFormatDateTime(s.updatedAt) + ' ' + (s.messages || []).map(function (m) { return m.content; }).join(' ')).toLowerCase();
+    return ((s.title || '') + ' ' + (s.messages || []).map(function (m) { return m.content; }).join(' ')).toLowerCase();
   }
   function openChatSessions() {
     var dlg = document.createElement('dialog');
@@ -3302,7 +3302,7 @@
     }
     var deb = debounce(render, 160);
     q.addEventListener('input', deb);
-    [mode, dir, from, to].forEach(function (el) { el.addEventListener('change', render); });
+    [mode, dir, from, to].forEach(function (el) { el.addEventListener('change', render); if (el === from || el === to) el.addEventListener('input', deb); });
     dlg.querySelector('[data-cs-clear]').onclick = function () { q.value = ''; mode.value = 'fuzzy'; dir.value = 'desc'; from.value = ''; to.value = ''; render(); };
     dlg.querySelector('[data-cs-new]').onclick = function () {
       var st = chatLoadStore(), ns = chatMakeSession(); st.sessions.unshift(ns); st.active = ns.id; chatPersist(); closeChatDialog(dlg); renderAIChatPage();

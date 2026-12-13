@@ -1213,3 +1213,13 @@ html[data-theme="dark"] .ai-codeblock .token.regex, html[data-theme="dark"] .ai-
   .cs-search-row label { flex: 1 1 calc(50% - 3px); }
   .toast { max-width: 92vw; white-space: normal; text-align: center; }
 }
+
+/* Compact mobile session rows */
+@media (max-width: 960px) {
+  .cs-item { display: block; position: relative; padding: 9px 10px 38px; }
+  .cs-num { position: absolute; top: 10px; left: 10px; }
+  .cs-main { margin-left: 35px; width: auto; }
+  .cs-title { flex-direction: column; align-items: flex-start; gap: 2px; }
+  .cs-actions { position: absolute; right: 9px; bottom: 7px; width: auto; flex-direction: row; margin-top: 0; }
+  .cs-actions button { padding: 4px 7px; }
+}
