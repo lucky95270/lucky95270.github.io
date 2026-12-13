@@ -1,0 +1,94 @@
+/* 科技简史系列：统一媒体播放器 */
+.post.tech-article .post-body .post-content {
+  background: var(--post-bg, #f7f5ef);
+  color: var(--post-color, inherit);
+  padding: clamp(16px, 3.2vw, 34px);
+  border-radius: 18px;
+  border: 1px solid color-mix(in srgb, var(--post-color, #24303a) 12%, transparent);
+  box-shadow: 0 18px 60px rgba(30, 42, 56, .08);
+}
+.post.tech-article .post-content .post-cover,
+.post.tech-article .post-cover { margin-bottom: 18px; }
+.tech-media { margin: 26px 0 30px; }
+.tm-card {
+  --tm-accent: #2dd4bf;
+  position: relative;
+  border: 1px solid color-mix(in srgb, var(--post-color, #e8eef2) 16%, transparent);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--post-bg, #101826) 86%, #000 14%);
+  color: var(--post-color, #eef4f8);
+  overflow: hidden;
+  margin: 0;
+  box-shadow: 0 10px 34px rgba(8, 16, 24, .14);
+}
+.tm-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 13px 15px 0; }
+.tm-kicker { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--tm-accent); font-weight: 700; }
+.tm-head strong { font-size: 14px; font-weight: 600; }
+.tm-state { margin-left: auto; font-size: 11px; color: color-mix(in srgb, var(--post-color, #e8eef2) 62%, transparent); }
+.tm-stage { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #05080c; overflow: hidden; }
+.tm-stage img, .tm-stage video { width: 100%; height: 100%; display: block; object-fit: cover; }
+.tm-image .tm-stage img { transform: scale(1.06); transition: none; will-change: transform; }
+.tm-image .tm-stage::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(180deg, transparent 62%, rgba(2, 6, 12, .52));
+}
+.tm-audio { padding-bottom: 2px; }
+.tm-wave { height: 112px; display: flex; align-items: center; gap: 3px; padding: 6px 15px 0; overflow: hidden; }
+.tm-wave i { display: block; flex: 1 1 0; min-width: 2px; height: 20%; border-radius: 99px; background: linear-gradient(180deg, var(--tm-accent), color-mix(in srgb, var(--tm-accent) 32%, transparent)); opacity: .8; transition: height .08s linear; }
+.tm-chart-stage { height: 286px; padding: 8px 12px 0; background: color-mix(in srgb, var(--post-bg, #101826) 70%, #000 30%); }
+.tm-chart-stage canvas { width: 100%; height: 100%; display: block; }
+.tm-controls {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 10px 13px 13px;
+  border-top: 1px solid color-mix(in srgb, var(--post-color, #e8eef2) 10%, transparent);
+  background: color-mix(in srgb, var(--post-bg, #101826) 78%, #000 22%);
+}
+.tm-controls button, .tm-controls select {
+  border: 1px solid color-mix(in srgb, var(--post-color, #e8eef2) 18%, transparent);
+  background: color-mix(in srgb, var(--post-color, #e8eef2) 6%, transparent);
+  color: inherit; border-radius: 8px; font-size: 12px; padding: 6px 9px; min-height: 32px; cursor: pointer;
+}
+.tm-controls button:hover { border-color: var(--tm-accent); color: var(--tm-accent); }
+.tm-controls select { padding: 5px 6px; }
+.tm-progress { flex: 1 1 130px; min-width: 90px; accent-color: var(--tm-accent); height: 24px; cursor: pointer; }
+.tm-time { font-size: 11px; min-width: 54px; text-align: center; color: color-mix(in srgb, var(--post-color, #e8eef2) 66%, transparent); font-variant-numeric: tabular-nums; }
+.tm-mute { min-width: 44px; }
+.tm-card:fullscreen, .tm-card.tm-fake-fullscreen, .tm-card:-webkit-full-screen {
+  width: 100vw; height: 100dvh; max-width: none; border-radius: 0; display: flex; flex-direction: column; background: #02050a; border: 0;
+}
+.tm-card:fullscreen .tm-stage, .tm-card.tm-fake-fullscreen .tm-stage { flex: 1; aspect-ratio: auto; }
+.tm-card:fullscreen .tm-chart-stage, .tm-card.tm-fake-fullscreen .tm-chart-stage { flex: 1; height: auto; }
+.tm-card:fullscreen .tm-wave, .tm-card.tm-fake-fullscreen .tm-wave { flex: 1; height: auto; }
+.tm-card:fullscreen .tm-controls, .tm-card.tm-fake-fullscreen .tm-controls { background: rgba(2, 5, 10, .94); }
+.tm-card.tm-fake-fullscreen { position: fixed; inset: 0; z-index: 9998; }
+.tm-card.tm-fake-fullscreen .tm-fake-close { display: inline-block; }
+.tm-fake-close { display: none; }
+.tm-caption { margin: 9px 3px 0; font-size: 12px; line-height: 1.65; color: color-mix(in srgb, var(--post-color, #24303a) 66%, transparent); }
+.tm-chart-legend { display: flex; gap: 10px; flex-wrap: wrap; padding: 2px 15px 0; font-size: 11px; color: color-mix(in srgb, var(--post-color, #e8eef2) 70%, transparent); }
+.tm-chart-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+.tm-timeline { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 22px 0; }
+.tm-timeline div { position: relative; border-top: 2px solid var(--tm-accent, #38bdf8); padding: 10px 4px 0; font-size: 12px; line-height: 1.55; }
+.tm-timeline b { display: block; font-size: 11px; color: var(--tm-accent, #38bdf8); margin-bottom: 3px; }
+.tech-note { border-left: 3px solid var(--tm-accent, #38bdf8); padding: 8px 0 8px 14px; margin: 20px 0; color: inherit; opacity: .9; font-size: .95em; }
+.tech-question { font-size: 1.06em; font-weight: 700; margin: 24px 0 8px; }
+.tech-end { margin-top: 26px; font-style: italic; opacity: .82; }
+.post.tech-article .post-content h2 { margin-top: 2.2em; }
+@media (max-width: 680px) {
+  .tm-chart-stage { height: 230px; padding: 4px 8px 0; }
+  .tm-controls { gap: 5px; padding: 8px 10px 10px; }
+  .tm-controls button, .tm-controls select { font-size: 11px; padding: 5px 7px; min-height: 30px; }
+  .tm-progress { flex-basis: 100%; order: 2; }
+  .tm-time { order: 3; }
+  .tm-wave { height: 84px; padding: 4px 10px 0; }
+  .tm-timeline { grid-template-columns: 1fr 1fr; }
+  .post.tech-article .post-body .post-content { padding: 14px; border-radius: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tm-image .tm-stage img { transition: none !important; }
+}
+
+/* 防止媒体控件把正文网格撑宽 */
+.post.tech-article .post-body { grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.post.tech-article .post-content { width: 100%; min-width: 0; overflow-wrap: anywhere; }
+.post.tech-article .tm-card { min-width: 0; }
+.post.tech-article .tm-controls { min-width: 0; }
