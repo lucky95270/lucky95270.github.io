@@ -2016,6 +2016,9 @@
       var cbtn = e.target.closest('[data-code-collapse]'); if (cbtn) cbtn.textContent = cbl.classList.contains('collapsed') ? '展开' : '折叠';
       return;
     }
+    if (e.target.closest('[data-code-full]')) { var cfb = e.target.closest('.ai-codeblock'); if (cfb) openCodeFullscreen(cfb); return; }
+    if (e.target.closest('[data-msg-full]')) { openMsgFullscreen(e.target.closest('[data-msg-full]').getAttribute('data-msg-full')); return; }
+    if (e.target.closest('[data-ai-chat-fullscreen]')) { var fmore = e.target.closest('details.ai-more'); if (fmore) fmore.open = false; toggleChatFullscreen(); return; }
     if (e.target.closest('[data-msg-top]')) { scrollToChatMessage(e.target.closest('[data-msg-top]').getAttribute('data-msg-top')); return; }
     if (e.target.closest('[data-msg-fold]')) {
       var fmsg = e.target.closest('.ai-msg'); if (!fmsg) return;
