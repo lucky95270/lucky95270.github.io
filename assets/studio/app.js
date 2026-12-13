@@ -4685,6 +4685,7 @@
         '<div class="ai-chat-bar">' +
           '<button class="ai-session-btn" data-ai-sessions-open type="button" title="打开会话窗口"><span>会话</span><b>' + esc(session.title) + '</b></button>' +
           '<button class="ai-icon-btn" data-ai-session-new type="button" title="新对话">＋</button>' +
+          '<button class="ai-icon-btn" data-refresh-now type="button" title="刷新聊天状态">↻</button>' +
           '<span id="chat-sync-status" class="ai-sync-status" title="实时同步">连接中</span>' +
           '<button class="ai-tool-btn" data-ai-chat-search type="button" title="搜索聊天内容">搜索</button>' +
           '<button class="ai-tool-btn" data-ai-chat-jump type="button" title="跳到某一轮对话">跳转</button>' +
