@@ -404,15 +404,11 @@ pre.tm-code[data-theme="graphite"]::before { background:rgba(255,255,255,.06); c
   white-space: nowrap;
 }
 .tm-code-tools .tm-code-more-btn { max-width: 28px; padding: 0 6px; font-size: 13px; }
-/* 主题/格式：默认直接下拉；在代码框“更多”里可切换为弹窗面板 */
-.tm-code-tools .tm-code-theme-sel,
-.tm-code-tools .tm-code-lang-sel,
+/* 主题/格式：默认点击按钮直接弹出小菜单；在“更多”里可切换为原来的大面板 */
 .tm-code-tools .tm-code-theme-btn,
-.tm-code-tools .tm-code-lang-btn { display: none !important; }
-.tm-code-frame[data-code-picker-mode="select"] .tm-code-theme-sel,
-.tm-code-frame[data-code-picker-mode="select"] .tm-code-lang-sel { display: inline-block !important; }
-.tm-code-frame[data-code-picker-mode="sheet"] .tm-code-theme-btn,
-.tm-code-frame[data-code-picker-mode="sheet"] .tm-code-lang-btn { display: inline-block !important; }
+.tm-code-tools .tm-code-lang-btn { display: inline-flex !important; align-items: center; }
+.tm-code-tools .tm-code-theme-sel,
+.tm-code-tools .tm-code-lang-sel { display: none !important; }
 .tm-code-tools select {
   max-width: 120px;
   padding: 0 20px 0 8px;
@@ -420,8 +416,6 @@ pre.tm-code[data-theme="graphite"]::before { background:rgba(255,255,255,.06); c
   -webkit-appearance: menulist;
   text-overflow: ellipsis;
 }
-.tm-code-tools .tm-code-theme-sel { min-width: 78px; max-width: 88px; }
-.tm-code-tools .tm-code-lang-sel { min-width: 92px; max-width: 100px; }
 .tm-code-tools .tm-code-caret { font-size: 8px; opacity: .66; margin-left: 2px; }
 .tm-code-tools .tm-code-btn-label { display: inline-block; max-width: 74px; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
 
@@ -497,3 +491,19 @@ p.tm-code-preface {
 .tm-code-frame[data-code-theme="graphite"],
 .tm-code-frame[data-code-theme="rosewood"],
 .tm-code-frame[data-code-theme="aurora"] { color-scheme: dark; }
+
+/* 紧邻代码框前后按退格/删除时的防误删提示：红色描边 + 头部闪烁 */
+.tm-code-frame.is-delete-warning {
+  position: relative;
+  outline: 3px solid #e5484d !important;
+  outline-offset: 3px;
+  box-shadow: 0 0 0 6px rgba(229,72,61,.16), var(--tm-code-shadow);
+  animation: tmCodeDeleteWarn .7s ease-in-out infinite alternate;
+}
+.tm-code-frame.is-delete-warning .tm-code-head {
+  background: color-mix(in srgb, #e5484d 10%, var(--tm-code-head-bg));
+}
+@keyframes tmCodeDeleteWarn {
+  from { outline-color: #e5484d; }
+  to { outline-color: #ff9b9b; }
+}

@@ -1927,3 +1927,25 @@ details[open]>summary>.ai-tree-caret{transform:rotate(90deg)}
 /* 文章列表的完整时间：列宽较窄时按“日期 / 时间”两行显示 */
 .list-scroll.view-list .doc-row-date { white-space: normal; line-height: 1.16; font-variant-numeric: tabular-nums; word-break: keep-all; }
 .doc-meta { flex-wrap: wrap; row-gap: 1px; }
+
+/* 代码框主题/格式：点击直接弹出的轻量下拉菜单 */
+.code-dd-menu { position: fixed; z-index: 10060; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 22px 60px rgba(0,0,0,.28); padding: 7px; overflow: hidden; display: flex; flex-direction: column; }
+.code-dd-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 3px 6px 7px; }
+.code-dd-head b { font-size: 12.5px; font-weight: 700; }
+.code-dd-head span { color: var(--muted); font-size: 10px; }
+.code-dd-search { flex: 0 0 auto; width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-soft); color: var(--text); font-size: 12px; padding: 7px 9px; margin-bottom: 5px; }
+.code-dd-list { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.code-dd-option { width: 100%; box-sizing: border-box; display: flex; align-items: center; gap: 8px; border: 0; border-radius: 8px; background: transparent; color: var(--text); text-align: left; padding: 7px 7px; cursor: pointer; }
+.code-dd-option:hover, .code-dd-option:focus-visible { background: var(--panel-2); outline: none; }
+.code-dd-option.is-active { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.code-dd-swatch { flex: 0 0 auto; width: 24px; height: 18px; border-radius: 5px; border: 1px solid rgba(0,0,0,.16); position: relative; overflow: hidden; }
+.code-dd-swatch i { position: absolute; left: 3px; right: 3px; bottom: 3px; height: 3px; border-radius: 2px; display: block; }
+.code-dd-label { flex: 1 1 auto; min-width: 0; display: flex; align-items: baseline; gap: 6px; }
+.code-dd-label b { font-size: 12px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.code-dd-label small { color: var(--muted); font-size: 9.5px; flex: 0 0 auto; }
+.code-dd-check { flex: 0 0 auto; color: var(--accent); font-size: 12px; font-weight: 800; opacity: 0; }
+.code-dd-option.is-active .code-dd-check { opacity: 1; }
+/* 默认主题设置 */
+.code-default-theme-config { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 0 0 12px; padding: 10px 11px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-soft); }
+.code-default-theme-config label { font-size: 12.5px; font-weight: 650; }
+.code-default-theme-config select { min-width: 150px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text); padding: 6px 8px; font-size: 12px; }

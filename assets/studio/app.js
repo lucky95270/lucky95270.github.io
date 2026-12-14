@@ -841,8 +841,23 @@
       var raw = $('#md-input').value;
       return state.mdShowHtml ? raw : expandMediaTokens(raw);
     }
-    try { codeFrames().forEach(function (f) { highlightCodeFrame(f, false); }); } catch (e) {}
-    return htmlToMarkdown(state.tinymce.getContent());
+    var editableBackup = [];
+    try {
+      clearCodeDeleteWarning();
+      codeFrames().forEach(function (f) {
+        try { f.classList.remove('is-delete-warning'); f.classList.remove('is-selected'); } catch (e) {}
+        [f, f.querySelector('.tm-code-head'), f.querySelector('.tm-code-body')].forEach(function (el) {
+          if (el && el.hasAttribute('contenteditable')) {
+            editableBackup.push([el, el.getAttribute('contenteditable')]);
+            el.removeAttribute('contenteditable');
+          }
+        });
+        highlightCodeFrame(f, false);
+      });
+    } catch (e) {}
+    var richHtml = state.tinymce.getContent();
+    editableBackup.forEach(function (pair) { try { pair[0].setAttribute('contenteditable', pair[1]); } catch (e) {} });
+    return htmlToMarkdown(richHtml);
   }
   function renderMdPreview() {
     var md = expandMediaTokens($('#md-input').value || '');
@@ -922,7 +937,7 @@
         h7: { block: 'p', classes: 'tm-h7' },
         customheading: { block: 'p', classes: 'tm-custom-heading' }
       },
-      extended_valid_elements: 'figure[class|style|data-*],figcaption[class],pre[class|style|data-*],code[class|style],span[class|style|title],video[class|style|src|poster|controls|autoplay|muted|loop|playsinline],audio[class|style|src|controls|autoplay|muted|loop]',
+      extended_valid_elements: 'figure[class|style|data-*],figcaption[class],div[class|style|data-*|contenteditable],pre[class|style|data-*|contenteditable],code[class|style],span[class|style|title],video[class|style|src|poster|controls|autoplay|muted|loop|playsinline],audio[class|style|src|controls|autoplay|muted|loop]',
       height: editorHostHeight(),
       min_height: 300,
       initialValue: markdownToHtml(md),
@@ -1656,8 +1671,8 @@
     $('#ed-sheet-layer').hidden = false;
   }
   function closeEdSheet() { $('#ed-sheet-layer').hidden = true; }
-  var codeHighlightTimer = null, codeComposing = false;
-  function clearCodeFrameSelection() { if (state.selectedCodeFrame) { try { state.selectedCodeFrame.classList.remove('is-selected'); } catch (e) {} } state.selectedCodeFrame = null; }
+  var codeHighlightTimer = null, codeComposing = false, codeDeleteWarning = null, codeDeleteWarningTimer = null;
+  function clearCodeFrameSelection() { if (state.selectedCodeFrame) { try { state.selectedCodeFrame.classList.remove('is-selected'); } catch (e) {} } state.selectedCodeFrame = null; try { clearCodeDeleteWarning(); } catch (e) {} }
   function codeLangLabel(id) { if (id === 'auto') return '自动识别'; for (var i=0;i<CODE_LANGS.length;i++) if (CODE_LANGS[i][0]===id) return CODE_LANGS[i][1]; return id || '自动识别'; }
   function codeThemeLabel(id) { for (var i=0;i<CODE_THEMES.length;i++) if (CODE_THEMES[i][0]===id) return CODE_THEMES[i][1]; return id || '白纸'; }
   function codeLangOrder() {
@@ -1679,6 +1694,46 @@
       frame.appendChild(b);
     }
     return b;
+  }
+  function ensureCodeFrameStructure(frame) {
+    if (!frame) return;
+    try { frame.setAttribute('contenteditable', 'false'); } catch (e) {}
+    var head = frame.querySelector('.tm-code-head');
+    if (head) { try { head.setAttribute('contenteditable', 'false'); } catch (e) {} }
+    var body = ensureCodeBody(frame);
+    if (body) { try { body.setAttribute('contenteditable', 'true'); } catch (e) {} }
+  }
+  function ensureCodeNeighbors(frame) {
+    if (!frame || !state.tinymce) return;
+    var doc = state.tinymce.getDoc();
+    // 保险：代码框不能被塞进段落里，否则在框前换行会把边框连同段落一起撕开。
+    if (frame.parentNode && /^P$/i.test(frame.parentNode.tagName)) {
+      var para = frame.parentNode;
+      para.parentNode.insertBefore(frame, para.nextSibling);
+      if (!para.textContent.trim()) para.parentNode.removeChild(para);
+    }
+    var parent = frame.parentNode;
+    if (!parent) return;
+    function isBlock(el) {
+      return !!el && /^(P|DIV|LI|H[1-6]|BLOCKQUOTE|UL|OL|TABLE)$/i.test(el.tagName) && !el.classList.contains('tm-code-frame');
+    }
+    var prev = frame.previousElementSibling;
+    if (!isBlock(prev)) {
+      var before = doc.createElement('p');
+      before.innerHTML = '<br>';
+      parent.insertBefore(before, frame);
+    }
+    var next = frame.nextElementSibling;
+    if (!isBlock(next)) {
+      var after = doc.createElement('p');
+      after.innerHTML = '<br>';
+      parent.insertBefore(after, frame.nextSibling);
+    }
+  }
+  function prepareCodeFrame(frame) {
+    if (!frame) return;
+    ensureCodeFrameStructure(frame);
+    ensureCodeNeighbors(frame);
   }
   function ensureCodeBody(frame) {
     if (!frame) return null;
@@ -1720,7 +1775,7 @@
     return '<option value="auto"' + (sel==='auto'?' selected':'') + '>自动识别</option>' + codeLangOrder().map(function (id) { return '<option value="' + id + '"' + (id===sel?' selected':'') + '>' + esc(codeLangLabel(id)) + '</option>'; }).join('');
   }
   function ensureCodeFrameAttrs(frame) {
-    if (!frame.getAttribute('data-code-theme')) frame.setAttribute('data-code-theme', 'paper');
+    if (!frame.getAttribute('data-code-theme')) frame.setAttribute('data-code-theme', getCodeDefaultTheme());
     if (!frame.getAttribute('data-code-lang')) frame.setAttribute('data-code-lang', 'auto');
     if (!frame.getAttribute('data-code-name')) frame.setAttribute('data-code-name', '代码框');
     if (!frame.getAttribute('data-code-category')) frame.setAttribute('data-code-category', '代码');
@@ -1738,6 +1793,12 @@
   function getCodePickerMode() {
     try { return localStorage.getItem('studio_code_picker_mode') === 'sheet' ? 'sheet' : 'select'; } catch (e) { return 'select'; }
   }
+  function getCodeDefaultTheme() {
+    try {
+      var t = localStorage.getItem('studio_code_default_theme') || 'paper';
+      return CODE_THEMES.some(function (x) { return x[0] === t; }) ? t : 'paper';
+    } catch (e) { return 'paper'; }
+  }
   function setCodePickerMode(mode) {
     mode = mode === 'sheet' ? 'sheet' : 'select';
     try { localStorage.setItem('studio_code_picker_mode', mode); } catch (e) {}
@@ -1746,14 +1807,99 @@
       renderCodeFrame(f);
     });
   }
+  var codeDropdownEl = null, codeDropdownCleanup = null;
+  function closeCodeDropdown() {
+    if (codeDropdownCleanup) { try { codeDropdownCleanup(); } catch (e) {} codeDropdownCleanup = null; }
+    if (codeDropdownEl && codeDropdownEl.parentNode) codeDropdownEl.parentNode.removeChild(codeDropdownEl);
+    codeDropdownEl = null;
+  }
+  function codeDropdownThemeHtml(active) {
+    return CODE_THEMES.map(function (t) {
+      var c = CODE_THEME_SWATCH[t[0]] || CODE_THEME_SWATCH.paper;
+      return '<button type="button" role="option" class="code-dd-option' + (t[0] === active ? ' is-active' : '') + '" data-code-dd-theme="' + t[0] + '" aria-selected="' + (t[0] === active ? 'true' : 'false') + '">' +
+        '<span class="code-dd-swatch" style="background:' + c[0] + ';color:' + c[1] + '"><i style="background:' + c[2] + '"></i></span>' +
+        '<span class="code-dd-label"><b>' + esc(t[1]) + '</b><small>' + esc(t[2]) + '</small></span><span class="code-dd-check">✓</span></button>';
+    }).join('');
+  }
+  function codeDropdownLangHtml(active) {
+    var auto = '<button type="button" role="option" class="code-dd-option' + (active === 'auto' ? ' is-active' : '') + '" data-code-dd-lang="auto" aria-selected="' + (active === 'auto' ? 'true' : 'false') + '">' +
+      '<span class="code-dd-label"><b>自动识别</b><small>按代码内容判断</small></span><span class="code-dd-check">✓</span></button>';
+    return auto + codeLangOrder().map(function (id) {
+      return '<button type="button" role="option" class="code-dd-option' + (id === active ? ' is-active' : '') + '" data-code-dd-lang="' + id + '" aria-selected="' + (id === active ? 'true' : 'false') + '">' +
+        '<span class="code-dd-label"><b>' + esc(codeLangLabel(id)) + '</b></span><span class="code-dd-check">✓</span></button>';
+    }).join('');
+  }
+  function openCodeDropdown(btn, frame, kind) {
+    closeCodeDropdown();
+    if (!btn || !frame || !state.tinymce) return;
+    var active = kind === 'theme' ? (frame.getAttribute('data-code-theme') || getCodeDefaultTheme()) : (frame.getAttribute('data-code-lang') || 'auto');
+    var menu = document.createElement('div');
+    menu.className = 'code-dd-menu';
+    menu.setAttribute('role', 'listbox');
+    menu.setAttribute('aria-label', kind === 'theme' ? '代码框主题' : '代码框格式');
+    menu.innerHTML = '<div class="code-dd-head"><b>' + (kind === 'theme' ? '代码框主题' : '代码框格式') + '</b><span>' + (kind === 'theme' ? '点击直接切换' : '点击直接切换') + '</span></div>' +
+      (kind === 'lang' ? '<input class="code-dd-search" type="search" placeholder="搜索格式，如 Python、SQL…" autocomplete="off">' : '') +
+      '<div class="code-dd-list">' + (kind === 'theme' ? codeDropdownThemeHtml(active) : codeDropdownLangHtml(active)) + '</div>';
+    document.body.appendChild(menu);
+    var iframe = state.tinymce.getContainer().querySelector('iframe');
+    var ir = iframe ? iframe.getBoundingClientRect() : { left: 0, top: 0 };
+    var br = btn.getBoundingClientRect();
+    var width = Math.min(260, Math.max(210, window.innerWidth - 24));
+    var left = Math.max(8, Math.min(ir.left + br.left, window.innerWidth - width - 8));
+    var top = ir.top + br.bottom + 6;
+    var maxH = Math.min(360, window.innerHeight - 24);
+    menu.style.width = width + 'px';
+    menu.style.maxHeight = maxH + 'px';
+    menu.style.left = left + 'px';
+    menu.style.top = top + 'px';
+    var mh = menu.offsetHeight;
+    if (top + mh > window.innerHeight - 8) top = Math.max(8, ir.top + br.top - 6 - mh);
+    menu.style.top = top + 'px';
+    function outside(e) { if (!menu.contains(e.target) && e.target !== btn) closeCodeDropdown(); }
+    function onKey(e) { if (e.key === 'Escape') { closeCodeDropdown(); try { state.tinymce.focus(); } catch (err) {} } }
+    var iframeDoc = null, iframeWin = null;
+    try {
+      iframeDoc = state.tinymce.getDoc();
+      iframeWin = state.tinymce.getWin();
+      iframeDoc.addEventListener('pointerdown', closeCodeDropdown, true);
+      iframeWin.addEventListener('scroll', closeCodeDropdown, true);
+    } catch (e) {}
+    document.addEventListener('pointerdown', outside, true);
+    document.addEventListener('keydown', onKey, true);
+    window.addEventListener('scroll', closeCodeDropdown, true);
+    window.addEventListener('resize', closeCodeDropdown);
+    codeDropdownCleanup = function () {
+      document.removeEventListener('pointerdown', outside, true);
+      document.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('scroll', closeCodeDropdown, true);
+      window.removeEventListener('resize', closeCodeDropdown);
+      try { if (iframeDoc) iframeDoc.removeEventListener('pointerdown', closeCodeDropdown, true); } catch (e) {}
+      try { if (iframeWin) iframeWin.removeEventListener('scroll', closeCodeDropdown, true); } catch (e) {}
+    };
+    codeDropdownEl = menu;
+    menu.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+    menu.addEventListener('click', function (e) {
+      var t = e.target.closest('[data-code-dd-theme]');
+      if (t) { applyCodeTheme(frame, t.getAttribute('data-code-dd-theme')); closeCodeDropdown(); try { state.tinymce.focus(); } catch (err) {} return; }
+      var l = e.target.closest('[data-code-dd-lang]');
+      if (l) { applyCodeLanguage(frame, l.getAttribute('data-code-dd-lang')); closeCodeDropdown(); try { state.tinymce.focus(); } catch (err) {} return; }
+    });
+    var search = menu.querySelector('.code-dd-search');
+    if (search) {
+      setTimeout(function () { try { search.focus(); } catch (e) {} }, 30);
+      search.addEventListener('input', function () {
+        var q = String(this.value || '').trim().toLowerCase();
+        Array.prototype.forEach.call(menu.querySelectorAll('[data-code-dd-lang]'), function (b) {
+          b.hidden = !!q && b.textContent.toLowerCase().indexOf(q) < 0;
+        });
+      });
+    }
+  }
   function codeToolsHtml(frame) {
-    var theme = frame.getAttribute('data-code-theme') || 'paper';
+    var theme = frame.getAttribute('data-code-theme') || getCodeDefaultTheme();
     var lang = frame.getAttribute('data-code-lang') || 'auto';
-    return '<select class="tm-code-theme-sel" aria-label="代码框主题" title="直接选择代码框主题">' + themeOptionsHtml(theme) + '</select>' +
-      '<select class="tm-code-lang-sel" aria-label="代码框格式" title="直接选择代码框格式">' + langOptionsHtml(lang) + '</select>' +
-      '<button class="tm-code-theme-btn" type="button" title="选择代码框主题" aria-label="选择代码框主题"><span class="tm-code-btn-label">' + esc(codeThemeLabel(theme)) + '</span><span class="tm-code-caret">▾</span></button>' +
-      '<button class="tm-code-lang-btn" type="button" title="选择代码格式" aria-label="选择代码格式"><span class="tm-code-btn-label">' + esc(codeLangLabel(lang)) + '</span><span class="tm-code-caret">▾</span></button>' +
-      '<button class="tm-code-before-btn" type="button" title="在代码框前添加信息" aria-label="在代码框前添加信息">＋</button>' +
+    return '<button class="tm-code-theme-btn tm-code-dd" type="button" title="选择代码框主题" aria-label="选择代码框主题" aria-haspopup="listbox"><span class="tm-code-btn-label">' + esc(codeThemeLabel(theme)) + '</span><span class="tm-code-caret">▾</span></button>' +
+      '<button class="tm-code-lang-btn tm-code-dd" type="button" title="选择代码格式" aria-label="选择代码格式" aria-haspopup="listbox"><span class="tm-code-btn-label">' + esc(codeLangLabel(lang)) + '</span><span class="tm-code-caret">▾</span></button>' +
       '<button class="tm-code-copy-btn" type="button" title="复制代码">复制</button>' +
       '<button class="tm-code-style-btn" type="button" title="字体、字号与信息行">Aa</button>' +
       '<button class="tm-code-more-btn" type="button" title="更多代码框操作">⋯</button>';
@@ -1917,7 +2063,7 @@
     state.tinymce.dom.select('pre.tm-code').forEach(function (pre) {
       if (pre.closest('.tm-code-frame')) return;
       var text = pre.innerText || pre.textContent || '';
-      var theme = map[pre.getAttribute('data-theme')] || 'paper';
+      var theme = map[pre.getAttribute('data-theme')] || getCodeDefaultTheme();
       var name = pre.getAttribute('data-name') || '代码框';
       var created = pre.getAttribute('data-created') || nowCodeTime();
       var lang = pre.getAttribute('data-lang') || 'auto';
@@ -1932,6 +2078,7 @@
       frame.innerHTML = codeHeadHtml(frame) + '<pre class="tm-code-body" spellcheck="false"><br></pre>';
       var bodyEl = frame.querySelector('.tm-code-body'); if (bodyEl) { bodyEl.textContent = text; if (!text) bodyEl.innerHTML = '<br>'; }
       pre.parentNode.replaceChild(frame, pre);
+      prepareCodeFrame(frame);
     });
   }
   function decorateCodeFrames() {
@@ -1940,8 +2087,9 @@
     codeFrames().forEach(function (frame) {
       ensureCodeFrameAttrs(frame);
       if (!frame.querySelector('.tm-code-head')) frame.insertAdjacentHTML('afterbegin', codeHeadHtml(frame));
-      else if (!frame.querySelector('.tm-code-theme-btn')) { var oldTools = frame.querySelector('.tm-code-tools'); if (oldTools) oldTools.innerHTML = codeToolsHtml(frame); }
+      else if (!frame.querySelector('.tm-code-dd')) { var oldTools = frame.querySelector('.tm-code-tools'); if (oldTools) oldTools.innerHTML = codeToolsHtml(frame); }
       ensureCodeBody(frame);
+      prepareCodeFrame(frame);
       var legacyCode = frame.querySelector('pre.tm-code-body code');
       if (legacyCode) { var bodyEl = frame.querySelector('pre.tm-code-body'); bodyEl.textContent = legacyCode.innerText || legacyCode.textContent || ''; }
       renderCodeFrame(frame);
@@ -2107,6 +2255,7 @@
     clone.setAttribute('data-code-modified', '');
     frame.parentNode.insertBefore(clone, frame.nextSibling);
     decorateCodeFrames();
+    prepareCodeFrame(clone);
     setDirty(true);
     toast('已复制代码框');
   }
@@ -2123,7 +2272,7 @@
   }
   function resetCodeFrame(frame) {
     if (!frame) return;
-    frame.setAttribute('data-code-theme', 'paper');
+    frame.setAttribute('data-code-theme', getCodeDefaultTheme());
     frame.setAttribute('data-code-lang', 'auto');
     frame.setAttribute('data-code-font', 'mono');
     frame.setAttribute('data-code-size', '14');
@@ -2141,9 +2290,11 @@
     var wrap = frame.getAttribute('data-code-wrap') !== 'nowrap';
     var collapsed = frame.getAttribute('data-code-collapsed') === '1';
     var pickMode = getCodePickerMode();
+    var defaultTheme = getCodeDefaultTheme();
+    var themeOpts = CODE_THEMES.map(function (t) { return '<option value="' + t[0] + '"' + (t[0] === defaultTheme ? ' selected' : '') + '>' + esc(t[1]) + ' · ' + esc(t[2]) + '</option>'; }).join('');
     var html = '<div class="code-picker-mode-config"><div><b>主题 / 格式选择方式</b><small>默认直接下拉；需要大面板预览时切换弹窗</small></div><div class="code-picker-mode-btns"><button type="button" class="' + (pickMode === 'select' ? 'is-active' : '') + '" data-code-picker-choice="select">直接下拉</button><button type="button" class="' + (pickMode === 'sheet' ? 'is-active' : '') + '" data-code-picker-choice="sheet">弹出面板</button></div></div>' +
+      '<div class="code-default-theme-config"><label for="code-default-theme">新建代码框默认主题</label><select id="code-default-theme">' + themeOpts + '</select></div>' +
       '<div class="code-more-grid">' +
-      '<button type="button" class="code-more-item" data-code-more="before"><b>＋ 在代码框前添加信息</b><small>插入一段说明、标题或背景</small></button>' +
       '<button type="button" class="code-more-item" data-code-more="after"><b>＋ 在代码框后添加段落</b><small>继续写解释或结论</small></button>' +
       '<button type="button" class="code-more-item" data-code-more="duplicate"><b>⧉ 复制代码框</b><small>保留主题、格式、信息行</small></button>' +
       '<button type="button" class="code-more-item" data-code-more="download"><b>↓ 下载代码</b><small>按语言导出源文件</small></button>' +
@@ -2158,6 +2309,16 @@
       '<button type="button" class="code-more-item" data-code-more="reset"><b>↺ 重置代码框样式</b><small>主题/格式/字体/颜色恢复默认</small></button>' +
       '</div><div class="panel-actions"><button class="btn ghost" id="code-more-done" type="button">完成</button></div>';
     openEdSheet('代码框工具', html);
+    var defaultThemeSel = $('#code-default-theme');
+    if (defaultThemeSel) {
+      defaultThemeSel.value = getCodeDefaultTheme();
+      defaultThemeSel.addEventListener('change', function () {
+        var v = this.value;
+        if (!CODE_THEMES.some(function (t) { return t[0] === v; })) v = 'paper';
+        try { localStorage.setItem('studio_code_default_theme', v); } catch (e) {}
+        toast('新建代码框默认主题：' + codeThemeLabel(v));
+      });
+    }
     var body = $('#ed-sheet-body');
     body.addEventListener('click', function (e) {
       if (e.target.closest('#code-more-done')) { closeEdSheet(); return; }
@@ -2171,7 +2332,6 @@
       }
       var b = e.target.closest('[data-code-more]'); if (!b) return;
       var act = b.getAttribute('data-code-more');
-      if (act === 'before') { closeEdSheet(); focusParagraphBeforeCode(frame); toast('已定位到代码框前，可直接输入说明'); return; }
       if (act === 'after') { closeEdSheet(); focusParagraphAfterCode(frame); return; }
       if (act === 'duplicate') { closeEdSheet(); duplicateCodeFrame(frame); return; }
       if (act === 'download') { closeEdSheet(); downloadCodeFrame(frame); return; }
@@ -2197,11 +2357,21 @@
       var style = target.closest('.tm-code-style-btn');
       if (style) { clearCodeFrameSelection(); openCodePanel(ed.dom.getParent(style, '.tm-code-frame')); return true; }
       var themeBtn = target.closest('.tm-code-theme-btn');
-      if (themeBtn) { clearCodeFrameSelection(); openCodeThemePicker(ed.dom.getParent(themeBtn, '.tm-code-frame')); return true; }
+      if (themeBtn) {
+        clearCodeFrameSelection();
+        var themeFrame = ed.dom.getParent(themeBtn, '.tm-code-frame');
+        if (getCodePickerMode() === 'select') openCodeDropdown(themeBtn, themeFrame, 'theme');
+        else openCodeThemePicker(themeFrame);
+        return true;
+      }
       var langBtn = target.closest('.tm-code-lang-btn');
-      if (langBtn) { clearCodeFrameSelection(); openCodeLangPicker(ed.dom.getParent(langBtn, '.tm-code-frame')); return true; }
-      var beforeBtn = target.closest('.tm-code-before-btn');
-      if (beforeBtn) { clearCodeFrameSelection(); focusParagraphBeforeCode(ed.dom.getParent(beforeBtn, '.tm-code-frame')); toast('已定位到代码框前，可直接输入说明'); return true; }
+      if (langBtn) {
+        clearCodeFrameSelection();
+        var langFrame = ed.dom.getParent(langBtn, '.tm-code-frame');
+        if (getCodePickerMode() === 'select') openCodeDropdown(langBtn, langFrame, 'lang');
+        else openCodeLangPicker(langFrame);
+        return true;
+      }
       var moreBtn = target.closest('.tm-code-more-btn');
       if (moreBtn) { clearCodeFrameSelection(); openCodeMoreSheet(ed.dom.getParent(moreBtn, '.tm-code-frame')); return true; }
       return false;
@@ -2254,7 +2424,7 @@
       var f = t.closest('.tm-code-frame'); if (f) { e.preventDefault(); openCodePanel(f); }
     }, true);
     doc.addEventListener('keydown', function (e) { codeFrameKeydown(e); }, true);
-    ed.on('input', function () { var f = frameFromSelection(); if (f) markCodeModified(f); refreshCodeMeta(); scheduleCodeHighlight(); });
+    ed.on('input', function () { clearCodeDeleteWarning(); var f = frameFromSelection(); if (f) markCodeModified(f); refreshCodeMeta(); scheduleCodeHighlight(); });
     ed.on('compositionstart', function () { if (state.selectedCodeFrame) clearCodeFrameSelection(); codeComposing = true; });
     ed.on('compositionend', function () { codeComposing = false; scheduleCodeHighlight(); });
   }
@@ -2285,14 +2455,48 @@
   function caretAtEndOf(node) {
     try { var r = state.tinymce.selection.getRng(); var nr = state.tinymce.getDoc().createRange(); nr.selectNodeContents(node); return r.compareBoundaryPoints(Range.END_TO_END, nr) >= 0 && r.collapsed; } catch (e) { return false; }
   }
+  function clearCodeDeleteWarning() {
+    if (codeDeleteWarningTimer) { clearTimeout(codeDeleteWarningTimer); codeDeleteWarningTimer = null; }
+    if (codeDeleteWarning && codeDeleteWarning.frame) {
+      try { codeDeleteWarning.frame.classList.remove('is-delete-warning'); } catch (e) {}
+    }
+    codeDeleteWarning = null;
+  }
+  function armCodeFrameDelete(frame, keyLabel) {
+    if (!frame) return true;
+    var now = Date.now();
+    if (codeDeleteWarning && codeDeleteWarning.frame === frame && codeDeleteWarning.until > now) {
+      clearCodeDeleteWarning();
+      return true;
+    }
+    clearCodeDeleteWarning();
+    codeDeleteWarning = { frame: frame, until: now + 3200 };
+    try { frame.classList.add('is-delete-warning'); } catch (e) {}
+    try { frame.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (e) {}
+    toast('再按一次' + keyLabel + '删除代码框');
+    codeDeleteWarningTimer = setTimeout(clearCodeDeleteWarning, 3200);
+    return false;
+  }
   function codeFrameKeydown(e) {
     if (!state.tinymce) return;
+    if (e.key !== 'Backspace' && e.key !== 'Delete') clearCodeDeleteWarning();
     var ed = state.tinymce, sel = ed.selection, rng = sel.getRng();
     var codeForSelect = ed.dom.getParent(sel.getNode(), 'pre.tm-code-body');
     if (codeForSelect && (e.ctrlKey || e.metaKey) && String(e.key || '').toLowerCase() === 'a') {
       e.preventDefault(); e.stopPropagation();
       var selectAllCode = ed.getDoc().createRange(); selectAllCode.selectNodeContents(codeForSelect); sel.setRng(selectAllCode);
       return;
+    }
+    var activeFrame = ed.dom.getParent(sel.getNode(), '.tm-code-frame');
+    var activeBody = ed.dom.getParent(sel.getNode(), 'pre.tm-code-body');
+    if (activeFrame && !activeBody && !state.selectedCodeFrame) {
+      var blockKey = e.key === 'Enter' || e.key === 'Backspace' || e.key === 'Delete' || (e.key && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey);
+      if (blockKey) {
+        e.preventDefault(); e.stopPropagation();
+        if (e.key === 'Enter' || e.key === 'ArrowUp') focusParagraphBeforeCode(activeFrame);
+        else if (e.key === 'ArrowDown') focusParagraphAfterCode(activeFrame);
+        return;
+      }
     }
     var frames = codeFrames();
     var selectedFrames = frames.filter(function (f) { return rangeCoversNode(rng, f); });
@@ -2341,11 +2545,15 @@
     if (!block || block.closest('.tm-code-frame')) return;
     var prev = block.previousElementSibling;
     if (e.key === 'Backspace' && prev && prev.classList && prev.classList.contains('tm-code-frame') && caretAtStartOf(block)) {
-      e.preventDefault(); e.stopPropagation(); prev.parentNode.removeChild(prev); setDirty(true); refreshCodeMeta(); return;
+      e.preventDefault(); e.stopPropagation();
+      if (!armCodeFrameDelete(prev, '退格')) return;
+      prev.parentNode.removeChild(prev); clearCodeDeleteWarning(); setDirty(true); refreshCodeMeta(); return;
     }
     var next = block.nextElementSibling;
     if (e.key === 'Delete' && next && next.classList && next.classList.contains('tm-code-frame') && caretAtEndOf(block)) {
-      e.preventDefault(); e.stopPropagation(); next.parentNode.removeChild(next); setDirty(true); refreshCodeMeta(); return;
+      e.preventDefault(); e.stopPropagation();
+      if (!armCodeFrameDelete(next, '删除')) return;
+      next.parentNode.removeChild(next); clearCodeDeleteWarning(); setDirty(true); refreshCodeMeta(); return;
     }
   }
   function openCodePanel(frame) {
@@ -2386,6 +2594,16 @@
       '<div class="field-row" style="align-items:flex-start"><label>信息行</label><div style="flex:1;min-width:0"><div id="code-meta-rows">' + rowHtml + '</div><button class="btn ghost" id="code-meta-add" type="button">＋ 添加信息行</button><div class="code-meta-presets" id="code-meta-presets"><button class="eq-btn" data-meta-preset="作者" type="button">+ 作者</button><button class="eq-btn" data-meta-preset="版本" type="button">+ 版本</button><button class="eq-btn" data-meta-preset="文件" type="button">+ 文件</button><button class="eq-btn" data-meta-preset="许可" type="button">+ 许可</button><button class="eq-btn" data-meta-preset="说明" type="button">+ 说明</button></div><p class="hint">支持 {created} {modified} {category} {name} {lines} {chars} {lang} {theme}；行数可自由增删。</p></div></div>' +
       '<div class="panel-actions"><button class="btn ghost" id="code-apply-all" type="button">主题/格式应用到全部</button><button class="btn ghost" id="code-manager" type="button">批量选择代码框</button><button class="btn ghost" id="code-lang-order" type="button">语言排序</button><button class="btn primary" id="code-apply" type="button">应用</button></div>';
     openEdSheet('代码框设置', html);
+    var defaultThemeSel = $('#code-default-theme');
+    if (defaultThemeSel) {
+      defaultThemeSel.value = getCodeDefaultTheme();
+      defaultThemeSel.addEventListener('change', function () {
+        var v = this.value;
+        if (!CODE_THEMES.some(function (t) { return t[0] === v; })) v = 'paper';
+        try { localStorage.setItem('studio_code_default_theme', v); } catch (e) {}
+        toast('新建代码框默认主题：' + codeThemeLabel(v));
+      });
+    }
     $('#code-theme').value = theme; $('#code-lang').value = lang; $('#code-font').value = font;
     function appendMetaRow(label, value) {
       var i = $('#code-meta-rows').children.length;
@@ -2508,7 +2726,7 @@
     var name = '代码框 ' + count;
     var frame = state.tinymce.getDoc().createElement('div');
     frame.className = 'tm-code-frame';
-    frame.setAttribute('data-code-theme', 'paper');
+    frame.setAttribute('data-code-theme', getCodeDefaultTheme());
     frame.setAttribute('data-code-lang', 'auto');
     frame.setAttribute('data-code-name', name);
     frame.setAttribute('data-code-category', '代码');
@@ -2517,8 +2735,9 @@
     frame.setAttribute('data-code-font', 'mono');
     frame.setAttribute('data-code-size', '14');
     frame.setAttribute('data-code-meta', JSON.stringify(codeDefaultMeta()));
-    frame.innerHTML = codeHeadHtml(frame) + '<pre class="tm-code-body" spellcheck="false"><br></pre>';
-    state.tinymce.insertContent(frame.outerHTML + '<p><br></p>');
+    frame.setAttribute('contenteditable', 'false');
+    frame.innerHTML = codeHeadHtml(frame) + '<pre class="tm-code-body" contenteditable="true" spellcheck="false"><br></pre>';
+    state.tinymce.insertContent('<p><br></p>' + frame.outerHTML + '<p><br></p>');
     refreshCodeMeta();
     setDirty(true);
     var frames = codeFrames(); var target = frames[frames.length - 1];
