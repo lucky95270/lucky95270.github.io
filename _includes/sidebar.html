@@ -62,6 +62,14 @@
       <div class="dropdown" data-dropdown="theme">
         <button class="v2-ctrl" type="button" aria-haspopup="true" aria-expanded="false">主题 · <span data-theme-name>象牙白</span><span class="caret">▾</span></button>
         <div class="menu menu-theme">
+          <div class="theme-default-block">
+            <div class="theme-default-label">默认主题 · <span data-default-theme-name>象牙白</span></div>
+            <div class="theme-default-actions">
+              <button type="button" class="theme-default-btn" data-theme-default>设为默认</button>
+              <button type="button" class="theme-default-btn ghost" data-theme-reset-default>恢复站点默认</button>
+            </div>
+            <p class="theme-default-hint">设为默认后，下次打开会优先使用它；手动切换的主题仍会记住。</p>
+          </div>
           {% assign theme_groups = site.themes | group_by: "group" %}
           {% for g in theme_groups %}
             <div class="menu-group-title">{{ g.name }}</div>
@@ -88,6 +96,33 @@
           <button type="button" class="menu-item" data-font="21">特大</button>
         </div>
       </div>
+      {% if page.layout == 'home' %}
+      <div class="dropdown" data-dropdown="particles">
+        <button class="v2-ctrl" type="button" aria-haspopup="true" aria-expanded="false">粒子 · <span data-particle-summary>默认</span><span class="caret">▾</span></button>
+        <div class="menu menu-particles" data-particle-panel>
+          <div class="particle-title">首页粒子</div>
+          <label class="particle-row"><span>移动速度 <output data-particle-out="speed">1.0×</output></span><input type="range" data-particle-speed min="0.4" max="2.5" step="0.1" value="1"></label>
+          <label class="particle-row"><span>粒子大小 <output data-particle-out="size">1.0×</output></span><input type="range" data-particle-size min="0.5" max="2.2" step="0.1" value="1"></label>
+          <label class="particle-row"><span>粒子数量 <output data-particle-out="count">自动</output></span><input type="range" data-particle-count min="20" max="240" step="10" value="110"></label>
+          <div class="particle-color-row">
+            <span>粒子颜色</span>
+            <div class="particle-swatches">
+              <button type="button" class="particle-swatch accent" data-particle-color="accent" title="跟随主题" aria-label="跟随主题"></button>
+              <button type="button" class="particle-swatch" data-particle-color="#c08a5a" style="--sw:#c08a5a" title="暖金" aria-label="暖金"></button>
+              <button type="button" class="particle-swatch" data-particle-color="#3b82f6" style="--sw:#3b82f6" title="蓝" aria-label="蓝"></button>
+              <button type="button" class="particle-swatch" data-particle-color="#8b5cf6" style="--sw:#8b5cf6" title="紫" aria-label="紫"></button>
+              <button type="button" class="particle-swatch" data-particle-color="#ec4899" style="--sw:#ec4899" title="粉" aria-label="粉"></button>
+              <button type="button" class="particle-swatch" data-particle-color="#10b981" style="--sw:#10b981" title="绿" aria-label="绿"></button>
+              <input type="color" class="particle-picker" data-particle-color-picker value="#c08a5a" aria-label="自定义粒子颜色">
+            </div>
+          </div>
+          <div class="particle-actions">
+            <button type="button" class="particle-reset" data-particle-reset>恢复默认粒子</button>
+          </div>
+          <p class="particle-hint">按住鼠标左键或手指按住页面：粒子向指针汇聚；松开、触摸结束或离开页面：随机散开。点击页面会产生溅射。</p>
+        </div>
+      </div>
+      {% endif %}
     </div>
 
     <button class="v2-collapse" type="button" data-sidebar-collapse>收起侧栏 ←</button>

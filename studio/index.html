@@ -380,7 +380,13 @@ layout: null
     <h2>设置</h2>
     <label>GitHub Token<input id="set-gh-token" type="password" placeholder="ghp_ / github_pat_，需 repo 权限"></label>
     <label>媒体上传令牌<input id="set-upload-token" type="password" placeholder="~/.dsh/blog-media/upload-token"></label>
-    <label>默认主题<select id="set-theme" class="select"><option value="dark">深色</option><option value="light">浅色</option></select></label>
+    <label>Studio 默认主题<select id="set-theme" class="select"><option value="dark">深色</option><option value="light">浅色</option></select></label>
+    <label>博客默认主题<select id="set-blog-theme" class="select">
+      <option value="snow">纯白</option><option value="ivory">象牙白</option><option value="cream">米白</option><option value="paper">暖纸</option>
+      <option value="aurora">极光</option><option value="sky">天空</option><option value="sakura">樱花</option><option value="mint">薄荷</option><option value="sunset">日落</option><option value="forest">森林</option>
+      <option value="midnight">午夜</option><option value="graphite">石墨</option><option value="mono">极简</option>
+    </select></label>
+    <p class="hint">博客默认主题保存后会提交 _data/site_theme.yml，部署后新访客默认使用；已手动切换过主题的本机仍优先使用手动选择。</p>
     <div class="grid3">
       <label>默认字号<input type="number" id="set-default-size" min="14" max="22" value="16"></label>
       <label>默认行高<input type="number" id="set-default-leading" min="1.4" max="2.4" step="0.05" value="1.9"></label>

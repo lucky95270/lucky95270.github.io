@@ -1,0 +1,276 @@
+/* ============================================================
+   硅上微光 · v5 交互修复
+   侧栏折叠 / 滚动条 / 主题默认 / 粒子设置面板
+   ============================================================ */
+
+/* ---------- 明确可见的滚动条 ---------- */
+html {
+  overflow-y: scroll;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--faint) 55%, transparent) transparent;
+}
+body {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--faint) 55%, transparent) transparent;
+}
+html::-webkit-scrollbar,
+body::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+html::-webkit-scrollbar-track,
+body::-webkit-scrollbar-track {
+  background: transparent;
+}
+html::-webkit-scrollbar-thumb,
+body::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--faint) 55%, transparent);
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background-clip: content-box;
+}
+html::-webkit-scrollbar-thumb:hover,
+body::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--accent) 65%, transparent);
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+/* ---------- 侧栏：始终可滚动，折叠后可再次展开 ---------- */
+.v2-sidebar {
+  overflow-y: scroll;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--faint) 52%, transparent) transparent;
+  transition: transform 220ms ease, box-shadow 220ms ease;
+}
+.v2-sidebar::-webkit-scrollbar { width: 7px; }
+.v2-sidebar::-webkit-scrollbar-track {
+  background: color-mix(in srgb, var(--bg-soft) 55%, transparent);
+  border-radius: 999px;
+}
+.v2-sidebar::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--faint) 50%, transparent);
+  border-radius: 999px;
+}
+.v2-sidebar::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--accent) 62%, transparent);
+}
+.v2-sidebar.open {
+  transform: translateX(0);
+  box-shadow: var(--shadow);
+}
+body.sidebar-collapsed .v2-sidebar.open {
+  transform: translateX(0);
+}
+.v2-overlay.show {
+  position: fixed;
+  inset: 0;
+  z-index: 65;
+  display: block;
+  background: rgba(10, 12, 18, 0.42);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+}
+@media (min-width: 1025px) {
+  body:not(.sidebar-collapsed) .v2-overlay.show { display: none; }
+}
+
+/* ---------- 默认主题设置 ---------- */
+.theme-default-block {
+  margin-top: 0.35rem;
+  padding: 0.55rem 0.6rem 0.45rem;
+  border-top: 1px solid var(--border);
+}
+.theme-default-label {
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+.theme-default-label span {
+  color: var(--accent);
+  font-weight: 600;
+}
+.theme-default-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.4rem;
+}
+.theme-default-btn {
+  padding: 0.28rem 0.55rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+.theme-default-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.theme-default-btn.ghost { color: var(--muted); }
+.theme-default-hint {
+  margin: 0.4rem 0 0;
+  color: var(--faint);
+  font-size: 0.64rem;
+  line-height: 1.55;
+}
+
+/* ---------- 粒子设置面板 ---------- */
+.menu-particles {
+  left: 0;
+  right: auto;
+  width: 100%;
+  min-width: 0;
+  max-height: 72vh;
+  padding: 0.65rem;
+}
+.particle-title {
+  margin-bottom: 0.35rem;
+  font-family: var(--font-serif);
+  font-size: 0.9rem;
+}
+.particle-row {
+  display: grid;
+  gap: 0.16rem;
+  margin-bottom: 0.42rem;
+  color: var(--muted);
+  font-size: 0.7rem;
+}
+.particle-row > span {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.particle-row output {
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+}
+.particle-row input[type="range"] {
+  width: 100%;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.particle-color-row {
+  margin-bottom: 0.4rem;
+  color: var(--muted);
+  font-size: 0.7rem;
+}
+.particle-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.32rem;
+  margin-top: 0.28rem;
+}
+.particle-swatch {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 2px solid var(--card-solid);
+  border-radius: 50%;
+  background: var(--sw, var(--accent));
+  box-shadow: 0 0 0 1px var(--border);
+  cursor: pointer;
+}
+.particle-swatch.accent {
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+}
+.particle-swatch.active {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.particle-picker {
+  width: 30px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: transparent;
+  cursor: pointer;
+}
+.particle-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 0.35rem;
+}
+.particle-reset {
+  padding: 0.24rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.68rem;
+  cursor: pointer;
+}
+.particle-reset:hover { color: var(--accent); border-color: var(--accent); }
+.particle-hint {
+  margin: 0.42rem 0 0;
+  color: var(--faint);
+  font-size: 0.62rem;
+  line-height: 1.55;
+}
+
+/* 桌面折叠后，顶栏必须使用与手机端一致的按钮样式，才能再次展开 */
+body.sidebar-collapsed .v2-topbar {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  position: sticky;
+  top: 0;
+  z-index: 60;
+  padding: 0.6rem 1rem;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--bg) 78%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+body.sidebar-collapsed .v2-menu-btn {
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  gap: 3px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: transparent;
+  cursor: pointer;
+}
+body.sidebar-collapsed .v2-menu-btn span {
+  display: block;
+  width: 16px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--text);
+}
+body.sidebar-collapsed .v2-topbar-brand {
+  flex: 1;
+  text-align: center;
+  color: var(--text);
+  font-family: var(--font-serif);
+  font-size: 1.05rem;
+}
+body.sidebar-collapsed .v2-topbar-search {
+  padding: 0.35rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+body.sidebar-collapsed .v2-overlay { display: none; }
+body.sidebar-collapsed .v2-overlay.show { display: block; position: fixed; inset: 0; z-index: 65; background: rgba(10, 12, 18, 0.42); backdrop-filter: blur(3px); }
+
+/* 按下/点击时粒子层暂时浮到内容之上，保证汇聚与溅射可见；松开后回到背景 */
+.particle-canvas.is-active { z-index: 3; }

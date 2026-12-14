@@ -4920,6 +4920,31 @@
       toast('已载入历史版本，保存后生效');
     } catch (e) { toast('读取版本失败：' + e.message, 'fail'); }
   }
+  function loadSiteThemeSetting() {
+    var sel = $('#set-blog-theme');
+    if (!sel) return;
+    state.siteDefaultTheme = null;
+    sel.value = 'ivory';
+    getFile('_data/site_theme.yml').then(function (f) {
+      var d = {};
+      try { d = jsyaml.load(f.text) || {}; } catch (e) {}
+      var id = d.default_theme || 'ivory';
+      state.siteDefaultTheme = id;
+      if ($('#set-blog-theme')) $('#set-blog-theme').value = id;
+    }).catch(function () { state.siteDefaultTheme = 'ivory'; });
+  }
+  function saveBlogDefaultTheme(theme) {
+    if (!state.token) return;
+    getFile('_data/site_theme.yml').then(function (f) {
+      var text = '# 站点默认主题（Studio → 设置可修改；新访客优先使用该主题）\ndefault_theme: ' + theme + '\n';
+      return putFile('_data/site_theme.yml', text, f.sha, 'studio: 设置博客默认主题为 ' + theme);
+    }).then(function () {
+      state.siteDefaultTheme = theme;
+      toast('博客默认主题已保存，部署后生效');
+    }).catch(function (e) {
+      toast('保存博客默认主题失败：' + e.message, 'fail');
+    });
+  }
   function openSettings() {
     $('#set-gh-token').value = state.token || '';
     $('#set-upload-token').value = localStorage.getItem(LS.upload) || '';
@@ -4930,6 +4955,7 @@
     $('#set-default-size').value = localStorage.getItem('studio_default_size') || 16;
     $('#set-default-leading').value = localStorage.getItem('studio_default_leading') || 1.9;
     $('#set-default-width').value = localStorage.getItem('studio_default_width') || 760;
+    loadSiteThemeSetting();
     $('#dlg-settings').showModal();
   }
   async function openPreflight() {
@@ -6470,6 +6496,8 @@
         localStorage.setItem('studio_default_size', $('#set-default-size').value);
         localStorage.setItem('studio_default_leading', $('#set-default-leading').value);
         localStorage.setItem('studio_default_width', $('#set-default-width').value);
+        var bt = $('#set-blog-theme') ? $('#set-blog-theme').value : '';
+        if (bt && state.siteDefaultTheme && bt !== state.siteDefaultTheme) saveBlogDefaultTheme(bt);
       }
       $('#dlg-settings').close();
     });
