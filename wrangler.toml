@@ -1,0 +1,27 @@
+# ============================================================
+# Cloudflare Pages 项目配置（lucky95270-blog）
+# - 站点静态产物：_site（Jekyll 构建输出）
+# - Pages Functions：functions/api/**（github / media / analytics）
+# - D1：现有数据库 lucky95270-blog，绑定名 ANALYTICS_DB
+#
+# 部署：
+#   wrangler pages deploy _site --project-name=lucky95270-blog --branch=main
+#   （.github/workflows/cloudflare-pages-deploy.yml 现有命令与此兼容）
+#
+# D1 migration：
+#   wrangler d1 migrations apply lucky95270-blog --remote
+#   （迁移目录：migrations/；本地：--local）
+#
+# ANALYTICS_SALT 是 Pages secret，不要写进本文件：
+#   wrangler pages secret put ANALYTICS_SALT --project-name lucky95270-blog
+# ============================================================
+
+name = "lucky95270-blog"
+pages_build_output_dir = "_site"
+compatibility_date = "2026-12-01"
+
+[[d1_databases]]
+binding = "ANALYTICS_DB"
+database_name = "lucky95270-blog"
+database_id = "3dd5b26e-c9ee-494a-8e73-ddf91abfd874"
+migrations_dir = "migrations"

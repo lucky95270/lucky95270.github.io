@@ -1,25 +1,81 @@
-<div class="post-stats" data-post-stats
-     data-slug="{{ page.url | relative_url }}"
-     data-namespace="{{ site.analytics.namespace | default: 'lucky95270' }}"
-     data-enabled="{{ site.analytics.enabled | default: true }}">
-  <div class="stat">
-    <span class="stat-label" data-i18n="stats.created">创建时间</span>
-    <span class="stat-value" data-stat="created">{{ page.date | date: '%Y-%m-%d %H:%M:%S' }}</span>
-  </div>
-  <div class="stat">
-    <span class="stat-label" data-i18n="stats.today">今日访问</span>
-    <span class="stat-value" data-stat="today">—</span>
-  </div>
-  <div class="stat">
-    <span class="stat-label" data-i18n="stats.total">总访问</span>
-    <span class="stat-value" data-stat="total">—</span>
-  </div>
-  <div class="stat">
-    <span class="stat-label" data-i18n="stats.last">最近访问</span>
-    <span class="stat-value" data-stat="last">—</span>
-  </div>
-  <div class="stat">
-    <span class="stat-label" data-i18n="stats.reading">阅读时长</span>
-    <span class="stat-value" data-stat="reading">0 秒</span>
-  </div>
-</div>
+<section class="post-stats" aria-labelledby="post-stats-title"
+         data-post-stats
+         data-slug="{{ page.url | relative_url }}"
+         data-namespace="{{ site.analytics.namespace | default: 'lucky95270' }}"
+         data-enabled="{{ site.analytics.enabled | default: true }}">
+  <h2 class="post-stats-title" id="post-stats-title" data-i18n="stats.title">文章数据</h2>
+  <dl class="stat-list">
+    <div class="stat-row" data-stat-row="created">
+      <dt class="stat-label">
+        <span data-i18n="stats.created">创建时间</span>
+        <button type="button" class="stat-help" data-tip-key="stats.tip.created" data-i18n-aria="stats.help" aria-label="查看说明" aria-expanded="false">?</button>
+        <span class="stat-tip" role="tooltip" data-tip-key="stats.tip.created">文章首次发布的时间。</span>
+      </dt>
+      <dd class="stat-value" data-stat="created">{{ page.date | date: '%Y-%m-%d %H:%M:%S' }}</dd>
+    </div>
+    <div class="stat-row" data-stat-row="updated">
+      <dt class="stat-label">
+        <span data-i18n="stats.updated">更新时间</span>
+        <button type="button" class="stat-help" data-tip-key="stats.tip.updated" data-i18n-aria="stats.help" aria-label="查看说明" aria-expanded="false">?</button>
+        <span class="stat-tip" role="tooltip" data-tip-key="stats.tip.updated">文章最近一次修改的时间；文章没有单独填写修改时间时，显示创建时间。</span>
+      </dt>
+      <dd class="stat-value" data-stat="updated">{{ page.updated | default: page.date | date: '%Y-%m-%d %H:%M:%S' }}</dd>
+    </div>
+    <div class="stat-row" data-stat-row="todayVisitors">
+      <dt class="stat-label">
+        <span data-i18n="stats.todayVisitors">今日访客</span>
+        <button type="button" class="stat-help" data-tip-key="stats.tip.todayVisitors" data-i18n-aria="stats.help" aria-label="查看说明" aria-expanded="false">?</button>
+        <span class="stat-tip" role="tooltip" data-tip-key="stats.tip.todayVisitors">今天访问本文的不同 IP 数。当前按访问方 IP 统计：相同 IP 只计 1 人，不同 IP 分别计数；后续接入账号体系后改为按账号统计。按 Asia/Shanghai 时区划分自然日。</span>
+      </dt>
+      <dd class="stat-value" data-stat="todayVisitors">—</dd>
+    </div>
+    <div class="stat-row" data-stat-row="todayVisits">
+      <dt class="stat-label">
+        <span data-i18n="stats.todayVisits">今日访次</span>
+        <button type="button" class="stat-help" data-tip-key="stats.tip.todayVisits" data-i18n-aria="stats.help" aria-label="查看说明" aria-expanded="false">?</button>
+        <span class="stat-tip" role="tooltip" data-tip-key="stats.tip.todayVisits">今天打开本文的次数。同一个人多次打开、刷新或重新进入，都会分别计次。</span>
+      </dt>
+      <dd class="stat-value" data-stat="todayVisits">—</dd>
+    </div>
+    <div class="stat-row" data-stat-row="last">
+      <dt class="stat-label">
+        <span data-i18n="stats.last">最新访问时间</span>
+        <button type="button" class="stat-help" data-tip-key="stats.tip.last" data-i18n-aria="stats.help" aria-label="查看说明" aria-expanded="false">?</button>
+        <span class="stat-tip" role="tooltip" data-tip-key="stats.tip.last">本文最近一次被访问的时间，格式为年-月-日 时:分:秒（24 小时制，Asia/Shanghai）。</span>
+      </dt>
+      <dd class="stat-value" data-stat="last">—</dd>
+    </div>
+    <div class="stat-row" data-stat-row="currentReading">
+      <dt class="stat-label">
+        <span data-i18n="stats.currentReading">本次阅读时长</span>
+        <button type="button" class="stat-help" data-tip-key="stats.tip.currentReading" data-i18n-aria="stats.help" aria-label="查看说明" aria-expanded="false">?</button>
+        <span class="stat-tip" role="tooltip" data-tip-key="stats.tip.currentReading">你本次打开本文后的有效阅读时长，每秒更新，按年、月、日、时、分、秒自动进位（1 年按 365 天、1 月按 30 天换算）；页面不可见时暂停计时。</span>
+      </dt>
+      <dd class="stat-value" data-stat="currentReading">—</dd>
+    </div>
+    <div class="stat-row" data-stat-row="avgReading">
+      <dt class="stat-label">
+        <span data-i18n="stats.avgReading">平均阅读时长</span>
+        <button type="button" class="stat-help" data-tip-key="stats.tip.avgReading" data-i18n-aria="stats.help" aria-label="查看说明" aria-expanded="false">?</button>
+        <span class="stat-tip" role="tooltip" data-tip-key="stats.tip.avgReading">本文所有已记录阅读会话的平均有效阅读时长，按年、月、日、时、分、秒自动进位。</span>
+      </dt>
+      <dd class="stat-value" data-stat="avgReading">—</dd>
+    </div>
+    <div class="stat-row" data-stat-row="totalViews">
+      <dt class="stat-label">
+        <span data-i18n="stats.totalViews">总浏览量</span>
+        <button type="button" class="stat-help" data-tip-key="stats.tip.totalViews" data-i18n-aria="stats.help" aria-label="查看说明" aria-expanded="false">?</button>
+        <span class="stat-tip" role="tooltip" data-tip-key="stats.tip.totalViews">本文自开始统计以来的累计打开次数，包含同一个人多次访问。</span>
+      </dt>
+      <dd class="stat-value" data-stat="totalViews">—</dd>
+    </div>
+    <div class="stat-row" data-stat-row="totalVisitors">
+      <dt class="stat-label">
+        <span data-i18n="stats.totalVisitors">总访客数</span>
+        <button type="button" class="stat-help" data-tip-key="stats.tip.totalVisitors" data-i18n-aria="stats.help" aria-label="查看说明" aria-expanded="false">?</button>
+        <span class="stat-tip" role="tooltip" data-tip-key="stats.tip.totalVisitors">本文自开始统计以来的累计不同 IP 访客数。相同 IP 在不同日期重复访问仍只计 1 人；不同 IP 分别计数。</span>
+      </dt>
+      <dd class="stat-value" data-stat="totalVisitors">—</dd>
+    </div>
+  </dl>
+</section>

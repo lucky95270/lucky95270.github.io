@@ -46,8 +46,9 @@ comments:
 
 ## 站点统计
 
-文章页记录：创建时间、今日访问、总访问、最近访问、阅读时长（基于 abacus 计数服务与本机存储）。
-「在线人数」需要实时后端（如 Firebase / Supabase）才能准确统计，本站为纯静态托管，暂未伪造该数据。
+文章页底部记录：创建时间、更新时间、今日访客（按 IP 去重）、今日访次、最新访问时间、本次阅读时长、平均阅读时长、总浏览量、总访客数；侧栏展示站点访问量、累计访问时长与最新访问时间。
+
+统计由 Cloudflare Pages Functions + D1 实时提供（`functions/api/analytics/`、`migrations/0001_analytics.sql`，部署见 `docs/analytics.md`）；GitHub Pages 静态站通过 `https://lucky95270-blog.pages.dev` 的接口读取。IP 只以带密钥的 SHA-256 哈希存储，不保存原始地址；自然日按 Asia/Shanghai 切分。未访问过的数据不预填、不伪造。
 
 ## 本地预览
 

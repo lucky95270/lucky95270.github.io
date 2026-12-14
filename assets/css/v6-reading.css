@@ -1,0 +1,939 @@
+/* ============================================================
+   硅上微光 · v6-reading
+   文章卡片重做（桌面 / 手机固定槽位）、/archive/ 按天→主分类阅读索引、
+   手机文章页头部收紧、书签与溢出交互样式。
+   依赖 main.css / v3 / v4 / v5 的主题变量；应在 v6.css 之后加载。
+   ============================================================ */
+
+/* ============================================================
+   0. 卡片通用结构
+   ============================================================ */
+.post-card {
+  position: relative;
+  color: var(--text);
+  text-align: left;
+}
+.post-card [hidden] { display: none !important; }
+.post-card a { text-decoration: none; }
+.post-card a:hover { opacity: 1; }
+
+/* 整卡点击热区：标题链接的伪元素铺满卡片，后续交互控件抬高 z-index */
+.post-card-link { color: inherit; }
+.post-card-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+}
+.post-card-link:hover { color: var(--accent); }
+/* 键盘聚焦：整卡热区上绘制焦点环（outline 缩进，避免被卡片的 overflow:hidden 裁掉） */
+.post-card-link:focus-visible { outline: none; }
+.post-card-link:focus-visible::after {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
+  border-radius: 14px;
+}
+.post-card-title { margin: 0; font-family: var(--font-serif); font-weight: 600; letter-spacing: 0.005em; }
+.post-card-main { display: flex; flex-direction: column; gap: 0.28rem; min-width: 0; }
+
+.post-card-cover { display: block; overflow: hidden; background: var(--bg-soft); }
+.post-card-cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 0;
+  transition: transform 600ms ease;
+}
+.post-card:hover .post-card-cover img { transform: scale(1.04); }
+.post-card-cover--fallback {
+  display: grid;
+  place-items: center;
+  color: color-mix(in srgb, var(--accent) 72%, var(--text));
+  background:
+    radial-gradient(circle at 18% 18%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 58%),
+    linear-gradient(135deg, color-mix(in srgb, var(--accent) 10%, var(--card-solid)), color-mix(in srgb, var(--accent-2) 10%, var(--card-solid)));
+  font-family: var(--font-serif);
+  font-weight: 600;
+  line-height: 1;
+  border-bottom: 1px solid var(--v4-line, var(--border));
+}
+
+/* 时间行：时间永远在最前，书签固定在行尾 */
+.post-card-top {
+  display: flex;
+  align-items: center;
+  gap: 0.28rem;
+  min-width: 0;
+  min-height: 32px;
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  line-height: 1.4;
+}
+.post-card-date,
+.post-card-reading { flex: none; white-space: nowrap; }
+.post-card-date { font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.post-card-dot { flex: none; opacity: 0.7; }
+.post-card-top .mg-bookmark { margin-left: auto; }
+
+/* 书签：固定 32px 占位；aria-pressed 控制视觉状态 */
+.mg-bookmark {
+  position: relative;
+  z-index: 2;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--faint);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: color 160ms ease, background 160ms ease, border-color 160ms ease;
+}
+.mg-bookmark svg { display: block; }
+.mg-bookmark:hover { color: var(--accent); background: var(--accent-soft); }
+.mg-bookmark:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.mg-bookmark[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 28%, transparent); }
+.mg-bookmark[aria-pressed="true"] svg path { fill: currentColor; }
+
+/* 概览与展开按钮 */
+.post-card-desc--empty { display: none !important; min-height: 0 !important; }
+.post-card-desc {
+  margin: 0;
+  min-height: 3.2em;
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.post-card-desc-wrap { position: relative; min-width: 0; }
+/* 固定高度的操作槽位：显示/隐藏「展开」不会改变卡片高度 */
+.post-card-desc-actions {
+  display: flex;
+  align-items: center;
+  min-height: 1.2rem;
+  margin-top: -0.02rem;
+}
+.post-card-desc-toggle {
+  position: relative;
+  z-index: 2;
+  margin: 0;
+  padding: 0.08rem 0.2rem;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.72rem;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.post-card-desc-toggle:hover { text-decoration: underline; }
+.post-card-desc-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* 分类 / 标签行 */
+.post-card-tags {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.28rem;
+  min-height: 1.9rem;
+  min-width: 0;
+  margin-top: auto;
+  padding-top: 0.32rem;
+}
+.post-card-cats {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.28rem;
+  min-width: 0;
+  max-width: 100%;
+}
+.post-card-tags .chip { min-width: 0; max-width: 100%; }
+.post-card-tags a,
+.post-card-tags button { position: relative; z-index: 2; }
+.post-card-more {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  min-width: 24px;
+  height: 24px;
+  margin: 0;
+  padding: 0 0.4rem;
+  border: 1px dashed var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.72rem;
+  line-height: 1;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.mg-js .post-card-more { display: inline-flex; }
+.post-card-more:hover { color: var(--accent); border-color: var(--accent); }
+.post-card-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.post-card-more[aria-expanded="true"] {
+  border-style: solid;
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.66rem;
+}
+
+/* JS 增强：默认只显示前两个分类 */
+.mg-js .post-card-cats:not(.is-open) .post-card-cat:nth-child(n+3) { display: none; }
+
+/* ============================================================
+   1. 概览的「无 JS 可读 / 有 JS 两行截断」规则
+   ============================================================ */
+.post-list:not(.view-list) .post-card-desc,
+.post-list.post-list-rows:not(.view-list) .post-card-desc { display: block; -webkit-line-clamp: unset; overflow: visible; }
+.post-list.view-list .post-card-desc { display: block; -webkit-line-clamp: unset; overflow: visible; }
+
+.mg-js .post-list .post-card .post-card-desc {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+.post-card.is-desc-clamped .post-card-desc {
+  position: relative;
+  z-index: 2;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.post-card.is-desc-open .post-card-desc {
+  display: block !important;
+  -webkit-line-clamp: unset !important;
+  -webkit-box-orient: unset !important;
+  overflow: visible !important;
+}
+
+/* ============================================================
+   2. 网格卡片（首页 / 相关文章）
+   ============================================================ */
+.post-list:not(.view-list) {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.9rem;
+  align-items: stretch;
+}
+.post-list:not(.view-list) .post-card {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--v4-line, var(--border));
+  border-radius: 14px;
+  background: var(--card-solid);
+  box-shadow: 0 3px 14px color-mix(in srgb, #000 5%, transparent);
+  transition: transform 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+}
+.post-list:not(.view-list) .post-card:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
+  box-shadow: 0 10px 26px color-mix(in srgb, #000 10%, transparent);
+}
+.post-list:not(.view-list) .post-card-cover {
+  flex: none;
+  aspect-ratio: 16 / 8;
+  border-bottom: 1px solid var(--v4-line, var(--border));
+}
+.post-list:not(.view-list) .post-card-cover--fallback { font-size: clamp(1.8rem, 3.6vw, 2.3rem); }
+.post-list:not(.view-list) .post-card-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.24rem;
+  min-width: 0;
+  padding: 0.7rem 0.82rem 0.78rem;
+}
+.post-list:not(.view-list) .post-card-title {
+  display: -webkit-box;
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.42;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.post-list:not(.view-list) .post-card-desc { font-size: 0.8rem; line-height: 1.6; }
+.post-list:not(.view-list) .post-card-tags {
+  margin-top: auto;
+  padding-top: 0.3rem;
+  gap: 0.26rem;
+}
+.post-list:not(.view-list) .post-card-tags .chip {
+  padding: 0.06rem 0.42rem;
+  font-size: 0.66rem;
+  line-height: 1.5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* 无描述卡片不参与等高拉伸：内容多高就多高，避免卡片内部出现大片空白 */
+.post-list:not(.view-list) .post-card:not(.has-desc) {
+  align-self: start;
+  height: auto;
+}
+/* 平板：两列（与 v4 的 1100 断点一致；本文件在 v4 之后加载，需显式重述） */
+@media (max-width: 1100px) and (min-width: 701px) {
+  .post-list:not(.view-list) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* 宽屏首页：四列，进一步压缩单张卡片体积、提高首屏信息密度（相关文章仍为三列） */
+@media (min-width: 1340px) {
+  body.page-home .post-list:not(.view-list) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+/* ============================================================
+   3. 索引行（分类 / 标签 / 系列）
+   桌面：封面 + [时间行] [标题/概览] [分类] 三列横向排布，一行约 100px；
+   手机：在文末媒体查询里改为纵向固定槽位卡片。
+   ============================================================ */
+.post-list.post-list-rows:not(.view-list) {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.45rem;
+}
+.post-list.post-list-rows:not(.view-list) .post-card {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--v4-line, var(--border));
+  border-radius: 13px;
+  background: var(--card-solid);
+  box-shadow: 0 2px 10px color-mix(in srgb, #000 4%, transparent);
+  transition: transform 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+}
+.post-list.post-list-rows:not(.view-list) .post-card:hover {
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
+  box-shadow: 0 8px 20px color-mix(in srgb, #000 8%, transparent);
+}
+.post-list.post-list-rows:not(.view-list) .post-card-cover {
+  flex: 0 0 116px;
+  width: 116px;
+  height: 70px;
+  aspect-ratio: auto;
+  align-self: center;
+  margin: 0.55rem 0 0.55rem 0.65rem;
+  border: 0;
+  border-radius: 10px;
+}
+.post-list.post-list-rows:not(.view-list) .post-card-cover--fallback {
+  font-size: 1.5rem;
+  border: 0;
+}
+.post-list.post-list-rows:not(.view-list) .post-card-body {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: 214px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.1rem 0.8rem;
+  min-width: 0;
+  padding: 0.45rem 0.75rem 0.45rem 0.55rem;
+}
+.post-list.post-list-rows:not(.view-list) .post-card-top {
+  grid-column: 1;
+  grid-row: 1;
+  align-self: center;
+  margin: 0;
+  padding: 0;
+  min-height: 0;
+  font-size: 0.68rem;
+  white-space: nowrap;
+}
+.post-list.post-list-rows:not(.view-list) .post-card-main {
+  grid-column: 2;
+  grid-row: 1;
+  gap: 0.08rem;
+}
+.post-list.post-list-rows:not(.view-list) .post-card-title {
+  display: -webkit-box;
+  margin: 0;
+  font-size: 0.95rem;
+  line-height: 1.42;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.post-list.post-list-rows:not(.view-list) .post-card-desc { font-size: 0.78rem; line-height: 1.58; }
+.post-list.post-list-rows:not(.view-list) .post-card-tags {
+  grid-column: 3;
+  grid-row: 1;
+  align-self: center;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin: 0;
+  padding: 0;
+  min-height: 0;
+  max-width: 260px;
+  gap: 0.24rem;
+}
+.post-list.post-list-rows:not(.view-list) .post-card-tags .chip {
+  padding: 0.06rem 0.42rem;
+  font-size: 0.66rem;
+  line-height: 1.5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-width: 1250px) {
+  .post-list.post-list-rows:not(.view-list) .post-card-tag { display: none; }
+  .post-list.post-list-rows:not(.view-list) .post-card-tags { max-width: 170px; }
+}
+
+/* ============================================================
+   4. 列表视图（首页切换）
+   ============================================================ */
+.post-list.view-list { gap: 0.4rem; }
+.post-list.view-list .post-card {
+  display: flex;
+  flex-direction: column;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--v4-line, var(--border));
+  border-radius: 12px;
+  background: var(--card-solid);
+  box-shadow: 0 2px 8px color-mix(in srgb, #000 4%, transparent);
+  transition: border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease;
+}
+.post-list.view-list .post-card:hover {
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
+  box-shadow: 0 8px 18px color-mix(in srgb, #000 8%, transparent);
+}
+.post-list.view-list .post-card-cover { display: none; }
+.post-list.view-list .post-card-body {
+  display: grid;
+  grid-template-columns: 214px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.15rem 0.85rem;
+  min-width: 0;
+  padding: 0.5rem 0.75rem;
+}
+.post-list.view-list .post-card-top {
+  grid-column: 1;
+  grid-row: 1;
+  align-self: center;
+  min-height: 0;
+  font-size: 0.68rem;
+  white-space: nowrap;
+}
+.post-list.view-list .post-card-main { grid-column: 2; grid-row: 1; gap: 0.14rem; }
+.post-list.view-list .post-card-title {
+  display: -webkit-box;
+  margin: 0;
+  font-size: 0.96rem;
+  line-height: 1.4;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.post-list.view-list .post-card-desc { font-size: 0.78rem; line-height: 1.58; }
+.post-list.view-list .post-card-tags {
+  grid-column: 3;
+  grid-row: 1;
+  align-self: center;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin: 0;
+  padding: 0;
+  min-height: 0;
+  max-width: 280px;
+  gap: 0.22rem;
+}
+.post-list.view-list .post-card-tags .chip {
+  padding: 0.06rem 0.4rem;
+  font-size: 0.64rem;
+  line-height: 1.5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-width: 1250px) {
+  .post-list.view-list .post-card-tag { display: none; }
+}
+
+/* ============================================================
+   5. /archive/ 阅读索引：按天 → 主分类
+   ============================================================ */
+.archive-v2 { display: grid; gap: 0.7rem; max-width: 1040px; margin: 0 auto; }
+.archive-v2 a { text-decoration: none; }
+.archive-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem 0.8rem;
+}
+.archive-v2 .archive-totals {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.6;
+}
+.archive-totals b { color: var(--text); font-family: var(--font-mono); font-weight: 600; }
+.archive-years { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.archive-year-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+  padding: 0.2rem 0.55rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--muted);
+  font-size: 0.74rem;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.archive-year-chip span { color: var(--faint); font-family: var(--font-mono); font-size: 0.66rem; }
+.archive-year-chip:hover,
+.archive-year-chip:focus-visible { color: var(--accent); border-color: var(--accent); }
+
+.archive-day {
+  scroll-margin-top: 82px;
+  border: 1px solid var(--v4-line, var(--border));
+  border-radius: 14px;
+  background: var(--card);
+  overflow: hidden;
+}
+.archive-day-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  margin: 0;
+  padding: 0.55rem 0.75rem;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.archive-day-head::-webkit-details-marker { display: none; }
+.archive-day-head::marker { content: ""; }
+.archive-day-head::before {
+  content: "";
+  flex: none;
+  width: 0.42rem;
+  height: 0.42rem;
+  margin-right: 0.12rem;
+  border-right: 1.6px solid var(--muted);
+  border-bottom: 1.6px solid var(--muted);
+  transform: rotate(-45deg);
+  transition: transform 180ms ease;
+}
+.archive-day[open] > .archive-day-head::before { transform: rotate(45deg); }
+.archive-day-head:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); }
+.archive-day-head:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.archive-day-date {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 0.9rem;
+  font-weight: 600;
+  line-height: 1.5;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+.archive-day-count,
+.archive-day-cats {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1rem 0.42rem;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--muted);
+  font-size: 0.68rem;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.archive-day-count { color: var(--accent); }
+.archive-day-body { padding: 0.1rem 0.6rem 0.65rem; border-top: 1px dashed var(--border); }
+.archive-cat { margin-top: 0.6rem; }
+.archive-v2 .archive-cat-name {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0 0 0.3rem;
+  padding: 0;
+  font-family: var(--font-serif);
+  font-size: 0.9rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text);
+}
+.archive-cat-name::before {
+  content: "";
+  flex: none;
+  width: 0.36rem;
+  height: 0.36rem;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.archive-cat-name .count {
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 400;
+}
+.archive-v2 .post-list.archive-posts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.35rem;
+  margin: 0;
+}
+@media (min-width: 900px) {
+  .archive-v2 .post-list.archive-posts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 0.4rem;
+  }
+}
+
+/* 归档里的文章行：无封面、纵向槽位，和手机卡片同一套信息顺序 */
+.archive-v2 .post-list .post-card {
+  display: flex;
+  flex-direction: column;
+  height: auto;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--border) 82%, transparent);
+  border-radius: 12px;
+  background: var(--card-solid);
+  box-shadow: none;
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+.archive-v2 .post-list .post-card:hover {
+  transform: none;
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
+  box-shadow: 0 4px 14px color-mix(in srgb, #000 6%, transparent);
+}
+.archive-v2 .post-list .post-card-cover { display: none; }
+.archive-v2 .post-list .post-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+  padding: 0.5rem 0.65rem 0.55rem;
+}
+.archive-v2 .post-list .post-card-top { min-height: 30px; font-size: 0.68rem; }
+.archive-v2 .post-list .post-card-title {
+  display: -webkit-box;
+  margin: 0;
+  font-size: 0.93rem;
+  line-height: 1.42;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.archive-v2 .post-list .post-card-desc { font-size: 0.78rem; line-height: 1.58; min-height: 3.16em; }
+.archive-v2 .post-list .post-card-tags {
+  margin: 0;
+  padding-top: 0.2rem;
+  min-height: 1.7rem;
+  gap: 0.24rem;
+}
+.archive-v2 .post-list .post-card-tags .chip {
+  padding: 0.05rem 0.4rem;
+  font-size: 0.64rem;
+  line-height: 1.5;
+}
+
+/* ============================================================
+   6. 手机：卡片固定槽位（≤700px）
+   ① 时间在前且完整时间  ② 标题换行不截断  ③ 概览 2 行可展开
+   ④ 分类 2 个 + 「…」  ⑤ 书签固定占位  ⑥ 无横向溢出
+   ============================================================ */
+@media (max-width: 700px) {
+  .post-list:not(.view-list) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.55rem;
+  }
+  .post-list.view-list { gap: 0.5rem; }
+
+  /* 卡片外壳 */
+  .post-list:not(.view-list) .post-card,
+  .post-list.post-list-rows:not(.view-list) .post-card,
+  .post-list.view-list .post-card {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+    height: auto;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--v4-line, var(--border));
+    border-radius: 13px;
+    background: var(--card-solid);
+    box-shadow: 0 2px 10px color-mix(in srgb, #000 4%, transparent);
+    overflow: hidden;
+    transform: none;
+  }
+  .post-list:not(.view-list) .post-card:hover,
+  .post-list.post-list-rows:not(.view-list) .post-card:hover,
+  .post-list.view-list .post-card:hover {
+    transform: none;
+    border-color: color-mix(in srgb, var(--accent) 38%, var(--border));
+    box-shadow: 0 4px 14px color-mix(in srgb, #000 8%, transparent);
+  }
+  .post-list:not(.view-list) .post-card-cover,
+  .post-list.post-list-rows:not(.view-list) .post-card-cover,
+  .post-list.view-list .post-card-cover { display: none; }
+
+  /* 内容列 */
+  .post-list:not(.view-list) .post-card .post-card-body,
+  .post-list.post-list-rows:not(.view-list) .post-card .post-card-body,
+  .post-list.view-list .post-card .post-card-body {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.26rem;
+    width: 100%;
+    min-width: 0;
+    padding: 0.58rem 0.68rem 0.62rem;
+    grid-template-columns: none;
+  }
+
+  /* ① 时间行：完整 YYYY-MM-DD HH:mm:ss 在最前，书签固定行尾 */
+  .post-list:not(.view-list) .post-card .post-card-top,
+  .post-list.post-list-rows:not(.view-list) .post-card .post-card-top,
+  .post-list.view-list .post-card .post-card-top {
+    display: flex;
+    align-items: center;
+    flex-wrap: nowrap;
+    gap: 0.26rem;
+    width: auto;
+    min-height: 32px;
+    margin: 0;
+    padding: 0;
+    font-size: 0.68rem;
+    line-height: 1.4;
+    white-space: nowrap;
+  }
+  .post-card .post-card-date,
+  .post-card .post-card-reading,
+  .post-card .post-card-dot { flex: none; white-space: nowrap; }
+  .post-card .post-card-date { font-variant-numeric: tabular-nums; letter-spacing: -0.015em; }
+
+  /* ② 标题：可换行，不做单行截断 */
+  .post-list:not(.view-list) .post-card .post-card-title,
+  .post-list.post-list-rows:not(.view-list) .post-card .post-card-title,
+  .post-list.view-list .post-card .post-card-title {
+    display: block;
+    margin: 0;
+    font-size: 0.98rem;
+    line-height: 1.45;
+    -webkit-line-clamp: unset;
+    overflow: visible;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  /* ③ 概览：固定两行槽位；超出由 JS 截断并提供展开 */
+  .post-list:not(.view-list) .post-card .post-card-desc,
+  .post-list.post-list-rows:not(.view-list) .post-card .post-card-desc,
+  .post-list.view-list .post-card .post-card-desc {
+    margin: 0;
+    font-size: 0.8rem;
+    line-height: 1.6;
+    min-height: 3.2em;
+  }
+  .post-card.is-desc-clamped .post-card-desc { cursor: pointer; }
+
+  /* ④ 分类行：默认两个 + …；标签保留一个 */
+  .post-list:not(.view-list) .post-card .post-card-tags,
+  .post-list.post-list-rows:not(.view-list) .post-card .post-card-tags,
+  .post-list.view-list .post-card .post-card-tags {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 0.26rem;
+    max-width: 100%;
+    min-height: 1.9rem;
+    margin: 0;
+    padding: 0.22rem 0 0;
+  }
+  .post-list:not(.view-list) .post-card .post-card-tags .chip,
+  .post-list.post-list-rows:not(.view-list) .post-card .post-card-tags .chip,
+  .post-list.view-list .post-card .post-card-tags .chip {
+    padding: 0.08rem 0.44rem;
+    font-size: 0.66rem;
+    line-height: 1.55;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .post-card .post-card-more { height: 24px; min-width: 24px; }
+
+  /* 归档在手机上同样收紧 */
+  .archive-v2 .archive-cat-name { font-size: 0.86rem; }
+  .archive-day-head { padding: 0.5rem 0.62rem; gap: 0.22rem 0.42rem; }
+  .archive-day-date { font-size: 0.86rem; }
+  .archive-day-count,
+  .archive-day-cats { font-size: 0.66rem; padding: 0.08rem 0.38rem; }
+  .archive-day-body { padding: 0.05rem 0.45rem 0.55rem; }
+  .archive-v2 .post-list .post-card-body { padding: 0.55rem 0.62rem 0.6rem; }
+}
+
+/* ============================================================
+   7. 文章页头部
+   桌面标题字号兜底：v3 中 --post-title-size 缺省时回退到 inherit，
+   会缩成 17px；文章 front matter 写了 title_size 时仍以它为准。
+   ============================================================ */
+.post-header .post-title {
+  font-size: var(--post-title-size, clamp(1.7rem, 3.2vw, 2.25rem));
+  line-height: 1.3;
+  letter-spacing: 0.01em;
+}
+
+/* 手机头部收紧（≤760px） */
+/* ============================================================ */
+@media (max-width: 760px) {
+  .post-header {
+    display: flex;
+    flex-direction: column;
+    margin-bottom: 1rem;
+  }
+  .post-header .breadcrumbs {
+    order: 1;
+    margin-bottom: 0.4rem;
+    gap: 0.3rem;
+    font-size: 0.72rem;
+  }
+  .post-header .post-title {
+    order: 2;
+    margin: 0 0 0.45rem;
+    font-size: var(--post-title-size, clamp(1.45rem, 6.4vw, 1.9rem));
+    line-height: 1.32;
+  }
+  .post-header .post-desc {
+    order: 3;
+    margin: 0 0 0.65rem;
+    font-size: 0.9rem;
+    line-height: 1.72;
+  }
+  .post-header .post-author-row {
+    order: 4;
+    display: grid;
+    grid-template-columns: 32px minmax(0, 1fr) auto;
+    grid-template-areas:
+      "avatar name actions"
+      "avatar meta meta";
+    align-items: center;
+    gap: 0.22rem 0.55rem;
+    width: 100%;
+    margin: 0 0 0.6rem;
+  }
+  .post-header .post-author-row .author-avatar {
+    grid-area: avatar;
+    width: 32px;
+    height: 32px;
+    font-size: 0.82rem;
+  }
+  .post-header .author-meta { display: contents; }
+  .post-header .author-name { grid-area: name; font-size: 0.85rem; line-height: 1.3; }
+  .post-header .author-sub {
+    grid-area: meta;
+    gap: 0.2rem 0.35rem;
+    font-size: 0.68rem;
+    line-height: 1.5;
+  }
+  .post-header .author-sub .dot { opacity: 0.65; }
+  .post-header .author-sub .author-updated { display: none; }
+  .post-header .post-header-actions {
+    grid-area: actions;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    align-self: start;
+    justify-self: end;
+  }
+  .post-header .post-header-actions .toc-toggle-btn,
+  .post-header .post-header-actions .share-btn {
+    margin: 0;
+    min-height: 30px;
+    padding: 0.28rem 0.62rem;
+    font-size: 0.75rem;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+  .post-header .post-cats {
+    order: 5;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    gap: 0.35rem;
+    margin: 0 0 0.5rem;
+    padding-bottom: 0.1rem;
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .post-header .post-cats::-webkit-scrollbar { display: none; }
+  .post-header .post-cats .chip { flex: none; white-space: nowrap; }
+  .post-header .post-series {
+    order: 6;
+    align-self: flex-start;
+    margin: 0 0 0.2rem;
+    max-width: 100%;
+  }
+  .post-cover,
+  .post-hero { min-height: 180px; margin-top: 0.8rem; margin-bottom: 1.3rem; }
+}
+
+/* ============================================================
+   8. 小屏与无障碍兜底
+   ============================================================ */
+@media (max-width: 360px) {
+  .post-list:not(.view-list) .post-card .post-card-top,
+  .post-list.post-list-rows:not(.view-list) .post-card .post-card-top,
+  .post-list.view-list .post-card .post-card-top {
+    font-size: 0.64rem;
+    gap: 0.2rem;
+  }
+  .post-list:not(.view-list) .post-card .post-card-body,
+  .post-list.post-list-rows:not(.view-list) .post-card .post-card-body,
+  .post-list.view-list .post-card .post-card-body { padding: 0.54rem 0.58rem 0.58rem; }
+  .post-list:not(.view-list) .post-card .post-card-title,
+  .post-list.post-list-rows:not(.view-list) .post-card .post-card-title,
+  .post-list.view-list .post-card .post-card-title { font-size: 0.94rem; }
+  .post-card .post-card-date { letter-spacing: -0.02em; }
+  .archive-day-head { padding: 0.46rem 0.54rem; }
+  .archive-day-date { font-size: 0.82rem; }
+  .archive-day-body { padding: 0.04rem 0.38rem 0.5rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .post-card,
+  .post-card-cover img,
+  .archive-day-head::before { transition: none !important; }
+  .post-card:hover .post-card-cover img { transform: none; }
+}

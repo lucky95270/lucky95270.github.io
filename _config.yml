@@ -5,9 +5,8 @@
 
 # ---------- 站点基础 ----------
 title: 硅上微光
-tagline: 把意图交给 AI，把判断留给自己
-description: >-
-  微光的开源项目与工程笔记：AI 智能体、跨平台自动化、K8s 与安全实践。
+tagline: ""
+description: 硅上微光的开源项目与工程笔记。
 url: https://lucky95270.github.io
 baseurl: ""
 lang: zh-CN
@@ -41,6 +40,9 @@ exclude:
   - halo
   - docs
   - workers
+  - wrangler.toml
+  - migrations
+  - tools
   - .wrangler
 
 # ---------- 插件（GitHub Pages 白名单内） ----------
@@ -109,10 +111,12 @@ comments:
   category_id: ""
   mapping: pathname
 
-# 访问统计（abacus 计数服务，静态站可用）
+# 访问统计（Pages Functions + D1；GitHub Pages 通过 pages.dev 接口读取）
 analytics:
   enabled: true
   namespace: lucky95270
+  api_origin: https://lucky95270-blog.pages.dev
+  timezone: Asia/Shanghai
 
 # 编辑页（/edit/）使用 GitHub API，默认仓库
 edit:

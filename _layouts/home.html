@@ -2,68 +2,51 @@
 layout: default
 ---
 {% assign home_posts = site.posts | where_exp: "p", "p.home != false" %}
-{% assign notes = home_posts %}
-{% assign featured = site.posts | where: "featured", true | first %}
-{% if featured == nil %}{% assign featured = home_posts.first %}{% endif %}
-{% if featured %}{% assign notes = home_posts | where_exp: "p", "p.url != featured.url" %}{% endif %}
 
-<section class="v3-hero">
-  <div class="v3-hero-main">
-    <p class="v3-kicker">OPEN SOURCE · AI · AUTOMATION</p>
-    <h1 class="v3-hero-title">把意图交给 AI，<br><em>把判断留给自己</em></h1>
-    <p class="v3-hero-desc" data-i18n="home.desc">这里收录我在 GitHub 上的开源项目与工程笔记：AI 智能体、跨平台自动化、K8s 与安全实验。让机器理解目标，也让判断留在人手里。</p>
-    <div class="v3-hero-actions">
-      <a class="btn btn-primary" href="{{ '/projects/' | relative_url }}">浏览项目</a>
-      <a class="btn btn-ghost" href="{{ '/archive/' | relative_url }}" data-i18n="home.read">开始阅读</a>
+<section class="home-intro">
+  <div class="home-intro-copy">
+    <h1 class="v3-hero-title">{{ site.title }}</h1>
+    <p class="home-intro-desc" data-i18n="home.intro">开源项目与工程笔记</p>
+  </div>
+  <div class="home-intro-actions">
+    <a class="btn btn-primary" href="{{ '/archive/' | relative_url }}" data-i18n="home.read">开始阅读</a>
+    <a class="btn btn-ghost" href="{{ '/projects/' | relative_url }}" data-i18n="nav.projects">项目</a>
+  </div>
+  <div class="home-intro-meta">
+    <span><b>{{ site.posts | size }}</b> <span data-i18n="sidebar.posts">文章数</span></span>
+    <span><b>{{ site.data.showcase.repos | size }}</b> <span data-i18n="sidebar.projects">项目数</span></span>
+    <span><b>{{ site.categories | size }}</b> <span data-i18n="nav.categories">分类</span></span>
+  </div>
+</section>
+
+<section class="v3-section" id="notes">
+  <div class="v3-section-head">
+    <div>
+      <h2 data-i18n="home.latest">最新文章</h2>
+      <p data-i18n="home.latestSub">按发布时间排列的最近文章</p>
     </div>
-    <div class="v3-stats">
-      <div class="v3-stat"><b>{{ site.data.showcase.repos | size }}</b><span>精选项目</span></div>
-      <div class="v3-stat"><b>{{ site.posts | size }}</b><span>篇文章</span></div>
-      <div class="v3-stat"><b>{{ site.categories | size }}</b><span>个分类</span></div>
+    <div class="v2-section-tools">
+      <div class="view-toggle" data-view-for="posts">
+        <button type="button" data-view="grid" class="active" data-i18n="home.viewGrid">卡片</button>
+        <button type="button" data-view="list" data-i18n="home.viewList">列表</button>
+      </div>
+      <a class="v3-more" href="{{ '/archive/' | relative_url }}" data-i18n="home.all">全部文章 →</a>
     </div>
   </div>
-  <aside class="v3-now">
-    <div class="v3-now-head">
-      <span class="v3-now-avatar" aria-hidden="true">微</span>
-      <div><b>{{ site.author.name | default: '微光' }}</b><small>写作者 · 构建者</small></div>
-    </div>
-    <p class="v3-now-status"><i></i> NOW · 正在做</p>
-    <ul class="v3-now-list">
-      <li>把一句话变成可验证的 AI 动作</li>
-      <li>整理跨平台技能与自动化实验</li>
-      <li>写交互设计与安全边界</li>
-    </ul>
-    <a class="v3-now-link" href="{{ '/about/' | relative_url }}">关于我 →</a>
-  </aside>
+  <div class="post-list" data-view-target="posts">
+    {% for post in home_posts limit: 8 %}
+      {% include post-card.html post=post %}
+    {% endfor %}
+  </div>
 </section>
-
-{% if featured %}
-<section class="v3-featured">
-  <a class="v3-featured-card" href="{{ featured.url | relative_url }}">
-    <div class="v3-featured-media">
-      {% if featured.image %}<img src="{{ featured.image }}" alt="" loading="eager">{% endif %}
-    </div>
-    <div class="v3-featured-body">
-      <span class="v3-eyebrow">FEATURED · 精选</span>
-      <h2 class="v3-featured-title">{{ featured.title }}</h2>
-      {% if featured.description %}<p class="v3-featured-desc">{{ featured.description }}</p>{% endif %}
-      <div class="v3-featured-meta">
-        <span>{{ featured.date | date: '%Y-%m-%d %H:%M:%S' }}</span>
-        <span>·</span>
-        <span data-reading-for="{{ featured.content | strip_html | strip_newlines | size }}">—</span>
-      </div>
-    </div>
-  </a>
-</section>
-{% endif %}
 
 <section class="v3-section v3-projects" id="projects">
   <div class="v3-section-head">
     <div>
-      <h2>开源项目</h2>
-      <p>在 GitHub 上持续维护的作品</p>
+      <h2 data-i18n="home.projects">开源项目</h2>
+      <p data-i18n="home.projectsSub">在 GitHub 上持续维护的作品</p>
     </div>
-    <a class="v3-more" href="{{ '/projects/' | relative_url }}">全部 {{ site.data.showcase.repos | size }} 个 →</a>
+    <a class="v3-more" href="{{ '/projects/' | relative_url }}"><span data-i18n="home.allProjects">全部项目</span> {{ site.data.showcase.repos | size }} <span aria-hidden="true">→</span></a>
   </div>
   <div class="project-grid" data-view-target="projects">
     {% for name in site.data.showcase.repos limit: 6 %}
@@ -82,42 +65,5 @@ layout: default
         </a>
       {% endif %}
     {% endfor %}
-  </div>
-</section>
-
-<section class="v3-section" id="notes">
-  <div class="v3-section-head">
-    <div>
-      <h2>最新笔记</h2>
-      <p>关于 AI、界面与自动化的工作记录</p>
-    </div>
-    <div class="v2-section-tools">
-      <div class="view-toggle" data-view-for="posts">
-        <button type="button" data-view="grid" class="active">卡片</button>
-        <button type="button" data-view="list">列表</button>
-      </div>
-      <a class="v3-more" href="{{ '/archive/' | relative_url }}" data-i18n="home.all">全部文章 →</a>
-    </div>
-  </div>
-  <div class="post-list" data-view-target="posts">
-    {% for post in notes limit: 6 %}
-      {% include post-card.html post=post %}
-    {% endfor %}
-  </div>
-</section>
-
-<div class="v3-explore">
-  <a href="{{ '/archive/' | relative_url }}"><b>归档</b><span>按时间回看全部文章</span></a>
-  <a href="{{ '/categories/' | relative_url }}"><b>分类</b><span>按主题浏览笔记</span></a>
-  <a href="{{ '/tags/' | relative_url }}"><b>标签</b><span>从关键词进入</span></a>
-  <a href="{{ '/feed.xml' | relative_url }}"><b>订阅</b><span>RSS / Atom 更新</span></a>
-</div>
-
-<section class="v3-about">
-  <span class="about-avatar" aria-hidden="true">微</span>
-  <div>
-    <h2>关于「{{ site.author.name | default: '微光' }}」</h2>
-    <p>跨平台 AI 技能作者，写交互设计、工程实现与安全边界。这里记录如何让 AI 真正操作真实设备，同时保留人的判断。</p>
-    <a class="v3-more" href="{{ '/about/' | relative_url }}">了解更多 →</a>
   </div>
 </section>

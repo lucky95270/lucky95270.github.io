@@ -1,7 +1,11 @@
 {% assign post = include.post %}
-<a class="post-card{% if post.image %} has-cover{% endif %}" href="{{ post.url | relative_url }}">
+{% assign post_url = post.url | relative_url %}
+{% assign cat_count = post.categories | size %}
+{% assign tag_first = post.tags | first %}
+{% assign more_cats = post.categories | slice: 2, 50 | join: '、' %}
+<article class="post-card{% if post.image %} has-cover{% endif %}{% if post.description %} has-desc{% endif %}" data-mg-card>
   {% if post.image %}
-    <div class="post-card-cover"><img src="{{ post.image }}" alt="" loading="lazy"></div>
+    <div class="post-card-cover"><img src="{{ post.image }}" alt="" loading="lazy" decoding="async"></div>
   {% else %}
     <div class="post-card-cover post-card-cover--fallback" aria-hidden="true"><span>{{ post.title | slice: 0, 1 }}</span></div>
   {% endif %}
@@ -10,20 +14,33 @@
       <time class="post-card-date" datetime="{{ post.date | date_to_xmlschema }}">{{ post.date | date: '%Y-%m-%d %H:%M:%S' }}</time>
       <span class="post-card-dot" aria-hidden="true">·</span>
       <span class="post-card-reading" data-reading-for="{{ post.content | strip_html | strip_newlines | size }}">—</span>
+      <button class="mg-bookmark" type="button" data-mg-bookmark data-bookmark-key="{{ post_url }}" data-bookmark-title="{{ post.title | escape }}" aria-pressed="false" aria-label="收藏文章：{{ post.title | escape }}" title="收藏文章" hidden>
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M6.2 3.6h11.6a1 1 0 0 1 1 1V21l-6.8-4.1L5.2 21V4.6a1 1 0 0 1 1-1Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+      </button>
     </div>
-    <h3 class="post-card-title">{{ post.title }}</h3>
-    {% if post.description %}<p class="post-card-desc">{{ post.description }}</p>{% endif %}
-    {% assign cat_count = post.categories | size %}
-    {% assign tag_count = post.tags | size %}
-    {% assign chip_extra = 0 %}
-    {% if cat_count > 2 %}{% assign chip_extra = cat_count | minus: 2 %}{% endif %}
-    {% if tag_count > 1 %}{% assign chip_extra = chip_extra | plus: tag_count | minus: 1 %}{% endif %}
-    {% if cat_count > 0 or tag_count > 0 %}
+    <div class="post-card-main">
+      <h3 class="post-card-title"><a class="post-card-link" href="{{ post_url }}">{{ post.title }}</a></h3>
+      {% if post.description %}
+      <div class="post-card-desc-wrap">
+        <p class="post-card-desc" data-mg-desc>{{ post.description }}</p>
+        <div class="post-card-desc-actions">
+          <button class="post-card-desc-toggle" type="button" data-mg-desc-toggle aria-expanded="false" hidden>展开</button>
+        </div>
+      </div>
+      {% endif %}
+    </div>
+    {% if cat_count > 0 or tag_first %}
     <div class="post-card-tags">
-      {% for c in post.categories limit: 2 %}<span class="chip chip-sm">{{ c }}</span>{% endfor %}
-      {% for t in post.tags limit: 1 %}<span class="chip chip-sm chip-ghost">#{{ t }}</span>{% endfor %}
-      {% if chip_extra > 0 %}<span class="chip chip-sm chip-ghost chip-more">+{{ chip_extra }}</span>{% endif %}
+      {% if cat_count > 0 %}
+      <span class="post-card-cats" data-mg-cats>
+        {% for c in post.categories %}<a class="chip chip-sm post-card-cat" href="{{ '/categories/' | relative_url }}#{{ c | slugify }}">{{ c }}</a>{% endfor %}
+      </span>
+      {% endif %}
+      {% if cat_count > 2 %}
+      <button class="post-card-more" type="button" data-mg-cats-toggle data-more-count="{{ cat_count | minus: 2 }}" data-more-list="{{ more_cats | escape }}" aria-expanded="false" aria-label="展开其余分类" title="还有 {{ cat_count | minus: 2 }} 个分类：{{ more_cats | escape }}">…</button>
+      {% endif %}
+      {% if tag_first %}<a class="chip chip-sm chip-ghost post-card-tag" href="{{ '/tags/' | relative_url }}#{{ tag_first | slugify }}">#{{ tag_first }}</a>{% endif %}
     </div>
     {% endif %}
   </div>
-</a>
+</article>

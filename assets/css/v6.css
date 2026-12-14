@@ -1,0 +1,376 @@
+/* ============================================================
+   硅上微光 · v6
+   侧栏、设置菜单、首页信息密度、文章末尾统计
+   ============================================================ */
+
+/* ---------- 侧栏：紧凑、品牌同行、导航上移 ---------- */
+.v2-sidebar-inner {
+  padding: 1rem 1.05rem 0.85rem;
+  gap: 0.68rem;
+}
+.v2-brand-row {
+  display: flex;
+  align-items: center;
+  gap: 0.62rem;
+  min-width: 0;
+}
+.v2-brand {
+  flex: none;
+  display: block;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+}
+.v2-brand .brand-logo {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  box-shadow: 0 5px 14px var(--accent-soft);
+}
+.v2-site-name {
+  margin: 0;
+  min-width: 0;
+  font-family: var(--font-serif);
+  font-size: 1.3rem;
+  line-height: 1.2;
+  letter-spacing: 0.05em;
+}
+.v2-site-name a { display: inline-block; }
+.v2-tagline { display: none !important; }
+.v2-search-trigger {
+  padding: 0.42rem 0.68rem;
+  font-size: 0.78rem;
+  border-radius: 10px;
+}
+.v2-nav { gap: 0.08rem; }
+.v2-nav-link {
+  padding: 0.35rem 0.65rem;
+  font-size: 0.88rem;
+  line-height: 1.4;
+  border-radius: 8px;
+}
+.v2-widget { gap: 0.38rem; }
+.v2-widget-title {
+  font-size: 0.66rem;
+  letter-spacing: 0.13em;
+}
+
+/* 分类：数量括号、展开更多、超过 10 个出现内部滚动 */
+.v2-cat-list { gap: 0.06rem; min-width: 0; }
+.v2-cat {
+  align-items: baseline;
+  gap: 0.35rem;
+  padding: 0.27rem 0.35rem;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  min-width: 0;
+}
+.v2-cat-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.v2-cat-count {
+  flex: none;
+  margin-left: auto;
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: 0.7em;
+}
+.v2-cat[hidden], .v2-cat-toggle[hidden] { display: none !important; }
+.v2-cat-toggle {
+  width: 100%;
+  margin-top: 0.1rem;
+  padding: 0.28rem 0.4rem;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.78rem;
+  text-align: left;
+  cursor: pointer;
+}
+.v2-cat-toggle:hover { background: var(--accent-soft); }
+.v2-cat-list.is-scroll {
+  max-height: 20.6rem;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 0.28rem;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--faint) 45%, transparent) transparent;
+}
+.v2-cat-list.is-scroll::-webkit-scrollbar { width: 6px; }
+.v2-cat-list.is-scroll::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--faint) 45%, transparent);
+}
+
+/* ---------- 站点数据：每项单独一行 ---------- */
+.v2-stats {
+  display: grid;
+  gap: 0;
+  color: var(--faint);
+  font-size: 0.75rem;
+}
+.v2-stat-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.55rem;
+  padding: 0.22rem 0;
+  border-bottom: 1px dashed color-mix(in srgb, var(--border) 72%, transparent);
+  min-width: 0;
+}
+.v2-stat-row:last-child { border-bottom: 0; }
+.v2-stat-row > span { flex: none; white-space: nowrap; }
+.v2-stat-row b {
+  display: block;
+  min-width: 0;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.v2-stat-row b.v2-stat-date { font-size: 0.65rem; white-space: nowrap; }
+
+/* ---------- 下拉菜单统一：内部滚动条 + 只给选中项打勾 ---------- */
+.menu {
+  max-height: min(62vh, 440px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--faint) 50%, transparent) transparent;
+}
+.menu::-webkit-scrollbar { width: 7px; }
+.menu::-webkit-scrollbar-track { background: transparent; }
+.menu::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--faint) 48%, transparent);
+}
+.menu::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--accent) 60%, transparent);
+}
+.menu-item .check {
+  flex: none;
+  margin-left: auto;
+  color: var(--accent);
+  opacity: 0;
+  visibility: hidden;
+}
+.menu-item.active .check,
+.menu-item[aria-checked="true"] .check {
+  opacity: 1;
+  visibility: visible;
+}
+.menu-item { gap: 0.45rem; line-height: 1.45; }
+
+/* 侧栏里的界面设置：与导航/分类使用同一宽度和对齐，展开后内部滚动 */
+.v2-controls .dropdown { display: block; min-width: 0; }
+.v2-ctrl {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 0.3rem;
+  padding: 0.4rem 0.62rem;
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+.v2-ctrl .caret { margin-left: auto; }
+.v2-controls .menu {
+  position: static;
+  display: none;
+  width: 100%;
+  min-width: 0;
+  max-height: min(46vh, 340px);
+  margin: 0.28rem 0 0.12rem;
+  padding: 0.35rem;
+  border-radius: 12px;
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  box-shadow: none;
+  background: color-mix(in srgb, var(--bg-soft) 76%, transparent);
+}
+.v2-controls .dropdown.open .menu { display: block; }
+.v2-controls .menu .menu-item { padding: 0.42rem 0.55rem; font-size: 0.82rem; }
+.v2-controls .menu-group-title { padding: 0.35rem 0.55rem 0.2rem; }
+.v2-controls .menu-particles { max-height: min(48vh, 360px); }
+.v2-controls .theme-default-block { padding: 0.35rem 0.4rem 0.3rem; }
+.v2-controls .theme-default-hint { font-size: 0.62rem; }
+
+/* ---------- 首页：紧凑信息入口（移除宣传标语和大卡片） ---------- */
+.home-intro {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 0.65rem 1rem;
+  padding: 0.35rem 0 1rem;
+  margin-bottom: 1.35rem;
+  border-bottom: 1px solid var(--v3-line);
+}
+.home-intro-copy { min-width: 0; }
+.home-intro-copy .v3-hero-title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: clamp(1.75rem, 3vw, 2.5rem);
+  line-height: 1.15;
+  letter-spacing: 0.02em;
+  color: var(--text);
+}
+.home-intro-copy .v3-hero-title em { color: inherit; font-style: normal; }
+.home-intro-desc { margin: 0.25rem 0 0; color: var(--muted); font-size: 0.9rem; }
+.home-intro-actions { display: flex; flex-wrap: wrap; gap: 0.45rem; }
+.home-intro-actions .btn { padding: 0.5rem 0.95rem; font-size: 0.8rem; }
+.home-intro-meta {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1.05rem;
+  color: var(--faint);
+  font-size: 0.76rem;
+}
+.home-intro-meta b { color: var(--text); font-family: var(--font-mono); font-weight: 600; }
+body.page-home .v3-section { margin-bottom: 1.65rem; }
+body.page-home .v3-section-head { margin-bottom: 0.7rem; }
+body.page-home .v3-section-head h2 { font-size: 1.2rem; }
+body.page-home .v3-section-head p { font-size: 0.78rem; }
+body.page-home .v3-projects .project-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+body.page-home .v3-projects .project-card { padding: 0.7rem 0.82rem; gap: 0.3rem; border-radius: 12px; }
+body.page-home .v3-projects .project-name { font-size: 0.82rem; }
+body.page-home .v3-projects .project-desc { font-size: 0.76rem; line-height: 1.45; }
+body.page-home .v3-projects .project-meta { font-size: 0.66rem; }
+@media (max-width: 760px) {
+  .home-intro { grid-template-columns: minmax(0, 1fr); align-items: start; }
+  .home-intro-actions { justify-content: flex-start; }
+  .home-intro-actions .btn { padding: 0.45rem 0.8rem; font-size: 0.78rem; }
+  body.page-home .v3-projects .project-grid { grid-template-columns: 1fr; }
+}
+
+/* ---------- 文章末尾统计 ---------- */
+:root { --stat-help-ratio: 0.72; }
+.post-stats {
+  display: block;
+  max-width: var(--content-width);
+  margin: 1.6rem auto 0;
+  padding: 0.9rem 1.1rem 0.65rem;
+  font-size: 0.95rem;
+}
+.post-stats-title {
+  margin: 0 0 0.35rem;
+  font-family: var(--font-serif);
+  font-size: 1.02em;
+  font-weight: 600;
+  color: var(--text);
+}
+.stat-list { margin: 0; display: grid; gap: 0; }
+.stat-row {
+  display: grid;
+  grid-template-columns: minmax(0, 36%) minmax(0, 64%);
+  align-items: start;
+  gap: 0.45rem 0.65rem;
+  padding: 0.42rem 0;
+  border-bottom: 1px dashed color-mix(in srgb, var(--border) 76%, transparent);
+  position: relative;
+}
+.stat-row:last-child { border-bottom: 0; }
+.stat-label {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.25em;
+  min-width: 0;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.86em;
+  line-height: 1.55;
+  letter-spacing: normal;
+  position: relative;
+}
+.stat-label > span:first-child { overflow-wrap: anywhere; }
+.stat-value {
+  margin: 0;
+  min-width: 0;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  line-height: 1.55;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.stat-help {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 1.42em;
+  height: 1.42em;
+  margin-top: -0.08em;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--bg-soft);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: calc(1em * var(--stat-help-ratio));
+  line-height: 1;
+  cursor: help;
+}
+.stat-help:hover, .stat-help:focus-visible { border-color: var(--accent); background: var(--accent-soft); }
+.stat-tip {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 0.45rem);
+  z-index: 40;
+  width: min(23rem, calc(100vw - 2.5rem));
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card-solid);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  font-family: var(--font-sans);
+  font-size: 0.8rem;
+  line-height: 1.55;
+  text-align: left;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(0.2rem);
+  transition: opacity 160ms ease, transform 160ms ease, visibility 160ms ease;
+}
+.stat-row:hover .stat-tip,
+.stat-row:focus-within .stat-tip,
+.stat-row.is-open .stat-tip {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+}
+@media (max-width: 520px) {
+  .post-stats { padding: 0.8rem 0.85rem 0.55rem; font-size: 0.92rem; }
+  .stat-row { grid-template-columns: minmax(0, 41%) minmax(0, 59%); gap: 0.35rem 0.4rem; }
+  .stat-value { font-size: 0.84em; }
+  .stat-label { font-size: 0.8em; }
+}
+
+/* ---------- 页脚重复项（保留兼容） ---------- */
+.footer-views [data-site-stat="visits"] { font-family: var(--font-mono); }
+
+/* 靠近统计块顶部的条目向下展开提示，避免提示框跑出视口 */
+.stat-row:nth-child(-n+2) .stat-tip {
+  top: calc(100% + 0.45rem);
+  bottom: auto;
+}
+
+@media (max-width: 360px) {
+  .stat-row { grid-template-columns: minmax(0, 0.4fr) minmax(0, 0.6fr); }
+  .stat-label { font-size: 0.78em; }
+  .stat-value { font-size: 0.76em; }
+}

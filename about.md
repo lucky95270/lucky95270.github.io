@@ -2,7 +2,7 @@
 layout: page
 title: 关于
 permalink: /about/
-description: 微光的开源项目与工程笔记：AI 智能体、跨平台自动化、K8s 与安全实践。
+description: 硅上微光的开源项目与工程笔记。
 ---
 
 我是「微光」，一个跨平台 AI 技能作者，也是长期在 GitHub 上折腾自动化的人。
