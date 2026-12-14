@@ -6,11 +6,13 @@
 
   var REPO = 'lucky95270/lucky95270.github.io';
   var BRANCH = 'main';
-  var PROXY = 'https://blog-github-proxy.gmyyds2022.workers.dev';
+  // 后端统一走 pages.dev 的 Pages Functions，避免 workers.dev 在部分网络无法解析
+  var PAGES_ORIGIN = 'https://lucky95270-blog.pages.dev';
+  var PROXY = PAGES_ORIGIN + '/api/github';
   var AI_API = 'https://studio-ai.gmyyds2022.workers.dev';
   var API = PROXY + '/repos/' + REPO;
   var OAUTH = 'https://blog-cms-oauth.gmyyds2022.workers.dev';
-  var MEDIA = 'https://blog-media-upload.gmyyds2022.workers.dev';
+  var MEDIA = PAGES_ORIGIN + '/api/media';
   var LS = {
     token: 'studio_gh_token', upload: 'studio_upload_token', theme: 'studio_theme_v2',
     mode: 'studio_mode', sidebar: 'studio_sidebar', name: 'studio_commit_name', email: 'studio_commit_email'
