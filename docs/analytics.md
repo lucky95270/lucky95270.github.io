@@ -184,6 +184,10 @@ IP 取自 `CF-Connecting-IP`（生产由 Cloudflare 注入），缺失时回退 
 
 - `posts` 只包含被访问过的文章路径（key 即上报的 `path`，保证与前端 `location.pathname` 一致），值为 `totalViews`，
   按浏览量降序、路径升序排列（JSON 对象保持该插入顺序，但前端不应依赖顺序）。
+- **可选只读文章统计**：`GET /api/analytics/overview?article=<文章路径>`（路径需 URL 编码；JS 中直接
+  `encodeURIComponent(articlePath)` 即可）会额外返回 `article` 对象（字段同 `visit` 的 `article`），
+  用于手动刷新按钮读取单篇最新数据；**不会写入访问/阅读数据**，响应为 `Cache-Control: no-store` 且不返回 ETag。
+  非文章路径返回 400 `invalid_article_path`。不带 `article` 参数时响应保持 `{site, posts}` 原契约。
 - 缓存：`Cache-Control: public, max-age=30, s-maxage=60, stale-while-revalidate=120`；带 `ETag`；
   `If-None-Match` 命中时返回 `304`（空 body，仍带 CORS/ETag/Cache-Control）。
   经过 Cloudflare 边缘后 ETag 可能显示为弱标签 `W/"..."`；处理函数同时接受强/弱 ETag 的比较（也接受 `*`）。直接访问时 **无需** `no-store`；
@@ -199,6 +203,7 @@ IP 取自 `CF-Connecting-IP`（生产由 Cloudflare 注入），缺失时回退 
 | 400 | `invalid_path` | 路径缺失/类型错/超过 180 字符/不在允许范围（见 §2） |
 | 400 | `invalid_session` | `sessionId` 缺失或不符合 `^[A-Za-z0-9_-]{16,64}$` |
 | 400 | `invalid_seconds` | `seconds` 不是 number、为负、> 14400 |
+| 400 | `invalid_article_path` | overview 的 `article` 参数不是合法文章路径 |
 | 403 | `forbidden_origin` | 带 `Origin` 且不在白名单（`https://lucky95270.github.io`、`https://lucky95270-blog.pages.dev`） |
 | 405 | `method_not_allowed` | 方法不对（带 `Allow` 头：写入 `POST, OPTIONS`；overview `GET, HEAD, OPTIONS`） |
 | 413 | `payload_too_large` | body 超过 4096 字节（或 `Content-Length` 声明超限） |
@@ -255,7 +260,7 @@ IP 取自 `CF-Connecting-IP`（生产由 Cloudflare 注入），缺失时回退 
   `ANALYTICS_SALT`；`wrangler.toml` 已随部署生效（production/preview 的 D1 绑定均可见）。
 - 线上只读探针（不写入）：`GET overview` 200 且带 CORS/ETag/Cache-Control；非白名单 Origin 403；
   `OPTIONS visit` 204；bot UA 的 `visit`/`read` 返回 `filtered:true` 且不改变统计；非法路径 400 `invalid_path`；
-  联调产生的测试记录已清理，当前生产统计为 0；之后的数字来自真实访客。
+  联调产生的测试记录曾清理；现在的数字来自真实访客。
 - 远程 D1 上用同一套 SQL 做过一次写入-核对-清理的冒烟（`article_views 2 / visitors 1 / daily visits 2 / session 25s / avg 25 / site 2/25`，
   随后清理为 0），验证 UPSERT `WHERE`、平均时长与站点累计在真实 D1 上语义符合预期。
 
@@ -328,14 +333,14 @@ wrangler d1 execute lucky95270-blog --remote --command \
 node tools/test-analytics.mjs
 ```
 
-覆盖（37 项）：CORS 预检/白名单/未知来源、方法/Content-Type/JSON/超大 body、路径与 sessionId/seconds 校验、
+覆盖（39 项）：CORS 预检/白名单/未知来源、方法/Content-Type/JSON/超大 body、路径与 sessionId/seconds 校验、
 同一 IP 去重与访次累加、不同 IP 访客、普通路径、bot/curl/空 UA/prefetch 过滤、阅读心跳幂等（相同/更小/更大）、
 会话换路径不生效、平均阅读时长、站点累计、限流 40/90 与 429/Retry-After、overview ETag/304/HEAD/缓存头、
 DB 中无原始 IP 与 visitor_hash 形态、站点累计=会话和、Asia/Shanghai 切天、缺盐/缺 D1/未迁移的 503。
 
 测试使用随机文章路径（`/2026/12/12/analytics-test-<随机>/`）、随机 IP 与随机 sessionId，不依赖/不冲突已有数据。
 
-`--base-url` HTTP 模式也用本地 Node HTTP 包装器跑通过（33 项通过；DB 隐私、缺配置、切天等 4 项仅在进程内模式执行）；
+`--base-url` HTTP 模式也用本地 Node HTTP 包装器跑通过（DB 隐私、缺配置、切天等 4 项仅在进程内模式执行）；
 本仓库环境的 workerd 限制见下。
 
 ### 对真实运行环境做 HTTP 测试（可选）
@@ -372,6 +377,9 @@ node tools/test-analytics.mjs --base-url http://127.0.0.1:8788
 - 浏览器从 `https://lucky95270.github.io` 跨域调用时，预检会按 `Access-Control-Allow-Headers: Content-Type, Accept` 放行；
   不要新增自定义请求头（如需要请同步改 `_shared.js` 的 CORS 配置）。
 - 展示值来自响应，不要在前端伪造/估算；无数据时显示 `—`/0。`site.readingSeconds`、`site.lastVisitAt` 在 `visit`/`read`/`overview` 中都返回。
+- **手动刷新按钮**（`[data-data-refresh]`）：只调用 `GET /api/analytics/overview?_=...`（文章页加 `&article=<path>`），
+  在页面内更新站点数据与文章统计；不调用 `visit`/`read`，不写数据库，不重置阅读计时，不重建导航/菜单/分类 DOM，
+  不改变主题、语言、字号、粒子与本地设置。刷新按钮点击会 `stopPropagation()`，避免关闭已打开的设置菜单。
 
 ## 11. 已知限制与后续
 
@@ -392,3 +400,5 @@ node tools/test-analytics.mjs --base-url http://127.0.0.1:8788
 
 - 2026-12-15：新增 analytics 后端（schema、3 个 Pages Functions、共享逻辑、wrangler.toml、测试脚本、本文档）；
   远程 D1 migration 已应用，`ANALYTICS_SALT` production secret 已由站长设置，Pages 部署后线上只读/过滤探针通过。
+
+- 2026-12-15：新增手动数据刷新按钮；`overview?article=` 只读处理函数（无写入、无 ETag、no-store），前端原地更新统计且保持菜单/主题/语言/字号/粒子/滚动位置不变；测试增至 39 项。

@@ -59,7 +59,13 @@
     </div>
 
     <div class="v2-widget v2-site-widget">
-      <div class="v2-widget-title" data-i18n="sidebar.siteData">站点数据</div>
+      <div class="v2-widget-title v2-widget-title--row">
+        <span data-i18n="sidebar.siteData">站点数据</span>
+        <button class="v2-side-refresh data-refresh-btn" type="button" data-data-refresh aria-label="刷新数据" data-i18n-aria="refresh.data" title="刷新数据" data-i18n-title="refresh.data">
+          <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false"><path d="M20 12a8 8 0 1 1-2.34-5.66" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </div>
+      <span class="visually-hidden" data-refresh-status role="status" aria-live="polite"></span>
       <div class="v2-stats">
         <div class="v2-stat-row"><span data-i18n="sidebar.projects">项目数</span><b>{{ site.data.showcase.repos | size }}</b></div>
         <div class="v2-stat-row"><span data-i18n="sidebar.posts">文章数</span><b>{{ site.posts | size }}</b></div>

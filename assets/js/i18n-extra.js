@@ -316,6 +316,23 @@
     }
   };
 
+  var REFRESH = {
+    zh: { 'refresh.data': '刷新数据', 'refresh.loading': '正在刷新数据…', 'refresh.done': '数据已刷新', 'refresh.failed': '刷新失败，请稍后重试' },
+    en: { 'refresh.data': 'Refresh data', 'refresh.loading': 'Refreshing data…', 'refresh.done': 'Data refreshed', 'refresh.failed': 'Refresh failed. Please try again.' },
+    ru: { 'refresh.data': 'Обновить данные', 'refresh.loading': 'Обновление данных…', 'refresh.done': 'Данные обновлены', 'refresh.failed': 'Не удалось обновить данные' },
+    vi: { 'refresh.data': 'Làm mới dữ liệu', 'refresh.loading': 'Đang làm mới dữ liệu…', 'refresh.done': 'Đã làm mới dữ liệu', 'refresh.failed': 'Làm mới thất bại, vui lòng thử lại' },
+    es: { 'refresh.data': 'Actualizar datos', 'refresh.loading': 'Actualizando datos…', 'refresh.done': 'Datos actualizados', 'refresh.failed': 'No se pudo actualizar. Inténtalo de nuevo.' },
+    pt: { 'refresh.data': 'Atualizar dados', 'refresh.loading': 'Atualizando dados…', 'refresh.done': 'Dados atualizados', 'refresh.failed': 'Falha ao atualizar. Tente novamente.' },
+    fr: { 'refresh.data': 'Actualiser les données', 'refresh.loading': 'Actualisation des données…', 'refresh.done': 'Données actualisées', 'refresh.failed': 'Échec de l’actualisation. Veuillez réessayer.' },
+    de: { 'refresh.data': 'Daten aktualisieren', 'refresh.loading': 'Daten werden aktualisiert…', 'refresh.done': 'Daten aktualisiert', 'refresh.failed': 'Aktualisierung fehlgeschlagen. Bitte erneut versuchen.' },
+    ja: { 'refresh.data': 'データを更新', 'refresh.loading': 'データを更新中…', 'refresh.done': 'データを更新しました', 'refresh.failed': '更新に失敗しました。もう一度お試しください。' },
+    ko: { 'refresh.data': '데이터 새로 고침', 'refresh.loading': '데이터를 새로 고치는 중…', 'refresh.done': '데이터를 새로 고쳤습니다', 'refresh.failed': '새로 고침에 실패했습니다. 다시 시도해 주세요.' }
+  };
+  Object.keys(REFRESH).forEach(function (lang) {
+    if (!D[lang]) D[lang] = {};
+    Object.keys(REFRESH[lang]).forEach(function (key) { D[lang][key] = REFRESH[lang][key]; });
+  });
+
   Object.keys(EXTRA).forEach(function (lang) {
     if (!D[lang]) D[lang] = {};
     Object.keys(EXTRA[lang]).forEach(function (key) { D[lang][key] = EXTRA[lang][key]; });

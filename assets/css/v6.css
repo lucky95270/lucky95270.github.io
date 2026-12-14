@@ -374,3 +374,62 @@ body.page-home .v3-projects .project-meta { font-size: 0.66rem; }
   .stat-label { font-size: 0.78em; }
   .stat-value { font-size: 0.76em; }
 }
+
+/* ---------- 手动刷新数据 ---------- */
+.visually-hidden {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0 0 0 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+.v2-widget-title--row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-height: 28px;
+}
+.data-refresh-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--bg-soft);
+  color: var(--muted);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: color 160ms ease, border-color 160ms ease, background 160ms ease;
+}
+.data-refresh-btn:hover,
+.data-refresh-btn:focus-visible {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.data-refresh-btn svg { display: block; }
+.data-refresh-btn.is-refreshing svg { animation: mg-refresh-spin 0.7s linear infinite; }
+.data-refresh-btn[aria-busy="true"] { color: var(--accent); border-color: var(--accent); }
+.data-refresh-btn[disabled] { opacity: 0.45; cursor: default; }
+.v2-side-refresh { width: 28px; height: 28px; border-radius: 8px; }
+.v2-topbar-refresh { width: 38px; height: 38px; border-radius: 999px; background: transparent; }
+.v2-topbar-refresh:hover,
+.v2-topbar-refresh:focus-visible { background: var(--accent-soft); }
+@keyframes mg-refresh-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .data-refresh-btn.is-refreshing svg { animation: none; }
+}
+
+/* 刷新前后不因数值长度改变行高 */
+.v2-site-widget .v2-stat-row {
+  min-height: 1.7rem;
+  align-items: center;
+}
+.v2-site-widget .v2-stat-row b { font-variant-numeric: tabular-nums; }

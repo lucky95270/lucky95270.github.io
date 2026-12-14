@@ -30,6 +30,10 @@
       var key = el.getAttribute('data-i18n-aria');
       if (key) el.setAttribute('aria-label', t(key));
     });
+    $$('[data-i18n-title]').forEach(function (el) {
+      var key = el.getAttribute('data-i18n-title');
+      if (key) el.setAttribute('title', t(key));
+    });
     var short = { zh: '中', en: 'EN', ru: 'RU', vi: 'VI', es: 'ES', pt: 'PT', fr: 'FR', de: 'DE', ja: '日', ko: '한' }[lang] || '中';
     $$('[data-lang-label]').forEach(function (el) { el.textContent = short; });
     $$('.menu-lang [data-lang]').forEach(function (el) {
@@ -730,6 +734,55 @@
           if (el.classList.contains('stat-tip')) el.textContent = t(el.getAttribute('data-tip-key'));
         });
       });
+
+      /* ---------- 手动刷新：只更新数据，不重排界面 ---------- */
+      var refreshButtons = $$('[data-data-refresh]');
+      var refreshStatus = $('[data-refresh-status]');
+      var refreshing = false;
+      function setRefreshBusy(busy) {
+        refreshButtons.forEach(function (btn) {
+          btn.classList.toggle('is-refreshing', busy);
+          btn.setAttribute('aria-busy', busy ? 'true' : 'false');
+        });
+      }
+      function refreshData(event) {
+        if (event) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+        if (refreshing) return;
+        refreshing = true;
+        setRefreshBusy(true);
+        if (refreshStatus) refreshStatus.textContent = t('refresh.loading');
+        var url = '/api/analytics/overview?_=' + Date.now().toString(36);
+        if (articlePath) url += '&article=' + encodeURIComponent(articlePath);
+        fetch(analyticsUrl(url), { cache: 'no-store' }).then(function (r) {
+          return r.ok ? r.json() : null;
+        }).then(function (data) {
+          if (!data || !data.ok) {
+            if (refreshStatus) refreshStatus.textContent = t('refresh.failed');
+            return;
+          }
+          if (data.site) {
+            state.site = data.site;
+            paintSite();
+          }
+          if (box && data.article) {
+            state.article = data.article;
+            paintArticle();
+          }
+          if (refreshStatus) refreshStatus.textContent = t('refresh.done');
+        }).catch(function () {
+          if (refreshStatus) refreshStatus.textContent = t('refresh.failed');
+        }).then(function () {
+          refreshing = false;
+          setRefreshBusy(false);
+        });
+      }
+      refreshButtons.forEach(function (btn) { btn.addEventListener('click', refreshData); });
+    }
+    if (!enabled) {
+      $$('[data-data-refresh]').forEach(function (btn) { btn.disabled = true; });
     }
   }
 

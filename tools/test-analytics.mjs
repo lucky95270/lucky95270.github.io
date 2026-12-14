@@ -245,9 +245,10 @@ async function makeInProcessClient() {
         body: body === undefined ? undefined : body,
       });
       let handler;
-      if (pathname === '/api/analytics/visit') handler = mods.visit;
-      else if (pathname === '/api/analytics/read') handler = mods.read;
-      else if (pathname === '/api/analytics/overview') handler = mods.overview;
+      const routePath = pathname.split('?')[0];
+      if (routePath === '/api/analytics/visit') handler = mods.visit;
+      else if (routePath === '/api/analytics/read') handler = mods.read;
+      else if (routePath === '/api/analytics/overview') handler = mods.overview;
       else throw new Error('未知测试路径：' + pathname);
 
       const response = await handler.onRequest({
@@ -282,6 +283,8 @@ async function main() {
   const read = (p, sessionId, seconds, opts = {}) =>
     client.raw('POST', '/api/analytics/read', { ...opts, body: { path: p, sessionId, seconds } });
   const overview = (opts = {}) => client.raw('GET', '/api/analytics/overview', opts);
+  const articleOverview = (pathValue, opts = {}) =>
+    client.raw('GET', '/api/analytics/overview?article=' + encodeURIComponent(pathValue), opts);
 
   function assertError(res, status, code, label) {
     const where = label ? ' [' + label + ']' : '';
@@ -550,6 +553,40 @@ async function main() {
       assert.equal(ov.json.site.todayVisitors, baseSite.todayVisitors + 3);
       assert.equal(ov.json.site.todayVisits, baseSite.todayVisits + 5);
       assert.equal(ov.json.site.lastVisitAt, r2.json.article.lastVisitAt);
+    });
+
+    await test('overview?article= 只读返回单篇统计，不增加访问量且不缓存', async () => {
+      const before = (await overview({ origin: ORIGIN })).json;
+      const res = await articleOverview(P1, { origin: ORIGIN });
+      assert.equal(res.status, 200);
+      assert.equal(res.json.ok, true);
+      assert.equal(res.json.article.totalViews, 3);
+      assert.equal(res.json.article.todayVisits, 3);
+      assert.equal(res.json.article.todayVisitors, 2);
+      assert.equal(res.json.article.totalVisitors, 2);
+      assert.equal(res.json.site.visits, before.site.visits);
+      assert.equal(res.headers['cache-control'], 'no-store');
+      assert.equal(res.headers.etag, undefined, '只读刷新逐条请求不应返回可缓存 ETag');
+      assert.equal(res.headers['access-control-allow-origin'], ORIGIN);
+      const after = (await overview({ origin: ORIGIN })).json;
+      assert.equal(after.site.visits, before.site.visits, '只读刷新不应增加站点访问量');
+      assert.equal(after.posts[P1], 3, '只读刷新不应增加文章浏览量');
+      assert.equal(after.site.lastVisitAt, before.site.lastVisitAt, '只读刷新不应改变最新访问时间');
+      const miss = await articleOverview('/about/', { origin: ORIGIN });
+      assertError(miss, 400, 'invalid_article_path');
+    });
+
+    await test('overview?article= 支持百分号编码的中文文章路径且精确匹配', async () => {
+      const cnPath = '/2026/12/12/%E6%B5%8B%E8%AF%95/';
+      const v = await visit(cnPath, { ip: ipA, origin: ORIGIN });
+      assert.equal(v.status, 200);
+      assert.equal(v.json.article.totalViews, 1);
+      const res = await articleOverview(cnPath, { origin: ORIGIN });
+      assert.equal(res.status, 200);
+      assert.equal(res.json.article.totalViews, 1);
+      assert.equal(res.json.article.todayVisits, 1);
+      const bad = await client.raw('GET', '/api/analytics/overview?article=' + encodeURIComponent('/2026/12/12/../'), { origin: ORIGIN });
+      assertError(bad, 400, 'invalid_article_path');
     });
 
     await test('bot UA / curl UA / 空 UA / prefetch 被过滤，不写入任何统计', async () => {

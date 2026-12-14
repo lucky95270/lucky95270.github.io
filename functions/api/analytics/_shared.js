@@ -563,11 +563,25 @@ export async function handleOverview(request, env) {
   const now = Date.now();
   const day = shanghaiDay(now);
 
+  // 可选 ?article=<文章 path>：只读刷新单篇文章统计，不产生访问/阅读写入。
+  // 手动刷新按钮会带上时间戳参数绕过边缘缓存，因此这里对带 article 的响应使用 no-store。
+  const url = new URL(request.url);
+  const articleParam = url.searchParams.get('article');
+  let articleTarget = null;
+  if (articleParam !== null && articleParam !== '') {
+    articleTarget = parseTrackedPath(articleParam);
+    if (!articleTarget || articleTarget.kind !== 'article') {
+      return errorResponse(request, methods, 400, 'invalid_article_path');
+    }
+  }
+
   try {
-    const results = await db.batch([
+    const statements = [
       ...siteSelectStatements(db, day),
       q(db, 'SELECT path, total_views FROM analytics_articles ORDER BY total_views DESC, path ASC'),
-    ]);
+    ];
+    if (articleTarget) statements.push(...articleSelectStatements(db, articleTarget.path, day));
+    const results = await db.batch(statements);
     const site = shapeSite(results, 0);
     const posts = {};
     const rows = (results[3] && Array.isArray(results[3].results)) ? results[3].results : [];
@@ -575,22 +589,28 @@ export async function handleOverview(request, env) {
       if (row && typeof row.path === 'string' && row.path) posts[row.path] = toCount(row.total_views);
     }
 
-    const json = JSON.stringify({ ok: true, site, posts });
+    const payload = { ok: true, site, posts };
+    if (articleTarget) payload.article = shapeArticle(results, 4);
+    const json = JSON.stringify(payload);
     const etag = '"' + (await sha256Hex(json)).slice(0, 32) + '"';
     const headers = {
       'Content-Type': 'application/json; charset=utf-8',
-      'Cache-Control': 'public, max-age=30, s-maxage=60, stale-while-revalidate=120',
-      ETag: etag,
+      'Cache-Control': articleTarget
+        ? 'no-store'
+        : 'public, max-age=30, s-maxage=60, stale-while-revalidate=120',
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'no-referrer',
       ...corsHeaders(request, methods),
     };
-    const ifNoneMatch = request.headers.get('If-None-Match') || '';
-    const matched = ifNoneMatch.split(',').some((tag) => {
-      const trimmed = tag.trim();
-      return trimmed === '*' || trimmed === etag || trimmed === 'W/' + etag;
-    });
-    if (matched) return new Response(null, { status: 304, headers });
+    if (!articleTarget) headers.ETag = etag;
+    if (!articleTarget) {
+      const ifNoneMatch = request.headers.get('If-None-Match') || '';
+      const matched = ifNoneMatch.split(',').some((tag) => {
+        const trimmed = tag.trim();
+        return trimmed === '*' || trimmed === etag || trimmed === 'W/' + etag;
+      });
+      if (matched) return new Response(null, { status: 304, headers });
+    }
     if (request.method === 'HEAD') return new Response(null, { status: 200, headers });
     return new Response(json, { status: 200, headers });
   } catch (err) {
