@@ -11,7 +11,7 @@ description: 按系列连续阅读
 {% for name in names %}
   <section class="category-block" id="{{ name | slugify }}">
     <h2 class="category-name">{{ name }} <span class="count">{{ all_series | where: "series", name | size }}</span></h2>
-    <div class="post-list">
+    <div class="post-list post-list-rows">
       {% for post in all_series %}
         {% if post.series == name %}{% include post-card.html post=post %}{% endif %}
       {% endfor %}

@@ -14,7 +14,7 @@ description: 按主题浏览全部文章
 {% for tag in tag_list %}
   <section class="category-block" id="tag-{{ tag[0] | slugify }}">
     <h2 class="category-name">#{{ tag[0] }} <span class="count">{{ tag[1] | size }}</span></h2>
-    <div class="post-list">
+    <div class="post-list post-list-rows">
       {% for post in tag[1] %}
         {% include post-card.html post=post %}
       {% endfor %}

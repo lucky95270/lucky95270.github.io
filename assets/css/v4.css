@@ -1,0 +1,519 @@
+/* ============================================================
+   硅上微光 · v4 版面密度
+   目标：减少首页首屏和列表卡片的空洞感，让文章更易扫描。
+   ============================================================ */
+
+:root {
+  --v4-radius: 16px;
+  --v4-line: color-mix(in srgb, var(--border) 88%, transparent);
+}
+
+/* ---------- 文章列表：默认三列，窄屏两列，手机横向紧凑卡 ---------- */
+.post-list:not(.view-list) {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+  align-items: stretch;
+}
+.post-list:not(.view-list) .post-card {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--v4-radius);
+  border: 1px solid var(--v4-line);
+  background: var(--card-solid);
+  box-shadow: 0 4px 16px color-mix(in srgb, #000 6%, transparent);
+  transition: transform 200ms ease, border-color 200ms ease, box-shadow 200ms ease;
+}
+.post-list:not(.view-list) .post-card:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
+  box-shadow: 0 12px 28px color-mix(in srgb, #000 10%, transparent);
+  opacity: 1;
+}
+.post-card-cover {
+  aspect-ratio: 16 / 9;
+}
+.post-card-cover--fallback {
+  display: grid;
+  place-items: center;
+  color: color-mix(in srgb, var(--accent) 72%, var(--text));
+  background:
+    radial-gradient(circle at 18% 18%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 58%),
+    linear-gradient(135deg, color-mix(in srgb, var(--accent) 10%, var(--card-solid)), color-mix(in srgb, var(--accent-2) 10%, var(--card-solid)));
+  font-family: var(--font-serif);
+  font-size: clamp(2rem, 4.6vw, 3rem);
+  font-weight: 600;
+  line-height: 1;
+  border-bottom: 1px solid var(--v4-line);
+}
+.post-list:not(.view-list) .post-card-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.32rem;
+  padding: 0.82rem 0.95rem 0.95rem;
+}
+.post-list:not(.view-list) .post-card-top {
+  font-size: 0.68rem;
+  gap: 0.3rem;
+}
+.post-list:not(.view-list) .post-card-title {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  font-size: 1.02rem;
+  line-height: 1.42;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.post-list:not(.view-list) .post-card-desc {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  font-size: 0.82rem;
+  line-height: 1.58;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.post-list:not(.view-list) .post-card-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.28rem;
+  margin-top: auto;
+  padding-top: 0.38rem;
+}
+.post-list:not(.view-list) .post-card-tags .chip {
+  padding: 0.08rem 0.42rem;
+  font-size: 0.66rem;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.chip-more {
+  opacity: 0.72;
+}
+
+/* ---------- 首页：更紧凑的 hero ---------- */
+body.page-home .v3-hero {
+  align-items: center;
+  gap: 1.9rem;
+  padding: 1.25rem 0 1.65rem;
+}
+body.page-home .v3-kicker {
+  margin-bottom: 0.7rem;
+  font-size: 0.66rem;
+}
+body.page-home .v3-hero-title {
+  margin-bottom: 0.75rem;
+  font-size: clamp(2.1rem, 4.1vw, 3.35rem);
+  line-height: 1.14;
+}
+body.page-home .v3-hero-desc {
+  max-width: 34em;
+  margin-bottom: 1.05rem;
+  font-size: 0.93rem;
+  line-height: 1.72;
+}
+body.page-home .v3-hero-actions {
+  gap: 0.55rem;
+  margin-bottom: 1.1rem;
+}
+body.page-home .v3-hero-actions .btn {
+  padding: 0.55rem 1.05rem;
+  font-size: 0.84rem;
+}
+body.page-home .v3-stats {
+  gap: 0.45rem;
+}
+body.page-home .v3-stat {
+  display: flex;
+  align-items: baseline;
+  gap: 0.3rem;
+  min-width: 78px;
+  padding: 0.38rem 0.68rem;
+  border-radius: 10px;
+}
+body.page-home .v3-stat b {
+  display: inline;
+  font-size: 1rem;
+}
+body.page-home .v3-stat span {
+  font-size: 0.68rem;
+}
+body.page-home .v3-now {
+  padding: 1rem 1.08rem 0.9rem;
+  border-radius: 18px;
+}
+body.page-home .v3-now-head {
+  gap: 0.55rem;
+  margin-bottom: 0.62rem;
+}
+body.page-home .v3-now-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  font-size: 0.95rem;
+}
+body.page-home .v3-now-head b { font-size: 0.88rem; }
+body.page-home .v3-now-head small { font-size: 0.68rem; }
+body.page-home .v3-now-status {
+  margin-bottom: 0.6rem;
+  font-size: 0.65rem;
+}
+body.page-home .v3-now-list {
+  gap: 0.25rem;
+  margin-bottom: 0.65rem;
+}
+body.page-home .v3-now-list li {
+  font-size: 0.76rem;
+  line-height: 1.5;
+}
+body.page-home .v3-now-link { font-size: 0.76rem; }
+
+/* ---------- 首页：精选卡从巨幅改为紧凑横幅 ---------- */
+body.page-home .v3-featured {
+  margin-bottom: 2.1rem;
+}
+body.page-home .v3-featured-card {
+  grid-template-columns: minmax(0, 0.84fr) minmax(0, 1.16fr);
+  border-radius: 18px;
+}
+body.page-home .v3-featured-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 16px 40px color-mix(in srgb, #000 13%, transparent);
+}
+body.page-home .v3-featured-media {
+  min-height: 0;
+  aspect-ratio: 16 / 7.2;
+}
+body.page-home .v3-featured-body {
+  gap: 0.4rem;
+  padding: 1.15rem 1.5rem;
+}
+body.page-home .v3-eyebrow { font-size: 0.64rem; }
+body.page-home .v3-featured-title {
+  font-size: clamp(1.3rem, 1.9vw, 1.65rem);
+  line-height: 1.32;
+}
+body.page-home .v3-featured-desc {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 0.85rem;
+  line-height: 1.62;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+body.page-home .v3-featured-meta { font-size: 0.7rem; }
+
+/* ---------- 首页：区块间距、项目卡、探索卡、关于卡 ---------- */
+body.page-home .v2-main .site-main {
+  padding-top: 1.25rem;
+  padding-bottom: 2.6rem;
+}
+body.page-home .v3-section {
+  margin-bottom: 2.1rem;
+}
+body.page-home .v3-section-head {
+  margin-bottom: 0.8rem;
+}
+body.page-home .v3-section-head h2 {
+  font-size: 1.32rem;
+}
+body.page-home .v3-section-head p {
+  margin-top: 0.12rem;
+  font-size: 0.8rem;
+}
+body.page-home .v3-more { font-size: 0.78rem; }
+.project-grid:not(.view-list) {
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+}
+body.page-home .v3-projects .project-grid {
+  gap: 0.75rem;
+}
+body.page-home .v3-projects .project-card {
+  gap: 0.35rem;
+  padding: 0.82rem 0.95rem;
+  border-radius: 12px;
+}
+body.page-home .v3-projects .project-name { font-size: 0.86rem; }
+body.page-home .v3-projects .project-desc {
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+body.page-home .v3-projects .project-meta { font-size: 0.68rem; }
+body.page-home .v3-explore {
+  gap: 0.65rem;
+  margin-bottom: 2.1rem;
+}
+body.page-home .v3-explore a {
+  display: flex;
+  align-items: baseline;
+  gap: 0.45rem;
+  padding: 0.72rem 0.85rem;
+  border-radius: 12px;
+}
+body.page-home .v3-explore b {
+  margin: 0;
+  font-size: 0.9rem;
+}
+body.page-home .v3-explore span { font-size: 0.72rem; }
+body.page-home .v3-about {
+  align-items: center;
+  padding: 0.95rem 1.15rem;
+  border-radius: var(--v4-radius);
+}
+body.page-home .v3-about h2 {
+  margin-bottom: 0.18rem;
+  font-size: 1.02rem;
+}
+body.page-home .v3-about p {
+  margin-bottom: 0.25rem;
+  font-size: 0.82rem;
+  line-height: 1.62;
+}
+
+/* ---------- 平板 ---------- */
+@media (max-width: 1100px) {
+  .post-list:not(.view-list) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 960px) {
+  body.page-home .v3-hero {
+    gap: 1rem;
+    padding: 0.9rem 0 1.2rem;
+  }
+  body.page-home .v3-hero-title {
+    font-size: clamp(1.9rem, 6.6vw, 2.7rem);
+  }
+  body.page-home .v3-featured-card {
+    grid-template-columns: 1fr;
+  }
+  body.page-home .v3-featured-media {
+    aspect-ratio: 16 / 7.4;
+  }
+  body.page-home .v3-featured-body {
+    padding: 0.95rem 1rem;
+  }
+  body.page-home .v3-featured-title { font-size: 1.2rem; }
+  body.page-home .v3-featured-desc { font-size: 0.82rem; }
+  body.page-home .v3-now {
+    padding: 0.9rem 1rem 0.85rem;
+  }
+}
+
+/* ---------- 手机：文章卡横向排列，避免整屏一张卡 ---------- */
+@media (max-width: 640px) {
+  .post-list:not(.view-list) {
+    grid-template-columns: 1fr;
+    gap: 0.62rem;
+  }
+  .post-list:not(.view-list) .post-card {
+    flex-direction: row;
+    align-items: stretch;
+  }
+  .post-list:not(.view-list) .post-card-cover {
+    flex: 0 0 108px;
+    width: 108px;
+    min-height: 98px;
+    aspect-ratio: auto;
+    align-self: stretch;
+  }
+  .post-list:not(.view-list) .post-card-cover img {
+    width: 100%;
+    height: 100%;
+  }
+  .post-list:not(.view-list) .post-card-cover--fallback {
+    font-size: 2rem;
+    border-bottom: 0;
+    border-right: 1px solid var(--v4-line);
+  }
+  .post-list:not(.view-list) .post-card-body {
+    min-width: 0;
+    padding: 0.62rem 0.72rem;
+    gap: 0.22rem;
+  }
+  .post-list:not(.view-list) .post-card-title {
+    font-size: 0.92rem;
+    line-height: 1.4;
+  }
+  .post-list:not(.view-list) .post-card-desc,
+  .post-list:not(.view-list) .post-card-tags {
+    display: none;
+  }
+  body.page-home .v3-hero-title { font-size: 1.92rem; }
+  body.page-home .v3-hero-desc {
+    margin-bottom: 0.85rem;
+    font-size: 0.86rem;
+    line-height: 1.68;
+  }
+  body.page-home .v3-hero-actions { margin-bottom: 0.9rem; }
+  body.page-home .v3-stat {
+    min-width: 0;
+    flex: 1;
+    padding: 0.32rem 0.55rem;
+  }
+  body.page-home .v3-stat b { font-size: 0.92rem; }
+  body.page-home .v3-stat span { font-size: 0.62rem; }
+  body.page-home .v3-now-list li { font-size: 0.73rem; }
+  body.page-home .v3-featured-media {
+    aspect-ratio: 16 / 6.6;
+  }
+  body.page-home .v3-featured-desc {
+    -webkit-line-clamp: 1;
+    font-size: 0.78rem;
+  }
+  body.page-home .v3-featured-title { font-size: 1.08rem; }
+  body.page-home .v3-featured-body { padding: 0.8rem 0.85rem; }
+  body.page-home .v3-explore { gap: 0.5rem; }
+  body.page-home .v3-explore a { padding: 0.62rem 0.7rem; }
+  body.page-home .v3-explore b { font-size: 0.84rem; }
+  body.page-home .v3-explore span { font-size: 0.65rem; }
+  body.page-home .v3-about { padding: 0.8rem 0.9rem; }
+}
+
+/* 手机端 NOW 卡收成紧凑信息条，让精选内容尽早出现 */
+@media (max-width: 960px) {
+  body.page-home .v3-now-head { margin-bottom: 0.4rem; }
+  body.page-home .v3-now-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.18rem 0.95rem;
+    margin-bottom: 0.35rem;
+  }
+  body.page-home .v3-now-list li { font-size: 0.72rem; }
+  body.page-home .v3-now-link { font-size: 0.72rem; }
+}
+@media (max-width: 640px) {
+  .post-list:not(.view-list) .post-card-cover {
+    flex: 0 0 132px;
+    width: 132px;
+    min-height: 0;
+    height: 74px;
+    aspect-ratio: 16 / 9;
+    align-self: center;
+  }
+  .post-list:not(.view-list) .post-card-cover img {
+    width: 100%;
+    height: 100%;
+  }
+  .post-list:not(.view-list) .post-card-cover--fallback {
+    font-size: 1.8rem;
+    border-right: 1px solid var(--v4-line);
+  }
+  body.page-home .v3-now-status { margin-bottom: 0.4rem; }
+}
+
+/* ---------- 分类 / 标签 / 系列：索引页用横向紧凑行，避免单卡片占三分之一宽 ---------- */
+.post-list.post-list-rows:not(.view-list) {
+  grid-template-columns: 1fr;
+  gap: 0.5rem;
+}
+.post-list.post-list-rows:not(.view-list) .post-card {
+  flex-direction: row;
+  align-items: stretch;
+  height: auto;
+}
+.post-list.post-list-rows:not(.view-list) .post-card-cover {
+  flex: 0 0 132px;
+  width: 132px;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  align-self: center;
+}
+.post-list.post-list-rows:not(.view-list) .post-card-cover--fallback {
+  font-size: 1.8rem;
+  border-bottom: 0;
+  border-right: 1px solid var(--v4-line);
+}
+.post-list.post-list-rows:not(.view-list) .post-card-body {
+  min-width: 0;
+  padding: 0.62rem 0.85rem;
+  gap: 0.18rem;
+}
+.post-list.post-list-rows:not(.view-list) .post-card-title {
+  font-size: 0.98rem;
+  -webkit-line-clamp: 1;
+}
+.post-list.post-list-rows:not(.view-list) .post-card-desc {
+  font-size: 0.78rem;
+  -webkit-line-clamp: 1;
+}
+.post-list.post-list-rows:not(.view-list) .post-card-tags {
+  display: none;
+}
+@media (max-width: 640px) {
+  .post-list.post-list-rows:not(.view-list) .post-card-cover {
+    flex-basis: 104px;
+    width: 104px;
+  }
+  .post-list.post-list-rows:not(.view-list) .post-card-body { padding: 0.55rem 0.65rem; }
+  .post-list.post-list-rows:not(.view-list) .post-card-title { font-size: 0.9rem; }
+}
+
+/* ---------- 列表视图：一行一条，不再把日期挤成竖排 ---------- */
+.post-list.view-list {
+  gap: 0.45rem;
+}
+.post-list.view-list .post-card {
+  padding: 0;
+  border-radius: 12px;
+}
+.post-list.view-list .post-card-cover { display: none; }
+.post-list.view-list .post-card-body {
+  display: grid;
+  grid-template-columns: 186px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.62rem 0.9rem;
+}
+.post-list.view-list .post-card-top {
+  width: auto;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+  font-size: 0.68rem;
+}
+.post-list.view-list .post-card-title {
+  margin: 0;
+  font-size: 0.98rem;
+  line-height: 1.4;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+}
+.post-list.view-list .post-card-desc { display: none; }
+.post-list.view-list .post-card-tags {
+  display: flex;
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+  margin: 0;
+  padding: 0;
+}
+.post-list.view-list .post-card-tags .chip {
+  padding: 0.06rem 0.4rem;
+  font-size: 0.64rem;
+  white-space: nowrap;
+}
+@media (max-width: 760px) {
+  .post-list.view-list .post-card {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+  }
+  .post-list.view-list .post-card-body {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.28rem 0.65rem;
+    padding: 0.58rem 0.7rem;
+  }
+  .post-list.view-list .post-card-top { white-space: nowrap; }
+  .post-list.view-list .post-card-title {
+    flex: 1 1 100%;
+    font-size: 0.92rem;
+  }
+  .post-list.view-list .post-card-tags { display: none; }
+}
