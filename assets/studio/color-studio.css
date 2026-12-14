@@ -1,0 +1,914 @@
+/*!
+ * Studio Color Studio — 字符颜色选择器样式
+ * 依赖 Studio 主题变量（--panel / --line / --text / --accent 等），全部带 fallback。
+ * 层级 z-index: 240（高于 Studio 底部抽屉 220）。
+ */
+
+/* ---------- 遮罩层与弹窗 ---------- */
+.scs-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 240;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(3, 6, 10, 0.55);
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+}
+
+.scs-layer[hidden],
+.scs-panel[hidden],
+.scs-fallback[hidden] {
+  display: none !important;
+}
+
+.scs-modal {
+  display: flex;
+  flex-direction: column;
+  width: min(760px, 100%);
+  max-height: min(90dvh, 840px);
+  min-height: 0;
+  overflow: hidden;
+  background: var(--panel, #11161d);
+  color: var(--text, #e7edf4);
+  border: 1px solid var(--line, #232b36);
+  border-radius: var(--radius, 14px);
+  box-shadow: var(--shadow, 0 24px 70px rgba(0, 0, 0, 0.45));
+  font-family: var(--font, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.scs-modal:focus,
+.scs-modal:focus-visible {
+  outline: none;
+}
+
+.scs-layer *,
+.scs-layer *::before,
+.scs-layer *::after {
+  box-sizing: border-box;
+}
+
+.scs-layer :focus-visible:not(.scs-modal) {
+  outline: 2px solid var(--accent, #4fd1b0);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* ---------- 头部 ---------- */
+.scs-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex: none;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line, #232b36);
+}
+
+.scs-title {
+  margin: 0;
+  font-family: var(--serif, "Noto Serif SC", "Songti SC", Georgia, serif);
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+}
+
+.scs-close {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted, #93a0b0);
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.scs-close:hover {
+  background: var(--panel-2, #161c25);
+  border-color: var(--line, #232b36);
+  color: var(--text, #e7edf4);
+}
+
+/* ---------- 选择方式标签 ---------- */
+.scs-tabs {
+  display: flex;
+  gap: 4px;
+  flex: none;
+  padding: 8px 10px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  border-bottom: 1px solid var(--line, #232b36);
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.scs-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.scs-tab {
+  flex: none;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted, #93a0b0);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.scs-tab:hover {
+  background: var(--panel-2, #161c25);
+  color: var(--text, #e7edf4);
+}
+
+.scs-tab.is-active {
+  background: var(--panel-3, #1b2230);
+  border-color: var(--line, #232b36);
+  color: var(--text, #e7edf4);
+  font-weight: 600;
+}
+
+/* ---------- 内容区 ---------- */
+.scs-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  padding: 12px 14px 14px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.scs-body::-webkit-scrollbar {
+  width: 8px;
+}
+
+.scs-body::-webkit-scrollbar-thumb {
+  background: var(--line, #232b36);
+  border-radius: 999px;
+}
+
+.scs-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.scs-note {
+  margin: 0;
+  color: var(--muted, #93a0b0);
+  font-size: 11.5px;
+  line-height: 1.65;
+}
+
+/* ---------- 表单基础 ---------- */
+.scs-input,
+.scs-num,
+.scs-select {
+  min-width: 0;
+  height: 32px;
+  padding: 4px 8px;
+  border: 1px solid var(--line, #232b36);
+  border-radius: 8px;
+  background: var(--panel-2, #161c25);
+  color: var(--text, #e7edf4);
+  font-family: inherit;
+  font-size: 12px;
+  outline: 0;
+}
+
+.scs-input:focus,
+.scs-num:focus,
+.scs-select:focus {
+  border-color: var(--accent, #4fd1b0);
+  box-shadow: 0 0 0 2px var(--accent, #4fd1b0);
+}
+
+.scs-input[aria-invalid="true"] {
+  border-color: var(--danger, #ef6b6b);
+}
+
+.scs-input::placeholder {
+  color: var(--faint, #667384);
+}
+
+.scs-num {
+  width: 60px;
+  flex: none;
+  font-family: var(--mono, "JetBrains Mono", Consolas, monospace);
+  font-variant-numeric: tabular-nums;
+}
+
+.scs-select {
+  max-width: 150px;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.scs-color {
+  width: 46px;
+  min-width: 46px;
+  height: 32px;
+  padding: 2px;
+  border: 1px solid var(--line, #232b36);
+  border-radius: 8px;
+  background: var(--panel-2, #161c25);
+  cursor: pointer;
+}
+
+.scs-inputs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+
+.scs-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 0 0 64px;
+  min-width: 0;
+  color: var(--muted, #93a0b0);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+}
+
+.scs-field > span {
+  text-transform: uppercase;
+}
+
+.scs-field .scs-input {
+  width: 100%;
+}
+
+.scs-field-grow {
+  flex: 1 1 120px;
+}
+
+.scs-field-grow .scs-input {
+  font-family: var(--mono, "JetBrains Mono", Consolas, monospace);
+}
+
+.scs-input-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.scs-subhead {
+  color: var(--faint, #667384);
+  font-size: 9.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.scs-input-group .scs-field {
+  flex: 1 1 0;
+  max-width: 120px;
+}
+
+.scs-range-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.scs-range-label {
+  flex: none;
+  color: var(--muted, #93a0b0);
+  font-size: 11px;
+}
+
+.scs-range-row .scs-range {
+  flex: 1 1 120px;
+  min-width: 90px;
+}
+
+.scs-unit {
+  flex: none;
+  color: var(--muted, #93a0b0);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 滑块（色相条 / 角度 / 强度 / 色标） ---------- */
+.scs-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 22px;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.scs-range::-webkit-slider-runnable-track {
+  height: 10px;
+  border: 1px solid var(--line, #232b36);
+  border-radius: 999px;
+  background: var(--panel-3, #1b2230);
+}
+
+.scs-range::-moz-range-track {
+  height: 10px;
+  border: 1px solid var(--line, #232b36);
+  border-radius: 999px;
+  background: var(--panel-3, #1b2230);
+}
+
+.scs-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -4px;
+  border: 2px solid rgba(0, 0, 0, 0.35);
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+
+.scs-range::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 2px solid rgba(0, 0, 0, 0.35);
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+
+.scs-range-hue::-webkit-slider-runnable-track {
+  background: linear-gradient(90deg, #ff0000, #ffff00, #00ff00, #00ffff, #0000ff, #ff00ff, #ff0000);
+  border-color: rgba(0, 0, 0, 0.25);
+}
+
+.scs-range-hue::-moz-range-track {
+  background: linear-gradient(90deg, #ff0000, #ffff00, #00ff00, #00ffff, #0000ff, #ff00ff, #ff0000);
+  border-color: rgba(0, 0, 0, 0.25);
+}
+
+/* ---------- 按钮 ---------- */
+.scs-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 5px 12px;
+  border: 1px solid var(--line, #232b36);
+  border-radius: 8px;
+  background: var(--panel-2, #161c25);
+  color: var(--text, #e7edf4);
+  font-family: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.scs-btn:hover:not(:disabled) {
+  background: var(--panel-3, #1b2230);
+  border-color: var(--line, #232b36);
+}
+
+.scs-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.scs-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.scs-btn-primary {
+  background: var(--accent, #4fd1b0);
+  border-color: var(--accent, #4fd1b0);
+  color: var(--accent-ink, #06231d);
+  font-weight: 650;
+}
+
+.scs-btn-primary:hover:not(:disabled) {
+  background: var(--accent, #4fd1b0);
+  border-color: var(--accent, #4fd1b0);
+  filter: brightness(1.06);
+}
+
+.scs-btn-sm {
+  min-height: 28px;
+  padding: 3px 9px;
+  font-size: 11.5px;
+}
+
+.scs-wide {
+  width: 100%;
+}
+
+.scs-btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.scs-btn-row-between {
+  justify-content: space-between;
+}
+
+/* ---------- 标准色 ---------- */
+.scs-swatches {
+  display: grid;
+  grid-template-columns: repeat(16, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.scs-swatch {
+  position: relative;
+  height: auto;
+  min-height: 24px;
+  aspect-ratio: 1 / 1;
+  min-width: 0;
+  padding: 0;
+  border: 1px solid var(--line, #232b36);
+  border-radius: 7px;
+  cursor: pointer;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+
+.scs-swatch:hover {
+  transform: translateY(-1px);
+}
+
+.scs-swatch.is-active {
+  box-shadow:
+    0 0 0 2px var(--panel, #11161d),
+    0 0 0 4px var(--accent, #4fd1b0);
+}
+
+.scs-swatch:focus-visible {
+  outline-offset: 3px;
+}
+
+/* ---------- 色谱矩阵 ---------- */
+.scs-matrix {
+  position: relative;
+  width: 100%;
+  height: clamp(150px, 26vh, 210px);
+  border: 1px solid var(--line, #232b36);
+  border-radius: 10px;
+  background: #000000;
+  cursor: crosshair;
+  touch-action: none;
+  overflow: hidden;
+}
+
+.scs-matrix-cursor {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  transform: translate(-50%, -50%);
+  border: 2px solid #ffffff;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55), 0 1px 4px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+
+/* ---------- 渐变色 ---------- */
+.scs-grad-bar {
+  position: relative;
+  width: 100%;
+  height: 36px;
+  border: 1px solid var(--line, #232b36);
+  border-radius: 10px;
+  background: linear-gradient(to right, #000000, #ffffff);
+  cursor: copy;
+  touch-action: none;
+}
+
+.scs-stop-handle {
+  position: absolute;
+  top: 50%;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  padding: 0;
+  transform: translate(-50%, -50%);
+  border: 2px solid #ffffff;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6), 0 2px 6px rgba(0, 0, 0, 0.4);
+  cursor: grab;
+  touch-action: none;
+}
+
+.scs-stop-handle:active {
+  cursor: grabbing;
+}
+
+.scs-stops {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.scs-stop {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px;
+  border: 1px solid var(--line, #232b36);
+  border-radius: 9px;
+  background: var(--panel-2, #161c25);
+}
+
+.scs-stop-idx {
+  flex: none;
+  width: 18px;
+  color: var(--faint, #667384);
+  font-family: var(--mono, "JetBrains Mono", Consolas, monospace);
+  font-size: 10.5px;
+  text-align: center;
+}
+
+.scs-stop-color {
+  flex: none;
+  width: 34px;
+  min-width: 34px;
+  height: 30px;
+  padding: 1px;
+  border-radius: 7px;
+}
+
+.scs-stop-hex {
+  flex: 1 1 72px;
+  min-width: 62px;
+  width: auto;
+  font-family: var(--mono, "JetBrains Mono", Consolas, monospace);
+}
+
+.scs-stop-range {
+  flex: 1 1 90px;
+  min-width: 70px;
+}
+
+.scs-stop-num {
+  flex: none;
+  width: 56px;
+}
+
+.scs-stop-del {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--line, #232b36);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted, #93a0b0);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.scs-stop-del:hover:not(:disabled) {
+  color: var(--danger, #ef6b6b);
+  border-color: var(--danger, #ef6b6b);
+}
+
+.scs-stop-del:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+/* ---------- 色轮 ---------- */
+.scs-wheel-wrap {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+}
+
+.scs-wheel {
+  display: block;
+  width: 100%;
+  max-width: 260px;
+  height: auto;
+  aspect-ratio: 1 / 1;
+  border-radius: 50%;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.scs-hsb-readout {
+  margin: 0;
+  color: var(--muted, #93a0b0);
+  font-family: var(--mono, "JetBrains Mono", Consolas, monospace);
+  font-size: 11px;
+  text-align: center;
+}
+
+/* ---------- 氛围光 ---------- */
+.scs-presets {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.scs-preset {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 32px;
+  padding: 5px 8px;
+  border: 1px solid var(--line, #232b36);
+  border-radius: 8px;
+  background: var(--panel-2, #161c25);
+  color: var(--text, #e7edf4);
+  font-family: inherit;
+  font-size: 11.5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.scs-preset:hover {
+  background: var(--panel-3, #1b2230);
+}
+
+.scs-preset.is-active {
+  border-color: var(--accent, #4fd1b0);
+  box-shadow: 0 0 0 1px var(--accent, #4fd1b0);
+}
+
+.scs-preset-dot {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.25);
+}
+
+.scs-amb-preview {
+  display: grid;
+  place-items: center;
+  min-height: 86px;
+  border: 1px solid var(--line, #232b36);
+  border-radius: 10px;
+  background: var(--panel-2, #161c25);
+  overflow: hidden;
+}
+
+.scs-amb-preview span {
+  font-family: var(--serif, "Noto Serif SC", "Songti SC", Georgia, serif);
+  font-size: 22px;
+  font-weight: 650;
+  color: var(--text, #e7edf4);
+}
+
+.scs-out {
+  padding: 8px 10px;
+  border: 1px solid var(--line, #232b36);
+  border-radius: 8px;
+  background: var(--panel-2, #161c25);
+  overflow-x: auto;
+}
+
+.scs-out code {
+  color: var(--muted, #93a0b0);
+  font-family: var(--mono, "JetBrains Mono", Consolas, monospace);
+  font-size: 10.5px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* ---------- 取色器 ---------- */
+.scs-fallback {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px;
+  border: 1px dashed var(--line, #232b36);
+  border-radius: 9px;
+  background: var(--panel-2, #161c25);
+}
+
+.scs-fallback .scs-field {
+  flex: 0 0 auto;
+}
+
+.scs-status {
+  min-height: 18px;
+  margin: 0;
+  color: var(--muted, #93a0b0);
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+.scs-status.is-ok {
+  color: var(--accent, #4fd1b0);
+}
+
+.scs-status.is-err {
+  color: var(--danger, #ef6b6b);
+}
+
+/* ---------- 底部实时预览 ---------- */
+.scs-foot {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--line, #232b36);
+  background: var(--panel, #11161d);
+}
+
+.scs-live {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.scs-live-chip {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--line, #232b36);
+  border-radius: 9px;
+  background: var(--panel-3, #1b2230);
+}
+
+.scs-live-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.scs-live-sample {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 40px;
+  padding: 0 10px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--panel-2, #161c25);
+  font-size: 17px;
+  font-weight: 650;
+  line-height: 1;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.scs-live-css {
+  display: block;
+  overflow: hidden;
+  color: var(--faint, #667384);
+  font-family: var(--mono, "JetBrains Mono", Consolas, monospace);
+  font-size: 10.5px;
+  line-height: 1.4;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.scs-foot-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.scs-mode {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--muted, #93a0b0);
+  font-size: 11px;
+}
+
+/* ---------- 响应式 ---------- */
+@media (max-width: 720px) {
+  .scs-layer {
+    padding: 12px;
+  }
+
+  .scs-swatches {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .scs-layer {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .scs-modal {
+    width: 100%;
+    max-height: 92dvh;
+    border-right: 0;
+    border-bottom: 0;
+    border-left: 0;
+    border-radius: 16px 16px 0 0;
+  }
+
+  .scs-head {
+    padding: 11px 14px;
+  }
+
+  .scs-title {
+    font-size: 15px;
+  }
+
+  .scs-tabs {
+    padding: 7px 10px;
+  }
+
+  .scs-tab {
+    padding: 7px 10px;
+    font-size: 12.5px;
+  }
+
+  .scs-body {
+    padding: 10px 12px 12px;
+  }
+
+  .scs-foot {
+    padding: 8px 12px calc(10px + env(safe-area-inset-bottom));
+  }
+
+  .scs-live-sample {
+    height: 38px;
+    font-size: 16px;
+  }
+
+  .scs-matrix {
+    height: clamp(140px, 24vh, 200px);
+  }
+
+  .scs-swatches {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 420px) {
+  .scs-stop {
+    flex-wrap: wrap;
+  }
+
+  .scs-stop-hex {
+    flex: 1 1 64px;
+  }
+
+  .scs-stop-range {
+    flex: 1 1 100%;
+    order: 9;
+  }
+
+  .scs-presets {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .scs-swatches {
+    gap: 5px;
+  }
+
+  .scs-btn {
+    padding: 5px 10px;
+  }
+}
+
+/* ---------- 减少动效 ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .scs-layer,
+  .scs-layer *,
+  .scs-layer *::before,
+  .scs-layer *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

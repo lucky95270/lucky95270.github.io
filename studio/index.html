@@ -10,9 +10,10 @@ layout: null
   <meta name="robots" content="noindex,nofollow">
   <title>Studio · 硅上微光</title>
   <link rel="stylesheet" href="{{ '/assets/studio/app.css' | relative_url }}?v={{ site.time | date: '%s' }}">
+  <link rel="stylesheet" href="{{ '/assets/studio/color-studio.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 </head>
 <body>
-<div id="app" class="app" data-state="loading" data-view="list">
+<div id="app" class="app" data-state="loading" data-view="home" data-page="1">
 
   <button class="back-top" id="btn-back-top" type="button" title="回到顶部">↑</button>
   <button class="back-top scroll-down" id="btn-scroll-down" type="button" title="向下滚动">↓</button>
@@ -262,7 +263,7 @@ layout: null
         </div>
       </section>
     </div>
-    <section class="page-pane" id="pagePane" hidden></section>
+    <section class="page-pane" id="pagePane"><div class="page-boot" id="page-boot"><span class="page-boot-dot"></span><b>创作中枢</b><small>正在加载首页…</small></div></section>
   </main>
 </div>
 
@@ -563,6 +564,7 @@ layout: null
 
 <div class="toast" id="toast"></div>
 
+<script src="{{ '/assets/studio/color-studio.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>
 <script src="{{ '/assets/studio/vendor/js-yaml.min.js' | relative_url }}"></script>
 <script src="{{ '/assets/studio/vendor/marked.min.js' | relative_url }}"></script>
 <script src="{{ '/assets/studio/vendor/purify.min.js' | relative_url }}"></script>
