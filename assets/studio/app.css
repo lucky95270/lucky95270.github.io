@@ -1934,7 +1934,20 @@ details[open]>summary>.ai-tree-caret{transform:rotate(90deg)}
 .code-dd-head b { font-size: 12.5px; font-weight: 700; }
 .code-dd-head span { color: var(--muted); font-size: 10px; }
 .code-dd-search { flex: 0 0 auto; width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-soft); color: var(--text); font-size: 12px; padding: 7px 9px; margin-bottom: 5px; }
-.code-dd-list { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.code-dd-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--accent) 45%, transparent) transparent; -webkit-overflow-scrolling: touch; }
+.code-dd-list::-webkit-scrollbar { width: 6px; }
+.code-dd-list::-webkit-scrollbar-track { background: transparent; }
+.code-dd-list::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--accent) 40%, transparent); border-radius: 6px; }
+.code-dd-theme-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; }
+.code-dd-theme-grid .code-dd-option { position: relative; padding: 5px 5px; gap: 4px; }
+.code-dd-theme-grid .code-dd-swatch { width: 16px; height: 14px; }
+.code-dd-theme-grid .code-dd-label { display: block; min-width: 0; }
+.code-dd-theme-grid .code-dd-label b { font-size: 10.5px; }
+.code-dd-theme-grid .code-dd-label small { display: none; }
+.code-dd-theme-grid .code-dd-check { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); font-size: 9px; }
+@media (max-width: 340px) {
+  .code-dd-theme-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .code-dd-option { width: 100%; box-sizing: border-box; display: flex; align-items: center; gap: 8px; border: 0; border-radius: 8px; background: transparent; color: var(--text); text-align: left; padding: 7px 7px; cursor: pointer; }
 .code-dd-option:hover, .code-dd-option:focus-visible { background: var(--panel-2); outline: none; }
 .code-dd-option.is-active { background: color-mix(in srgb, var(--accent) 10%, transparent); }
@@ -1949,3 +1962,55 @@ details[open]>summary>.ai-tree-caret{transform:rotate(90deg)}
 .code-default-theme-config { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 0 0 12px; padding: 10px 11px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-soft); }
 .code-default-theme-config label { font-size: 12.5px; font-weight: 650; }
 .code-default-theme-config select { min-width: 150px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text); padding: 6px 8px; font-size: 12px; }
+
+
+/* ============ 全终端自适应精修（2026-12-14） ============ */
+/* 文章列表：列表栏在任何桌面宽度都不会宽到放下 6 列，固定为 4 列，避免标题被挤成竖排 */
+.list-scroll.view-list .doc-row {
+  grid-template-columns: 18px minmax(0, 1fr) 92px !important;
+  gap: 6px;
+}
+.list-scroll.view-list .doc-row > .doc-row-folder,
+.list-scroll.view-list .doc-row > .doc-row-words,
+.list-scroll.view-list .doc-row > .doc-row-state { display: none !important; }
+.list-scroll.view-list .doc-row > .doc-row-main { grid-column: 2; grid-row: 1; }
+.list-scroll.view-list .doc-row > .doc-row-date { grid-column: 3; grid-row: 1; }
+[data-head-scope="doc"] { grid-template-columns: 18px minmax(0, 1fr) 92px !important; }
+[data-head-scope="doc"] [data-col="folder"],
+[data-head-scope="doc"] [data-col="words"],
+[data-head-scope="doc"] [data-col="draft"] { display: none !important; }
+[data-head-scope="doc"] [data-col="date"] { text-align: left; }
+
+/* 列表头：标题、工具在窄列表栏自动换行，标题不再一个字一行 */
+.list-head { flex-wrap: wrap; }
+.list-title-wrap { flex: 1 1 120px; min-width: 0; }
+.list-head h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.list-tools { flex: 1 1 auto; flex-wrap: wrap; justify-content: flex-end; }
+.list-tools .btn, .list-tools .select { white-space: nowrap; }
+
+/* 平板/中桌面：大纲改为浮层，不再占正文宽度 */
+.ed-body { position: relative; }
+@media (min-width: 961px) and (max-width: 1280px) {
+  .outline { position: absolute; right: 0; top: 0; bottom: 0; z-index: 20; width: min(232px, 42vw); background: var(--panel); box-shadow: var(--shadow); display: none; }
+  .outline.show { display: block; }
+}
+
+/* 平板首页：两张主卡片并排，四个指标一排 */
+@media (min-width: 720px) and (max-width: 960px) {
+  .home-grid { grid-template-columns: 1.25fr .9fr; }
+  .home-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .home-projects { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .home-media { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+/* 小屏文章列表 */
+@media (max-width: 620px) {
+  .list-scroll.view-list .doc-row { grid-template-columns: 18px minmax(0, 1fr) 76px !important; }
+  [data-head-scope="doc"] { grid-template-columns: 18px minmax(0, 1fr) 76px !important; }
+  .list-tools .select { display: none; }
+}
+
+/* 超大屏：页面内容限宽居中，避免卡片横向拉得过长 */
+@media (min-width: 1500px) {
+  .page-pane:not(.chat-page) > * { max-width: 1460px; margin-left: auto; margin-right: auto; }
+}

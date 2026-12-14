@@ -56,7 +56,7 @@
     libraryFolder: '',
     libraryQuery: '',
     librarySelected: new Set(),
-    outlineOpen: window.innerWidth > 960 ? localStorage.getItem('studio_outline') !== '0' : false,
+    outlineOpen: window.innerWidth > 1440 ? localStorage.getItem('studio_outline') !== '0' : false,
     sidebarCollapsed: localStorage.getItem('studio_sidebar_collapsed') === '1',
     hideExcerpt: localStorage.getItem('studio_hide_excerpt') === '1',
     favTab: 'article',
@@ -947,7 +947,7 @@
       statusbar: false,
       elementpath: false,
       resize: false,
-      toolbar_mode: window.innerWidth <= 960 ? 'sliding' : 'wrap',
+      toolbar_mode: window.innerWidth <= 1280 ? 'sliding' : 'wrap',
       plugins: 'autolink lists table code image link autoresize wordcount fullscreen advlist',
       toolbar: 'undo redo | blocks | bold italic strikethrough | forecolor backcolor | fontsize | bullist numlist | table image link | alignleft aligncenter alignright | removeformat | fullscreen',
       block_formats: '正文=p; 标题 2=h2; 标题 3=h3; 标题 4=h4',
@@ -1674,6 +1674,26 @@
   var codeHighlightTimer = null, codeComposing = false, codeDeleteWarning = null, codeDeleteWarningTimer = null;
   function clearCodeFrameSelection() { if (state.selectedCodeFrame) { try { state.selectedCodeFrame.classList.remove('is-selected'); } catch (e) {} } state.selectedCodeFrame = null; try { clearCodeDeleteWarning(); } catch (e) {} }
   function codeLangLabel(id) { if (id === 'auto') return '自动识别'; for (var i=0;i<CODE_LANGS.length;i++) if (CODE_LANGS[i][0]===id) return CODE_LANGS[i][1]; return id || '自动识别'; }
+  function codeLangDisplay(frame) {
+    if (!frame) return '自动识别';
+    var chosen = frame.getAttribute('data-code-lang') || 'auto';
+    if (chosen !== 'auto') return codeLangLabel(chosen);
+    var detected = frame.getAttribute('data-code-detected') || '';
+    if (detected && detected !== 'plaintext') return codeLangLabel(detected);
+    return '自动识别';
+  }
+  function updateCodeLangLabel(frame) {
+    if (!frame) return;
+    var lb = frame.querySelector('.tm-code-lang-btn .tm-code-btn-label');
+    var btn = frame.querySelector('.tm-code-lang-btn');
+    var text = codeLangDisplay(frame);
+    if (lb) lb.textContent = text;
+    if (btn) {
+      var chosen = frame.getAttribute('data-code-lang') || 'auto';
+      btn.title = chosen === 'auto' ? ('自动识别为 ' + text + '，点击选择格式') : ('选择代码格式（当前 ' + text + '）');
+      btn.setAttribute('aria-label', '选择代码格式，当前 ' + text);
+    }
+  }
   function codeThemeLabel(id) { for (var i=0;i<CODE_THEMES.length;i++) if (CODE_THEMES[i][0]===id) return CODE_THEMES[i][1]; return id || '白纸'; }
   function codeLangOrder() {
     var out = [];
@@ -1837,17 +1857,17 @@
     menu.className = 'code-dd-menu';
     menu.setAttribute('role', 'listbox');
     menu.setAttribute('aria-label', kind === 'theme' ? '代码框主题' : '代码框格式');
-    menu.innerHTML = '<div class="code-dd-head"><b>' + (kind === 'theme' ? '代码框主题' : '代码框格式') + '</b><span>' + (kind === 'theme' ? '点击直接切换' : '点击直接切换') + '</span></div>' +
+    menu.innerHTML = '<div class="code-dd-head"><b>' + (kind === 'theme' ? '代码框主题' : '代码框格式') + '</b><span>' + (kind === 'theme' ? '点击直接切换' : '搜索或滚动选择') + '</span></div>' +
       (kind === 'lang' ? '<input class="code-dd-search" type="search" placeholder="搜索格式，如 Python、SQL…" autocomplete="off">' : '') +
-      '<div class="code-dd-list">' + (kind === 'theme' ? codeDropdownThemeHtml(active) : codeDropdownLangHtml(active)) + '</div>';
+      '<div class="code-dd-list' + (kind === 'theme' ? ' code-dd-theme-grid' : '') + '">' + (kind === 'theme' ? codeDropdownThemeHtml(active) : codeDropdownLangHtml(active)) + '</div>';
     document.body.appendChild(menu);
     var iframe = state.tinymce.getContainer().querySelector('iframe');
     var ir = iframe ? iframe.getBoundingClientRect() : { left: 0, top: 0 };
     var br = btn.getBoundingClientRect();
-    var width = Math.min(260, Math.max(210, window.innerWidth - 24));
+    var width = Math.min(kind === 'theme' ? 238 : 250, Math.max(196, window.innerWidth - 24));
     var left = Math.max(8, Math.min(ir.left + br.left, window.innerWidth - width - 8));
     var top = ir.top + br.bottom + 6;
-    var maxH = Math.min(360, window.innerHeight - 24);
+    var maxH = Math.min(kind === 'theme' ? 286 : 330, Math.floor(window.innerHeight * 0.58));
     menu.style.width = width + 'px';
     menu.style.maxHeight = maxH + 'px';
     menu.style.left = left + 'px';
@@ -1866,12 +1886,13 @@
     } catch (e) {}
     document.addEventListener('pointerdown', outside, true);
     document.addEventListener('keydown', onKey, true);
-    window.addEventListener('scroll', closeCodeDropdown, true);
+    function onWindowScroll(e) { if (menu.contains(e.target)) return; closeCodeDropdown(); }
+    window.addEventListener('scroll', onWindowScroll, true);
     window.addEventListener('resize', closeCodeDropdown);
     codeDropdownCleanup = function () {
       document.removeEventListener('pointerdown', outside, true);
       document.removeEventListener('keydown', onKey, true);
-      window.removeEventListener('scroll', closeCodeDropdown, true);
+      window.removeEventListener('scroll', onWindowScroll, true);
       window.removeEventListener('resize', closeCodeDropdown);
       try { if (iframeDoc) iframeDoc.removeEventListener('pointerdown', closeCodeDropdown, true); } catch (e) {}
       try { if (iframeWin) iframeWin.removeEventListener('scroll', closeCodeDropdown, true); } catch (e) {}
@@ -1929,7 +1950,7 @@
       '{category}': frame.getAttribute('data-code-category') || '代码',
       '{name}': frame.getAttribute('data-code-name') || '代码框',
       '{lines}': String(lines), '{chars}': String(chars),
-      '{lang}': codeLangLabel(lang) + (frame.getAttribute('data-code-lang') === 'auto' ? ' · 自动' : ''),
+      '{lang}': codeLangDisplay(frame) + (frame.getAttribute('data-code-lang') === 'auto' ? ' · 自动' : ''),
       '{theme}': codeThemeLabel(frame.getAttribute('data-code-theme'))
     };
     return map[String(token || '').trim()] != null ? map[String(token || '').trim()] : token;
@@ -1958,7 +1979,7 @@
     var ts = frame.querySelector('.tm-code-theme-sel'); if (ts) ts.value = theme;
     var ls = frame.querySelector('.tm-code-lang-sel'); if (ls) ls.value = lang;
     var tb = frame.querySelector('.tm-code-theme-btn .tm-code-btn-label'); if (tb) tb.textContent = codeThemeLabel(theme);
-    var lb = frame.querySelector('.tm-code-lang-btn .tm-code-btn-label'); if (lb) lb.textContent = codeLangLabel(lang);
+    updateCodeLangLabel(frame);
     applyCodeFrameStyle(frame);
   }
   function refreshCodeMeta() { if (!state.tinymce) return; codeFrames().forEach(renderCodeFrame); }
@@ -2020,6 +2041,7 @@
       code.innerHTML = '<br>';
       frame.setAttribute('data-code-detected', 'plaintext');
       setCodeBodyLang(frame, 'plaintext');
+      updateCodeLangLabel(frame);
       if (keepCaret && active) {
         try { var er = state.tinymce.getDoc().createRange(); er.setStart(code, 0); er.collapse(true); state.tinymce.selection.setRng(er); } catch (e) {}
       }
@@ -2031,6 +2053,7 @@
     }
     var lang = resolveCodeLang(frame, text);
     frame.setAttribute('data-code-detected', lang);
+    updateCodeLangLabel(frame);
     var alias = CODE_PRISM[lang] || '';
     var grammar = alias && window.Prism.languages ? window.Prism.languages[alias] : null;
     if (!grammar) { code.textContent = text; setCodeBodyLang(frame, lang || 'plaintext'); return; }
