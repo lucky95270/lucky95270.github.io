@@ -15,7 +15,7 @@
 
   var TAU = Math.PI * 2;
   var PALETTE = ['#ff6b6b', '#ffa94d', '#ffd43b', '#69db7c', '#38d9a9', '#4dabf7', '#9775fa', '#f783ac'];
-  var dpr = Math.min(window.devicePixelRatio || 1, 2);
+  var dpr = Math.min(window.devicePixelRatio || 1, 1.5);
   var W = 0, H = 0;
   var particles = [];
   var splashes = [];
@@ -23,6 +23,8 @@
   var scatter = 0;
   var activeTimer = 0;
   var settings = normalizeSettings(null);
+  var lastFrameAt = 0;
+  var drawCount = 0;
   var colors = {
     dot: '#c08a5a', line: '#c08a5a', rainbow: false,
     dotRgba: 'rgba(192,138,90,1)', lineRgba: 'rgba(192,138,90,0.10)',
@@ -53,7 +55,13 @@
     return settings;
   }
   function autoCount() { return W < 640 ? 55 : 110; }
-  function targetCount() { return settings.count > 0 ? settings.count : autoCount(); }
+  function targetCount() {
+    // 高数量在窄屏/线条模式下按分辨率自适应收敛，避免低端设备掉帧；桌面端仍按用户设置显示
+    var desired = settings.count > 0 ? settings.count : autoCount();
+    var cap = 240;
+    if (W < 700) cap = settings.mode === 'lines' ? 110 : 150;
+    return Math.min(desired, cap);
+  }
 
   function hexToRgba(hex, a) {
     hex = String(hex || '').replace('#', '');
@@ -186,80 +194,89 @@
     }
     ctx.globalAlpha = 1;
   }
-  function step() {
-    if (!document.hidden) {
-      ctx.clearRect(0, 0, W, H);
-      var speed = settings.speed;
-      var now = nowMs();
-      if (!pointer.down) scatter *= 0.985;
-      for (var i = 0; i < particles.length; i++) {
-        var p = particles[i];
-        if (pointer.down) {
-          var dx = pointer.x - p.x, dy = pointer.y - p.y;
-          var dist = Math.hypot(dx, dy) || 1;
-          var force = 0.58 * speed;
-          p.vx += (dx / dist) * force + (-dy / dist) * force * 0.10;
-          p.vy += (dy / dist) * force + (dx / dist) * force * 0.10;
-          if (dist < 54) { p.vx *= 0.80; p.vy *= 0.80; }
-          p.vx *= 0.965; p.vy *= 0.965;
-        } else if (scatter > 0.04) {
-          p.vx *= 0.985; p.vy *= 0.985;
-        } else {
-          if (now > p.turnAt) {
-            p.dir = Math.random() * TAU;
-            p.mag = 0.9 + Math.random() * 1.5;
-            p.turnAt = now + 1400 + Math.random() * 3200;
-          }
-          var tvx = Math.cos(p.dir) * p.mag * speed;
-          var tvy = Math.sin(p.dir) * p.mag * speed;
-          p.vx += (tvx - p.vx) * 0.03;
-          p.vy += (tvy - p.vy) * 0.03;
-        }
-        var sp = Math.hypot(p.vx, p.vy);
-        var maxSpeed = (pointer.down ? 8.0 : (scatter > 0.04 ? 6.5 : 3.2)) * speed;
-        if (sp > maxSpeed) { p.vx = p.vx / sp * maxSpeed; p.vy = p.vy / sp * maxSpeed; }
-        p.x += p.vx; p.y += p.vy;
-        if (p.x < -20) p.x = W + 20; if (p.x > W + 20) p.x = -20;
-        if (p.y < -20) p.y = H + 20; if (p.y > H + 20) p.y = -20;
-      }
-
-      if (settings.mode === 'lines') {
-        var TH = 112;
-        var maxD2 = TH * TH;
-        for (var a = 0; a < particles.length; a++) {
-          var pa = particles[a];
-          var stroke = lineColor(a);
-          for (var b = a + 1; b < particles.length; b++) {
-            var pb = particles[b];
-            var lx = pa.x - pb.x, ly = pa.y - pb.y;
-            var d2 = lx * lx + ly * ly;
-            if (d2 < maxD2) {
-              var d = Math.sqrt(d2);
-              ctx.globalAlpha = (1 - d / TH) * 0.62;
-              ctx.strokeStyle = stroke;
-              ctx.lineWidth = 1;
-              ctx.beginPath(); ctx.moveTo(pa.x, pa.y); ctx.lineTo(pb.x, pb.y); ctx.stroke();
-            }
-          }
-        }
-        for (var n = 0; n < particles.length; n++) {
-          var pn = particles[n];
-          ctx.globalAlpha = pn.a * 0.7;
-          ctx.fillStyle = dotColor(n);
-          ctx.beginPath(); ctx.arc(pn.x, pn.y, Math.max(0.6, pn.r * 0.55), 0, TAU); ctx.fill();
-        }
-      } else {
-        for (var m = 0; m < particles.length; m++) {
-          var pm = particles[m];
-          ctx.globalAlpha = pm.a;
-          ctx.fillStyle = dotColor(m);
-          ctx.beginPath(); ctx.arc(pm.x, pm.y, pm.r, 0, TAU); ctx.fill();
-        }
-      }
-      drawSplashes();
-      ctx.globalAlpha = 1;
-    }
+  function step(ts) {
     requestAnimationFrame(step);
+    if (document.hidden) return;
+    var frameNow = (typeof ts === 'number') ? ts : nowMs();
+    var heavy = particles.length > 120 || settings.mode === 'lines';
+    var minGap = heavy ? 32 : 0; // 高粒子数/线条模式按约 30fps 绘制，桌面与手机都保持流畅
+    var elapsed = lastFrameAt ? frameNow - lastFrameAt : 16.67;
+    if (lastFrameAt && minGap && elapsed < minGap) return;
+    var dt = lastFrameAt ? Math.max(0.5, Math.min(2.5, elapsed / 16.6667)) : 1;
+    lastFrameAt = frameNow;
+    drawCount++;
+
+    ctx.clearRect(0, 0, W, H);
+    var speed = settings.speed;
+    var now = nowMs();
+    if (!pointer.down) scatter *= Math.pow(0.985, dt);
+    for (var i = 0; i < particles.length; i++) {
+      var p = particles[i];
+      if (pointer.down) {
+        var dx = pointer.x - p.x, dy = pointer.y - p.y;
+        var dist = Math.hypot(dx, dy) || 1;
+        var force = 0.58 * speed;
+        p.vx += ((dx / dist) * force + (-dy / dist) * force * 0.10) * dt;
+        p.vy += ((dy / dist) * force + (dx / dist) * force * 0.10) * dt;
+        if (dist < 54) { p.vx *= Math.pow(0.80, dt); p.vy *= Math.pow(0.80, dt); }
+        p.vx *= Math.pow(0.965, dt); p.vy *= Math.pow(0.965, dt);
+      } else if (scatter > 0.04) {
+        p.vx *= Math.pow(0.985, dt); p.vy *= Math.pow(0.985, dt);
+      } else {
+        if (now > p.turnAt) {
+          p.dir = Math.random() * TAU;
+          p.mag = 0.9 + Math.random() * 1.5;
+          p.turnAt = now + 1400 + Math.random() * 3200;
+        }
+        var tvx = Math.cos(p.dir) * p.mag * speed;
+        var tvy = Math.sin(p.dir) * p.mag * speed;
+        var ease = 0.03 * dt;
+        p.vx += (tvx - p.vx) * ease;
+        p.vy += (tvy - p.vy) * ease;
+      }
+      var sp = Math.hypot(p.vx, p.vy);
+      var maxSpeed = (pointer.down ? 8.0 : (scatter > 0.04 ? 6.5 : 3.2)) * speed;
+      if (sp > maxSpeed) { p.vx = p.vx / sp * maxSpeed; p.vy = p.vy / sp * maxSpeed; }
+      p.x += p.vx * dt; p.y += p.vy * dt;
+      if (p.x < -20) p.x = W + 20; if (p.x > W + 20) p.x = -20;
+      if (p.y < -20) p.y = H + 20; if (p.y > H + 20) p.y = -20;
+    }
+
+    if (settings.mode === 'lines') {
+      var TH = 112;
+      var maxD2 = TH * TH;
+      for (var a = 0; a < particles.length; a++) {
+        var pa = particles[a];
+        var stroke = lineColor(a);
+        for (var b = a + 1; b < particles.length; b++) {
+          var pb = particles[b];
+          var lx = pa.x - pb.x, ly = pa.y - pb.y;
+          var d2 = lx * lx + ly * ly;
+          if (d2 < maxD2) {
+            var d = Math.sqrt(d2);
+            ctx.globalAlpha = (1 - d / TH) * 0.62;
+            ctx.strokeStyle = stroke;
+            ctx.lineWidth = 1;
+            ctx.beginPath(); ctx.moveTo(pa.x, pa.y); ctx.lineTo(pb.x, pb.y); ctx.stroke();
+          }
+        }
+      }
+      for (var n = 0; n < particles.length; n++) {
+        var pn = particles[n];
+        ctx.globalAlpha = pn.a * 0.7;
+        ctx.fillStyle = dotColor(n);
+        ctx.beginPath(); ctx.arc(pn.x, pn.y, Math.max(0.6, pn.r * 0.55), 0, TAU); ctx.fill();
+      }
+    } else {
+      for (var m = 0; m < particles.length; m++) {
+        var pm = particles[m];
+        ctx.globalAlpha = pm.a;
+        ctx.fillStyle = dotColor(m);
+        ctx.beginPath(); ctx.arc(pm.x, pm.y, pm.r, 0, TAU); ctx.fill();
+      }
+    }
+    drawSplashes();
+    ctx.globalAlpha = 1;
   }
 
   function isPrimary(e) {
@@ -338,6 +355,7 @@
         speed: settings.speed,
         size: settings.size,
         countSetting: settings.count,
+        drawCount: drawCount,
         color: settings.color,
         mode: settings.mode,
         rainbow: colors.rainbow,
