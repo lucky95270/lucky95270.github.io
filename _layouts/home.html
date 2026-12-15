@@ -1,69 +1,85 @@
 ---
 layout: default
 ---
-{% assign home_posts = site.posts | where_exp: "p", "p.home != false" %}
+{% assign all_series = site.posts | where_exp: "p", "p.series" %}
+{% assign series_names = all_series | map: "series" | uniq %}
 
-<section class="home-intro">
+<section class="home-intro home-intro--dash">
   <div class="home-intro-copy">
+    <p class="home-kicker" data-i18n="home.kicker">数据看板</p>
     <h1 class="v3-hero-title">{{ site.title }}</h1>
-    <p class="home-intro-desc" data-i18n="home.intro">开源项目与工程笔记</p>
+    <p class="home-intro-desc" data-i18n="home.intro">内容、访问与分类数据概览</p>
   </div>
   <div class="home-intro-actions">
     <a class="btn btn-primary" href="{{ '/archive/' | relative_url }}" data-i18n="home.read">开始阅读</a>
     <a class="btn btn-ghost" href="{{ '/projects/' | relative_url }}" data-i18n="nav.projects">项目</a>
   </div>
-  <div class="home-intro-meta">
-    <span><b>{{ site.posts | size }}</b> <span data-i18n="sidebar.posts">文章数</span></span>
-    <span><b>{{ site.data.showcase.repos | size }}</b> <span data-i18n="sidebar.projects">项目数</span></span>
-    <span><b>{{ site.categories | size }}</b> <span data-i18n="nav.categories">分类</span></span>
-  </div>
 </section>
 
-<section class="v3-section" id="notes">
-  <div class="v3-section-head">
+<section class="home-dash" aria-labelledby="home-dash-title">
+  <header class="home-dash-head">
     <div>
-      <h2 data-i18n="home.latest">最新文章</h2>
-      <p data-i18n="home.latestSub">按发布时间排列的最近文章</p>
+      <h2 id="home-dash-title" data-i18n="home.dataTitle">站点数据</h2>
+      <p data-i18n="home.dataSub">实时访问数据与内容概览</p>
     </div>
-    <div class="v2-section-tools">
-      <div class="view-toggle" data-view-for="posts">
-        <button type="button" data-view="grid" class="active" data-i18n="home.viewGrid">卡片</button>
-        <button type="button" data-view="list" data-i18n="home.viewList">列表</button>
+    <button class="home-dash-refresh data-refresh-btn" type="button" data-data-refresh aria-label="刷新数据" data-i18n-aria="refresh.data" title="刷新数据" data-i18n-title="refresh.data">
+      <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false"><path d="M20 12a8 8 0 1 1-2.34-5.66" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span data-i18n="home.refresh">刷新数据</span>
+    </button>
+  </header>
+
+  <div class="home-kpis">
+    <article class="home-kpi">
+      <span class="home-kpi-label" data-i18n="sidebar.visits">访问量</span>
+      <b data-site-stat="visits">—</b>
+    </article>
+    <article class="home-kpi">
+      <span class="home-kpi-label" data-i18n="sidebar.duration">访问时长</span>
+      <b data-site-stat="duration" class="home-kpi-time">—</b>
+    </article>
+    <article class="home-kpi">
+      <span class="home-kpi-label" data-i18n="stats.todayVisitors">今日访客</span>
+      <b data-site-stat="todayVisitors">—</b>
+    </article>
+    <article class="home-kpi">
+      <span class="home-kpi-label" data-i18n="stats.todayVisits">今日访次</span>
+      <b data-site-stat="todayVisits">—</b>
+    </article>
+  </div>
+
+  <div class="home-dash-panels">
+    <section class="home-panel">
+      <h3 data-i18n="home.realtime">实时访问</h3>
+      <dl class="home-data-list">
+        <div><dt data-i18n="sidebar.lastVisit">最新访问时间</dt><dd data-site-stat="last">—</dd></div>
+        <div><dt data-i18n="home.totalViews">文章总浏览量</dt><dd data-site-stat="totalViews">—</dd></div>
+        <div><dt data-i18n="home.visitedArticles">有访问的文章</dt><dd data-site-stat="visitedArticles">—</dd></div>
+      </dl>
+    </section>
+
+    <section class="home-panel">
+      <h3 data-i18n="home.content">内容数据</h3>
+      <dl class="home-data-list">
+        <div><dt data-i18n="sidebar.posts">文章数</dt><dd>{{ site.posts | size }}</dd></div>
+        <div><dt data-i18n="sidebar.projects">项目数</dt><dd>{{ site.data.showcase.repos | size }}</dd></div>
+        <div><dt data-i18n="nav.categories">分类</dt><dd>{{ site.categories | size }}</dd></div>
+        <div><dt data-i18n="nav.tags">标签</dt><dd>{{ site.tags | size }}</dd></div>
+        <div><dt data-i18n="nav.series">系列</dt><dd>{{ series_names | size }}</dd></div>
+      </dl>
+    </section>
+
+    <section class="home-panel home-panel--cats">
+      <h3 data-i18n="home.categoryDist">分类分布</h3>
+      <div class="home-cat-bars">
+        {% assign primary_cats = site.posts | group_by_exp: "p", "p.categories | first | default: '未分类'" | sort: "size" | reverse %}
+        {% for group in primary_cats %}
+          <a class="home-cat-bar" href="{{ '/categories/' | relative_url }}#{{ group.name | slugify }}">
+            <span class="home-cat-label">{{ group.name }}</span>
+            <span class="home-cat-track"><i style="--w: {{ group.size | times: 100.0 | divided_by: site.posts.size | round: 1 }}%"></i></span>
+            <b>{{ group.size }}</b>
+          </a>
+        {% endfor %}
       </div>
-      <a class="v3-more" href="{{ '/archive/' | relative_url }}" data-i18n="home.all">全部文章 →</a>
-    </div>
-  </div>
-  <div class="post-list" data-view-target="posts">
-    {% for post in home_posts limit: 8 %}
-      {% include post-card.html post=post %}
-    {% endfor %}
-  </div>
-</section>
-
-<section class="v3-section v3-projects" id="projects">
-  <div class="v3-section-head">
-    <div>
-      <h2 data-i18n="home.projects">开源项目</h2>
-      <p data-i18n="home.projectsSub">在 GitHub 上持续维护的作品</p>
-    </div>
-    <a class="v3-more" href="{{ '/projects/' | relative_url }}"><span data-i18n="home.allProjects">全部项目</span> {{ site.data.showcase.repos | size }} <span aria-hidden="true">→</span></a>
-  </div>
-  <div class="project-grid" data-view-target="projects">
-    {% for name in site.data.showcase.repos limit: 6 %}
-      {% assign repo = site.data.projects | where: "full_name", name | first %}
-      {% if repo %}
-        <a class="project-card grad-{{ forloop.index0 | modulo: 8 | plus: 1 }}" href="{{ repo.html_url }}" target="_blank" rel="noopener noreferrer" title="{{ repo.name }}">
-          <div class="project-top">
-            <span class="project-name">{{ repo.name }}</span>
-            {% if repo.stargazers_count and repo.stargazers_count > 0 %}<span class="project-stars">★ {{ repo.stargazers_count }}</span>{% endif %}
-          </div>
-          <p class="project-desc">{{ repo.description | default: "暂无描述" | truncate: 88 }}</p>
-          <div class="project-meta">
-            <span class="project-lang"><span class="lang-dot lang-{{ repo.language | default: 'other' | slugify }}"></span>{{ repo.language | default: "Other" }}</span>
-            <span class="project-pushed">{{ repo.pushed_at | date: "%Y-%m" }}</span>
-          </div>
-        </a>
-      {% endif %}
-    {% endfor %}
+    </section>
   </div>
 </section>

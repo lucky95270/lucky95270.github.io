@@ -676,7 +676,7 @@
     var pagePath = normalizeAnalyticsPath(location.pathname);
     var articlePath = box ? normalizeAnalyticsPath(box.getAttribute('data-slug') || location.pathname) : null;
     var state = {
-      current: 0, avg: null, site: null, article: null, sent: 0, ack: 0,
+      current: 0, avg: null, site: null, posts: null, article: null, sent: 0, ack: 0,
       sessionId: (window.crypto && crypto.randomUUID) ? crypto.randomUUID() :
         'r-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12)
     };
@@ -694,6 +694,22 @@
       $$('[data-site-stat="last"]').forEach(function (el) {
         el.textContent = state.site.lastVisitAt ? formatAnalyticsDateTime(state.site.lastVisitAt) : '—';
       });
+      $$('[data-site-stat="todayVisitors"]').forEach(function (el) { el.textContent = analyticsNumber(state.site.todayVisitors); });
+      $$('[data-site-stat="todayVisits"]').forEach(function (el) { el.textContent = analyticsNumber(state.site.todayVisits); });
+      var totalViews = null;
+      var visitedArticles = null;
+      if (state.posts && typeof state.posts === 'object') {
+        totalViews = 0;
+        visitedArticles = 0;
+        Object.keys(state.posts).forEach(function (key) {
+          var n = Number(state.posts[key]);
+          if (!isFinite(n)) return;
+          totalViews += n;
+          if (n > 0) visitedArticles += 1;
+        });
+      }
+      $$('[data-site-stat="totalViews"]').forEach(function (el) { el.textContent = totalViews === null ? '—' : analyticsNumber(totalViews); });
+      $$('[data-site-stat="visitedArticles"]').forEach(function (el) { el.textContent = visitedArticles === null ? '—' : analyticsNumber(visitedArticles); });
     }
     function paintArticle() {
       if (!box || !state.article) return;
@@ -721,7 +737,9 @@
       });
       getAnalyticsOverview().then(function (data) {
         if (!data || !data.ok) return;
-        if (data.site && !state.site) { state.site = data.site; paintSite(); }
+        if (data.posts) state.posts = data.posts;
+        if (data.site && !state.site) state.site = data.site;
+        paintSite();
       });
       setInterval(function () {
         if (document.visibilityState !== 'visible') return;
@@ -844,10 +862,9 @@
             return;
           }
           setRefreshProgress(91);
-          if (data.site) {
-            state.site = data.site;
-            paintSite();
-          }
+          if (data.site) state.site = data.site;
+          if (data.posts) state.posts = data.posts;
+          if (state.site) paintSite();
           if (box && data.article) {
             state.article = data.article;
             paintArticle();
