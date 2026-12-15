@@ -279,7 +279,7 @@
 
   var timeout = setTimeout(function () {
     if (!settled) applyServerOrLegacy(null, false);
-  }, 1800);
+  }, 3000);
   var prefsFetch = (window.__MG_PREFS_FETCH__ && typeof window.__MG_PREFS_FETCH__.then === 'function')
     ? window.__MG_PREFS_FETCH__
     : fetch(prefsUrl(), { cache: 'no-store' }).then(function (r) {
