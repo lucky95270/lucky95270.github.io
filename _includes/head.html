@@ -48,7 +48,13 @@
       var allowed = {{ site.themes | map: 'id' | jsonify }};
       var siteDefault = '{{ site.data.site_theme.default_theme | default: site.default_theme | default: "ivory" }}';
       if (allowed.indexOf(siteDefault) === -1) siteDefault = 'ivory';
-      root.setAttribute('data-theme', siteDefault);
+      // 同标签页上一次主题仅作为加载期间的临时视觉提示，避免深色用户在加载服务端配置时看到浅色闪屏；
+      // 真正的用户配置仍以服务端 /api/analytics/preferences 为准，不写入 localStorage/cookie。
+      var hinted = '';
+      try {
+        if (window.name && window.name.indexOf('mg-theme:') === 0) hinted = window.name.slice(9);
+      } catch (e) {}
+      root.setAttribute('data-theme', hinted && allowed.indexOf(hinted) >= 0 ? hinted : siteDefault);
       var nav = (navigator.language || 'zh').toLowerCase();
       var lang = 'zh';
       var map = [['zh','zh'],['ru','ru'],['vi','vi'],['es','es'],['pt','pt'],['fr','fr'],['de','de'],['ja','ja'],['ko','ko'],['en','en']];

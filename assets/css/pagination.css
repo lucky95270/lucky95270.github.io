@@ -131,7 +131,7 @@ body.sidebar-collapsed .mg-pager-dock { left: 0; }
   align-items: center;
   gap: 4px 10px;
   min-width: 0;
-  overflow: hidden;
+  overflow: visible;
   color: var(--pager-muted);
   line-height: 1.35;
 }

@@ -583,7 +583,6 @@ function prefDefaults() {
       theme: 'auto',
     },
     bookmarks: [],
-    sidebarCollapsed: false,
     tocHidden: false,
     viewModes: { posts: 'grid', projects: 'grid' },
   };
@@ -662,7 +661,6 @@ function sanitizePrefsPatch(base, patch) {
     }
     out.bookmarks = list;
   }
-  if (typeof patch.sidebarCollapsed === 'boolean') out.sidebarCollapsed = patch.sidebarCollapsed;
   if (typeof patch.tocHidden === 'boolean') out.tocHidden = patch.tocHidden;
   if (patch.viewModes && typeof patch.viewModes === 'object' && !Array.isArray(patch.viewModes)) {
     if (!out.viewModes || typeof out.viewModes !== 'object') out.viewModes = prefDefaults().viewModes;

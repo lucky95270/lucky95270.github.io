@@ -40,7 +40,6 @@
         theme: 'auto'
       },
       bookmarks: [],
-      sidebarCollapsed: false,
       tocHidden: false,
       viewModes: { posts: 'grid', projects: 'grid' }
     };
@@ -114,7 +113,6 @@
     out.particles = normalizeParticles(raw.particles, out.particles);
     out.pager = normalizePager(raw.pager, out.pager);
     out.bookmarks = normalizeBookmarks(raw.bookmarks);
-    if (typeof raw.sidebarCollapsed === 'boolean') out.sidebarCollapsed = raw.sidebarCollapsed;
     if (typeof raw.tocHidden === 'boolean') out.tocHidden = raw.tocHidden;
     if (isObject(raw.viewModes)) {
       if (VIEW_MODES.indexOf(raw.viewModes.posts) >= 0) out.viewModes.posts = raw.viewModes.posts;
@@ -165,8 +163,6 @@
     if (v) {
       try { patch.bookmarks = normalizeBookmarks(JSON.parse(v)); } catch (e) {}
     }
-    v = ls('mg-sidebar');
-    if (v === 'collapsed' || v === 'open') patch.sidebarCollapsed = v === 'collapsed';
     v = ls('mg-toc-hidden');
     if (v === '1' || v === '0') patch.tocHidden = v === '1';
     var vp = ls('mg-view-posts'), vj = ls('mg-view-projects');
@@ -258,7 +254,7 @@
       current = normalize(serverPrefs);
       // 补迁移服务端缺失的旧配置字段（例如老用户第一次使用服务端配置）
       var patch = {};
-      ['theme', 'defaultTheme', 'lang', 'font', 'particles', 'bookmarks', 'sidebarCollapsed', 'tocHidden', 'viewModes'].forEach(function (k) {
+      ['theme', 'defaultTheme', 'lang', 'font', 'particles', 'bookmarks', 'tocHidden', 'viewModes'].forEach(function (k) {
         if (has(legacy, k) && !has(serverPrefs, k)) patch[k] = legacy[k];
       });
       if (legacy.pager && (!isObject(serverPrefs.pager) || !has(serverPrefs.pager, 'pageSize'))) patch.pager = legacy.pager;

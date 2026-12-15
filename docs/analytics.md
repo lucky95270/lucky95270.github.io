@@ -197,8 +197,10 @@ IP 取自 `CF-Connecting-IP`（生产由 Cloudflare 注入），缺失时回退 
 服务端用户配置，供前台主题、语言、字号、粒子、书签、界面状态与分页底栏默认设置使用。**不写 cookie、不依赖浏览器 localStorage**；访客身份按与统计相同的带密钥 IP 哈希（`analytics_user_prefs.visitor_hash`）隔离，后续接入账号时可迁移为账号键。
 
 - `GET`：返回 `{ok:true, prefs}`；没有配置时 `prefs` 为 `{}`。响应 `Cache-Control: no-store`，不写库。
-- `POST`：请求 `{prefs:{...}}`，body 上限 16KB；允许字段：`theme/defaultTheme/lang/font/particles/pager/bookmarks/sidebarCollapsed/tocHidden/viewModes`。服务端按白名单合并并收敛：主题/语言/分页主题/宽松度必须命中枚举；字号、分页字号、按钮大小和粒子参数按范围限制；书签仅允许站内 `/` 开头路径、最多 200 条；未知字段丢弃。返回 `{ok:true, prefs:完整配置}`。
+- `POST`：请求 `{prefs:{...}}`，body 上限 16KB；允许字段：`theme/defaultTheme/lang/font/particles/pager/bookmarks/tocHidden/viewModes`。服务端按白名单合并并收敛：主题/语言/分页主题/宽松度必须命中枚举；字号、分页字号、按钮大小和粒子参数按范围限制；书签仅允许站内 `/` 开头路径、最多 200 条；未知字段丢弃。返回 `{ok:true, prefs:完整配置}`。
 - `pager` 字段：`pageSize`(1–10000)、`collapsed`、`autoHide`、`density`(compact/comfortable)、`fontSize`(0.75–1.35)、`buttonSize`(0.75–1.35)、`theme`(auto/light/dark/accent)。默认 `pageSize=10`、`density=compact`、`fontSize=1`、`buttonSize=1`、`theme=auto`、不折叠、不自动隐藏。
+- `particles` 字段：`speed`(0.4–2.5)、`size`(0.5–2.2)、`count`(0 或 20–240)、`color`(`accent`/`rainbow`/`#rrggbb`)、`mode`(`dots`/`lines`)。
+- 侧栏折叠是**当前页面的手动操作**，不自动折叠、不写入本接口；每个页面默认展开，用户可点侧栏顶部按钮收起、点顶栏按钮展开。
 - 限流：每 IP 哈希每分钟 360 次；`OPTIONS` / CORS / 方法限制与其余接口一致；缺盐/缺库/未迁移返回 503。
 - 前端 `assets/js/prefs.js` 在首屏脚本阶段读取；首屏暂时隐藏页面避免主题闪烁，读取失败或超时回退默认/旧本地配置；旧版 `mg-*` localStorage 与 cookie 仅做一次性迁移，成功后清理。刷新按钮不会写入本接口。
 - 缓存：`Cache-Control: public, max-age=30, s-maxage=60, stale-while-revalidate=120`；带 `ETag`；
@@ -418,4 +420,4 @@ node tools/test-analytics.mjs --base-url http://127.0.0.1:8788
   远程 D1 migration 已应用，`ANALYTICS_SALT` production secret 已由站长设置，Pages 部署后线上只读/过滤探针通过。
 
 - 2026-12-15：新增手动数据刷新按钮；`overview?article=` 只读处理函数与 `overview?refresh=1` 强制 no-store（无写入、无 ETag），前端原地更新统计且保持菜单/主题/语言/字号/粒子/滚动位置不变；测试增至 40 项。
-- 2026-12-15：新增服务端用户配置 `analytics_user_prefs` 与 `GET/POST /api/analytics/preferences`（迁移 0002 已应用）；主题/默认主题/语言/字号/粒子/书签/界面状态与分页底栏默认设置实时保存到服务端，首屏防闪、旧 localStorage/cookie 一次性迁移并清理；分页底栏改为小图标、可折叠/自动隐藏/宽松度/字号/按钮大小/主题设置面板；刷新增加随真实请求与读取进度变化的环形进度；测试增至 44 项。
+- 2026-12-15：新增服务端用户配置 `analytics_user_prefs` 与 `GET/POST /api/analytics/preferences`（迁移 0002 已应用）；主题/默认主题/语言/字号/粒子/书签/目录与视图状态、分页底栏默认设置实时保存到服务端，首屏防闪、旧 localStorage/cookie 一次性迁移并清理；分页底栏改为小图标、可折叠/自动隐藏/宽松度/字号/按钮大小/主题设置面板；刷新增加随真实请求与读取进度变化的环形进度；测试增至 44 项。

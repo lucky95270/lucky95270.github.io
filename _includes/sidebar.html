@@ -21,6 +21,8 @@
       <span data-i18n="search.trigger">搜索文章、项目…</span><kbd>/</kbd>
     </button>
 
+    <button class="v2-collapse" type="button" data-sidebar-collapse>收起侧栏 ←</button>
+
     <nav class="v2-nav" aria-label="主导航">
       <a class="v2-nav-link {% if page.url == '/' %}active{% endif %}" href="{{ '/' | relative_url }}" data-i18n="nav.home">首页</a>
       <a class="v2-nav-link {% if page.url contains '/projects' %}active{% endif %}" href="{{ '/projects/' | relative_url }}" data-i18n="nav.projects">项目</a>
@@ -148,8 +150,6 @@
         </div>
       </div>
     </div>
-
-    <button class="v2-collapse" type="button" data-sidebar-collapse>收起侧栏 ←</button>
 
     <div class="v2-side-footer">
       <a href="{{ '/feed.xml' | relative_url }}">RSS</a>

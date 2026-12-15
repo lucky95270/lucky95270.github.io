@@ -310,3 +310,6 @@ body.sidebar-collapsed .v2-menu-btn span {
   .home-kpi { padding: 0.65rem 0.65rem 0.7rem; }
   .home-kpi-label { font-size: 0.7rem; }
 }
+
+/* 侧栏收起按钮移到搜索框下方，始终无需滚到底部即可手动折叠 */
+.v2-collapse { width: 100%; }

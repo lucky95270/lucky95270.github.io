@@ -803,7 +803,7 @@ async function main() {
         particles: { speed: 1.4, size: 1.2, count: 80, color: 'rainbow', mode: 'lines' },
         pager: { pageSize: 50, collapsed: true, autoHide: true, density: 'compact', fontSize: 0.9, buttonSize: 1.1, theme: 'dark' },
         bookmarks: ['/2026/12/13/style-test/', '/about/', '/about/'],
-        sidebarCollapsed: true, tocHidden: true,
+        tocHidden: true,
         viewModes: { posts: 'list', projects: 'grid' },
       };
       const res = await client.raw('POST', '/api/analytics/preferences', { origin: ORIGIN, ip: ipPrefsA, body: { prefs: patch } });
@@ -822,7 +822,6 @@ async function main() {
       assert.equal(res.json.prefs.pager.buttonSize, 1.1);
       assert.equal(res.json.prefs.pager.theme, 'dark');
       assert.deepEqual(res.json.prefs.bookmarks, ['/2026/12/13/style-test/', '/about/']);
-      assert.equal(res.json.prefs.sidebarCollapsed, true);
       assert.equal(res.json.prefs.tocHidden, true);
       assert.deepEqual(res.json.prefs.viewModes, { posts: 'list', projects: 'grid' });
       assert.equal(res.headers['cache-control'], 'no-store');

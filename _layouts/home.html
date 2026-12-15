@@ -69,7 +69,7 @@ layout: default
     </section>
 
     <section class="home-panel home-panel--cats">
-      <h3 data-i18n="home.categoryDist">分类分布</h3>
+      <h3 data-i18n="home.categoryDist">主分类分布</h3>
       <div class="home-cat-bars">
         {% assign primary_cats = site.posts | group_by_exp: "p", "p.categories | first | default: '未分类'" | sort: "size" | reverse %}
         {% for group in primary_cats %}

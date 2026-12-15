@@ -83,6 +83,7 @@
   function applyTheme(theme, opts) {
     if (!THEME_NAMES[theme]) theme = readDefaultTheme();
     root.setAttribute('data-theme', theme);
+    try { window.name = 'mg-theme:' + theme; } catch (e) {}
     var meta = document.querySelector('meta[name="theme-color"]');
     if (meta && THEME_COLORS[theme]) meta.setAttribute('content', THEME_COLORS[theme]);
     $$('[data-theme-name]').forEach(function (el) { el.textContent = THEME_NAMES[theme] || theme; });
@@ -108,6 +109,16 @@
     var mh = menu.getBoundingClientRect().height || menu.scrollHeight || 0;
     var spaceBelow = window.innerHeight - tr.bottom - 14;
     if (mh > spaceBelow && tr.top - 14 > spaceBelow) menu.classList.add('menu-up');
+    // 侧栏设置菜单是内联展开的，靠下时自动滚动侧栏把菜单带到视口内
+    try {
+      if (getComputedStyle(menu).position === 'static') {
+        setTimeout(function () {
+          if (dd.classList.contains('open')) {
+            try { menu.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (err) { menu.scrollIntoView(false); }
+          }
+        }, 40);
+      }
+    } catch (err) {}
   }
   function initDropdowns() {
     $$('.dropdown [aria-haspopup]').forEach(function (btn) {
@@ -153,7 +164,13 @@
     sidebar.classList.toggle('open', open);
     document.body.classList.toggle('sidebar-open', open);
     if (overlay) { overlay.hidden = !open; overlay.classList.toggle('show', open); }
-    if (toggle) toggle.setAttribute('aria-expanded', String(open));
+    if (toggle) {
+      toggle.setAttribute('aria-expanded', String(open));
+      var collapsedDesktop = document.body.classList.contains('sidebar-collapsed') && window.innerWidth > 1024;
+      var label = open ? t('nav.closeSidebar') : (collapsedDesktop ? t('nav.expandSidebar') : t('nav.openMenu'));
+      toggle.setAttribute('aria-label', label);
+      toggle.setAttribute('title', label);
+    }
   }
   function sidebarToggleLabel(collapsed) {
     return collapsed ? t('nav.expandSidebar') : t('nav.openMenu');
@@ -258,7 +275,7 @@
     });
   }
 
-  /* ---------- 首页粒子设置 ---------- */
+  /* ---------- 背景粒子设置（全站） ---------- */
   function normalizeParticleSettings(raw) {
     raw = raw && typeof raw === 'object' ? raw : {};
     var speed = Number(raw.speed); if (!isFinite(speed)) speed = 1;
