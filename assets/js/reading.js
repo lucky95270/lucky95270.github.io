@@ -1,7 +1,7 @@
 /* ============================================================
    硅上微光 · reading.js
    文章卡片增强：
-   - 书签：localStorage 键 mg-bookmarks（存文章 href 数组），aria-pressed + 视觉状态
+   - 书签：服务端用户配置 MG_PREFS.bookmarks（存文章 href 数组），aria-pressed + 视觉状态
    - 概览：默认两行，超出的可展开 / 收起（点击概览或「展开」按钮）
    - 分类：默认两个，其余收进「…」，悬停 title / 点击展开
    - /archive/ 锚点位于折叠的 details 内时自动展开并滚动到位
@@ -13,7 +13,6 @@
   var root = document.documentElement;
   root.classList.add('mg-js');
 
-  var BOOKMARKS_KEY = 'mg-bookmarks';
 
   /* ---------- 界面文案（跟随站点语言切换） ---------- */
   var COPY = {
@@ -127,19 +126,19 @@
      ============================================================ */
   function readBookmarks() {
     try {
-      var raw = localStorage.getItem(BOOKMARKS_KEY);
-      if (!raw) return [];
-      var arr = JSON.parse(raw);
-      if (!Array.isArray(arr)) return [];
+      var prefs = window.MG_PREFS && window.MG_PREFS.get ? window.MG_PREFS.get() : {};
+      var arr = prefs && Array.isArray(prefs.bookmarks) ? prefs.bookmarks : [];
       return arr.filter(function (v) { return typeof v === 'string' && v; });
     } catch (e) {
       return [];
     }
   }
-  var bookmarks = readBookmarks();
+  var bookmarks = [];
 
   function saveBookmarks() {
-    try { localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(bookmarks)); } catch (e) {}
+    try {
+      if (window.MG_PREFS && window.MG_PREFS.set) window.MG_PREFS.set({ bookmarks: bookmarks.slice() });
+    } catch (e) {}
   }
   function hasBookmark(key) { return bookmarks.indexOf(key) !== -1; }
   function setBookmark(key, on) {
@@ -271,12 +270,6 @@
     }
   });
 
-  window.addEventListener('storage', function (e) {
-    if (e.key !== BOOKMARKS_KEY) return;
-    bookmarks = readBookmarks();
-    refreshBookmarks();
-  });
-
   /* ============================================================
      5. /archive/ 深链：目标在折叠的 details 里时先展开
      ============================================================ */
@@ -328,6 +321,7 @@
   }
 
   function init() {
+    bookmarks = readBookmarks();
     all('[data-mg-bookmark]').forEach(function (b) { b.hidden = false; });
     refreshBookmarks();
     all('[data-mg-card]').forEach(function (card) {
@@ -337,10 +331,17 @@
     try { revealHashTarget(); } catch (e) {}
   }
 
+  function startInit() {
+    if (window.MG_PREFS && window.MG_PREFS.ready && window.MG_PREFS.ready.then) {
+      window.MG_PREFS.ready.then(init, init);
+    } else {
+      init();
+    }
+  }
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', init);
+    document.addEventListener('DOMContentLoaded', startInit);
   } else {
-    init();
+    startInit();
   }
 
   // 分页脚本切换显示项后重新判断当前可见卡片的描述截断状态

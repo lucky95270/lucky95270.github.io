@@ -2,7 +2,7 @@
    - 按住鼠标左键 / 手指按住页面：粒子向指针汇聚
    - 松开、触摸结束、指针离开页面或窗口失焦：粒子随机散开
    - 点击页面：扩散圆环 + 火花溅射
-   - 设置来自 localStorage：速度、大小、数量、颜色
+   - 设置来自服务端用户配置 MG_PREFS.particles：速度、大小、数量、颜色
 */
 (function () {
   'use strict';
@@ -36,7 +36,9 @@
   }
   function loadSettings() {
     var raw = null;
-    try { raw = JSON.parse(localStorage.getItem('mg-particles') || 'null'); } catch (e) {}
+    try {
+      if (window.MG_PREFS && typeof window.MG_PREFS.get === 'function') raw = window.MG_PREFS.get().particles || null;
+    } catch (e) {}
     settings = normalizeSettings(raw);
     return settings;
   }
@@ -258,10 +260,13 @@
     document.addEventListener('visibilitychange', function () { if (document.hidden) release(); });
     window.addEventListener('mg-theme', readColors);
     window.addEventListener('mg-particles-change', function (e) { applySettings(e.detail || loadSettings()); });
-    window.addEventListener('storage', function (e) { if (e.key === 'mg-particles') { applySettings(loadSettings()); } });
     requestAnimationFrame(step);
   }
-  init();
+  function bootParticles() {
+    init();
+  }
+  if (window.MG_PREFS && window.MG_PREFS.ready && window.MG_PREFS.ready.then) window.MG_PREFS.ready.then(bootParticles, bootParticles);
+  else bootParticles();
   window.MGParticles = {
     getState: function () {
       var avg = 0;

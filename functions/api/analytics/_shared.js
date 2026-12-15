@@ -23,10 +23,11 @@ export const ALLOWED_ORIGINS = Object.freeze([
 ]);
 
 /** 每 IP（哈希）每分钟最多写入次数。visit 正常一页一次；read 为阅读心跳（建议 15s 一次）。 */
-export const RATE_LIMITS = Object.freeze({ visit: 40, read: 90 });
+export const RATE_LIMITS = Object.freeze({ visit: 40, read: 90, prefs: 360 });
 
 const SHANGHAI_OFFSET_MS = 8 * 60 * 60 * 1000;
 const MAX_BODY_BYTES = 4096;
+const MAX_PREFS_BYTES = 16384;
 const MAX_PATH_LENGTH = 180;
 const MAX_SESSION_SECONDS = 4 * 60 * 60; // 单会话阅读时长上限 4 小时
 const MIN_SALT_LENGTH = 16;
@@ -151,13 +152,13 @@ function errorResponse(request, methods, status, code, extraHeaders = {}) {
  * 请求校验
  * ------------------------------------------------------------------ */
 
-async function readJsonBody(request) {
+async function readJsonBody(request, maxBytes = MAX_BODY_BYTES) {
   const contentType = (request.headers.get('Content-Type') || '').toLowerCase();
   if (!contentType.startsWith('application/json')) {
     return { fail: [415, 'unsupported_media_type'] };
   }
   const declared = Number(request.headers.get('Content-Length'));
-  if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) {
+  if (Number.isFinite(declared) && declared > maxBytes) {
     return { fail: [413, 'payload_too_large'] };
   }
   let text;
@@ -166,7 +167,7 @@ async function readJsonBody(request) {
   } catch (err) {
     return { fail: [400, 'invalid_body'] };
   }
-  if (encoder.encode(text).length > MAX_BODY_BYTES) {
+  if (encoder.encode(text).length > maxBytes) {
     return { fail: [413, 'payload_too_large'] };
   }
   if (!text.trim()) {
@@ -545,6 +546,194 @@ export async function handleRead(request, env) {
     if (uninitializedIfMissing(err)) {
       return errorResponse(request, methods, 503, 'analytics_not_initialized');
     }
+    return errorResponse(request, methods, 500, 'internal_error');
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * 前台用户配置：服务端持久化（按 IP 哈希；不写浏览器 localStorage）
+ * ------------------------------------------------------------------ */
+
+const PREF_THEMES = new Set([
+  'snow', 'ivory', 'cream', 'paper', 'aurora', 'sky', 'sakura', 'mint', 'sunset',
+  'forest', 'midnight', 'graphite', 'mono',
+]);
+const PREF_LANGS = new Set(['zh', 'en', 'ru', 'vi', 'es', 'pt', 'fr', 'de', 'ja', 'ko']);
+const PREF_PAGER_THEMES = new Set(['auto', 'light', 'dark', 'accent']);
+const PREF_DENSITIES = new Set(['compact', 'comfortable']);
+const PREF_VIEW_MODES = new Set(['grid', 'list']);
+const PREF_FONTS = new Set([15, 17, 19, 21]);
+const PREF_MAX_BOOKMARKS = 200;
+const PREF_MAX_BOOKMARK_LEN = 300;
+
+function prefDefaults() {
+  return {
+    theme: null,
+    defaultTheme: null,
+    lang: null,
+    font: 17,
+    particles: { speed: 1, size: 1, count: 0, color: 'accent' },
+    pager: {
+      pageSize: 10,
+      collapsed: false,
+      autoHide: false,
+      density: 'compact',
+      fontSize: 1,
+      buttonSize: 1,
+      theme: 'auto',
+    },
+    bookmarks: [],
+    sidebarCollapsed: false,
+    tocHidden: false,
+    viewModes: { posts: 'grid', projects: 'grid' },
+  };
+}
+
+function clampNumber(value, min, max, fallback, decimals = 2) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  const clamped = Math.max(min, Math.min(max, n));
+  const scale = Math.pow(10, decimals);
+  return Math.round(clamped * scale) / scale;
+}
+
+function sanitizePrefsPatch(base, patch) {
+  const out = JSON.parse(JSON.stringify(base || prefDefaults()));
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return out;
+
+  const has = (key) => Object.prototype.hasOwnProperty.call(patch, key);
+
+  if (has('theme')) {
+    if (patch.theme === null || patch.theme === '') out.theme = null;
+    else if (typeof patch.theme === 'string' && PREF_THEMES.has(patch.theme)) out.theme = patch.theme;
+  }
+  if (has('defaultTheme')) {
+    if (patch.defaultTheme === null || patch.defaultTheme === '') out.defaultTheme = null;
+    else if (typeof patch.defaultTheme === 'string' && PREF_THEMES.has(patch.defaultTheme)) out.defaultTheme = patch.defaultTheme;
+  }
+  if (has('lang')) {
+    if (patch.lang === null || patch.lang === '') out.lang = null;
+    else if (typeof patch.lang === 'string' && PREF_LANGS.has(patch.lang)) out.lang = patch.lang;
+  }
+  if (has('font')) {
+    const f = Number(patch.font);
+    if (PREF_FONTS.has(f)) out.font = f;
+  }
+  if (has('particles') && patch.particles && typeof patch.particles === 'object' && !Array.isArray(patch.particles)) {
+    const p = patch.particles;
+    if (!out.particles || typeof out.particles !== 'object') out.particles = prefDefaults().particles;
+    if (p.speed !== undefined) out.particles.speed = clampNumber(p.speed, 0.4, 2.5, out.particles.speed, 1);
+    if (p.size !== undefined) out.particles.size = clampNumber(p.size, 0.5, 2.2, out.particles.size, 1);
+    if (p.count !== undefined) {
+      const c = Number(p.count);
+      if (Number.isFinite(c)) {
+        out.particles.count = c > 0 ? Math.max(20, Math.min(240, Math.round(c / 10) * 10)) : 0;
+      }
+    }
+    if (p.color !== undefined) {
+      if (typeof p.color === 'string' && /^(accent|#[0-9a-fA-F]{6})$/.test(p.color)) out.particles.color = p.color;
+    }
+  }
+  if (has('pager') && patch.pager && typeof patch.pager === 'object' && !Array.isArray(patch.pager)) {
+    const pg = patch.pager;
+    if (!out.pager || typeof out.pager !== 'object') out.pager = prefDefaults().pager;
+    if (pg.pageSize !== undefined) {
+      const n = Math.floor(Number(pg.pageSize));
+      if (Number.isFinite(n)) out.pager.pageSize = Math.max(1, Math.min(10000, n));
+    }
+    if (typeof pg.collapsed === 'boolean') out.pager.collapsed = pg.collapsed;
+    if (typeof pg.autoHide === 'boolean') out.pager.autoHide = pg.autoHide;
+    if (typeof pg.density === 'string' && PREF_DENSITIES.has(pg.density)) out.pager.density = pg.density;
+    if (pg.fontSize !== undefined) out.pager.fontSize = clampNumber(pg.fontSize, 0.75, 1.35, out.pager.fontSize, 2);
+    if (pg.buttonSize !== undefined) out.pager.buttonSize = clampNumber(pg.buttonSize, 0.75, 1.35, out.pager.buttonSize, 2);
+    if (typeof pg.theme === 'string' && PREF_PAGER_THEMES.has(pg.theme)) out.pager.theme = pg.theme;
+  }
+  if (has('bookmarks') && Array.isArray(patch.bookmarks)) {
+    const seen = new Set();
+    const list = [];
+    for (const item of patch.bookmarks) {
+      if (typeof item !== 'string') continue;
+      const v = item.trim();
+      if (!v || v.length > PREF_MAX_BOOKMARK_LEN || v.charAt(0) !== '/' || seen.has(v)) continue;
+      seen.add(v);
+      list.push(v);
+      if (list.length >= PREF_MAX_BOOKMARKS) break;
+    }
+    out.bookmarks = list;
+  }
+  if (typeof patch.sidebarCollapsed === 'boolean') out.sidebarCollapsed = patch.sidebarCollapsed;
+  if (typeof patch.tocHidden === 'boolean') out.tocHidden = patch.tocHidden;
+  if (patch.viewModes && typeof patch.viewModes === 'object' && !Array.isArray(patch.viewModes)) {
+    if (!out.viewModes || typeof out.viewModes !== 'object') out.viewModes = prefDefaults().viewModes;
+    for (const key of ['posts', 'projects']) {
+      if (typeof patch.viewModes[key] === 'string' && PREF_VIEW_MODES.has(patch.viewModes[key])) {
+        out.viewModes[key] = patch.viewModes[key];
+      }
+    }
+  }
+  return out;
+}
+
+export async function handlePreferences(request, env) {
+  const methods = 'GET, POST, OPTIONS';
+  if (request.method === 'OPTIONS') return preflight(request, methods);
+  if (!isOriginAllowed(request)) return errorResponse(request, methods, 403, 'forbidden_origin');
+  if (request.method !== 'GET' && request.method !== 'POST') {
+    return errorResponse(request, methods, 405, 'method_not_allowed', { Allow: 'GET, POST, OPTIONS' });
+  }
+
+  const db = dbOf(env);
+  if (!db) return errorResponse(request, methods, 503, 'analytics_unavailable');
+  const salt = saltOf(env);
+  if (!salt) return errorResponse(request, methods, 503, 'analytics_unconfigured');
+
+  const visitorHash = await hashVisitor(clientIp(request), salt);
+
+  try {
+    if (request.method === 'GET') {
+      const row = await q(db, 'SELECT prefs_json FROM analytics_user_prefs WHERE visitor_hash = ?', visitorHash).first();
+      let prefs = {};
+      if (row && typeof row.prefs_json === 'string') {
+        try {
+          prefs = sanitizePrefsPatch(prefDefaults(), JSON.parse(row.prefs_json));
+        } catch (e) {
+          prefs = {};
+        }
+      }
+      return jsonResponse(request, methods, { ok: true, prefs });
+    }
+
+    const body = await readJsonBody(request, MAX_PREFS_BYTES);
+    if (body.fail) return errorResponse(request, methods, body.fail[0], body.fail[1]);
+    if (!body.data.prefs || typeof body.data.prefs !== 'object' || Array.isArray(body.data.prefs)) {
+      return errorResponse(request, methods, 400, 'invalid_preferences');
+    }
+
+    const now = Date.now();
+    const rate = await takeRateLimit(db, 'prefs:' + visitorHash, now, RATE_LIMITS.prefs);
+    if (!rate.allowed) {
+      return errorResponse(request, methods, 429, 'rate_limited', {
+        'Retry-After': String(rate.retryAfterSeconds),
+      });
+    }
+
+    const existingRow = await q(db, 'SELECT prefs_json FROM analytics_user_prefs WHERE visitor_hash = ?', visitorHash).first();
+    let base = prefDefaults();
+    if (existingRow && typeof existingRow.prefs_json === 'string') {
+      try { base = sanitizePrefsPatch(prefDefaults(), JSON.parse(existingRow.prefs_json)); } catch (e) { base = prefDefaults(); }
+    }
+    const merged = sanitizePrefsPatch(base, body.data.prefs);
+    const json = JSON.stringify(merged);
+    await q(
+      db,
+      'INSERT INTO analytics_user_prefs (visitor_hash, prefs_json, created_at, updated_at) VALUES (?, ?, ?, ?) ' +
+        'ON CONFLICT(visitor_hash) DO UPDATE SET prefs_json = excluded.prefs_json, updated_at = excluded.updated_at',
+      visitorHash, json, now, now
+    ).run();
+    return jsonResponse(request, methods, { ok: true, prefs: merged });
+  } catch (err) {
+    console.error('[analytics/preferences]', err && err.stack ? err.stack : err);
+    if (uninitializedIfMissing(err)) return errorResponse(request, methods, 503, 'analytics_not_initialized');
     return errorResponse(request, methods, 500, 'internal_error');
   }
 }

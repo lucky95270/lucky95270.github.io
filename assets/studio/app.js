@@ -6691,12 +6691,39 @@
     else if (view === 'media') renderMedia();
     else renderList();
   }
+  var refreshProgressValue = 0;
+  var refreshCreepTimer = null;
+  function refreshStopCreep() {
+    if (refreshCreepTimer) { clearInterval(refreshCreepTimer); refreshCreepTimer = null; }
+  }
+  function refreshSetProgress(p) {
+    p = Math.max(0, Math.min(100, Math.round(p)));
+    if (p === 0) { refreshProgressValue = 0; refreshStopCreep(); }
+    else {
+      if (p < refreshProgressValue) p = refreshProgressValue;
+      refreshProgressValue = p;
+      if (p >= 100) refreshStopCreep();
+    }
+    var top = $('#btn-refresh');
+    if (top) top.style.setProperty('--refresh-progress', String(p));
+  }
   function refreshSetBusy(busy) {
     var top = $('#btn-refresh');
     if (!top) return;
     top.classList.toggle('is-refreshing', !!busy);
     if (busy) top.setAttribute('aria-busy', 'true');
     else top.removeAttribute('aria-busy');
+    if (busy) {
+      refreshSetProgress(6);
+      refreshStopCreep();
+      refreshCreepTimer = setInterval(function () {
+        if (!top.classList.contains('is-refreshing') || refreshProgressValue >= 82) return;
+        refreshSetProgress(refreshProgressValue + Math.max(0.8, (82 - refreshProgressValue) * 0.1));
+      }, 110);
+    } else {
+      refreshStopCreep();
+      refreshSetProgress(0);
+    }
   }
   function refreshNow(auto) {
     if (!state.refresh || !state.token) return;
@@ -6719,6 +6746,11 @@
       if (view === 'media') extra = loadMedia();
       else extra = loadAll();
     }
+    var firstStage = refreshFetchLatest().then(function () {
+      refreshSetProgress(56);
+      if (ai) refreshSetProgress(84);
+    });
+    var secondStage = extra.then(function () { if (!ai) refreshSetProgress(84); });
     var finish = function () {
       state.refresh.busy = false;
       refreshSetBusy(false);
@@ -6729,10 +6761,12 @@
       if (remain > 0) setTimeout(finish, remain);
       else finish();
     };
-    Promise.all([refreshFetchLatest(), extra]).then(function () {
+    Promise.all([firstStage, secondStage]).then(function () {
+      refreshSetProgress(92);
       if (state.view !== view) return;
       refreshRenderCurrent();
       refreshRestore(cap);
+      refreshSetProgress(100);
     }, function () {
       if (state.view === view) { refreshRenderCurrent(); refreshRestore(cap); }
     }).then(done, done);

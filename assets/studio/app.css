@@ -2103,3 +2103,18 @@ details[open]>summary>.ai-tree-caret{transform:rotate(90deg)}
 @media (prefers-reduced-motion: reduce) {
   #btn-refresh.is-refreshing { animation: none; }
 }
+
+/* 刷新进度环：与 refreshNow 的真实数据阶段同步 */
+#btn-refresh { position: relative; }
+#btn-refresh::before {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  background: conic-gradient(var(--accent) calc(var(--refresh-progress, 0) * 1%), transparent 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px));
+  opacity: 0;
+  pointer-events: none;
+}
+#btn-refresh.is-refreshing::before { opacity: 1; }

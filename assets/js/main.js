@@ -11,17 +11,19 @@
   var $ = function (sel, ctx) { return (ctx || document).querySelector(sel); };
   var $$ = function (sel, ctx) { return Array.prototype.slice.call((ctx || document).querySelectorAll(sel)); };
   var overviewPromise = null;
+  function prefGet() { try { return (window.MG_PREFS && window.MG_PREFS.get && window.MG_PREFS.get()) || {}; } catch (e) { return {}; } }
+  function prefSet(patch) { try { if (window.MG_PREFS && window.MG_PREFS.set) window.MG_PREFS.set(patch); } catch (e) {} }
 
   /* ---------- 语言 ---------- */
   var LANG_META = {
     zh: { flag: '🇨🇳' }, en: { flag: '🇺🇸' }, ru: { flag: '🇷🇺' }, vi: { flag: '🇻🇳' }, es: { flag: '🇪🇸' },
     pt: { flag: '🇵🇹' }, fr: { flag: '🇫🇷' }, de: { flag: '🇩🇪' }, ja: { flag: '🇯🇵' }, ko: { flag: '🇰🇷' }
   };
-  function applyLang(lang) {
+  function applyLang(lang, opts) {
     lang = D[lang] ? lang : 'zh';
     root.setAttribute('data-lang', lang);
     root.setAttribute('lang', lang === 'zh' ? 'zh-CN' : lang);
-    try { localStorage.setItem('mg-lang', lang); } catch (e) {}
+    if (!opts || opts.persist !== false) prefSet({ lang: lang });
     $$('[data-i18n]').forEach(function (el) {
       var key = el.getAttribute('data-i18n');
       if (key) el.textContent = t(key);
@@ -56,44 +58,18 @@
   var THEME_NAMES = { snow: '纯白', ivory: '象牙白', cream: '米白', paper: '暖纸', aurora: '极光', sky: '天空', sakura: '樱花', mint: '薄荷', sunset: '日落', forest: '森林', midnight: '午夜', graphite: '石墨', mono: '极简' };
   var THEME_COLORS = { snow: '#ffffff', ivory: '#faf6ec', cream: '#fdf8f0', paper: '#f5efe4', aurora: '#f6f7fb', sky: '#f2f8ff', sakura: '#fff5f8', mint: '#f1fbf7', sunset: '#fff7f0', forest: '#f2f7f2', midnight: '#0b0f1a', graphite: '#17181b', mono: '#ffffff' };
   var DEFAULT_SITE_THEME = root.getAttribute('data-site-default-theme') || 'ivory';
-  function readCookie(name) {
-    var m = document.cookie.match(new RegExp('(?:^|; )' + name + '=([^;]*)'));
-    return m ? decodeURIComponent(m[1]) : '';
-  }
-  function writeCookie(name, value) {
-    try { document.cookie = name + '=' + encodeURIComponent(value) + '; path=/; max-age=31536000; SameSite=Lax'; } catch (e) {}
-  }
-  function removeCookie(name) {
-    try { document.cookie = name + '=; path=/; max-age=0; SameSite=Lax'; } catch (e) {}
-  }
   function readSavedTheme() {
-    var theme = '';
-    try { theme = localStorage.getItem('mg-theme') || ''; } catch (e) {}
-    theme = theme || readCookie('mg_theme');
+    var theme = prefGet().theme || '';
     return THEME_NAMES[theme] ? theme : '';
   }
   function readDefaultTheme() {
-    var theme = '';
-    try { theme = localStorage.getItem('mg-default-theme') || ''; } catch (e) {}
-    theme = theme || readCookie('mg_default_theme');
+    var theme = prefGet().defaultTheme || '';
     return THEME_NAMES[theme] ? theme : DEFAULT_SITE_THEME;
   }
-  function saveTheme(theme) {
-    try { localStorage.setItem('mg-theme', theme); } catch (e) {}
-    writeCookie('mg_theme', theme);
-  }
-  function clearSavedTheme() {
-    try { localStorage.removeItem('mg-theme'); } catch (e) {}
-    removeCookie('mg_theme');
-  }
-  function saveDefaultTheme(theme) {
-    try { localStorage.setItem('mg-default-theme', theme); } catch (e) {}
-    writeCookie('mg_default_theme', theme);
-  }
-  function clearDefaultTheme() {
-    try { localStorage.removeItem('mg-default-theme'); } catch (e) {}
-    removeCookie('mg_default_theme');
-  }
+  function saveTheme(theme) { prefSet({ theme: theme }); }
+  function clearSavedTheme() { prefSet({ theme: null }); }
+  function saveDefaultTheme(theme) { prefSet({ defaultTheme: theme }); }
+  function clearDefaultTheme() { prefSet({ defaultTheme: null }); }
   function updateDefaultLabels() {
     var def = readDefaultTheme();
     $$('[data-default-theme-name]').forEach(function (el) { el.textContent = THEME_NAMES[def] || def; });
@@ -219,17 +195,16 @@
     return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; });
   }
   function initFont() {
-    var saved = '17';
-    try { saved = localStorage.getItem('mg-font') || '17'; } catch (e) {}
-    applyFont(saved);
+    var saved = String(prefGet().font || '17');
+    applyFont(saved, { persist: false });
     $$('[data-font]').forEach(function (el) {
       el.addEventListener('click', function () { applyFont(el.getAttribute('data-font')); closeMenus(); });
     });
   }
-  function applyFont(size) {
+  function applyFont(size, opts) {
     if (!/^1[5-9]$|^2[0-1]$/.test(size)) size = '17';
     document.documentElement.style.fontSize = size + 'px';
-    try { localStorage.setItem('mg-font', size); } catch (e) {}
+    if (!opts || opts.persist !== false) prefSet({ font: Number(size) });
     $$('[data-font]').forEach(function (el) {
       var active = el.getAttribute('data-font') === size;
       el.classList.toggle('active', active);
@@ -250,8 +225,7 @@
     return { speed: speed, size: size, count: count, color: color };
   }
   function readParticleSettings() {
-    var raw = null;
-    try { raw = JSON.parse(localStorage.getItem('mg-particles') || 'null'); } catch (e) {}
+    var raw = (prefGet().particles) || null;
     return normalizeParticleSettings(raw);
   }
   function initParticleSettings() {
@@ -282,7 +256,7 @@
     }
     function commit(next) {
       current = normalizeParticleSettings(next);
-      try { localStorage.setItem('mg-particles', JSON.stringify(current)); } catch (e) {}
+      prefSet({ particles: current });
       paint();
       try { window.dispatchEvent(new CustomEvent('mg-particles-change', { detail: current })); } catch (e) {}
     }
@@ -309,20 +283,19 @@
   function initSidebarCollapse() {
     var btn = $('[data-sidebar-collapse]');
     if (!btn) return;
-    var collapsed = false;
-    try { collapsed = localStorage.getItem('mg-sidebar') === 'collapsed'; } catch (e) {}
-    var apply = function (v) {
+    var collapsed = prefGet().sidebarCollapsed === true;
+    var apply = function (v, persist) {
       document.body.classList.toggle('sidebar-collapsed', v);
       btn.textContent = '收起侧栏 ←';
       if (v) setSidebarOpen(false);
-      try { localStorage.setItem('mg-sidebar', v ? 'collapsed' : 'open'); } catch (e) {}
+      if (persist !== false) prefSet({ sidebarCollapsed: !!v });
     };
-    apply(collapsed);
+    apply(collapsed, false);
     btn.addEventListener('click', function () {
       if (document.body.classList.contains('sidebar-collapsed')) {
         setSidebarOpen(false);
       } else {
-        apply(true);
+        apply(true, true);
       }
     });
   }
@@ -739,11 +712,46 @@
       var refreshButtons = $$('[data-data-refresh]');
       var refreshStatus = $('[data-refresh-status]');
       var refreshing = false;
+      var refreshProgressValue = 0;
+      var refreshCreepTimer = null;
+      function stopRefreshCreep() {
+        if (refreshCreepTimer) { clearInterval(refreshCreepTimer); refreshCreepTimer = null; }
+      }
+      function startRefreshCreep() {
+        stopRefreshCreep();
+        // 等待响应期间平滑推进到 80%，但不提前完成；响应的读取/解析/应用阶段再推进到 100%
+        refreshCreepTimer = setInterval(function () {
+          if (!refreshing || refreshProgressValue >= 82) return;
+          setRefreshProgress(refreshProgressValue + Math.max(0.8, (82 - refreshProgressValue) * 0.1));
+        }, 100);
+      }
+      function setRefreshProgress(p) {
+        p = Math.max(0, Math.min(100, Math.round(p)));
+        if (p === 0) {
+          refreshProgressValue = 0;
+          stopRefreshCreep();
+        } else {
+          if (p < refreshProgressValue) p = refreshProgressValue; // 单调递增，避免回退
+          refreshProgressValue = p;
+          if (p >= 100) stopRefreshCreep();
+        }
+        refreshButtons.forEach(function (btn) {
+          btn.style.setProperty('--refresh-progress', String(p));
+          btn.setAttribute('data-refresh-progress', String(p));
+        });
+      }
       function setRefreshBusy(busy) {
         refreshButtons.forEach(function (btn) {
           btn.classList.toggle('is-refreshing', busy);
           btn.setAttribute('aria-busy', busy ? 'true' : 'false');
         });
+        if (busy) {
+          setRefreshProgress(4);
+          startRefreshCreep();
+        } else {
+          stopRefreshCreep();
+          setRefreshProgress(0);
+        }
       }
       function refreshData(event) {
         if (event) {
@@ -758,12 +766,38 @@
         var url = '/api/analytics/overview?refresh=1&_=' + Date.now().toString(36);
         if (articlePath) url += '&article=' + encodeURIComponent(articlePath);
         fetch(analyticsUrl(url), { cache: 'no-store' }).then(function (r) {
-          return r.ok ? r.json() : null;
+          if (!r || !r.ok) return null;
+          setRefreshProgress(52);
+          if (!r.body || !r.body.getReader) {
+            return r.json().then(function (d) { setRefreshProgress(86); return d; });
+          }
+          var reader = r.body.getReader();
+          var chunks = [];
+          var loaded = 0;
+          var total = Number(r.headers.get('content-length')) || 0;
+          function readChunk() {
+            return reader.read().then(function (res) {
+              if (res.done) {
+                setRefreshProgress(86);
+                var text = '';
+                chunks.forEach(function (c) { text += new TextDecoder().decode(c); });
+                if (!text) return null;
+                try { return JSON.parse(text); } catch (e) { return null; }
+              }
+              loaded += res.value.length;
+              if (total > 0) setRefreshProgress(52 + Math.min(32, (loaded / total) * 32));
+              else setRefreshProgress(Math.min(84, 58 + chunks.length * 8));
+              chunks.push(res.value);
+              return readChunk();
+            });
+          }
+          return readChunk();
         }).then(function (data) {
           if (!data || !data.ok) {
             if (refreshStatus) refreshStatus.textContent = t('refresh.failed');
             return;
           }
+          setRefreshProgress(91);
           if (data.site) {
             state.site = data.site;
             paintSite();
@@ -772,14 +806,19 @@
             state.article = data.article;
             paintArticle();
           }
+          setRefreshProgress(100);
           if (refreshStatus) refreshStatus.textContent = t('refresh.done');
         }).catch(function () {
           if (refreshStatus) refreshStatus.textContent = t('refresh.failed');
         }).then(function () {
           var wait = Math.max(0, 360 - (Date.now() - startedAt));
           setTimeout(function () {
-            refreshing = false;
-            setRefreshBusy(false);
+            // 完成时让进度环走满并短暂停留，避免数据到达瞬间进度直接消失
+            if (refreshProgressValue > 0) setRefreshProgress(100);
+            setTimeout(function () {
+              refreshing = false;
+              setRefreshBusy(false);
+            }, 140);
           }, wait);
         });
       }
@@ -856,18 +895,21 @@
       var name = group.getAttribute('data-view-for');
       var target = document.querySelector('[data-view-target="' + name + '"]');
       if (!target) return;
-      var saved = 'grid';
-      try { saved = localStorage.getItem('mg-view-' + name) || 'grid'; } catch (e) {}
-      apply(saved);
+      var saved = (prefGet().viewModes && prefGet().viewModes[name]) || 'grid';
+      apply(saved, false);
       group.addEventListener('click', function (e) {
         var btn = e.target.closest('[data-view]');
         if (!btn) return;
         apply(btn.getAttribute('data-view'));
       });
-      function apply(v) {
+      function apply(v, persist) {
         target.classList.toggle('view-list', v === 'list');
         $$('[data-view]', group).forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-view') === v); });
-        try { localStorage.setItem('mg-view-' + name, v); } catch (e) {}
+        if (persist !== false) {
+          var patch = { viewModes: {} };
+          patch.viewModes[name] = v === 'list' ? 'list' : 'grid';
+          prefSet(patch);
+        }
       }
     });
   }
@@ -876,15 +918,14 @@
     var btn = document.querySelector('[data-toc-toggle]');
     var body = document.querySelector('.post-body');
     if (!btn || !body) return;
-    var apply = function (hidden) {
+    var apply = function (hidden, persist) {
       body.classList.toggle('toc-hidden', hidden);
       btn.textContent = hidden ? '显示目录' : '目录';
       btn.classList.toggle('active', !hidden);
-      try { localStorage.setItem('mg-toc-hidden', hidden ? '1' : '0'); } catch (e) {}
+      if (persist !== false) prefSet({ tocHidden: !!hidden });
     };
-    var saved = false;
-    try { saved = localStorage.getItem('mg-toc-hidden') === '1'; } catch (e) {}
-    apply(saved);
+    var saved = prefGet().tocHidden === true;
+    apply(saved, false);
     btn.addEventListener('click', function () { apply(!body.classList.contains('toc-hidden')); });
   }
 
@@ -917,13 +958,15 @@
     nav.appendChild(a);
   }
 
-  function init() {
-    var lang = root.getAttribute('data-lang') || 'zh';
-    applyLang(lang);
+  function boot() {
+    root.classList.remove('mg-prefs-loading');
+    var prefs = prefGet();
+    var lang = prefs.lang || root.getAttribute('data-lang') || 'zh';
+    applyLang(lang, { persist: false });
     $$('.menu-lang [data-lang]').forEach(function (el) {
       el.addEventListener('click', function () { applyLang(el.getAttribute('data-lang')); closeMenus(); });
     });
-    var initialTheme = readSavedTheme() || root.getAttribute('data-theme') || DEFAULT_SITE_THEME;
+    var initialTheme = readSavedTheme() || readDefaultTheme();
     applyTheme(initialTheme, { persist: false });
     updateDefaultLabels();
     $$('[data-theme-set]').forEach(function (el) {
@@ -973,6 +1016,13 @@
   }
   function closeMenus() { $$('.dropdown.open, .nav-item.open').forEach(function (d) { d.classList.remove('open'); }); }
 
+  function init() {
+    if (window.MG_PREFS && window.MG_PREFS.ready && window.MG_PREFS.ready.then) {
+      window.MG_PREFS.ready.then(function () { boot(); }, function () { boot(); });
+    } else {
+      boot();
+    }
+  }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
 })();

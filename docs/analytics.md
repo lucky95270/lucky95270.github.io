@@ -13,11 +13,13 @@
 
 | 文件 | 说明 |
 | --- | --- |
-| `functions/api/analytics/_shared.js` | 共享逻辑：校验、CORS、哈希、限流、D1 SQL、三个处理函数（`handleVisit/handleRead/handleOverview`）。Pages 会忽略下划线开头的文件，不暴露为路由。 |
+| `functions/api/analytics/_shared.js` | 共享逻辑：校验、CORS、哈希、限流、D1 SQL、四个处理函数（`handleVisit/handleRead/handleOverview/handlePreferences`）。Pages 会忽略下划线开头的文件，不暴露为路由。 |
 | `functions/api/analytics/visit.js` | `POST /api/analytics/visit` 薄封装。 |
 | `functions/api/analytics/read.js` | `POST /api/analytics/read` 薄封装。 |
 | `functions/api/analytics/overview.js` | `GET /api/analytics/overview` 薄封装。 |
-| `migrations/0001_analytics.sql` | D1 schema（9 张表 + 索引 + 种子行），可重复执行。 |
+| `functions/api/analytics/preferences.js` | `GET/POST /api/analytics/preferences` 薄封装：服务端用户配置。 |
+| `migrations/0001_analytics.sql` | D1 统计 schema（9 张表 + 索引 + 种子行），可重复执行。 |
+| `migrations/0002_user_preferences.sql` | D1 用户配置表 `analytics_user_prefs`，可重复执行。 |
 | `wrangler.toml` | Pages 配置：`pages_build_output_dir = "_site"`、D1 绑定 `ANALYTICS_DB`、`migrations_dir = "migrations"`。 |
 | `tools/test-analytics.mjs` | 自测脚本（进程内 node:sqlite 模拟 D1；也支持 `--base-url` 打 HTTP）。 |
 | `docs/analytics.md` | 本文档。 |
@@ -85,6 +87,7 @@ IP 取自 `CF-Connecting-IP`（生产由 Cloudflare 注入），缺失时回退 
 | `analytics_site_daily_visitors` | `(day, visitor_hash)` | 站点按天访客去重 |
 | `analytics_reading_sessions` | `session_id` | 阅读会话：`path`、`seconds`（最大累计）、`first_seen_at`、`updated_at` |
 | `analytics_rate_limits` | `(bucket, window_start)` | 写接口限流（分钟窗口计数，写入时顺便清理 2 小时前的旧窗口） |
+| `analytics_user_prefs`（0002） | `visitor_hash` | 前台用户配置 JSON（主题/默认主题/语言/字号/粒子/分页底栏/书签/界面状态），仅白名单字段，按 IP 哈希区分访客 |
 
 设计取舍：
 
@@ -188,6 +191,16 @@ IP 取自 `CF-Connecting-IP`（生产由 Cloudflare 注入），缺失时回退 
   `encodeURIComponent(articlePath)` 即可）会额外返回 `article` 对象（字段同 `visit` 的 `article`），
   用于手动刷新按钮读取单篇最新数据；**不会写入访问/阅读数据**，响应为 `Cache-Control: no-store` 且不返回 ETag。
   非文章路径返回 400 `invalid_article_path`。不带 `article` 参数时响应保持 `{site, posts}` 原契约。
+
+### 4.4 `GET/POST /api/analytics/preferences`
+
+服务端用户配置，供前台主题、语言、字号、粒子、书签、界面状态与分页底栏默认设置使用。**不写 cookie、不依赖浏览器 localStorage**；访客身份按与统计相同的带密钥 IP 哈希（`analytics_user_prefs.visitor_hash`）隔离，后续接入账号时可迁移为账号键。
+
+- `GET`：返回 `{ok:true, prefs}`；没有配置时 `prefs` 为 `{}`。响应 `Cache-Control: no-store`，不写库。
+- `POST`：请求 `{prefs:{...}}`，body 上限 16KB；允许字段：`theme/defaultTheme/lang/font/particles/pager/bookmarks/sidebarCollapsed/tocHidden/viewModes`。服务端按白名单合并并收敛：主题/语言/分页主题/宽松度必须命中枚举；字号、分页字号、按钮大小和粒子参数按范围限制；书签仅允许站内 `/` 开头路径、最多 200 条；未知字段丢弃。返回 `{ok:true, prefs:完整配置}`。
+- `pager` 字段：`pageSize`(1–10000)、`collapsed`、`autoHide`、`density`(compact/comfortable)、`fontSize`(0.75–1.35)、`buttonSize`(0.75–1.35)、`theme`(auto/light/dark/accent)。默认 `pageSize=10`、`density=compact`、`fontSize=1`、`buttonSize=1`、`theme=auto`、不折叠、不自动隐藏。
+- 限流：每 IP 哈希每分钟 360 次；`OPTIONS` / CORS / 方法限制与其余接口一致；缺盐/缺库/未迁移返回 503。
+- 前端 `assets/js/prefs.js` 在首屏脚本阶段读取；首屏暂时隐藏页面避免主题闪烁，读取失败或超时回退默认/旧本地配置；旧版 `mg-*` localStorage 与 cookie 仅做一次性迁移，成功后清理。刷新按钮不会写入本接口。
 - 缓存：`Cache-Control: public, max-age=30, s-maxage=60, stale-while-revalidate=120`；带 `ETag`；
   `If-None-Match` 命中时返回 `304`（空 body，仍带 CORS/ETag/Cache-Control）。
   经过 Cloudflare 边缘后 ETag 可能显示为弱标签 `W/"..."`；处理函数同时接受强/弱 ETag 的比较（也接受 `*`）。直接访问时 **无需** `no-store`；
@@ -333,10 +346,11 @@ wrangler d1 execute lucky95270-blog --remote --command \
 node tools/test-analytics.mjs
 ```
 
-覆盖（40 项）：CORS 预检/白名单/未知来源、方法/Content-Type/JSON/超大 body、路径与 sessionId/seconds 校验、
+覆盖（44 项）：CORS 预检/白名单/未知来源、方法/Content-Type/JSON/超大 body、路径与 sessionId/seconds 校验、
 同一 IP 去重与访次累加、不同 IP 访客、普通路径、bot/curl/空 UA/prefetch 过滤、阅读心跳幂等（相同/更小/更大）、
 会话换路径不生效、平均阅读时长、站点累计、限流 40/90 与 429/Retry-After、overview ETag/304/HEAD/缓存头、
-DB 中无原始 IP 与 visitor_hash 形态、站点累计=会话和、Asia/Shanghai 切天、缺盐/缺 D1/未迁移的 503。
+preferences 空配置/合并保存/不同 IP 隔离/非法字段收敛/非法结构 400/CORS/方法限制、DB 中无原始 IP 与 visitor_hash 形态、
+站点累计=会话和、Asia/Shanghai 切天、缺盐/缺 D1/未迁移的 503。测试脚本会按文件名顺序加载 `migrations/*.sql`。
 
 测试使用随机文章路径（`/2026/12/12/analytics-test-<随机>/`）、随机 IP 与随机 sessionId，不依赖/不冲突已有数据。
 
@@ -379,7 +393,9 @@ node tools/test-analytics.mjs --base-url http://127.0.0.1:8788
 - 展示值来自响应，不要在前端伪造/估算；无数据时显示 `—`/0。`site.readingSeconds`、`site.lastVisitAt` 在 `visit`/`read`/`overview` 中都返回。
 - **手动刷新按钮**（`[data-data-refresh]`）：只调用 `GET /api/analytics/overview?refresh=1&_=...`（文章页加 `&article=<path>`），
   在页面内更新站点数据与文章统计；不调用 `visit`/`read`，不写数据库，不重置阅读计时，不重建导航/菜单/分类 DOM，
-  不改变主题、语言、字号、粒子与本地设置。刷新按钮点击会 `stopPropagation()`，避免关闭已打开的设置菜单。
+  不改变主题、语言、字号、粒子与用户默认设置。刷新按钮点击会 `stopPropagation()`，避免关闭已打开的设置菜单。
+- **刷新进度**：按钮图标持续旋转；环形进度（`--refresh-progress`）在等待响应时平滑推进到 82%，响应到达后按真实读取字节/解析/应用阶段推进（52→86→91→100），完成后短暂停留再恢复；请求失败时同样恢复原样式。进度只由当前刷新请求驱动。
+- **用户配置**：`window.MG_PREFS.ready` 是首屏配置加载 Promise；`MG_PREFS.get()` 读当前配置，`MG_PREFS.set(patch)` 合并保存（约 220ms 去抖 + `pagehide` keepalive 刷新）；所有页面主题/语言/字号/粒子/书签/分页默认均来自服务端配置，不使用 localStorage；仅在服务端不可用时本次页面回退旧本地值。
 
 ## 11. 已知限制与后续
 
@@ -402,3 +418,4 @@ node tools/test-analytics.mjs --base-url http://127.0.0.1:8788
   远程 D1 migration 已应用，`ANALYTICS_SALT` production secret 已由站长设置，Pages 部署后线上只读/过滤探针通过。
 
 - 2026-12-15：新增手动数据刷新按钮；`overview?article=` 只读处理函数与 `overview?refresh=1` 强制 no-store（无写入、无 ETag），前端原地更新统计且保持菜单/主题/语言/字号/粒子/滚动位置不变；测试增至 40 项。
+- 2026-12-15：新增服务端用户配置 `analytics_user_prefs` 与 `GET/POST /api/analytics/preferences`（迁移 0002 已应用）；主题/默认主题/语言/字号/粒子/书签/界面状态与分页底栏默认设置实时保存到服务端，首屏防闪、旧 localStorage/cookie 一次性迁移并清理；分页底栏改为小图标、可折叠/自动隐藏/宽松度/字号/按钮大小/主题设置面板；刷新增加随真实请求与读取进度变化的环形进度；测试增至 44 项。

@@ -22,7 +22,7 @@
  */
 import { DatabaseSync } from 'node:sqlite';
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -31,7 +31,7 @@ import assert from 'node:assert/strict';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
 const FUNCTIONS_DIR = path.join(ROOT, 'functions', 'api', 'analytics');
-const MIGRATION_FILE = path.join(ROOT, 'migrations', '0001_analytics.sql');
+const MIGRATIONS_DIR = path.join(ROOT, 'migrations');
 
 function argValue(name) {
   const index = process.argv.indexOf(name);
@@ -67,6 +67,8 @@ const ipE = randomIp();
 const ipRlVisit = randomIp();
 const ipRlRead = randomIp();
 const ipExtra = randomIp();
+const ipPrefsA = randomIp();
+const ipPrefsB = randomIp();
 
 const RATE_LIMIT_VISIT = 40;
 const RATE_LIMIT_READ = 90;
@@ -204,14 +206,17 @@ function makeHttpClient(base) {
 
 async function makeInProcessClient() {
   const sqlite = new DatabaseSync(':memory:');
-  const schema = await readFile(MIGRATION_FILE, 'utf8');
-  sqlite.exec(schema);
-  sqlite.exec(schema); // 迁移 SQL 必须可重复执行（IF NOT EXISTS / INSERT OR IGNORE）
+  const migrationFiles = (await readdir(MIGRATIONS_DIR)).filter((f) => f.endsWith('.sql')).sort();
+  for (const file of migrationFiles) {
+    const schema = await readFile(path.join(MIGRATIONS_DIR, file), 'utf8');
+    sqlite.exec(schema);
+    sqlite.exec(schema); // 迁移 SQL 必须可重复执行（IF NOT EXISTS / INSERT OR IGNORE）
+  }
   const d1 = makeD1(sqlite);
 
   // 仓库根没有 package.json(type:module)；把 Functions 复制到临时目录并加 package.json，以 ESM 方式真实加载原文件。
   const tmp = await mkdtemp(path.join(tmpdir(), 'analytics-test-'));
-  const files = ['_shared.js', 'visit.js', 'read.js', 'overview.js'];
+  const files = ['_shared.js', 'visit.js', 'read.js', 'overview.js', 'preferences.js'];
   for (const file of files) {
     await writeFile(path.join(tmp, file), await readFile(path.join(FUNCTIONS_DIR, file), 'utf8'));
   }
@@ -222,6 +227,7 @@ async function makeInProcessClient() {
     visit: await load('visit.js'),
     read: await load('read.js'),
     overview: await load('overview.js'),
+    preferences: await load('preferences.js'),
     shared: await load('_shared.js'),
   };
   const env = { ANALYTICS_DB: d1, ANALYTICS_SALT: TEST_SALT };
@@ -249,6 +255,7 @@ async function makeInProcessClient() {
       if (routePath === '/api/analytics/visit') handler = mods.visit;
       else if (routePath === '/api/analytics/read') handler = mods.read;
       else if (routePath === '/api/analytics/overview') handler = mods.overview;
+      else if (routePath === '/api/analytics/preferences') handler = mods.preferences;
       else throw new Error('未知测试路径：' + pathname);
 
       const response = await handler.onRequest({
@@ -780,6 +787,89 @@ async function main() {
     });
 
     /* ------------------------------------------------------------ */
+    section('5b. 服务端用户配置（不依赖浏览器存储）');
+    await test('GET /api/analytics/preferences 新访客返回空配置且 no-store', async () => {
+      const res = await client.raw('GET', '/api/analytics/preferences', { origin: ORIGIN, ip: ipPrefsA });
+      assert.equal(res.status, 200);
+      assert.equal(res.json.ok, true);
+      assert.deepEqual(res.json.prefs, {});
+      assert.equal(res.headers['cache-control'], 'no-store');
+      assert.equal(res.headers['access-control-allow-origin'], ORIGIN);
+    });
+
+    await test('POST preferences 合并保存主题/语言/字号/粒子/分页/书签/界面状态', async () => {
+      const patch = {
+        theme: 'sky', defaultTheme: 'ivory', lang: 'zh', font: 19,
+        particles: { speed: 1.4, size: 1.2, count: 80, color: '#3b82f6' },
+        pager: { pageSize: 50, collapsed: true, autoHide: true, density: 'compact', fontSize: 0.9, buttonSize: 1.1, theme: 'dark' },
+        bookmarks: ['/2026/12/13/style-test/', '/about/', '/about/'],
+        sidebarCollapsed: true, tocHidden: true,
+        viewModes: { posts: 'list', projects: 'grid' },
+      };
+      const res = await client.raw('POST', '/api/analytics/preferences', { origin: ORIGIN, ip: ipPrefsA, body: { prefs: patch } });
+      assert.equal(res.status, 200);
+      assert.equal(res.json.ok, true);
+      assert.equal(res.json.prefs.theme, 'sky');
+      assert.equal(res.json.prefs.defaultTheme, 'ivory');
+      assert.equal(res.json.prefs.lang, 'zh');
+      assert.equal(res.json.prefs.font, 19);
+      assert.deepEqual(res.json.prefs.particles, { speed: 1.4, size: 1.2, count: 80, color: '#3b82f6' });
+      assert.equal(res.json.prefs.pager.pageSize, 50);
+      assert.equal(res.json.prefs.pager.collapsed, true);
+      assert.equal(res.json.prefs.pager.autoHide, true);
+      assert.equal(res.json.prefs.pager.density, 'compact');
+      assert.equal(res.json.prefs.pager.fontSize, 0.9);
+      assert.equal(res.json.prefs.pager.buttonSize, 1.1);
+      assert.equal(res.json.prefs.pager.theme, 'dark');
+      assert.deepEqual(res.json.prefs.bookmarks, ['/2026/12/13/style-test/', '/about/']);
+      assert.equal(res.json.prefs.sidebarCollapsed, true);
+      assert.equal(res.json.prefs.tocHidden, true);
+      assert.deepEqual(res.json.prefs.viewModes, { posts: 'list', projects: 'grid' });
+      assert.equal(res.headers['cache-control'], 'no-store');
+      const again = await client.raw('GET', '/api/analytics/preferences', { origin: ORIGIN, ip: ipPrefsA });
+      assert.equal(again.status, 200);
+      assert.deepEqual(again.json.prefs, res.json.prefs);
+      const other = await client.raw('GET', '/api/analytics/preferences', { origin: ORIGIN, ip: ipPrefsB });
+      assert.deepEqual(other.json.prefs, {}, '不同 IP 的配置必须隔离');
+    });
+
+    await test('POST preferences 拒绝非法结构并忽略/收敛非法字段', async () => {
+      const bad = await client.raw('POST', '/api/analytics/preferences', { origin: ORIGIN, ip: ipPrefsA, body: { prefs: 'x' } });
+      assertError(bad, 400, 'invalid_preferences');
+      const evil = await client.raw('POST', '/api/analytics/preferences', {
+        origin: ORIGIN, ip: ipPrefsA,
+        body: { prefs: { theme: 'evil', lang: 'xx', font: 99, pager: { pageSize: 99999, fontSize: 9, buttonSize: -3, theme: 'neon', density: 'wide' }, bookmarks: ['https://evil.example', '/ok/', 123], hacked: 'x', particles: { speed: 99, color: 'javascript:' } } },
+      });
+      assert.equal(evil.status, 200);
+      assert.equal(evil.json.prefs.theme, 'sky', '非法主题应保持原值');
+      assert.equal(evil.json.prefs.lang, 'zh', '非法语言应保持原值');
+      assert.equal(evil.json.prefs.font, 19, '非法字号应保持原值');
+      assert.equal(evil.json.prefs.pager.pageSize, 10000);
+      assert.equal(evil.json.prefs.pager.fontSize, 1.35);
+      assert.equal(evil.json.prefs.pager.buttonSize, 0.75);
+      assert.equal(evil.json.prefs.pager.theme, 'dark');
+      assert.equal(evil.json.prefs.pager.density, 'compact');
+      assert.deepEqual(evil.json.prefs.bookmarks, ['/ok/']);
+      assert.equal(evil.json.prefs.hacked, undefined);
+      assert.equal(evil.json.prefs.particles.speed, 2.5);
+      assert.equal(evil.json.prefs.particles.color, '#3b82f6');
+    });
+
+    await test('preferences 遵循 CORS、方法与配置缺失错误', async () => {
+      const pre = await client.raw('OPTIONS', '/api/analytics/preferences', { origin: ORIGIN });
+      assert.equal(pre.status, 204);
+      assert.match(pre.headers['access-control-allow-methods'] || '', /GET/);
+      assert.match(pre.headers['access-control-allow-methods'] || '', /POST/);
+      const evilOrigin = await client.raw('GET', '/api/analytics/preferences', { origin: BAD_ORIGIN, ip: ipPrefsA });
+      assertError(evilOrigin, 403, 'forbidden_origin');
+      const put = await client.raw('PUT', '/api/analytics/preferences', { origin: ORIGIN, ip: ipPrefsA, body: {} });
+      assertError(put, 405, 'method_not_allowed');
+      if (client.mode === 'in-process') {
+        const noSalt = await client.raw('GET', '/api/analytics/preferences', { ip: ipPrefsA, env: { ANALYTICS_DB: client.inspect.env.ANALYTICS_DB } });
+        assertError(noSalt, 503, 'analytics_unconfigured');
+      }
+    });
+
     section('6. overview 缓存与 ETag');
     let lastEtag = '';
     await test('overview 带 Cache-Control / ETag，If-None-Match 命中返回 304', async () => {
@@ -830,7 +920,7 @@ async function main() {
           .all()
           .map((row) => row.name);
         assert.ok(tables.length >= 8, '应至少创建 8 张 analytics 表，实际 ' + tables.length);
-        const rawIps = [ipA, ipB, ipC, ipD, ipE, ipRlVisit, ipRlRead];
+        const rawIps = [ipA, ipB, ipC, ipD, ipE, ipRlVisit, ipRlRead, ipPrefsA, ipPrefsB];
         for (const table of tables) {
           const rows = db.prepare('SELECT * FROM ' + table).all();
           for (const row of rows) {
@@ -851,6 +941,14 @@ async function main() {
           assert.notEqual(row.visitor_hash, ipB);
         }
         assert.equal(new Set(visitors.map((row) => row.visitor_hash)).size, 2);
+
+        const prefRows = db.prepare('SELECT visitor_hash, prefs_json FROM analytics_user_prefs').all();
+        assert.ok(prefRows.length >= 1, '服务端用户配置应已写入');
+        for (const row of prefRows) {
+          assert.match(row.visitor_hash, /^[0-9a-f]{64}$/);
+          assert.equal(row.prefs_json.includes(ipPrefsA), false);
+          assert.equal(row.prefs_json.includes(ipPrefsB), false);
+        }
 
         const todayVisitors = db
           .prepare('SELECT COUNT(*) AS c FROM analytics_article_daily_visitors WHERE path = ?')

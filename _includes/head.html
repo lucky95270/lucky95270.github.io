@@ -7,6 +7,8 @@
 <title>{{ page_title }}</title>
 {% seo title=false %}
 {% if page.noindex %}<meta name="robots" content="noindex,nofollow,noarchive"><meta name="googlebot" content="noindex,nofollow">{% endif %}
+<style>html.mg-prefs-loading body{visibility:hidden}</style>
+<noscript><style>html.mg-prefs-loading body{visibility:visible}</style></noscript>
 <link rel="stylesheet" href="{{ '/assets/css/main.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 <link rel="stylesheet" href="{{ '/assets/css/v3.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 <link rel="stylesheet" href="{{ '/assets/css/tech-media.css' | relative_url }}?v={{ site.time | date: '%s' }}">
@@ -38,32 +40,20 @@
 }
 </script>
 <script>
-  // 在首屏渲染前恢复主题与语言，避免闪烁
+  // 首屏占位：只先套用站点默认主题与浏览器语言；用户配置由服务端 prefs.js 载入后应用，不读取浏览器本地配置。
   (function () {
     try {
       var root = document.documentElement;
       var allowed = {{ site.themes | map: 'id' | jsonify }};
-      function cookie(name) {
-        var m = document.cookie.match(new RegExp('(?:^|; )' + name + '=([^;]*)'));
-        return m ? decodeURIComponent(m[1]) : '';
-      }
-      function pick(name) {
-        var v = '';
-        try { v = localStorage.getItem(name) || ''; } catch (e) {}
-        return v || cookie(name);
-      }
       var siteDefault = '{{ site.data.site_theme.default_theme | default: site.default_theme | default: "ivory" }}';
-      var theme = pick('mg-theme') || pick('mg-default-theme') || siteDefault;
-      if (allowed.indexOf(theme) === -1) theme = siteDefault;
-      root.setAttribute('data-theme', theme);
-      var lang = localStorage.getItem('mg-lang');
-      if (!lang) {
-        var nav = (navigator.language || 'zh').toLowerCase();
-        var map = [['zh','zh'],['ru','ru'],['vi','vi'],['es','es'],['pt','pt'],['fr','fr'],['de','de'],['ja','ja'],['ko','ko'],['en','en']];
-        for (var i = 0; i < map.length; i++) { if (nav.indexOf(map[i][0]) === 0) { lang = map[i][1]; break; } }
-      }
-      if (lang) root.setAttribute('lang', lang === 'zh' ? 'zh-CN' : lang);
-      root.setAttribute('data-lang', lang || 'zh');
+      if (allowed.indexOf(siteDefault) === -1) siteDefault = 'ivory';
+      root.setAttribute('data-theme', siteDefault);
+      var nav = (navigator.language || 'zh').toLowerCase();
+      var lang = 'zh';
+      var map = [['zh','zh'],['ru','ru'],['vi','vi'],['es','es'],['pt','pt'],['fr','fr'],['de','de'],['ja','ja'],['ko','ko'],['en','en']];
+      for (var i = 0; i < map.length; i++) { if (nav.indexOf(map[i][0]) === 0) { lang = map[i][1]; break; } }
+      root.setAttribute('lang', lang === 'zh' ? 'zh-CN' : lang);
+      root.setAttribute('data-lang', lang);
     } catch (e) {}
   })();
 </script>
@@ -74,8 +64,10 @@
     timezone: {{ site.analytics.timezone | default: site.timezone | default: 'Asia/Shanghai' | jsonify }}
   };
 </script>
+<script>setTimeout(function () { document.documentElement.classList.remove('mg-prefs-loading'); }, 2600);</script>
 <script defer src="{{ '/assets/js/i18n.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>
 <script defer src="{{ '/assets/js/i18n-extra.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>
+<script defer src="{{ '/assets/js/prefs.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>
 <script defer src="{{ '/assets/js/main.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>
 <script defer src="{{ '/assets/js/reading.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>
 <script defer src="{{ '/assets/js/pagination.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>
