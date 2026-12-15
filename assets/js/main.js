@@ -51,6 +51,12 @@
       el.textContent = t(el.getAttribute('data-tip-key'));
     });
     updateReadingLabels();
+    var navToggle = $('[data-nav-toggle]');
+    if (navToggle) {
+      var navLabel = sidebarToggleLabel(document.body.classList.contains('sidebar-collapsed') && window.innerWidth > 1024);
+      navToggle.setAttribute('aria-label', navLabel);
+      navToggle.setAttribute('title', navLabel);
+    }
     try { window.dispatchEvent(new CustomEvent('mg-lang')); } catch (e) {}
   }
 
@@ -136,12 +142,38 @@
     if (overlay) { overlay.hidden = !open; overlay.classList.toggle('show', open); }
     if (toggle) toggle.setAttribute('aria-expanded', String(open));
   }
+  function sidebarToggleLabel(collapsed) {
+    return collapsed ? t('nav.expandSidebar') : t('nav.openMenu');
+  }
+  function setSidebarCollapsed(v) {
+    v = !!v;
+    document.body.classList.toggle('sidebar-collapsed', v);
+    var btn = $('[data-sidebar-collapse]');
+    if (btn) btn.textContent = v ? '展开侧栏 →' : '收起侧栏 ←';
+    if (v) setSidebarOpen(false);
+    var toggle = $('[data-nav-toggle]');
+    if (toggle) {
+      var label = sidebarToggleLabel(v && window.innerWidth > 1024);
+      toggle.setAttribute('aria-label', label);
+      toggle.setAttribute('title', label);
+      if (v && window.innerWidth > 1024) toggle.setAttribute('aria-expanded', 'false');
+      if (!v && window.innerWidth > 1024) toggle.setAttribute('aria-expanded', 'true');
+    }
+  }
   function initNav() {
     var toggle = $('[data-nav-toggle]');
     var sidebar = $('[data-sidebar]') || $('[data-nav]');
     var overlay = $('[data-sidebar-overlay]');
     if (!toggle || !sidebar) return;
-    toggle.addEventListener('click', function () { setSidebarOpen(!sidebar.classList.contains('open')); });
+    toggle.addEventListener('click', function () {
+      // 桌面端：折叠后的顶栏按钮直接恢复侧栏（推回内容区），不是覆盖式抽屉
+      if (window.innerWidth > 1024 && document.body.classList.contains('sidebar-collapsed')) {
+        setSidebarCollapsed(false);
+        setSidebarOpen(false);
+        return;
+      }
+      setSidebarOpen(!sidebar.classList.contains('open'));
+    });
     if (overlay) overlay.addEventListener('click', function () { setSidebarOpen(false); });
     $$('.v2-nav a').forEach(function (a) {
       a.addEventListener('click', function () {
@@ -204,6 +236,7 @@
   function applyFont(size, opts) {
     if (!/^1[5-9]$|^2[0-1]$/.test(size)) size = '17';
     document.documentElement.style.fontSize = size + 'px';
+    root.style.setProperty('--ui-font-scale', (Number(size) / 17).toFixed(4));
     if (!opts || opts.persist !== false) prefSet({ font: Number(size) });
     $$('[data-font]').forEach(function (el) {
       var active = el.getAttribute('data-font') === size;
@@ -282,21 +315,11 @@
 
   function initSidebarCollapse() {
     var btn = $('[data-sidebar-collapse]');
+    // 侧栏始终以展开状态进入每个页面；折叠只是当前页面的手动操作，不自动折叠、不跨页持久化
+    setSidebarCollapsed(false);
     if (!btn) return;
-    var collapsed = prefGet().sidebarCollapsed === true;
-    var apply = function (v, persist) {
-      document.body.classList.toggle('sidebar-collapsed', v);
-      btn.textContent = '收起侧栏 ←';
-      if (v) setSidebarOpen(false);
-      if (persist !== false) prefSet({ sidebarCollapsed: !!v });
-    };
-    apply(collapsed, false);
     btn.addEventListener('click', function () {
-      if (document.body.classList.contains('sidebar-collapsed')) {
-        setSidebarOpen(false);
-      } else {
-        apply(true, true);
-      }
+      setSidebarCollapsed(true);
     });
   }
 
@@ -959,7 +982,6 @@
   }
 
   function boot() {
-    root.classList.remove('mg-prefs-loading');
     var prefs = prefGet();
     var lang = prefs.lang || root.getAttribute('data-lang') || 'zh';
     applyLang(lang, { persist: false });
@@ -1013,6 +1035,7 @@
     initCategories();
     initStatsHelp();
     updateReadingLabels();
+    root.classList.remove('mg-prefs-loading');
   }
   function closeMenus() { $$('.dropdown.open, .nav-item.open').forEach(function (d) { d.classList.remove('open'); }); }
 

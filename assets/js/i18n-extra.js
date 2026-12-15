@@ -362,6 +362,23 @@
     ja: { 'pager.settings': 'バー設定', 'pager.settingsTitle': 'ページネーションバーの既定設定', 'pager.settingsHint': '変更はサーバーに即時保存され、更新後も保持されます。', 'pager.collapsed': '折りたたむ', 'pager.notCollapsed': '展開', 'pager.autoHide': '自動非表示', 'pager.on': 'オン', 'pager.off': 'オフ', 'pager.density': '密度', 'pager.compact': 'コンパクト', 'pager.comfortable': 'ゆったり', 'pager.fontSize': '文字サイズ', 'pager.buttonSize': 'ボタンサイズ', 'pager.theme': 'バーのテーマ', 'pager.themeAuto': 'サイトに合わせる', 'pager.themeLight': 'ライト', 'pager.themeDark': 'ダーク', 'pager.themeAccent': 'アクセント', 'pager.reset': '既定に戻す', 'pager.saved': '保存済み', 'pager.saving': '保存中…', 'pager.saveError': '保存失敗', 'pager.expand': 'バーを展開', 'pager.collapse': 'バーを折りたたむ', 'pager.wheelHint': 'ボタンサイズ：ホイールまたはスライダー' },
     ko: { 'pager.settings': '바 설정', 'pager.settingsTitle': '페이지네이션 바 기본 설정', 'pager.settingsHint': '변경 사항은 서버에 즉시 저장되며 새로 고침 후에도 유지됩니다.', 'pager.collapsed': '접기', 'pager.notCollapsed': '펼치기', 'pager.autoHide': '자동 숨김', 'pager.on': '켜짐', 'pager.off': '꺼짐', 'pager.density': '밀도', 'pager.compact': '간결', 'pager.comfortable': '여유', 'pager.fontSize': '글자 크기', 'pager.buttonSize': '버튼 크기', 'pager.theme': '바 테마', 'pager.themeAuto': '사이트', 'pager.themeLight': '라이트', 'pager.themeDark': '다크', 'pager.themeAccent': '강조', 'pager.reset': '기본값 복원', 'pager.saved': '저장됨', 'pager.saving': '저장 중…', 'pager.saveError': '저장 실패', 'pager.expand': '바 펼치기', 'pager.collapse': '바 접기', 'pager.wheelHint': '버튼 크기: 휠 또는 슬라이더' }
   };
+  var NAV_MORE = {
+    zh: { 'nav.openMenu': '打开侧栏', 'nav.expandSidebar': '展开侧栏' },
+    en: { 'nav.openMenu': 'Open sidebar', 'nav.expandSidebar': 'Expand sidebar' },
+    ru: { 'nav.openMenu': 'Открыть боковую панель', 'nav.expandSidebar': 'Развернуть боковую панель' },
+    vi: { 'nav.openMenu': 'Mở thanh bên', 'nav.expandSidebar': 'Mở rộng thanh bên' },
+    es: { 'nav.openMenu': 'Abrir barra lateral', 'nav.expandSidebar': 'Expandir barra lateral' },
+    pt: { 'nav.openMenu': 'Abrir barra lateral', 'nav.expandSidebar': 'Expandir barra lateral' },
+    fr: { 'nav.openMenu': 'Ouvrir la barre latérale', 'nav.expandSidebar': 'Déployer la barre latérale' },
+    de: { 'nav.openMenu': 'Seitenleiste öffnen', 'nav.expandSidebar': 'Seitenleiste ausklappen' },
+    ja: { 'nav.openMenu': 'サイドバーを開く', 'nav.expandSidebar': 'サイドバーを展開' },
+    ko: { 'nav.openMenu': '사이드바 열기', 'nav.expandSidebar': '사이드바 펼치기' }
+  };
+  Object.keys(NAV_MORE).forEach(function (lang) {
+    if (!D[lang]) D[lang] = {};
+    Object.keys(NAV_MORE[lang]).forEach(function (key) { D[lang][key] = NAV_MORE[lang][key]; });
+  });
+
   Object.keys(PAGER_MORE).forEach(function (lang) {
     if (!D[lang]) D[lang] = {};
     Object.keys(PAGER_MORE[lang]).forEach(function (key) { D[lang][key] = PAGER_MORE[lang][key]; });

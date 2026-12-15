@@ -1,0 +1,60 @@
+/* ============================================================
+   硅上微光 · v7
+   跨页面一致的主题/字号/侧栏手动折叠/顶栏按钮可见性
+   ============================================================ */
+:root { --ui-font-scale: 1; }
+
+/* 首屏应用服务端配置时禁用过渡，避免从站点默认主题闪烁到用户主题 */
+html.mg-prefs-loading *,
+html.mg-prefs-loading *::before,
+html.mg-prefs-loading *::after { transition: none !important; }
+
+/* 顶栏菜单按钮：所有主题下都用高对比的强调色，避免与背景同色看不见 */
+.v2-menu-btn,
+body.sidebar-collapsed .v2-menu-btn {
+  color: var(--accent);
+  background: var(--card-solid);
+  border: 1px solid var(--accent);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.v2-menu-btn span,
+body.sidebar-collapsed .v2-menu-btn span {
+  background: var(--accent);
+}
+.v2-menu-btn:hover,
+.v2-menu-btn:focus-visible {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+  outline: none;
+}
+.v2-menu-btn:hover span { background: var(--accent); }
+
+/* 侧栏手动折叠按钮更明显 */
+.v2-collapse {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  padding: 0.46rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-soft);
+  color: var(--muted);
+  font-size: 0.76rem;
+}
+.v2-collapse:hover { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+
+/* 文章正文字号跟随侧栏字号设置（front matter 的像素字号之前不随根字号缩放） */
+.post .post-content {
+  font-size: calc(var(--post-size, 1.02rem) * var(--ui-font-scale, 1));
+}
+.post-header .post-title {
+  font-size: calc(var(--post-title-size, clamp(1.7rem, 3.2vw, 2.25rem)) * var(--ui-font-scale, 1));
+}
+@media (max-width: 760px) {
+  .post-header .post-title {
+    font-size: calc(var(--post-title-size, clamp(1.45rem, 6.4vw, 1.9rem)) * var(--ui-font-scale, 1));
+  }
+  .v2-menu-btn, body.sidebar-collapsed .v2-menu-btn { width: 40px; height: 40px; }
+}
