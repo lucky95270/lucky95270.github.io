@@ -279,10 +279,13 @@
 
   var timeout = setTimeout(function () {
     if (!settled) applyServerOrLegacy(null, false);
-  }, 1600);
-  fetch(prefsUrl(), { cache: 'no-store' }).then(function (r) {
-    return r.ok ? r.json() : null;
-  }).then(function (data) {
+  }, 1800);
+  var prefsFetch = (window.__MG_PREFS_FETCH__ && typeof window.__MG_PREFS_FETCH__.then === 'function')
+    ? window.__MG_PREFS_FETCH__
+    : fetch(prefsUrl(), { cache: 'no-store' }).then(function (r) {
+        return r.ok ? r.json() : null;
+      }).catch(function () { return null; });
+  prefsFetch.then(function (data) {
     clearTimeout(timeout);
     if (data && data.ok && isObject(data.prefs)) applyServerOrLegacy(data.prefs, true);
     else applyServerOrLegacy(null, false);

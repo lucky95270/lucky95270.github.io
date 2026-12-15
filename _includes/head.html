@@ -64,6 +64,17 @@
     timezone: {{ site.analytics.timezone | default: site.timezone | default: 'Asia/Shanghai' | jsonify }}
   };
 </script>
+<script>
+  // 尽早并行请求服务端用户配置，避免被后续脚本/样式加载串行拖慢首屏
+  window.__MG_PREFS_FETCH__ = (function () {
+    try {
+      var base = (window.MG_ANALYTICS && window.MG_ANALYTICS.origin) || (location.hostname === 'lucky95270.github.io' ? 'https://lucky95270-blog.pages.dev' : '');
+      return fetch(base + '/api/analytics/preferences', { cache: 'no-store' }).then(function (r) {
+        return r.ok ? r.json() : null;
+      }).catch(function () { return null; });
+    } catch (e) { return null; }
+  })();
+</script>
 <script>setTimeout(function () { document.documentElement.classList.remove('mg-prefs-loading'); }, 2600);</script>
 <script defer src="{{ '/assets/js/i18n.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>
 <script defer src="{{ '/assets/js/i18n-extra.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>
