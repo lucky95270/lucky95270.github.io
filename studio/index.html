@@ -9,8 +9,27 @@ layout: null
   <meta name="theme-color" content="#0b0f14">
   <meta name="robots" content="noindex,nofollow">
   <title>Studio · 硅上微光</title>
+  <script>
+    /* 防闪烁：样式与 app.js 加载前先按 localStorage 恢复 Studio 主题（dark/light 或博客主题 id） */
+    (function () {
+      try {
+        var t = localStorage.getItem('studio_theme_v2');
+        var root = document.documentElement;
+        var dark = { midnight: 1, graphite: 1 };
+        var blogIds = { snow: 1, ivory: 1, cream: 1, paper: 1, aurora: 1, sky: 1, sakura: 1, mint: 1, sunset: 1, forest: 1, midnight: 1, graphite: 1, mono: 1 };
+        if (t === 'dark' || t === 'light') {
+          root.setAttribute('data-theme', t);
+          root.removeAttribute('data-theme-id');
+        } else if (blogIds[t]) {
+          root.setAttribute('data-theme', dark[t] ? 'dark' : 'light');
+          root.setAttribute('data-theme-id', t);
+        }
+      } catch (e) {}
+    })();
+  </script>
   <link rel="stylesheet" href="{{ '/assets/studio/app.css' | relative_url }}?v={{ site.time | date: '%s' }}">
   <link rel="stylesheet" href="{{ '/assets/studio/color-studio.css' | relative_url }}?v={{ site.time | date: '%s' }}">
+  <link rel="stylesheet" href="{{ '/assets/studio/themes.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 </head>
 <body>
 <div id="app" class="app" data-state="loading" data-view="home" data-page="1">
@@ -381,7 +400,14 @@ layout: null
     <h2>设置</h2>
     <label>GitHub Token<input id="set-gh-token" type="password" placeholder="ghp_ / github_pat_，需 repo 权限"></label>
     <label>媒体上传令牌<input id="set-upload-token" type="password" placeholder="~/.dsh/blog-media/upload-token"></label>
-    <label>Studio 默认主题<select id="set-theme" class="select"><option value="dark">深色</option><option value="light">浅色</option></select></label>
+    <label>Studio 默认主题<select id="set-theme" class="select">
+      <optgroup label="Studio 原有主题"><option value="dark">深色</option><option value="light">浅色</option></optgroup>
+      <optgroup label="博客主题">
+        <option value="snow">纯白</option><option value="ivory">象牙白</option><option value="cream">米白</option><option value="paper">暖纸</option>
+        <option value="aurora">极光</option><option value="sky">天空</option><option value="sakura">樱花</option><option value="mint">薄荷</option><option value="sunset">日落</option><option value="forest">森林</option>
+        <option value="midnight">午夜</option><option value="graphite">石墨</option><option value="mono">极简</option>
+      </optgroup>
+    </select></label>
     <label>博客默认主题<select id="set-blog-theme" class="select">
       <option value="snow">纯白</option><option value="ivory">象牙白</option><option value="cream">米白</option><option value="paper">暖纸</option>
       <option value="aurora">极光</option><option value="sky">天空</option><option value="sakura">樱花</option><option value="mint">薄荷</option><option value="sunset">日落</option><option value="forest">森林</option>

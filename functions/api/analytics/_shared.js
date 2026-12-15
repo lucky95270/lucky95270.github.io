@@ -567,6 +567,7 @@ export async function handleOverview(request, env) {
   // 手动刷新按钮会带上时间戳参数绕过边缘缓存，因此这里对带 article 的响应使用 no-store。
   const url = new URL(request.url);
   const articleParam = url.searchParams.get('article');
+  const refreshParam = url.searchParams.get('refresh') === '1';
   let articleTarget = null;
   if (articleParam !== null && articleParam !== '') {
     articleTarget = parseTrackedPath(articleParam);
@@ -593,17 +594,18 @@ export async function handleOverview(request, env) {
     if (articleTarget) payload.article = shapeArticle(results, 4);
     const json = JSON.stringify(payload);
     const etag = '"' + (await sha256Hex(json)).slice(0, 32) + '"';
+    const noStore = !!articleTarget || refreshParam;
     const headers = {
       'Content-Type': 'application/json; charset=utf-8',
-      'Cache-Control': articleTarget
+      'Cache-Control': noStore
         ? 'no-store'
         : 'public, max-age=30, s-maxage=60, stale-while-revalidate=120',
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'no-referrer',
       ...corsHeaders(request, methods),
     };
-    if (!articleTarget) headers.ETag = etag;
-    if (!articleTarget) {
+    if (!noStore) headers.ETag = etag;
+    if (!noStore) {
       const ifNoneMatch = request.headers.get('If-None-Match') || '';
       const matched = ifNoneMatch.split(',').some((tag) => {
         const trimmed = tag.trim();

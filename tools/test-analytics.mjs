@@ -589,6 +589,17 @@ async function main() {
       assertError(bad, 400, 'invalid_article_path');
     });
 
+    await test('overview?refresh=1 返回 no-store 且不写数据（前台刷新按钮）', async () => {
+      const before = (await overview({ origin: ORIGIN })).json;
+      const res = await client.raw('GET', '/api/analytics/overview?refresh=1&_=' + Date.now(), { origin: ORIGIN });
+      assert.equal(res.status, 200);
+      assert.equal(res.headers['cache-control'], 'no-store');
+      assert.equal(res.headers.etag, undefined);
+      assert.equal(res.json.site.visits, before.site.visits);
+      assert.equal(res.json.site.lastVisitAt, before.site.lastVisitAt);
+      assert.equal(res.json.posts[P1], before.posts[P1]);
+    });
+
     await test('bot UA / curl UA / 空 UA / prefetch 被过滤，不写入任何统计', async () => {
       const before = (await overview({ origin: ORIGIN })).json;
       const bots = [

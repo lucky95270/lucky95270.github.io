@@ -19,8 +19,33 @@
   };
   var DEFAULT_TYPO = { font: 'serif', size: 16, leading: 1.9, width: 760 };
 
+  // Studio 主题：保留原有 dark / light，并增加博客前台 13 套主题。
+  // data-theme 只表示明暗基色（light / dark）；data-theme-id 表示博客主题 id（dark / light 时为无）。
+  var STUDIO_BLOG_THEMES = [
+    { id: 'snow', label: '纯白', base: 'light' },
+    { id: 'ivory', label: '象牙白', base: 'light' },
+    { id: 'cream', label: '米白', base: 'light' },
+    { id: 'paper', label: '暖纸', base: 'light' },
+    { id: 'aurora', label: '极光', base: 'light' },
+    { id: 'sky', label: '天空', base: 'light' },
+    { id: 'sakura', label: '樱花', base: 'light' },
+    { id: 'mint', label: '薄荷', base: 'light' },
+    { id: 'sunset', label: '日落', base: 'light' },
+    { id: 'forest', label: '森林', base: 'light' },
+    { id: 'midnight', label: '午夜', base: 'dark' },
+    { id: 'graphite', label: '石墨', base: 'dark' },
+    { id: 'mono', label: '极简', base: 'light' }
+  ];
+  var STUDIO_THEME_BY_ID = {};
+  STUDIO_BLOG_THEMES.forEach(function (t) { STUDIO_THEME_BY_ID[t.id] = t; });
+
   var $ = function (s, c) { return (c || document).querySelector(s); };
   var $$ = function (s, c) { return Array.prototype.slice.call((c || document).querySelectorAll(s)); };
+  // 刷新必须拿服务器当前数据：GET 请求追加 _ts 时间戳，fetch 统一 cache:'no-store'。
+  function noCacheUrl(url) {
+    url = String(url);
+    return url + (url.indexOf('?') >= 0 ? '&' : '?') + '_ts=' + Date.now();
+  }
   var icon = function (n) { return ({ all: '▤', drafts: '◫', media: '▨', folder: '▸' })[n] || ''; };
 
   var state = {
@@ -330,9 +355,12 @@
   // ---------- GitHub API ----------
   async function gh(path, opts) {
     opts = opts || {};
+    var method = String(opts.method || 'GET').toUpperCase();
     var headers = Object.assign({ 'X-GitHub-Token': state.token, 'Accept': 'application/vnd.github+json' }, opts.headers || {});
     if (opts.body && typeof opts.body !== 'string') { headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(opts.body); }
-    var res = await fetch(/^\/user/.test(path) ? PROXY + path : API + path, Object.assign({}, opts, { headers: headers }));
+    var url = /^\/user/.test(path) ? PROXY + path : API + path;
+    if (method === 'GET') url = noCacheUrl(url);
+    var res = await fetch(url, Object.assign({}, opts, { headers: headers, cache: 'no-store' }));
     if (res.status === 401) { logout(false); throw new Error('登录已失效'); }
     if (!res.ok) {
       var msg = '';
@@ -4585,7 +4613,7 @@
     var token = localStorage.getItem(LS.upload);
     if (!token) { $('#doc-list').innerHTML = '<div class="doc-empty"><b>需要上传令牌</b>在设置里填入媒体令牌后使用</div>'; return; }
     try {
-      var res = await fetch(MEDIA + '/list?limit=1000', { headers: { Authorization: 'Bearer ' + token } });
+      var res = await fetch(noCacheUrl(MEDIA + '/list?limit=1000'), { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store' });
       if (!res.ok) throw new Error('读取失败');
       var data = await res.json();
       state.media = data.objects || [];
@@ -5015,10 +5043,36 @@
 
   // ---------- bind ----------
   function applyTheme(theme) {
-    localStorage.setItem(LS.theme, theme);
-    document.documentElement.setAttribute('data-theme', theme);
-    $('#btn-theme').textContent = theme === 'light' ? '☾' : '☀';
-    $('#btn-theme').title = theme === 'light' ? '切换到深色' : '切换到浅色';
+    var meta = STUDIO_THEME_BY_ID[theme] || null;
+    var base;
+    if (theme === 'dark' || theme === 'light') base = theme;
+    else if (meta) base = meta.base;
+    else { theme = 'light'; base = 'light'; meta = null; }
+    try { localStorage.setItem(LS.theme, theme); } catch (e) {}
+    var root = document.documentElement;
+    root.setAttribute('data-theme', base);
+    if (meta) root.setAttribute('data-theme-id', meta.id);
+    else root.removeAttribute('data-theme-id');
+    // 移动端浏览器地址栏颜色跟随主题背景
+    try {
+      var tc = document.querySelector('meta[name="theme-color"]');
+      if (tc) {
+        var bg = getComputedStyle(root).getPropertyValue('--bg').trim();
+        if (bg) tc.setAttribute('content', bg);
+      }
+    } catch (e) {}
+    var btn = $('#btn-theme');
+    if (btn) {
+      btn.textContent = base === 'light' ? '☾' : '☀';
+      btn.title = base === 'light' ? '切换到深色' : '切换到浅色';
+      btn.setAttribute('aria-label', base === 'light' ? '切换到深色主题' : '切换到浅色主题');
+    }
+    var sel = $('#set-theme');
+    if (sel) {
+      var has = false;
+      for (var i = 0; i < sel.options.length; i++) { if (sel.options[i].value === theme) { has = true; break; } }
+      if (has) sel.value = theme;
+    }
   }
   function copyText(text, sourceEl, hideSelectors) {
     text = String(text == null ? '' : text);
@@ -5385,7 +5439,7 @@
   async function fetchMediaObjects() {
     var token = localStorage.getItem(LS.upload);
     if (!token) { toast('请先在设置里填写媒体令牌', 'fail'); return []; }
-    var res = await fetch(MEDIA + '/list?limit=200', { headers: { Authorization: 'Bearer ' + token } });
+    var res = await fetch(noCacheUrl(MEDIA + '/list?limit=200'), { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store' });
     if (!res.ok) throw new Error('读取媒体库失败');
     var data = await res.json();
     return data.objects || [];
@@ -6555,7 +6609,7 @@
       intervals: intervals, defaultSec: def,
       enabled: cfg ? cfg.enabled !== false : true,
       pageSecs: cfg && cfg.pageSecs && typeof cfg.pageSecs === 'object' ? cfg.pageSecs : {},
-      timer: null, lastAt: 0
+      timer: null, lastAt: 0, busy: false
     };
     refreshSchedule();
   }
@@ -6637,32 +6691,64 @@
     else if (view === 'media') renderMedia();
     else renderList();
   }
+  function refreshSetBusy(busy) {
+    var top = $('#btn-refresh');
+    if (!top) return;
+    top.classList.toggle('is-refreshing', !!busy);
+    if (busy) top.setAttribute('aria-busy', 'true');
+    else top.removeAttribute('aria-busy');
+  }
   function refreshNow(auto) {
     if (!state.refresh || !state.token) return;
+    if (state.refresh.busy) return; // 防重入：上一次刷新还没结束
     var editor = $('#editorPane');
     if (editor && !editor.hidden) { if (!auto) toast('编辑器打开时不执行后台刷新，避免丢失未保存内容'); return; }
     if (auto && refreshShouldSkip()) return;
+    if (auto && state.loading) return; // 自动刷新不与正在进行的加载抢状态
     var view = state.view, cap = refreshCapture();
-    state.refresh.lastAt = Date.now();
+    var startedAt = Date.now();
+    var minVisible = 360; // 转圈至少可见约 360ms，避免请求太快时闪一下就消失
+    state.refresh.busy = true;
+    state.refresh.lastAt = startedAt;
+    refreshSetBusy(true);
     refreshUpdateUi();
     var extra = Promise.resolve();
     var ai = view.indexOf('ai-') === 0;
-    if (!auto && !ai) {
+    // 自动与手动刷新都重取当前视图数据；自动刷新遇到编辑器打开/正在输入/弹窗/聊天流式时由 refreshShouldSkip 跳过。
+    if (!ai) {
       if (view === 'media') extra = loadMedia();
       else extra = loadAll();
     }
-    Promise.all([refreshFetchLatest(), extra]).then(function () { if (state.view !== view) return; refreshRenderCurrent(); refreshRestore(cap); }).catch(function () { if (state.view === view) { refreshRenderCurrent(); refreshRestore(cap); } });
+    var finish = function () {
+      state.refresh.busy = false;
+      refreshSetBusy(false);
+      refreshUpdateUi();
+    };
+    var done = function () {
+      var remain = minVisible - (Date.now() - startedAt);
+      if (remain > 0) setTimeout(finish, remain);
+      else finish();
+    };
+    Promise.all([refreshFetchLatest(), extra]).then(function () {
+      if (state.view !== view) return;
+      refreshRenderCurrent();
+      refreshRestore(cap);
+    }, function () {
+      if (state.view === view) { refreshRenderCurrent(); refreshRestore(cap); }
+    }).then(done, done);
   }
   function pageHead(title, sub) {
     return '<div class="home-hero"><div><h1>' + esc(title) + '</h1><p>' + esc(sub || '') + '</p></div><div class="home-actions" id="page-actions"></div></div>';
   }
   function ensureMediaForPage(cb) {
-    if (state.mediaLoaded && state.media.length) return;
+    // 防重入：cb 会再次 renderHome，若媒体为空/无上传令牌时仍允许进入会无限递归（栈溢出）。
+    if (state.mediaLoaded) return;
+    state.mediaLoaded = true;
     var token = localStorage.getItem(LS.upload);
-    if (!token) { state.mediaLoaded = true; cb && cb(); return; }
-    fetch(MEDIA + '/list?limit=1000', { headers: { Authorization: 'Bearer ' + token } }).then(function (r) { return r.ok ? r.json() : { objects: [] }; }).then(function (d) {
-      state.media = d.objects || []; state.mediaLoaded = true; cb && cb();
-    }).catch(function () { state.mediaLoaded = true; cb && cb(); });
+    if (!token) { cb && cb(); return; }
+    fetch(noCacheUrl(MEDIA + '/list?limit=1000'), { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : { objects: [] }; }).then(function (d) {
+      state.media = d.objects || []; cb && cb();
+    }).catch(function () { cb && cb(); });
   }
   function ensureProjects(cb) {
     if (state.projects) return;
@@ -6835,9 +6921,12 @@
   }
   function aiFetch(path, opts) {
     opts = opts || {};
+    var method = String(opts.method || 'GET').toUpperCase();
     var token = state.token;
     var headers = Object.assign({ Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, opts.headers || {});
-    return fetch(AI_API + path, Object.assign({}, opts, { headers: headers }));
+    var url = AI_API + path;
+    if (method === 'GET') url = noCacheUrl(url);
+    return fetch(url, Object.assign({}, opts, { headers: headers, cache: 'no-store' }));
   }
   function aiModels() { return (state.aiConfig && state.aiConfig.models) || []; }
   function aiVendors() { return Array.from(new Set(aiModels().map(function (m) { return m.vendor; }).filter(Boolean))); }

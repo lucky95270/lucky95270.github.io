@@ -1,0 +1,316 @@
+/* ============================================================
+   Studio 博客主题扩展（themes.css）
+   ------------------------------------------------------------
+   - 由 studio/index.html 在 app.css（及 color-studio.css）之后引入。
+   - html[data-theme] 仍只表示明暗基色（light / dark），app.css 的明暗规则、
+     Toast UI / TinyMCE 的 light/dark 判断都继续依赖它；
+   - html[data-theme-id="<id>"] 表示博客前台 13 套主题之一，负责覆盖 Studio 设计变量，
+     让侧栏、顶栏、面板、卡片、输入框、弹窗、按钮等整体呈现对应配色。
+   - 色板来源：assets/css/main.css 的 13 套博客主题（snow/ivory/cream/paper/aurora/sky/
+     sakura/mint/sunset/forest/midnight/graphite/mono）。为保证 Studio 小字号文字/按钮
+     的可读性做了三处自适应：
+       1) 浅色主题的 --accent 取博客强调色的同色系略深值（对 --bg 对比度 ≥ 4.5）；
+       2) --faint 由 muted 与 bg 派生（对 --bg 对比度约 ≥ 3.4），不再直接用博客里偏淡的 faint；
+       3) --accent-ink 按强调色/渐变对比度选白或深色（浅色主题用白，midnight/graphite 用深色）。
+   - 仅当 html 带 data-theme-id 时生效；原有 dark/light 不受影响。
+   ============================================================ */
+
+/* ---------- 通用派生令牌与组件覆盖（只对博客主题生效） ---------- */
+html[data-theme-id] {
+  --card: var(--panel-2);
+  --line-soft: color-mix(in srgb, var(--line) 52%, var(--panel) 48%);
+  --panel-3: color-mix(in srgb, var(--line) 54%, var(--panel) 46%);
+  --faint: color-mix(in srgb, var(--muted) 78%, var(--bg) 22%);
+
+  --th-card-bg: linear-gradient(160deg, var(--panel) 0%, color-mix(in srgb, var(--panel) 86%, var(--bg) 14%) 100%);
+  --th-card-hover-bg: color-mix(in srgb, var(--panel) 84%, var(--accent) 6%);
+  --th-card-hover-border: color-mix(in srgb, var(--accent) 42%, var(--line));
+  --th-sidebar-bg: linear-gradient(180deg, var(--panel) 0%, color-mix(in srgb, var(--bg) 60%, var(--panel) 40%) 100%);
+  --th-topbar-bg: color-mix(in srgb, var(--bg) 86%, transparent);
+  --th-active-bg: color-mix(in srgb, var(--accent) 16%, var(--panel));
+  --th-primary-bg: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 68%, var(--accent-2)));
+  --th-primary-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 22%, transparent);
+  --th-brand-bg: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 40%, var(--accent-2)));
+  --th-body-bg:
+    radial-gradient(900px 500px at 8% -12%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 60%),
+    radial-gradient(800px 500px at 95% 8%, color-mix(in srgb, var(--accent-2) 9%, transparent), transparent 55%),
+    var(--bg);
+}
+
+/* 背景与三大表面：覆盖 app.css 中写死的明暗渐变色 */
+html[data-theme-id] body { background: var(--th-body-bg); }
+html[data-theme-id] .sidebar { background: var(--th-sidebar-bg); }
+html[data-theme-id] .topbar { background: var(--th-topbar-bg); }
+html[data-theme-id] .doc-card { background: var(--th-card-bg); border-color: var(--line); }
+html[data-theme-id] .doc-card.active { background: var(--panel-3); border-color: var(--line); }
+html[data-theme-id] .doc-card:hover { background: var(--th-card-hover-bg); border-color: var(--th-card-hover-border); }
+html[data-theme-id] .resource-card { background: var(--panel); border-color: var(--line); }
+html[data-theme-id] .resource-card:hover { border-color: var(--th-card-hover-border); }
+html[data-theme-id] .sidebar .folder-item.active,
+html[data-theme-id] .sidebar .nav-item.active {
+  background: var(--th-active-bg);
+  color: var(--text);
+}
+html[data-theme-id] .btn.primary {
+  background: var(--th-primary-bg);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: var(--th-primary-shadow);
+}
+html[data-theme-id] .brand-mark {
+  background: var(--th-brand-bg);
+  color: var(--accent-ink);
+}
+
+/* accent 背景上的文字统一用 --accent-ink：
+   浅色主题 accent-ink 为白，midnight/graphite 的浅色 accent 上自动改用深色字，
+   避免白字在浅蓝/浅灰强调色上对比度不足（发送按钮、用户消息、激活 chip 等）。 */
+html[data-theme-id] .ai-msg.user .ai-msg-body,
+html[data-theme-id] .ai-send-btn,
+html[data-theme-id] .ai-jump-index,
+html[data-theme-id] .cs-item.active .cs-num,
+html[data-theme-id] .ai-chip.active,
+html[data-theme-id] .view-toggle-btn.active { color: var(--accent-ink); }
+html[data-theme-id] .use-btn {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: 0 4px 10px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+html[data-theme-id] .tt-switch input:checked + span::after { background: var(--accent-ink); }
+html[data-theme-id] .ai-hist-dir:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
+html[data-theme-id] .ai-hist-dir.active {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+}
+html[data-theme-id] .trash-preview-msg.user { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+
+/* ---------- 原生控件与未单独着色的 .input（如分页跳转、私有仓库输入框） ----------
+   低优先级 :where() 让上下文规则（.ai-form-grid .input、.pager-custom 等）继续生效；
+   color-scheme 让滚动条、数字步进器、复选框等 UA 控件跟随明暗，而不是一直显示浅色。 */
+html[data-theme-id] :where(.input) {
+  background-color: var(--panel-2);
+  color: var(--text);
+  border-color: var(--line);
+}
+html[data-theme-id][data-theme="dark"] { color-scheme: dark; }
+html[data-theme-id][data-theme="light"] { color-scheme: light; }
+
+/* ---------- 白色系 ---------- */
+html[data-theme-id="snow"] {
+  --bg: #ffffff;
+  --panel: #ffffff;
+  --panel-2: #f7f7f7;
+  --line: #e6e8ec;
+  --text: #111315;
+  --muted: #5a616b;
+  --accent: #1a1a1a;
+  --accent-2: #4a4a4a;
+  --accent-ink: #ffffff;
+  --violet: #4a4a4a;
+  --danger: #c0392b;
+  --warn: #8a6100;
+  --shadow: 0 24px 60px rgba(0, 0, 0, 0.10);
+}
+
+html[data-theme-id="ivory"] {
+  --bg: #faf6ec;
+  --panel: #fffdf7;
+  --panel-2: #f4efe3;
+  --line: #e7ddcb;
+  --text: #2b2620;
+  --muted: #6b6156;
+  --accent: #845a33;
+  --accent-2: #7d8b5a;
+  --accent-ink: #ffffff;
+  --violet: #7d8b5a;
+  --danger: #b5432f;
+  --warn: #8a6100;
+  --shadow: 0 24px 60px rgba(120, 95, 60, 0.16);
+}
+
+html[data-theme-id="cream"] {
+  --bg: #fdf8f0;
+  --panel: #fffdf9;
+  --panel-2: #f8f0e4;
+  --line: #ebe0d0;
+  --text: #2a2420;
+  --muted: #6d6055;
+  --accent: #8a5c2e;
+  --accent-2: #8f7a5a;
+  --accent-ink: #ffffff;
+  --violet: #8f7a5a;
+  --danger: #b5432f;
+  --warn: #8a6100;
+  --shadow: 0 24px 60px rgba(120, 95, 60, 0.14);
+}
+
+html[data-theme-id="paper"] {
+  --bg: #f5efe4;
+  --panel: #fdf7ee;
+  --panel-2: #efe7d8;
+  --line: #e2d6c3;
+  --text: #292219;
+  --muted: #6b5e4d;
+  --accent: #7d5630;
+  --accent-2: #6f7d4f;
+  --accent-ink: #ffffff;
+  --violet: #6f7d4f;
+  --danger: #b5432f;
+  --warn: #866000;
+  --shadow: 0 24px 60px rgba(100, 80, 55, 0.16);
+}
+
+/* ---------- 浅色系 ---------- */
+html[data-theme-id="aurora"] {
+  --bg: #f6f7fb;
+  --panel: #ffffff;
+  --panel-2: #eef1f9;
+  --line: #dde2ee;
+  --text: #141a26;
+  --muted: #5b6475;
+  --accent: #4f4fc9;
+  --accent-2: #0e9a99;
+  --accent-ink: #ffffff;
+  --violet: #0e9a99;
+  --danger: #c0392b;
+  --warn: #8a6100;
+  --shadow: 0 24px 60px rgba(30, 40, 80, 0.14);
+}
+
+html[data-theme-id="sky"] {
+  --bg: #f2f8ff;
+  --panel: #ffffff;
+  --panel-2: #e8f1fd;
+  --line: #d6e4f4;
+  --text: #10202f;
+  --muted: #4c6075;
+  --accent: #1a63c7;
+  --accent-2: #0f9fc2;
+  --accent-ink: #ffffff;
+  --violet: #0f9fc2;
+  --danger: #c0392b;
+  --warn: #8a6100;
+  --shadow: 0 24px 60px rgba(30, 90, 160, 0.14);
+}
+
+html[data-theme-id="sakura"] {
+  --bg: #fff5f8;
+  --panel: #fffdfe;
+  --panel-2: #ffeaf0;
+  --line: #f4d8e1;
+  --text: #2c1a22;
+  --muted: #75505e;
+  --accent: #b53864;
+  --accent-2: #b76a9c;
+  --accent-ink: #ffffff;
+  --violet: #b76a9c;
+  --danger: #b5432f;
+  --warn: #8a6100;
+  --shadow: 0 24px 60px rgba(180, 80, 120, 0.14);
+}
+
+html[data-theme-id="mint"] {
+  --bg: #f1fbf7;
+  --panel: #ffffff;
+  --panel-2: #e7f7f0;
+  --line: #d3ecdf;
+  --text: #10241d;
+  --muted: #486858;
+  --accent: #0f7150;
+  --accent-2: #0f8f8a;
+  --accent-ink: #ffffff;
+  --violet: #0f8f8a;
+  --danger: #b5432f;
+  --warn: #866000;
+  --shadow: 0 24px 60px rgba(20, 90, 70, 0.14);
+}
+
+html[data-theme-id="sunset"] {
+  --bg: #fff7f0;
+  --panel: #fffdfa;
+  --panel-2: #ffefe0;
+  --line: #f0d9c6;
+  --text: #2a1a12;
+  --muted: #7a5a48;
+  --accent: #b5461a;
+  --accent-2: #b83f8e;
+  --accent-ink: #ffffff;
+  --violet: #b83f8e;
+  --danger: #b5432f;
+  --warn: #8a6100;
+  --shadow: 0 24px 60px rgba(140, 70, 20, 0.16);
+}
+
+html[data-theme-id="forest"] {
+  --bg: #f2f7f2;
+  --panel: #ffffff;
+  --panel-2: #e7f0e6;
+  --line: #d3e3d2;
+  --text: #14231a;
+  --muted: #4c6353;
+  --accent: #1c6f45;
+  --accent-2: #0e8f8a;
+  --accent-ink: #ffffff;
+  --violet: #0e8f8a;
+  --danger: #b5432f;
+  --warn: #866000;
+  --shadow: 0 24px 60px rgba(20, 60, 35, 0.16);
+}
+
+/* ---------- 深色系（data-theme="dark" + data-theme-id） ---------- */
+html[data-theme-id="midnight"] {
+  --bg: #0b0f1a;
+  --panel: #151d2e;
+  --panel-2: #111726;
+  --line: #232c40;
+  --text: #e9eef9;
+  --muted: #a3adc2;
+  --accent: #7c9cff;
+  --accent-2: #34d3c0;
+  --accent-ink: #0b0f14;
+  --violet: #34d3c0;
+  --danger: #f87171;
+  --warn: #fbbf24;
+  --shadow: 0 24px 70px rgba(0, 0, 0, 0.50);
+}
+
+html[data-theme-id="graphite"] {
+  --bg: #17181b;
+  --panel: #1e2024;
+  --panel-2: #1a1c20;
+  --line: #2c2f36;
+  --text: #e8e9ec;
+  --muted: #a6abb4;
+  --accent: #9aa6b8;
+  --accent-2: #7fae9a;
+  --accent-ink: #0b0f14;
+  --violet: #7fae9a;
+  --danger: #f87171;
+  --warn: #fbbf24;
+  --shadow: 0 24px 70px rgba(0, 0, 0, 0.50);
+}
+
+/* ---------- 极简 ---------- */
+html[data-theme-id="mono"] {
+  --bg: #ffffff;
+  --panel: #ffffff;
+  --panel-2: #f4f4f4;
+  --line: #e2e2e2;
+  --text: #111111;
+  --muted: #555555;
+  --accent: #111111;
+  --accent-2: #444444;
+  --accent-ink: #ffffff;
+  --violet: #444444;
+  --danger: #b91c1c;
+  --warn: #7a5a00;
+  --shadow: 0 24px 60px rgba(0, 0, 0, 0.10);
+}
+
+/* 深色博客主题下，部分仅依赖 data-theme="dark" 的细节保持可读 */
+html[data-theme-id="midnight"] ::selection,
+html[data-theme-id="graphite"] ::selection {
+  background: color-mix(in srgb, var(--accent) 34%, transparent);
+  color: var(--text);
+}

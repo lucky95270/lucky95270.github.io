@@ -752,9 +752,10 @@
         }
         if (refreshing) return;
         refreshing = true;
+        var startedAt = Date.now();
         setRefreshBusy(true);
         if (refreshStatus) refreshStatus.textContent = t('refresh.loading');
-        var url = '/api/analytics/overview?_=' + Date.now().toString(36);
+        var url = '/api/analytics/overview?refresh=1&_=' + Date.now().toString(36);
         if (articlePath) url += '&article=' + encodeURIComponent(articlePath);
         fetch(analyticsUrl(url), { cache: 'no-store' }).then(function (r) {
           return r.ok ? r.json() : null;
@@ -775,8 +776,11 @@
         }).catch(function () {
           if (refreshStatus) refreshStatus.textContent = t('refresh.failed');
         }).then(function () {
-          refreshing = false;
-          setRefreshBusy(false);
+          var wait = Math.max(0, 360 - (Date.now() - startedAt));
+          setTimeout(function () {
+            refreshing = false;
+            setRefreshBusy(false);
+          }, wait);
         });
       }
       refreshButtons.forEach(function (btn) { btn.addEventListener('click', refreshData); });

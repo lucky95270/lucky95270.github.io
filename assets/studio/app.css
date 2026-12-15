@@ -2086,3 +2086,20 @@ details[open]>summary>.ai-tree-caret{transform:rotate(90deg)}
   .code-layout-grid .wide { grid-column: auto; }
   .cc-fields { grid-template-columns: 1fr; }
 }
+
+/* ---------- 顶栏刷新按钮：真实刷新时的旋转动画（不改变按钮尺寸/布局） ---------- */
+@keyframes studio-refresh-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+#btn-refresh.is-refreshing {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  animation: studio-refresh-spin .75s linear infinite;
+  transform-origin: 50% 50%;
+  pointer-events: none;
+}
+#btn-refresh.is-refreshing:hover { background: transparent; }
+@media (prefers-reduced-motion: reduce) {
+  #btn-refresh.is-refreshing { animation: none; }
+}

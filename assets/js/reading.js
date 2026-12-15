@@ -181,6 +181,8 @@
     var desc = card.querySelector('[data-mg-desc]');
     var btn = card.querySelector('[data-mg-desc-toggle]');
     if (!desc || !btn) return;
+    // 分页/筛选隐藏的卡片不参与截断测量，等重新显示后再计算，避免误把展开按钮隐藏。
+    if (card.hidden || card.offsetParent === null) return;
     if (card.classList.contains('is-desc-open')) return;
     var display = '';
     try { display = window.getComputedStyle(desc).display; } catch (e) {}
@@ -341,6 +343,8 @@
     init();
   }
 
+  // 分页脚本切换显示项后重新判断当前可见卡片的描述截断状态
+  document.addEventListener('mg:pager-change', scheduleRefresh);
   // 视口 / 栏宽变化后重新判断是否仍被截断
   window.addEventListener('resize', scheduleRefresh, { passive: true });
   if (typeof ResizeObserver !== 'undefined') {

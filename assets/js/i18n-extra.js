@@ -333,6 +333,23 @@
     Object.keys(REFRESH[lang]).forEach(function (key) { D[lang][key] = REFRESH[lang][key]; });
   });
 
+  var PAGER = {
+    zh: { 'pager.total': '总数', 'pager.items': '条', 'pager.perPage': '每页', 'pager.custom': '自定义', 'pager.apply': '应用', 'pager.first': '首页', 'pager.prev': '上一页', 'pager.next': '下一页', 'pager.last': '页末', 'pager.jump': '跳页', 'pager.go': '跳转', 'pager.pageInfo': '第 {p} / {n} 页', 'pager.menuHint': '选择后保存为默认', 'pager.customPlaceholder': '条数', 'pager.label': '数据分页' },
+    en: { 'pager.total': 'Total', 'pager.items': 'items', 'pager.perPage': 'Per page', 'pager.custom': 'Custom', 'pager.apply': 'Apply', 'pager.first': 'First', 'pager.prev': 'Prev', 'pager.next': 'Next', 'pager.last': 'Last', 'pager.jump': 'Jump', 'pager.go': 'Go', 'pager.pageInfo': 'Page {p} of {n}', 'pager.menuHint': 'Saves as default', 'pager.customPlaceholder': 'count', 'pager.label': 'Data pagination' },
+    ru: { 'pager.total': 'Всего', 'pager.items': 'шт.', 'pager.perPage': 'На странице', 'pager.custom': 'Другое', 'pager.apply': 'Применить', 'pager.first': 'Первая', 'pager.prev': 'Назад', 'pager.next': 'Вперёд', 'pager.last': 'Последняя', 'pager.jump': 'Страница', 'pager.go': 'Перейти', 'pager.pageInfo': 'Стр. {p} из {n}', 'pager.menuHint': 'Сохраняется как значение по умолчанию', 'pager.customPlaceholder': 'количество', 'pager.label': 'Пагинация данных' },
+    vi: { 'pager.total': 'Tổng', 'pager.items': 'mục', 'pager.perPage': 'Mỗi trang', 'pager.custom': 'Tùy chỉnh', 'pager.apply': 'Áp dụng', 'pager.first': 'Đầu', 'pager.prev': 'Trước', 'pager.next': 'Sau', 'pager.last': 'Cuối', 'pager.jump': 'Trang', 'pager.go': 'Đi', 'pager.pageInfo': 'Trang {p} / {n}', 'pager.menuHint': 'Lưu làm mặc định', 'pager.customPlaceholder': 'số lượng', 'pager.label': 'Phân trang dữ liệu' },
+    es: { 'pager.total': 'Total', 'pager.items': 'elementos', 'pager.perPage': 'Por página', 'pager.custom': 'Personalizado', 'pager.apply': 'Aplicar', 'pager.first': 'Primera', 'pager.prev': 'Anterior', 'pager.next': 'Siguiente', 'pager.last': 'Última', 'pager.jump': 'Página', 'pager.go': 'Ir', 'pager.pageInfo': 'Página {p} de {n}', 'pager.menuHint': 'Se guarda como predeterminado', 'pager.customPlaceholder': 'cantidad', 'pager.label': 'Paginación de datos' },
+    pt: { 'pager.total': 'Total', 'pager.items': 'itens', 'pager.perPage': 'Por página', 'pager.custom': 'Personalizado', 'pager.apply': 'Aplicar', 'pager.first': 'Primeira', 'pager.prev': 'Anterior', 'pager.next': 'Próxima', 'pager.last': 'Última', 'pager.jump': 'Página', 'pager.go': 'Ir', 'pager.pageInfo': 'Página {p} de {n}', 'pager.menuHint': 'Salvo como padrão', 'pager.customPlaceholder': 'quantidade', 'pager.label': 'Paginação de dados' },
+    fr: { 'pager.total': 'Total', 'pager.items': 'éléments', 'pager.perPage': 'Par page', 'pager.custom': 'Personnalisé', 'pager.apply': 'Appliquer', 'pager.first': 'Première', 'pager.prev': 'Précédente', 'pager.next': 'Suivante', 'pager.last': 'Dernière', 'pager.jump': 'Page', 'pager.go': 'Aller', 'pager.pageInfo': 'Page {p} sur {n}', 'pager.menuHint': 'Enregistré par défaut', 'pager.customPlaceholder': 'nombre', 'pager.label': 'Pagination des données' },
+    de: { 'pager.total': 'Gesamt', 'pager.items': 'Einträge', 'pager.perPage': 'Pro Seite', 'pager.custom': 'Benutzerdefiniert', 'pager.apply': 'Anwenden', 'pager.first': 'Erste', 'pager.prev': 'Zurück', 'pager.next': 'Weiter', 'pager.last': 'Letzte', 'pager.jump': 'Seite', 'pager.go': 'Gehe zu', 'pager.pageInfo': 'Seite {p} von {n}', 'pager.menuHint': 'Wird als Standard gespeichert', 'pager.customPlaceholder': 'Anzahl', 'pager.label': 'Datenpagination' },
+    ja: { 'pager.total': '合計', 'pager.items': '件', 'pager.perPage': '表示件数', 'pager.custom': 'カスタム', 'pager.apply': '適用', 'pager.first': '最初へ', 'pager.prev': '前へ', 'pager.next': '次へ', 'pager.last': '最後へ', 'pager.jump': 'ページ', 'pager.go': '移動', 'pager.pageInfo': '{p} / {n} ページ', 'pager.menuHint': '選択を既定として保存', 'pager.customPlaceholder': '件数', 'pager.label': 'データページング' },
+    ko: { 'pager.total': '전체', 'pager.items': '개', 'pager.perPage': '페이지당', 'pager.custom': '사용자 지정', 'pager.apply': '적용', 'pager.first': '처음', 'pager.prev': '이전', 'pager.next': '다음', 'pager.last': '마지막', 'pager.jump': '페이지', 'pager.go': '이동', 'pager.pageInfo': '{p} / {n} 페이지', 'pager.menuHint': '선택을 기본값으로 저장', 'pager.customPlaceholder': '개수', 'pager.label': '데이터 페이지네이션' }
+  };
+  Object.keys(PAGER).forEach(function (lang) {
+    if (!D[lang]) D[lang] = {};
+    Object.keys(PAGER[lang]).forEach(function (key) { D[lang][key] = PAGER[lang][key]; });
+  });
+
   Object.keys(EXTRA).forEach(function (lang) {
     if (!D[lang]) D[lang] = {};
     Object.keys(EXTRA[lang]).forEach(function (key) { D[lang][key] = EXTRA[lang][key]; });

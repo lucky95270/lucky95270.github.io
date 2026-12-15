@@ -333,7 +333,7 @@ wrangler d1 execute lucky95270-blog --remote --command \
 node tools/test-analytics.mjs
 ```
 
-覆盖（39 项）：CORS 预检/白名单/未知来源、方法/Content-Type/JSON/超大 body、路径与 sessionId/seconds 校验、
+覆盖（40 项）：CORS 预检/白名单/未知来源、方法/Content-Type/JSON/超大 body、路径与 sessionId/seconds 校验、
 同一 IP 去重与访次累加、不同 IP 访客、普通路径、bot/curl/空 UA/prefetch 过滤、阅读心跳幂等（相同/更小/更大）、
 会话换路径不生效、平均阅读时长、站点累计、限流 40/90 与 429/Retry-After、overview ETag/304/HEAD/缓存头、
 DB 中无原始 IP 与 visitor_hash 形态、站点累计=会话和、Asia/Shanghai 切天、缺盐/缺 D1/未迁移的 503。
@@ -377,7 +377,7 @@ node tools/test-analytics.mjs --base-url http://127.0.0.1:8788
 - 浏览器从 `https://lucky95270.github.io` 跨域调用时，预检会按 `Access-Control-Allow-Headers: Content-Type, Accept` 放行；
   不要新增自定义请求头（如需要请同步改 `_shared.js` 的 CORS 配置）。
 - 展示值来自响应，不要在前端伪造/估算；无数据时显示 `—`/0。`site.readingSeconds`、`site.lastVisitAt` 在 `visit`/`read`/`overview` 中都返回。
-- **手动刷新按钮**（`[data-data-refresh]`）：只调用 `GET /api/analytics/overview?_=...`（文章页加 `&article=<path>`），
+- **手动刷新按钮**（`[data-data-refresh]`）：只调用 `GET /api/analytics/overview?refresh=1&_=...`（文章页加 `&article=<path>`），
   在页面内更新站点数据与文章统计；不调用 `visit`/`read`，不写数据库，不重置阅读计时，不重建导航/菜单/分类 DOM，
   不改变主题、语言、字号、粒子与本地设置。刷新按钮点击会 `stopPropagation()`，避免关闭已打开的设置菜单。
 
@@ -401,4 +401,4 @@ node tools/test-analytics.mjs --base-url http://127.0.0.1:8788
 - 2026-12-15：新增 analytics 后端（schema、3 个 Pages Functions、共享逻辑、wrangler.toml、测试脚本、本文档）；
   远程 D1 migration 已应用，`ANALYTICS_SALT` production secret 已由站长设置，Pages 部署后线上只读/过滤探针通过。
 
-- 2026-12-15：新增手动数据刷新按钮；`overview?article=` 只读处理函数（无写入、无 ETag、no-store），前端原地更新统计且保持菜单/主题/语言/字号/粒子/滚动位置不变；测试增至 39 项。
+- 2026-12-15：新增手动数据刷新按钮；`overview?article=` 只读处理函数与 `overview?refresh=1` 强制 no-store（无写入、无 ETag），前端原地更新统计且保持菜单/主题/语言/字号/粒子/滚动位置不变；测试增至 40 项。
