@@ -1,12 +1,13 @@
 /* ============================================================
-   硅上微光 · 前台固定数据分页 / 切页底栏
-   - 右下角固定、半透明可透视、内容从后方穿过
+   硅上微光 · 前台数据切页长栏
+   - 桌面：贴着主内容区底部的整宽长栏（侧栏展开时从侧栏右侧开始）
+   - 手机：整宽两行网格（信息/操作 + 切页/跳页），不随机错行
    - 小图标切页、可折叠、自动隐藏、紧缩/宽松、字号/按钮大小/主题
-   - 所有默认配置由服务端 /api/analytics/preferences 保存
+   - 所有默认设置由服务端 /api/analytics/preferences 保存
    ============================================================ */
 
 body.mg-has-pager {
-  padding-bottom: calc(var(--mg-pager-h, 0px) + 18px);
+  padding-bottom: calc(var(--mg-pager-h, 0px) + 16px);
 }
 body.mg-has-pager::before,
 body.mg-has-pager::after {
@@ -37,44 +38,48 @@ body.mg-has-pager::after {
   display: none !important;
 }
 
+/* ---------- 长栏容器 ---------- */
 .mg-pager-dock {
   --pager-text: var(--text);
   --pager-muted: var(--muted);
   --pager-faint: var(--faint);
   --pager-border: color-mix(in srgb, var(--border) 82%, transparent);
   --pager-accent: var(--accent);
-  --pager-bg: color-mix(in srgb, var(--card-solid) 80%, transparent);
+  --pager-bg: color-mix(in srgb, var(--card-solid) 86%, transparent);
   --pager-panel: var(--card-solid);
   --pager-soft: color-mix(in srgb, var(--bg-soft) 70%, transparent);
   --pager-soft-border: color-mix(in srgb, var(--border) 86%, transparent);
-  --pager-shadow: color-mix(in srgb, #000 22%, transparent);
+  --pager-shadow: color-mix(in srgb, #000 20%, transparent);
+
   position: fixed;
-  right: 14px;
-  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  left: 286px;
+  right: 0;
+  bottom: 0;
   z-index: 64;
-  width: min(780px, calc(100vw - 32px));
+  width: auto;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
-  padding: 6px 8px;
-  border: 1px solid var(--pager-border);
-  border-radius: 16px;
+  display: block;
+  padding: 0;
+  border: 0;
+  border-top: 1px solid var(--pager-border);
+  border-radius: 0;
   background: var(--pager-bg);
   -webkit-backdrop-filter: blur(18px) saturate(1.18);
   backdrop-filter: blur(18px) saturate(1.18);
-  box-shadow: 0 18px 56px var(--pager-shadow), 0 1px 0 color-mix(in srgb, #fff 30%, transparent) inset;
+  box-shadow: 0 -14px 42px var(--pager-shadow), 0 1px 0 color-mix(in srgb, #fff 20%, transparent) inset;
   color: var(--pager-text);
   font-family: var(--font-sans);
-  font-size: calc(0.76rem * var(--mg-pager-font-scale, 1));
-  transition: transform 0.26s ease, opacity 0.2s ease, width 0.2s ease;
+  font-size: calc(0.78rem * var(--mg-pager-font-scale, 1));
+  transition: transform 0.26s ease, opacity 0.2s ease, left 0.2s ease;
 }
+body.sidebar-collapsed .mg-pager-dock { left: 0; }
 .mg-pager-dock[data-pager-theme="light"] {
   --pager-text: #1f2328;
   --pager-muted: #5b6470;
   --pager-faint: #7f8896;
   --pager-border: #d9dee7;
   --pager-accent: #75522e;
-  --pager-bg: rgba(255, 255, 255, 0.9);
+  --pager-bg: rgba(255, 255, 255, 0.92);
   --pager-panel: #ffffff;
   --pager-soft: rgba(0, 0, 0, 0.055);
   --pager-soft-border: #dde2e9;
@@ -86,7 +91,7 @@ body.mg-has-pager::after {
   --pager-faint: #7c8799;
   --pager-border: #344054;
   --pager-accent: #8fb4ff;
-  --pager-bg: rgba(18, 22, 31, 0.88);
+  --pager-bg: rgba(18, 22, 31, 0.9);
   --pager-panel: #151b25;
   --pager-soft: rgba(255, 255, 255, 0.07);
   --pager-soft-border: #2c3a4e;
@@ -98,43 +103,35 @@ body.mg-has-pager::after {
   --pager-faint: var(--faint);
   --pager-border: color-mix(in srgb, var(--accent) 42%, var(--border));
   --pager-accent: var(--accent);
-  --pager-bg: color-mix(in srgb, var(--accent) 12%, var(--card-solid) 84%);
+  --pager-bg: color-mix(in srgb, var(--accent) 12%, var(--card-solid) 86%);
   --pager-panel: color-mix(in srgb, var(--accent) 8%, var(--card-solid));
   --pager-soft: color-mix(in srgb, var(--accent) 12%, transparent);
   --pager-soft-border: color-mix(in srgb, var(--accent) 34%, var(--border));
   --pager-shadow: color-mix(in srgb, var(--accent) 18%, rgba(0, 0, 0, 0.25));
 }
 
-.mg-pager-dock.is-compact { padding: 5px 8px; gap: 4px; }
-.mg-pager-dock.is-comfortable { padding: 9px 11px; gap: 7px; }
-.mg-pager-dock.is-autohide.is-idle {
-  transform: translateY(calc(100% - 18px));
-  opacity: 0.92;
-}
-
-.mg-pager-mini { display: none; align-items: center; gap: 0.3em; min-height: calc(28px * var(--mg-pager-btn-scale, 1)); }
-.mg-pager-dock.is-collapsed {
-  width: auto;
+.mg-pager-full { display: block; min-width: 0; }
+.mg-pager-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  max-width: 1120px;
+  min-height: 46px;
+  margin: 0 auto;
+  padding: 5px 16px;
   min-width: 0;
-  padding: 4px 7px;
-  border-radius: 999px;
 }
-.mg-pager-dock.is-collapsed .mg-pager-full { display: none; }
-.mg-pager-dock.is-collapsed .mg-pager-mini { display: flex; }
-.mg-pager-mini-page {
-  color: var(--pager-muted);
-  font-family: var(--font-mono);
-  font-size: 0.82em;
-  white-space: nowrap;
-  padding-right: 0.15em;
-}
+.mg-pager-dock.is-comfortable .mg-pager-bar { min-height: 54px; padding: 8px 20px; gap: 12px; }
 
 .mg-pager-head {
   display: flex;
-  flex-wrap: wrap;
+  flex: 1 1 auto;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 4px 8px;
+  gap: 4px 10px;
   min-width: 0;
+  overflow: hidden;
   color: var(--pager-muted);
   line-height: 1.35;
 }
@@ -147,20 +144,19 @@ body.mg-has-pager::after {
   font-variant-numeric: tabular-nums;
 }
 .mg-pager-pageinfo {
-  margin-left: auto;
   color: var(--pager-muted);
   font-family: var(--font-mono);
   font-size: 0.9em;
   white-space: nowrap;
 }
 
-.mg-pager-size { position: relative; }
+.mg-pager-size { position: relative; flex: none; }
 .mg-pager-size-toggle {
   display: inline-flex;
   align-items: center;
   gap: 0.25em;
   min-height: calc(27px * var(--mg-pager-btn-scale, 1));
-  padding: 0.12em 0.48em;
+  padding: 0.12em 0.5em;
   border: 1px solid var(--pager-soft-border);
   border-radius: 999px;
   background: var(--pager-soft);
@@ -172,13 +168,13 @@ body.mg-has-pager::after {
 }
 .mg-pager-size-toggle:hover,
 .mg-pager-size-toggle:focus-visible,
-.mg-pager-size-toggle[aria-expanded="true"] { color: var(--pager-accent); border-color: var(--pager-accent); }
+.mg-pager-size-toggle[aria-expanded="true"] { color: var(--pager-accent); border-color: var(--pager-accent); outline: none; }
 .mg-pager-caret { font-size: 0.7em; opacity: 0.7; }
 .mg-pager-size-menu {
   position: absolute;
   left: 0;
-  bottom: calc(100% + 8px);
-  z-index: 7;
+  bottom: calc(100% + 10px);
+  z-index: 12;
   width: 210px;
   max-height: min(320px, 56vh);
   overflow-y: auto;
@@ -251,11 +247,15 @@ body.mg-has-pager::after {
 
 .mg-pager-nav {
   display: flex;
-  flex-wrap: wrap;
+  flex: none;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
+  margin-left: auto;
   min-width: 0;
 }
+.mg-pager-jump-wrap { flex: none; display: flex; align-items: center; }
+.mg-pager-actions { flex: none; display: flex; align-items: center; gap: 3px; }
+
 .mg-pager-icon-btn,
 .mg-pager-btn.mg-pager-icon-btn {
   display: inline-grid;
@@ -284,11 +284,11 @@ body.mg-has-pager::after {
 .mg-pager-btn:focus-visible { color: var(--pager-accent); border-color: var(--pager-accent); outline: none; }
 .mg-pager-btn[disabled] { opacity: 0.36; cursor: not-allowed; }
 .mg-pager-btn[disabled]:hover { color: var(--pager-text); border-color: var(--pager-soft-border); }
+
 .mg-pager-jump {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  margin-left: auto;
+  gap: 4px;
   color: var(--pager-muted);
   font-size: 0.87em;
   white-space: nowrap;
@@ -306,12 +306,41 @@ body.mg-has-pager::after {
 }
 .mg-pager-jump input:focus-visible { outline: 2px solid var(--pager-accent); outline-offset: 1px; }
 
-/* 切页底栏默认设置面板 */
+/* ---------- 折叠后的迷你胶囊（仍固定在右下角） ---------- */
+.mg-pager-mini { display: none; align-items: center; gap: 0.3em; min-height: calc(28px * var(--mg-pager-btn-scale, 1)); }
+.mg-pager-dock.is-collapsed {
+  left: auto;
+  right: 14px;
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  width: auto;
+  min-width: 0;
+  padding: 4px 7px;
+  border: 1px solid var(--pager-border);
+  border-radius: 999px;
+  box-shadow: 0 16px 44px var(--pager-shadow);
+}
+.mg-pager-dock.is-collapsed .mg-pager-full { display: none; }
+.mg-pager-dock.is-collapsed .mg-pager-mini { display: flex; }
+.mg-pager-mini-page {
+  color: var(--pager-muted);
+  font-family: var(--font-mono);
+  font-size: 0.82em;
+  white-space: nowrap;
+  padding-right: 0.15em;
+}
+
+/* ---------- 自动隐藏 ---------- */
+.mg-pager-dock.is-autohide.is-idle {
+  transform: translateY(calc(100% - 18px));
+  opacity: 0.94;
+}
+
+/* ---------- 切页底栏默认设置面板 ---------- */
 .mg-pager-settings {
   position: absolute;
-  right: 0;
-  bottom: calc(100% + 8px);
-  z-index: 8;
+  right: max(16px, calc((100% - 1120px) / 2));
+  bottom: calc(100% + 10px);
+  z-index: 14;
   width: min(360px, calc(100vw - 28px));
   max-height: min(72vh, 560px);
   overflow-y: auto;
@@ -370,27 +399,63 @@ body.mg-has-pager::after {
 .mg-pager-wheel-hint { display: block; margin: 2px 0 4px; color: var(--pager-faint); font-size: 0.68rem; line-height: 1.45; }
 .mg-pager-reset { width: 100%; margin-top: 8px; color: var(--pager-accent); }
 
-body.mg-has-pager .back-top { bottom: calc(var(--mg-pager-h, 96px) + 28px); }
-body.mg-has-pager .toast { bottom: calc(var(--mg-pager-h, 96px) + 3.6rem); }
+body.mg-has-pager .back-top { bottom: calc(var(--mg-pager-h, 56px) + 28px); }
+body.mg-has-pager .toast { bottom: calc(var(--mg-pager-h, 56px) + 3.6rem); }
 
-@media (max-width: 640px) {
+/* ---------- 响应式：桌面单行长栏，手机两行网格 ---------- */
+@media (max-width: 1024px) {
+  .mg-pager-dock { left: 0; }
+}
+@media (max-width: 760px) {
   .mg-pager-dock {
-    right: 10px;
-    bottom: calc(8px + env(safe-area-inset-bottom, 0px));
-    width: calc(100vw - 28px);
-    padding: 5px 7px;
-    gap: 4px;
-    border-radius: 14px;
+    right: 0;
+    bottom: 0;
+    padding: 0;
+    border-radius: 0;
     font-size: calc(0.72rem * var(--mg-pager-font-scale, 1));
   }
-  .mg-pager-dock.is-comfortable { padding: 7px 9px; gap: 6px; }
-  .mg-pager-head { gap: 3px 6px; }
-  .mg-pager-nav { gap: 3px; }
+  .mg-pager-bar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "head actions"
+      "nav jump";
+    align-items: center;
+    gap: 4px 8px;
+    min-height: 0;
+    max-width: none;
+    padding: 5px 10px calc(6px + env(safe-area-inset-bottom, 0px));
+  }
+  .mg-pager-dock.is-comfortable .mg-pager-bar { padding: 8px 11px calc(9px + env(safe-area-inset-bottom, 0px)); gap: 6px 9px; }
+  .mg-pager-head { grid-area: head; gap: 3px 7px; }
+  .mg-pager-actions { grid-area: actions; justify-self: end; }
+  .mg-pager-nav { grid-area: nav; justify-content: flex-start; margin-left: 0; gap: 4px; }
+  .mg-pager-jump-wrap { grid-area: jump; justify-self: end; }
   .mg-pager-jump { margin-left: 0; }
   .mg-pager-size-menu { width: 200px; max-height: min(300px, 55vh); }
-  .mg-pager-settings { width: calc(100vw - 28px); max-height: min(68vh, 480px); font-size: 0.82rem; }
+  .mg-pager-settings { right: 10px; width: calc(100vw - 28px); max-height: min(68vh, 480px); font-size: 0.82rem; }
+  .mg-pager-dock.is-collapsed {
+    left: auto;
+    right: 10px;
+    bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+    width: auto;
+    padding: 4px 7px;
+    border: 1px solid var(--pager-border);
+    border-radius: 999px;
+  }
   body.mg-has-pager::after { height: 260px; }
+  body.mg-has-pager .back-top { bottom: calc(var(--mg-pager-h, 76px) + 24px); }
+}
+@media (max-width: 360px) {
+  .mg-pager-bar { gap: 3px 6px; padding-left: 8px; padding-right: 8px; }
+  .mg-pager-head { gap: 2px 5px; }
+  .mg-pager-jump > span { display: none; }
+  .mg-pager-jump input { width: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .mg-pager-dock { transition: none; }
 }
+
+/* 侧栏手动折叠时，长栏铺满整宽；折叠后的迷你胶囊仍贴右下角 */
+body.sidebar-collapsed .mg-pager-dock:not(.is-collapsed) { left: 0; }
+body.sidebar-collapsed .mg-pager-dock.is-collapsed { left: auto; }

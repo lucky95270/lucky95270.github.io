@@ -143,8 +143,6 @@
           '</div>' +
         '</div>' +
         '<span class="mg-pager-pageinfo" data-pager-pageinfo aria-live="polite"></span>' +
-        '<button type="button" class="mg-pager-icon-btn" data-pager-settings-toggle aria-label="' + esc(t('pager.settings')) + '" title="' + esc(t('pager.settings')) + '" aria-expanded="false">' + ICONS.sliders + '</button>' +
-        '<button type="button" class="mg-pager-icon-btn" data-pager-collapse aria-label="' + esc(t('pager.collapse')) + '" title="' + esc(t('pager.collapse')) + '">' + ICONS.down + '</button>' +
       '</div>';
 
     var nav =
@@ -153,10 +151,20 @@
         '<button type="button" class="mg-pager-btn mg-pager-icon-btn" data-pager-go-page="prev" aria-label="' + esc(t('pager.prev')) + '" title="' + esc(t('pager.prev')) + '">' + ICONS.prev + '</button>' +
         '<button type="button" class="mg-pager-btn mg-pager-icon-btn" data-pager-go-page="next" aria-label="' + esc(t('pager.next')) + '" title="' + esc(t('pager.next')) + '">' + ICONS.next + '</button>' +
         '<button type="button" class="mg-pager-btn mg-pager-icon-btn" data-pager-go-page="last" aria-label="' + esc(t('pager.last')) + '" title="' + esc(t('pager.last')) + '">' + ICONS.last + '</button>' +
+      '</div>';
+
+    var jumpWrap =
+      '<div class="mg-pager-jump-wrap">' +
         '<label class="mg-pager-jump"><span data-pager-i18n="pager.jump">' + esc(t('pager.jump')) + '</span>' +
           '<input type="number" min="1" step="1" inputmode="numeric" data-pager-jump-input aria-label="' + esc(t('pager.jump')) + '">' +
           '<button type="button" class="mg-pager-btn mg-pager-icon-btn" data-pager-jump-go aria-label="' + esc(t('pager.go')) + '" title="' + esc(t('pager.go')) + '">' + ICONS.go + '</button>' +
         '</label>' +
+      '</div>';
+
+    var actions =
+      '<div class="mg-pager-actions">' +
+        '<button type="button" class="mg-pager-icon-btn" data-pager-settings-toggle aria-label="' + esc(t('pager.settings')) + '" title="' + esc(t('pager.settings')) + '" aria-expanded="false">' + ICONS.sliders + '</button>' +
+        '<button type="button" class="mg-pager-icon-btn" data-pager-collapse aria-label="' + esc(t('pager.collapse')) + '" title="' + esc(t('pager.collapse')) + '">' + ICONS.down + '</button>' +
       '</div>';
 
     var settingsHtml =
@@ -178,7 +186,10 @@
         '<button type="button" class="mg-pager-icon-btn" data-pager-expand aria-label="' + esc(t('pager.expand')) + '" title="' + esc(t('pager.expand')) + '">' + ICONS.up + '</button>' +
         '<span class="mg-pager-mini-page" data-pager-mini-page></span>' +
       '</div>' +
-      '<div class="mg-pager-full">' + head + nav + settingsHtml + '</div>';
+      '<div class="mg-pager-full">' +
+        '<div class="mg-pager-bar">' + head + nav + jumpWrap + actions + '</div>' +
+        settingsHtml +
+      '</div>';
 
     document.body.appendChild(dock);
     document.body.classList.add('mg-has-pager');
