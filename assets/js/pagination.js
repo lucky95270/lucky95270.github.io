@@ -128,22 +128,21 @@
     }
 
     var head =
-      '<div class="mg-pager-head">' +
-        '<span class="mg-pager-total"><span data-pager-i18n="pager.total">' + esc(t('pager.total')) + '</span> <b data-pager-total>0</b> <span data-pager-i18n="pager.items">' + esc(t('pager.items')) + '</span></span>' +
-        '<div class="mg-pager-size">' +
-          '<button type="button" class="mg-pager-size-toggle" data-pager-size-toggle aria-haspopup="listbox" aria-expanded="false">' +
-            '<span data-pager-i18n="pager.perPage">' + esc(t('pager.perPage')) + '</span> <b data-pager-size-label>' + settings.pageSize + '</b><span class="mg-pager-caret" aria-hidden="true">▾</span>' +
-          '</button>' +
-          '<div class="mg-pager-size-menu" data-pager-size-menu role="listbox" hidden>' +
-            '<div class="mg-pager-size-head">' + esc(t('pager.menuHint')) + '</div>' + options +
-            '<div class="mg-pager-custom" data-pager-custom hidden>' +
-              '<input type="number" min="' + MIN_SIZE + '" max="' + MAX_SIZE + '" step="1" inputmode="numeric" data-pager-custom-input aria-label="' + esc(t('pager.customPlaceholder')) + '" placeholder="' + esc(t('pager.customPlaceholder')) + '">' +
-              '<button type="button" data-pager-custom-apply>' + esc(t('pager.apply')) + '</button>' +
-            '</div>' +
+      '<span class="mg-pager-total"><span data-pager-i18n="pager.total">' + esc(t('pager.total')) + '</span> <b data-pager-total>0</b> <span data-pager-i18n="pager.items">' + esc(t('pager.items')) + '</span></span>' +
+      '<div class="mg-pager-size">' +
+        '<button type="button" class="mg-pager-size-toggle" data-pager-size-toggle aria-haspopup="listbox" aria-expanded="false">' +
+          '<span data-pager-i18n="pager.perPage">' + esc(t('pager.perPage')) + '</span> <b data-pager-size-label>' + settings.pageSize + '</b><span class="mg-pager-caret" aria-hidden="true">▾</span>' +
+        '</button>' +
+        '<div class="mg-pager-size-menu" data-pager-size-menu role="listbox" hidden>' +
+          '<div class="mg-pager-size-head">' + esc(t('pager.menuHint')) + '</div>' + options +
+          '<div class="mg-pager-custom" data-pager-custom hidden>' +
+            '<input type="number" min="' + MIN_SIZE + '" max="' + MAX_SIZE + '" step="1" inputmode="numeric" data-pager-custom-input aria-label="' + esc(t('pager.customPlaceholder')) + '" placeholder="' + esc(t('pager.customPlaceholder')) + '">' +
+            '<button type="button" data-pager-custom-apply>' + esc(t('pager.apply')) + '</button>' +
           '</div>' +
         '</div>' +
-        '<span class="mg-pager-pageinfo" data-pager-pageinfo aria-live="polite"></span>' +
       '</div>';
+
+    var pageInfo = '<span class="mg-pager-pageinfo" data-pager-pageinfo aria-live="polite"></span>';
 
     var nav =
       '<div class="mg-pager-nav">' +
@@ -187,7 +186,7 @@
         '<span class="mg-pager-mini-page" data-pager-mini-page></span>' +
       '</div>' +
       '<div class="mg-pager-full">' +
-        '<div class="mg-pager-bar">' + head + nav + jumpWrap + actions + '</div>' +
+        '<div class="mg-pager-bar">' + head + pageInfo + nav + jumpWrap + actions + '</div>' +
         settingsHtml +
       '</div>';
 
