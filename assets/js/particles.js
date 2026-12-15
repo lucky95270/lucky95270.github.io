@@ -1,8 +1,8 @@
-/* 首页粒子流
-   - 按住鼠标左键 / 手指按住页面：粒子向指针汇聚
-   - 松开、触摸结束、指针离开页面或窗口失焦：粒子随机散开
-   - 点击页面：扩散圆环 + 火花溅射
-   - 设置来自服务端用户配置 MG_PREFS.particles：速度、大小、数量、颜色
+/* 背景粒子 / 线条
+   - 所有页面统一显示，设置来自服务端用户配置 MG_PREFS.particles
+   - 自动随机漫游：方向与速度随机变化；支持 粒子 / 线条 两种样式
+   - 颜色：跟随主题 / 单色 / 彩色（rainbow）
+   - 按住鼠标左键或手指：向指针汇聚；松开：随机散开；点击：溅射
 */
 (function () {
   'use strict';
@@ -13,6 +13,8 @@
   if (!ctx) return;
   if (reduce) { canvas.style.display = 'none'; return; }
 
+  var TAU = Math.PI * 2;
+  var PALETTE = ['#ff6b6b', '#ffa94d', '#ffd43b', '#69db7c', '#38d9a9', '#4dabf7', '#9775fa', '#f783ac'];
   var dpr = Math.min(window.devicePixelRatio || 1, 2);
   var W = 0, H = 0;
   var particles = [];
@@ -21,8 +23,15 @@
   var scatter = 0;
   var activeTimer = 0;
   var settings = normalizeSettings(null);
-  var colors = { dot: '#c08a5a', line: '#c08a5a' };
+  var colors = {
+    dot: '#c08a5a', line: '#c08a5a', rainbow: false,
+    dotRgba: 'rgba(192,138,90,1)', lineRgba: 'rgba(192,138,90,0.10)',
+    paletteRgba: [], paletteLineRgba: []
+  };
 
+  function nowMs() {
+    return (window.performance && window.performance.now) ? window.performance.now() : Date.now();
+  }
   function normalizeSettings(raw) {
     raw = raw && typeof raw === 'object' ? raw : {};
     var speed = Number(raw.speed); if (!isFinite(speed)) speed = 1;
@@ -31,8 +40,9 @@
     speed = Math.max(0.4, Math.min(2.5, Math.round(speed * 10) / 10));
     size = Math.max(0.5, Math.min(2.2, Math.round(size * 10) / 10));
     count = count > 0 ? Math.max(20, Math.min(240, Math.round(count / 10) * 10)) : 0;
-    var color = typeof raw.color === 'string' && /^(accent|#[0-9a-fA-F]{6})$/.test(raw.color) ? raw.color : 'accent';
-    return { speed: speed, size: size, count: count, color: color };
+    var color = typeof raw.color === 'string' && /^(accent|rainbow|#[0-9a-fA-F]{6})$/.test(raw.color) ? raw.color : 'accent';
+    var mode = raw.mode === 'lines' ? 'lines' : 'dots';
+    return { speed: speed, size: size, count: count, color: color, mode: mode };
   }
   function loadSettings() {
     var raw = null;
@@ -45,18 +55,6 @@
   function autoCount() { return W < 640 ? 55 : 110; }
   function targetCount() { return settings.count > 0 ? settings.count : autoCount(); }
 
-  function readColors() {
-    var accent = '';
-    if (settings.color === 'accent') {
-      try { accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim(); } catch (e) {}
-      if (!/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(accent)) accent = '#c08a5a';
-      colors.dot = accent;
-      colors.line = accent;
-    } else {
-      colors.dot = settings.color;
-      colors.line = settings.color;
-    }
-  }
   function hexToRgba(hex, a) {
     hex = String(hex || '').replace('#', '');
     if (hex.length === 3) hex = hex.split('').map(function (c) { return c + c; }).join('');
@@ -64,13 +62,46 @@
     var n = parseInt(hex, 16);
     return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')';
   }
+  function setPalette() {
+    colors.paletteRgba = PALETTE.map(function (c) { return hexToRgba(c, 1); });
+    colors.paletteLineRgba = PALETTE.map(function (c) { return hexToRgba(c, 0.16); });
+  }
+  function readColors() {
+    var accent = '';
+    if (settings.color === 'accent') {
+      try { accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim(); } catch (e) {}
+      if (!/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(accent)) accent = '#c08a5a';
+      colors.dot = accent;
+      colors.line = accent;
+      colors.rainbow = false;
+    } else if (settings.color === 'rainbow') {
+      colors.rainbow = true;
+      colors.dot = PALETTE[0];
+      colors.line = PALETTE[0];
+    } else {
+      colors.dot = settings.color;
+      colors.line = settings.color;
+      colors.rainbow = false;
+    }
+    colors.dotRgba = hexToRgba(colors.dot, 1);
+    colors.lineRgba = hexToRgba(colors.line, 0.10);
+    if (!colors.paletteRgba.length) setPalette();
+  }
+  function dotColor(i) { return colors.rainbow ? colors.paletteRgba[i % colors.paletteRgba.length] : colors.dotRgba; }
+  function lineColor(i) { return colors.rainbow ? colors.paletteLineRgba[i % colors.paletteLineRgba.length] : colors.lineRgba; }
+
   function makeParticle() {
     var baseR = 0.8 + Math.random() * 1.6;
+    var dir = Math.random() * TAU;
+    var mag = 0.9 + Math.random() * 1.5;
     return {
       x: Math.random() * W,
       y: Math.random() * H,
-      vx: (Math.random() - 0.5) * 0.35 * settings.speed,
-      vy: (Math.random() - 0.5) * 0.35 * settings.speed,
+      dir: dir,
+      mag: mag,
+      turnAt: nowMs() + 1400 + Math.random() * 3200,
+      vx: Math.cos(dir) * mag * settings.speed,
+      vy: Math.sin(dir) * mag * settings.speed,
       baseR: baseR,
       r: baseR * settings.size,
       a: 0.25 + Math.random() * 0.45
@@ -106,9 +137,11 @@
   }
 
   function addSplash(x, y) {
+    var c = settings.color === 'rainbow' ? PALETTE[Math.floor(Math.random() * PALETTE.length)] : colors.dot;
+    var rgba = hexToRgba(c, 1);
     var sparks = [];
     for (var i = 0; i < 12; i++) {
-      var angle = Math.random() * Math.PI * 2;
+      var angle = Math.random() * TAU;
       var vel = (1.1 + Math.random() * 3.0) * settings.speed;
       sparks.push({
         x: x, y: y,
@@ -118,10 +151,9 @@
         life: 1
       });
     }
-    splashes.push({ x: x, y: y, r: 4, maxR: 42 + Math.random() * 30, life: 1, sparks: sparks });
+    splashes.push({ x: x, y: y, r: 4, maxR: 42 + Math.random() * 30, life: 1, sparks: sparks, rgba: rgba });
   }
   function drawSplashes() {
-    var dot = colors.dot;
     for (var i = splashes.length - 1; i >= 0; i--) {
       var sp = splashes[i];
       sp.life -= 0.028;
@@ -129,15 +161,15 @@
       sp.r += (sp.maxR - sp.r) * 0.16;
       var alpha = Math.max(0, sp.life);
       ctx.globalAlpha = alpha * 0.55;
-      ctx.strokeStyle = hexToRgba(dot, 1);
+      ctx.strokeStyle = sp.rgba;
       ctx.lineWidth = 1.4;
       ctx.beginPath();
-      ctx.arc(sp.x, sp.y, sp.r, 0, Math.PI * 2);
+      ctx.arc(sp.x, sp.y, sp.r, 0, TAU);
       ctx.stroke();
       ctx.globalAlpha = alpha * 0.26;
-      ctx.fillStyle = hexToRgba(dot, 1);
+      ctx.fillStyle = sp.rgba;
       ctx.beginPath();
-      ctx.arc(sp.x, sp.y, sp.r * 0.42, 0, Math.PI * 2);
+      ctx.arc(sp.x, sp.y, sp.r * 0.42, 0, TAU);
       ctx.fill();
       for (var j = 0; j < sp.sparks.length; j++) {
         var s = sp.sparks[j];
@@ -146,9 +178,9 @@
         s.life -= 0.04;
         if (s.life <= 0) continue;
         ctx.globalAlpha = s.life * 0.8;
-        ctx.fillStyle = hexToRgba(dot, 1);
+        ctx.fillStyle = sp.rgba;
         ctx.beginPath();
-        ctx.arc(s.x, s.y, s.r * s.life, 0, Math.PI * 2);
+        ctx.arc(s.x, s.y, s.r * s.life, 0, TAU);
         ctx.fill();
       }
     }
@@ -158,8 +190,8 @@
     if (!document.hidden) {
       ctx.clearRect(0, 0, W, H);
       var speed = settings.speed;
-      var lineColor = hexToRgba(colors.line, 0.10);
-      var dotColor = hexToRgba(colors.dot, 1);
+      var now = nowMs();
+      if (!pointer.down) scatter *= 0.985;
       for (var i = 0; i < particles.length; i++) {
         var p = particles[i];
         if (pointer.down) {
@@ -169,31 +201,60 @@
           p.vx += (dx / dist) * force + (-dy / dist) * force * 0.10;
           p.vy += (dy / dist) * force + (dx / dist) * force * 0.10;
           if (dist < 54) { p.vx *= 0.80; p.vy *= 0.80; }
+          p.vx *= 0.965; p.vy *= 0.965;
+        } else if (scatter > 0.04) {
+          p.vx *= 0.985; p.vy *= 0.985;
         } else {
-          p.vx += (Math.random() - 0.5) * 0.012 * speed;
-          p.vy += (Math.random() - 0.5) * 0.012 * speed;
+          if (now > p.turnAt) {
+            p.dir = Math.random() * TAU;
+            p.mag = 0.9 + Math.random() * 1.5;
+            p.turnAt = now + 1400 + Math.random() * 3200;
+          }
+          var tvx = Math.cos(p.dir) * p.mag * speed;
+          var tvy = Math.sin(p.dir) * p.mag * speed;
+          p.vx += (tvx - p.vx) * 0.03;
+          p.vy += (tvy - p.vy) * 0.03;
         }
-        p.vx *= 0.965; p.vy *= 0.965;
         var sp = Math.hypot(p.vx, p.vy);
-        var maxSpeed = (pointer.down ? 8.0 : (scatter > 0.03 ? 6.5 : 1.1)) * speed;
-        if (!pointer.down) scatter *= 0.985;
+        var maxSpeed = (pointer.down ? 8.0 : (scatter > 0.04 ? 6.5 : 3.2)) * speed;
         if (sp > maxSpeed) { p.vx = p.vx / sp * maxSpeed; p.vy = p.vy / sp * maxSpeed; }
         p.x += p.vx; p.y += p.vy;
         if (p.x < -20) p.x = W + 20; if (p.x > W + 20) p.x = -20;
         if (p.y < -20) p.y = H + 20; if (p.y > H + 20) p.y = -20;
-        for (var j = i + 1; j < particles.length; j++) {
-          var q = particles[j];
-          var d = Math.hypot(p.x - q.x, p.y - q.y);
-          if (d < 92) {
-            ctx.strokeStyle = lineColor;
-            ctx.lineWidth = 1;
-            ctx.globalAlpha = (1 - d / 92) * 0.5;
-            ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); ctx.stroke();
+      }
+
+      if (settings.mode === 'lines') {
+        var TH = 112;
+        var maxD2 = TH * TH;
+        for (var a = 0; a < particles.length; a++) {
+          var pa = particles[a];
+          var stroke = lineColor(a);
+          for (var b = a + 1; b < particles.length; b++) {
+            var pb = particles[b];
+            var lx = pa.x - pb.x, ly = pa.y - pb.y;
+            var d2 = lx * lx + ly * ly;
+            if (d2 < maxD2) {
+              var d = Math.sqrt(d2);
+              ctx.globalAlpha = (1 - d / TH) * 0.62;
+              ctx.strokeStyle = stroke;
+              ctx.lineWidth = 1;
+              ctx.beginPath(); ctx.moveTo(pa.x, pa.y); ctx.lineTo(pb.x, pb.y); ctx.stroke();
+            }
           }
         }
-        ctx.globalAlpha = p.a;
-        ctx.fillStyle = dotColor;
-        ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+        for (var n = 0; n < particles.length; n++) {
+          var pn = particles[n];
+          ctx.globalAlpha = pn.a * 0.7;
+          ctx.fillStyle = dotColor(n);
+          ctx.beginPath(); ctx.arc(pn.x, pn.y, Math.max(0.6, pn.r * 0.55), 0, TAU); ctx.fill();
+        }
+      } else {
+        for (var m = 0; m < particles.length; m++) {
+          var pm = particles[m];
+          ctx.globalAlpha = pm.a;
+          ctx.fillStyle = dotColor(m);
+          ctx.beginPath(); ctx.arc(pm.x, pm.y, pm.r, 0, TAU); ctx.fill();
+        }
       }
       drawSplashes();
       ctx.globalAlpha = 1;
@@ -222,7 +283,7 @@
       var p = particles[i];
       var dx = p.x - pointer.x, dy = p.y - pointer.y;
       var d = Math.hypot(dx, dy) || 1;
-      var angle = Math.random() * Math.PI * 2;
+      var angle = Math.random() * TAU;
       var randomImpulse = (2.2 + Math.random() * 4.0) * settings.speed;
       var radial = Math.min(5.0, 100 / d) * settings.speed;
       p.vx = Math.cos(angle) * randomImpulse + (dx / d) * radial;
@@ -262,9 +323,7 @@
     window.addEventListener('mg-particles-change', function (e) { applySettings(e.detail || loadSettings()); });
     requestAnimationFrame(step);
   }
-  function bootParticles() {
-    init();
-  }
+  function bootParticles() { init(); }
   if (window.MG_PREFS && window.MG_PREFS.ready && window.MG_PREFS.ready.then) window.MG_PREFS.ready.then(bootParticles, bootParticles);
   else bootParticles();
   window.MGParticles = {
@@ -280,6 +339,8 @@
         size: settings.size,
         countSetting: settings.count,
         color: settings.color,
+        mode: settings.mode,
+        rainbow: colors.rainbow,
         splashes: splashes.length,
         avgSpeed: particles.length ? avg / particles.length : 0,
         avgDist: (function () {

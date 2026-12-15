@@ -800,7 +800,7 @@ async function main() {
     await test('POST preferences 合并保存主题/语言/字号/粒子/分页/书签/界面状态', async () => {
       const patch = {
         theme: 'sky', defaultTheme: 'ivory', lang: 'zh', font: 19,
-        particles: { speed: 1.4, size: 1.2, count: 80, color: '#3b82f6' },
+        particles: { speed: 1.4, size: 1.2, count: 80, color: 'rainbow', mode: 'lines' },
         pager: { pageSize: 50, collapsed: true, autoHide: true, density: 'compact', fontSize: 0.9, buttonSize: 1.1, theme: 'dark' },
         bookmarks: ['/2026/12/13/style-test/', '/about/', '/about/'],
         sidebarCollapsed: true, tocHidden: true,
@@ -813,7 +813,7 @@ async function main() {
       assert.equal(res.json.prefs.defaultTheme, 'ivory');
       assert.equal(res.json.prefs.lang, 'zh');
       assert.equal(res.json.prefs.font, 19);
-      assert.deepEqual(res.json.prefs.particles, { speed: 1.4, size: 1.2, count: 80, color: '#3b82f6' });
+      assert.deepEqual(res.json.prefs.particles, { speed: 1.4, size: 1.2, count: 80, color: 'rainbow', mode: 'lines' });
       assert.equal(res.json.prefs.pager.pageSize, 50);
       assert.equal(res.json.prefs.pager.collapsed, true);
       assert.equal(res.json.prefs.pager.autoHide, true);
@@ -852,7 +852,7 @@ async function main() {
       assert.deepEqual(evil.json.prefs.bookmarks, ['/ok/']);
       assert.equal(evil.json.prefs.hacked, undefined);
       assert.equal(evil.json.prefs.particles.speed, 2.5);
-      assert.equal(evil.json.prefs.particles.color, '#3b82f6');
+      assert.equal(evil.json.prefs.particles.color, 'rainbow');
     });
 
     await test('preferences 遵循 CORS、方法与配置缺失错误', async () => {

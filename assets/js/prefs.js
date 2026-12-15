@@ -29,7 +29,7 @@
       defaultTheme: null,
       lang: null,
       font: 17,
-      particles: { speed: 1, size: 1, count: 0, color: 'accent' },
+      particles: { speed: 1, size: 1, count: 0, color: 'accent', mode: 'dots' },
       pager: {
         pageSize: 10,
         collapsed: false,
@@ -64,7 +64,7 @@
     return Math.max(min, Math.min(max, Math.round(n * 100) / 100));
   }
   function normalizeParticles(raw, base) {
-    var out = clone(base || { speed: 1, size: 1, count: 0, color: 'accent' });
+    var out = clone(base || { speed: 1, size: 1, count: 0, color: 'accent', mode: 'dots' });
     if (!isObject(raw)) return out;
     if (raw.speed !== undefined) out.speed = Math.round(numberIn(raw.speed, 0.4, 2.5, out.speed) * 10) / 10;
     if (raw.size !== undefined) out.size = Math.round(numberIn(raw.size, 0.5, 2.2, out.size) * 10) / 10;
@@ -72,7 +72,8 @@
       var c = Number(raw.count);
       if (isFinite(c)) out.count = c > 0 ? Math.max(20, Math.min(240, Math.round(c / 10) * 10)) : 0;
     }
-    if (typeof raw.color === 'string' && /^(accent|#[0-9a-fA-F]{6})$/.test(raw.color)) out.color = raw.color;
+    if (typeof raw.color === 'string' && /^(accent|rainbow|#[0-9a-fA-F]{6})$/.test(raw.color)) out.color = raw.color;
+    if (raw.mode === 'dots' || raw.mode === 'lines') out.mode = raw.mode;
     return out;
   }
   function normalizeBookmarks(raw) {

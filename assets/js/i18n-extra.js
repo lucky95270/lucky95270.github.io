@@ -388,4 +388,21 @@
     if (!D[lang]) D[lang] = {};
     Object.keys(EXTRA[lang]).forEach(function (key) { D[lang][key] = EXTRA[lang][key]; });
   });
+
+  var PARTICLE_MORE = {
+    zh: { 'particles.title': '背景粒子', 'particles.mode': '样式', 'particles.dots': '粒子', 'particles.lines': '线条', 'particles.colorful': '彩色', 'particles.defaultLabel': '默认', 'particles.auto': '自动', 'particles.hint': '所有页面统一生效。按住鼠标左键或手指按住页面：粒子向指针汇聚；松开、触摸结束或离开页面：随机散开。点击页面会产生溅射。' },
+    en: { 'particles.title': 'Background particles', 'particles.mode': 'Style', 'particles.dots': 'Dots', 'particles.lines': 'Lines', 'particles.colorful': 'Rainbow', 'particles.defaultLabel': 'Default', 'particles.auto': 'Auto', 'particles.hint': 'Applied on every page. Hold the mouse button or touch the page to gather particles; release, end the touch or leave the page to scatter them. Click to splash.' },
+    ru: { 'particles.title': 'Фоновые частицы', 'particles.mode': 'Стиль', 'particles.dots': 'Точки', 'particles.lines': 'Линии', 'particles.colorful': 'Радуга', 'particles.defaultLabel': 'По умолчанию', 'particles.auto': 'Авто', 'particles.hint': 'Работает на всех страницах. Удерживайте кнопку мыши или палец на странице, чтобы собрать частицы; отпустите, завершите касание или покиньте страницу, чтобы они разлетелись. Клик создаёт всплеск.' },
+    vi: { 'particles.title': 'Hạt nền', 'particles.mode': 'Kiểu', 'particles.dots': 'Hạt', 'particles.lines': 'Đường', 'particles.colorful': 'Cầu vồng', 'particles.defaultLabel': 'Mặc định', 'particles.auto': 'Tự động', 'particles.hint': 'Áp dụng trên mọi trang. Giữ chuột hoặc chạm trang để hạt tụ lại; thả ra, kết thúc chạm hoặc rời trang để hạt tản ra. Nhấp để tạo vệt bắn.' },
+    es: { 'particles.title': 'Partículas de fondo', 'particles.mode': 'Estilo', 'particles.dots': 'Puntos', 'particles.lines': 'Líneas', 'particles.colorful': 'Arcoíris', 'particles.defaultLabel': 'Predeterminado', 'particles.auto': 'Auto', 'particles.hint': 'Se aplica en todas las páginas. Mantén pulsado el ratón o toca la página para atraer las partículas; suelta, termina el toque o sal de la página para dispersarlas. Haz clic para salpicar.' },
+    pt: { 'particles.title': 'Partículas de fundo', 'particles.mode': 'Estilo', 'particles.dots': 'Pontos', 'particles.lines': 'Linhas', 'particles.colorful': 'Arco-íris', 'particles.defaultLabel': 'Padrão', 'particles.auto': 'Auto', 'particles.hint': 'Aplicado em todas as páginas. Segure o mouse ou toque na página para atrair as partículas; solte, termine o toque ou saia para dispersá-las. Clique para gerar um respingo.' },
+    fr: { 'particles.title': 'Particules d’arrière-plan', 'particles.mode': 'Style', 'particles.dots': 'Points', 'particles.lines': 'Lignes', 'particles.colorful': 'Arc-en-ciel', 'particles.defaultLabel': 'Par défaut', 'particles.auto': 'Auto', 'particles.hint': 'Appliqué sur toutes les pages. Maintenez le bouton de la souris ou le doigt sur la page pour attirer les particules ; relâchez, terminez le toucher ou quittez la page pour les disperser. Cliquez pour un éclat.' },
+    de: { 'particles.title': 'Hintergrundpartikel', 'particles.mode': 'Stil', 'particles.dots': 'Punkte', 'particles.lines': 'Linien', 'particles.colorful': 'Regenbogen', 'particles.defaultLabel': 'Standard', 'particles.auto': 'Auto', 'particles.hint': 'Gilt auf allen Seiten. Maus gedrückt halten oder die Seite berühren, um Partikel anzuziehen; loslassen, Berührung beenden oder Seite verlassen, um sie zu zerstreuen. Klicken erzeugt einen Spritzer.' },
+    ja: { 'particles.title': '背景パーティクル', 'particles.mode': 'スタイル', 'particles.dots': '粒子', 'particles.lines': 'ライン', 'particles.colorful': 'レインボー', 'particles.defaultLabel': '既定', 'particles.auto': '自動', 'particles.hint': 'すべてのページで有効です。マウスを押したまま、または画面を指で押すとパーティクルが集まります。離す、タッチ終了、ページを離れると散らばります。クリックで飛沫が出ます。' },
+    ko: { 'particles.title': '배경 입자', 'particles.mode': '스타일', 'particles.dots': '입자', 'particles.lines': '선', 'particles.colorful': '무지개', 'particles.defaultLabel': '기본', 'particles.auto': '자동', 'particles.hint': '모든 페이지에 적용됩니다. 마우스를 누르거나 화면을 터치하면 입자가 모입니다. 놓거나 터치를 끝내거나 페이지를 떠나면 흩어집니다. 클릭하면 튀깁니다.' }
+  };
+  Object.keys(PARTICLE_MORE).forEach(function (lang) {
+    if (!D[lang]) D[lang] = {};
+    Object.keys(PARTICLE_MORE[lang]).forEach(function (key) { D[lang][key] = PARTICLE_MORE[lang][key]; });
+  });
 })();

@@ -58,3 +58,51 @@ body.sidebar-collapsed .v2-menu-btn span {
   }
   .v2-menu-btn, body.sidebar-collapsed .v2-menu-btn { width: 40px; height: 40px; }
 }
+
+/* 粒子设置：样式切换与彩色色板、全页面背景层 */
+.particle-mode-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin: 0.25rem 0 0.35rem;
+  color: var(--muted);
+  font-size: 0.7rem;
+}
+.particle-mode-buttons {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-soft);
+}
+.particle-mode-btn {
+  min-height: 24px;
+  padding: 0.18rem 0.6rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.68rem;
+  cursor: pointer;
+}
+.particle-mode-btn:hover { color: var(--text); }
+.particle-mode-btn.active {
+  background: var(--accent);
+  color: var(--card-solid);
+  font-weight: 650;
+}
+.particle-swatch.rainbow {
+  background: conic-gradient(#ff6b6b, #ffa94d, #ffd43b, #69db7c, #38d9a9, #4dabf7, #9775fa, #f783ac, #ff6b6b);
+}
+.particle-swatch.rainbow.active { box-shadow: 0 0 0 2px var(--accent); }
+/* 内容层在粒子之上；侧栏/顶栏/底栏保持更高层级 */
+#particle-canvas { z-index: 1; }
+.v2-sidebar { z-index: 70; }
+
+/* 侧栏靠下的设置菜单自动向上展开，避免被视口/侧栏裁切 */
+.menu.menu-up { top: auto; bottom: calc(100% + 8px); }
+.menu { max-height: min(70vh, 560px); overflow-y: auto; overscroll-behavior: contain; }
+.menu-particles { max-height: min(78vh, 620px); }

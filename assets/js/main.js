@@ -97,6 +97,18 @@
   }
 
   /* ---------- 下拉菜单 ---------- */
+  function placeDropdownMenu(dd) {
+    var menu = dd && dd.querySelector('.menu');
+    if (!menu) return;
+    menu.classList.remove('menu-up');
+    if (!dd.classList.contains('open')) return;
+    var trigger = dd.querySelector('[aria-haspopup]');
+    if (!trigger) return;
+    var tr = trigger.getBoundingClientRect();
+    var mh = menu.getBoundingClientRect().height || menu.scrollHeight || 0;
+    var spaceBelow = window.innerHeight - tr.bottom - 14;
+    if (mh > spaceBelow && tr.top - 14 > spaceBelow) menu.classList.add('menu-up');
+  }
   function initDropdowns() {
     $$('.dropdown [aria-haspopup]').forEach(function (btn) {
       btn.addEventListener('click', function (e) {
@@ -106,6 +118,7 @@
         $$('.dropdown.open').forEach(function (d) { if (d !== dd) { d.classList.remove('open'); $('[aria-haspopup]', d).setAttribute('aria-expanded', 'false'); } });
         dd.classList.toggle('open', !open);
         btn.setAttribute('aria-expanded', String(!open));
+        placeDropdownMenu(dd);
       });
     });
     $$('.nav-trigger').forEach(function (btn) {
@@ -254,8 +267,9 @@
     speed = Math.max(0.4, Math.min(2.5, Math.round(speed * 10) / 10));
     size = Math.max(0.5, Math.min(2.2, Math.round(size * 10) / 10));
     count = count > 0 ? Math.max(20, Math.min(240, Math.round(count / 10) * 10)) : 0;
-    var color = typeof raw.color === 'string' && /^(accent|#[0-9a-fA-F]{6})$/.test(raw.color) ? raw.color : 'accent';
-    return { speed: speed, size: size, count: count, color: color };
+    var color = typeof raw.color === 'string' && /^(accent|rainbow|#[0-9a-fA-F]{6})$/.test(raw.color) ? raw.color : 'accent';
+    var mode = raw.mode === 'lines' ? 'lines' : 'dots';
+    return { speed: speed, size: size, count: count, color: color, mode: mode };
   }
   function readParticleSettings() {
     var raw = (prefGet().particles) || null;
@@ -279,12 +293,18 @@
       $$('[data-particle-color]').forEach(function (el) {
         el.classList.toggle('active', (el.getAttribute('data-particle-color') || '').toLowerCase() === current.color.toLowerCase());
       });
+      $$('[data-particle-mode]').forEach(function (el) {
+        var active = (el.getAttribute('data-particle-mode') || 'dots') === current.mode;
+        el.classList.toggle('active', active);
+        el.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
       var picker = $('[data-particle-color-picker]');
       if (picker && /^#[0-9a-fA-F]{6}$/.test(current.color)) picker.value = current.color;
       $$('[data-particle-summary]').forEach(function (el) {
-        var isDefault = current.speed === 1 && current.size === 1 && current.count === 0 && current.color === 'accent';
-        if (isDefault) { el.textContent = '默认'; return; }
-        el.textContent = current.speed.toFixed(1) + '× · ' + current.size.toFixed(1) + '× · ' + (current.count > 0 ? current.count : '自动');
+        var isDefault = current.speed === 1 && current.size === 1 && current.count === 0 && current.color === 'accent' && current.mode === 'dots';
+        if (isDefault) { el.textContent = t('particles.defaultLabel'); return; }
+        var modeLabel = current.mode === 'lines' ? t('particles.lines') : t('particles.dots');
+        el.textContent = modeLabel + ' · ' + current.speed.toFixed(1) + '×';
       });
     }
     function commit(next) {
@@ -294,7 +314,7 @@
       try { window.dispatchEvent(new CustomEvent('mg-particles-change', { detail: current })); } catch (e) {}
     }
     function update(key, value) {
-      var next = { speed: current.speed, size: current.size, count: current.count, color: current.color };
+      var next = { speed: current.speed, size: current.size, count: current.count, color: current.color, mode: current.mode };
       next[key] = value;
       commit(next);
     }
@@ -307,8 +327,11 @@
     $$('[data-particle-color-picker]').forEach(function (el) {
       el.addEventListener('input', function () { update('color', el.value); });
     });
+    $$('[data-particle-mode]').forEach(function (el) {
+      el.addEventListener('click', function () { update('mode', el.getAttribute('data-particle-mode') === 'lines' ? 'lines' : 'dots'); });
+    });
     $$('[data-particle-reset]').forEach(function (el) {
-      el.addEventListener('click', function () { commit({ speed: 1, size: 1, count: 0, color: 'accent' }); });
+      el.addEventListener('click', function () { commit({ speed: 1, size: 1, count: 0, color: 'accent', mode: 'dots' }); });
     });
     paint();
   }

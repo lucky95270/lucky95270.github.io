@@ -572,7 +572,7 @@ function prefDefaults() {
     defaultTheme: null,
     lang: null,
     font: 17,
-    particles: { speed: 1, size: 1, count: 0, color: 'accent' },
+    particles: { speed: 1, size: 1, count: 0, color: 'accent', mode: 'dots' },
     pager: {
       pageSize: 10,
       collapsed: false,
@@ -631,8 +631,9 @@ function sanitizePrefsPatch(base, patch) {
       }
     }
     if (p.color !== undefined) {
-      if (typeof p.color === 'string' && /^(accent|#[0-9a-fA-F]{6})$/.test(p.color)) out.particles.color = p.color;
+      if (typeof p.color === 'string' && /^(accent|rainbow|#[0-9a-fA-F]{6})$/.test(p.color)) out.particles.color = p.color;
     }
+    if (p.mode !== undefined && (p.mode === 'dots' || p.mode === 'lines')) out.particles.mode = p.mode;
   }
   if (has('pager') && patch.pager && typeof patch.pager === 'object' && !Array.isArray(patch.pager)) {
     const pg = patch.pager;
