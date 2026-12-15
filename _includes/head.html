@@ -7,8 +7,8 @@
 <title>{{ page_title }}</title>
 {% seo title=false %}
 {% if page.noindex %}<meta name="robots" content="noindex,nofollow,noarchive"><meta name="googlebot" content="noindex,nofollow">{% endif %}
-<style>html.mg-prefs-loading body{visibility:hidden}</style>
-<noscript><style>html.mg-prefs-loading body{visibility:visible}</style></noscript>
+<style>html.mg-prefs-loading{background:var(--bg,#faf6ec)}html.mg-prefs-loading body{visibility:hidden}html.mg-prefs-loading::after{content:"";position:fixed;left:50%;top:50%;width:22px;height:22px;margin:-11px 0 0 -11px;border:2px solid color-mix(in srgb,var(--accent,#c08a5a) 28%,transparent);border-top-color:var(--accent,#c08a5a);border-radius:50%;animation:mg-prefs-spin .8s linear infinite;z-index:9999;pointer-events:none}@keyframes mg-prefs-spin{to{transform:rotate(360deg)}}@media (prefers-reduced-motion:reduce){html.mg-prefs-loading::after{animation:none;opacity:.6}}</style>
+<noscript><style>html.mg-prefs-loading body{visibility:visible}html.mg-prefs-loading::after{display:none}</style></noscript>
 <link rel="stylesheet" href="{{ '/assets/css/main.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 <link rel="stylesheet" href="{{ '/assets/css/v3.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 <link rel="stylesheet" href="{{ '/assets/css/tech-media.css' | relative_url }}?v={{ site.time | date: '%s' }}">
