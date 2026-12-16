@@ -110,6 +110,7 @@ function normalizeProvider(p) {
     headers: cleanHeaderObject(p.headers !== undefined ? p.headers : p.http_headers),
     query: cleanQueryObject(p.query !== undefined ? p.query : p.query_params),
     requestBody: normalizeRequestBody(p.requestBody),
+    enabled: p.enabled !== false,
     createdAt: p.createdAt || null, updatedAt: p.updatedAt || null
   };
 }
@@ -131,6 +132,7 @@ function resolveModel(cfg, m) {
     vendor: p.name || m.vendor, relay: p.name || m.relay,
     base: p.baseUrl || m.base, protocol: p.protocol || 'chat',
     key: p.key || '', headers: p.headers || {}, query: p.query || {},
+    disabled: p.enabled === false,
     requestBody: mergeBodies(p.requestBody, m.requestBody)
   });
 }
@@ -143,13 +145,14 @@ function safeConfig(cfg) {
       protocol: normalizeProtocol(r.protocol), relay: r.relay || '',
       reasoning: normalizeReasoning(r.reasoning), requestBody: r.requestBody || '',
       hasKey: !!key, keyHint: key ? '••••' + String(key).slice(-4) : '',
-      lastTest: r.lastTest || null, createdAt: r.createdAt || null, updatedAt: r.updatedAt || null
+      disabled: !!(r.providerId && r.disabled), lastTest: r.lastTest || null, createdAt: r.createdAt || null, updatedAt: r.updatedAt || null
     };
   });
   const providers = (cfg.providers || []).map(p => ({
     id: p.id, name: p.name, baseUrl: p.baseUrl, protocol: normalizeProtocol(p.protocol),
     hasKey: !!p.key, keyHint: p.key ? '••••' + String(p.key).slice(-4) : '',
     headers: p.headers || {}, query: p.query || {}, requestBody: p.requestBody || '',
+    enabled: p.enabled !== false,
     modelCount: models.filter(m => m.providerId === p.id).length,
     createdAt: p.createdAt || null, updatedAt: p.updatedAt || null
   }));
@@ -1037,6 +1040,7 @@ export default {
             headers: p.headers !== undefined ? cleanHeaderObject(p.headers) : (old.headers || {}),
             query: p.query !== undefined ? cleanQueryObject(p.query) : (old.query || {}),
             requestBody: requestBody || '',
+            enabled: typeof p.enabled === 'boolean' ? p.enabled : (old.enabled !== undefined ? old.enabled !== false : true),
             createdAt: old.createdAt || now, updatedAt: now
           };
         }).filter(p => p && p.id && p.name && p.baseUrl);
@@ -1086,9 +1090,27 @@ export default {
     if (request.method === 'POST' && url.pathname === '/test') {
       let body; try { body = await request.json(); } catch { return json({ ok: false, error: 'invalid_json' }, 400, origin, env); }
       const cfg = await readConfig(env);
-      const rawModel = (cfg.models || []).find(x => x.id === body.id);
-      if (!rawModel) return json({ ok: false, error: 'model_not_found' }, 404, origin, env);
-      const m = resolveModel(cfg, rawModel);
+      let m;
+      if (body.id) {
+        const rawModel = (cfg.models || []).find(x => x.id === body.id);
+        if (!rawModel) return json({ ok: false, error: 'model_not_found' }, 404, origin, env);
+        m = resolveModel(cfg, rawModel);
+      } else {
+        const p = body.providerId ? (cfg.providers || []).find(x => x.id === body.providerId) : null;
+        const base = String(body.base || (p && p.baseUrl) || '').trim();
+        const modelName = String(body.model || '').trim();
+        const key = String(body.key || (p && p.key) || '').trim();
+        const protocol = normalizeProtocol(body.protocol !== undefined ? body.protocol : (p && p.protocol));
+        if (!base || !modelName) return json({ ok: false, error: 'missing_base_or_model' }, 400, origin, env);
+        if (!key) return json({ ok: false, error: 'missing_key' }, 400, origin, env);
+        m = {
+          id: 'adhoc', vendor: p ? p.name : '', relay: p ? p.name : '', model: modelName, base, protocol,
+          key, headers: body.headers !== undefined ? cleanHeaderObject(body.headers) : (p ? p.headers : {}),
+          query: body.query !== undefined ? cleanQueryObject(body.query) : (p ? p.query : {}),
+          requestBody: normalizeRequestBody(body.requestBody !== undefined ? body.requestBody : (p ? p.requestBody : '')),
+          reasoning: 'auto', disabled: false
+        };
+      }
       const key = typeof body.key === 'string' && body.key.trim() ? body.key.trim() : m.key;
       if (!key) return json({ ok: false, error: 'missing_key' }, 400, origin, env);
       const started = Date.now();
@@ -1112,6 +1134,7 @@ export default {
       const rawModel = (cfg.models || []).find(x => x.id === body.modelId);
       if (!rawModel) return json({ ok: false, error: 'model_not_found' }, 404, origin, env);
       const m = resolveModel(cfg, rawModel);
+      if (m.disabled) return json({ ok: false, error: 'provider_disabled' }, 403, origin, env);
       if (!m.key) return json({ ok: false, error: 'missing_key' }, 400, origin, env);
       const messages = Array.isArray(body.messages) ? body.messages : [];
       const reasoning = body.reasoning !== undefined ? normalizeReasoning(body.reasoning) : normalizeReasoning(m.reasoning);

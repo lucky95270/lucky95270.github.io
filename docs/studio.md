@@ -204,11 +204,15 @@ Markdown 工具栏的「查找」打开文档内查找替换条，支持上一�
 ## 2026-12 Codex 风格模型提供商
 
 - AI 配置页现在分为「模型提供商」与「已配置模型」两层，参考 Codex 的 `model_providers`: 一个提供商保存名称、Base URL、协议/wire API（Chat Completions / Responses / Anthropic Messages / Gemini generateContent）、API Key、附加 HTTP Headers（JSON）、查询参数（JSON）与默认附加请求体（JSON），模型只保存模型名、推理强调与覆盖请求体并引用 `providerId`。
-- 添加提供商的流程：顶部「＋ 添加提供商」→ 填名称/Base URL/协议/API Key（可选 Headers/Query/默认请求体）→ 保存；在提供商行点「添加模型」→ 填模型名或点「获取模型列表」→ 保存。修改提供商会同步到它下面的所有模型；删除提供商会同时清理其模型。
+- UI 参考 Codex++ 的 Codex Provider 配置弹窗：顶部「＋ 添加供应商」打开弹窗，分为「连接」「模型」两段和底部「测试 / 取消 / 保存」；弹窗在手机上从底部弹出、内部滚动、背景锁定，保存/取消后回到供应商列表。
+- 添加/编辑供应商流程：填名称、协议（Chat / Responses / Anthropic / Gemini 分段控件）、地址、API Key（可显示/隐藏）；输入 API Key 且地址有效后 700ms 自动从上游获取模型，也可点「从上游获取」手动获取。获取结果以带搜索的勾选列表展示，可逐个勾选、全选 / 取消全选，底部显示「已选 N 个」和「使用选中的全部（N）」；应用后模型以标签展示，标签上的 × 可移除，也可手动回车添加模型名。底部「测试」使用当前草稿（未保存也可测试），「保存」写入私有 KV，「取消」/×/Esc 关闭弹窗（有未保存修改时不会静默覆盖已保存配置）。
+- 已保存配置行显示启用状态、Key 尾号、模型资源池标签；操作包括「测试」（测试首个模型并显示延迟/错误）、「编辑」、「停用/启用」、「删除」。停用需要二次确认，停用后其模型不再出现在聊天模型选择中，可重新启用；删除需要二次确认，会同时清理其下模型并修正 activeId。供应商的 `enabled` 字段保存在私有 KV，Worker `/chat` 对已停用提供商返回 `provider_disabled`。
+- 高级选项可折叠展开：自定义 HTTP 请求头（JSON）、查询参数（JSON）、默认请求体；空 Key 编辑时保留旧 Key，不会把密钥回显到页面。
+- 旧独立模型保留在「独立模型（旧版兼容）」区域，继续支持编辑、测试、使用、替换、删除；新模型建议在供应商资源池中管理。公开文档只描述配置结构，不包含任何实际 Key。
 - 兼容旧版「独立模型」配置：旧模型仍可独立编辑/测试/聊天；旧模型条目不会被自动删除。`Base URL` 可以填 API 根地址（推荐）或完整接口地址，Worker 会自动去掉多余的 `/chat/completions`、`/responses`、`/messages` 后缀，避免重复拼接。
 - 模型配置（包括 API Key、Headers、Query）只保存在私有 Cloudflare KV `STUDIO_AI_CONFIG`；`GET /config` 不返回任何 API Key（仅 `hasKey` 与末四位提示），不会写入公开仓库。聊天/会话数据继续保存在私有 Durable Object、私有仓库 `lucky95270/studio-private-data`；公开仓库只有代码与公开内容。
 - Worker 的 `/config`、`/models`、`/test`、`/chat` 都按提供商解析 Base URL/协议/Key/Headers/Query；支持多协议与非流式/流式聊天，模型测试使用提供商 Key（或临时输入的 Key）。
-- 本地验证：Worker 提供商单测 11/11；Studio 提供商 mock 206/206（含旧回归）；大文章/代码框回归 17/17。真实生产 AI 使用前请确认模型名是该提供商当前支持的名称（旧配置里的 `DeepSeek-V3` 已不被 DeepSeek API 接受，应改为 `deepseek-v4-pro`/`deepseek-flash` 或通过新提供商配置）。
+- 本地验证：Worker 提供商单测 11/11；Studio 新提供商 UI mock 20/20（自动获取、全选、使用选中全部、移除、测试、保存、编辑保持 Key、停用/删除二次确认）；Studio 主题/刷新回归 198/198；大文章/代码框回归 17/17。真实生产 AI 使用前请确认模型名是该提供商当前支持的名称（旧配置里的 `DeepSeek-V3` 已不被 DeepSeek API 接受，应改为 `deepseek-v4-pro`/`deepseek-flash` 或通过新提供商配置）。
 
 ## 2026-12 文章作品 / AI 私有配置
 
