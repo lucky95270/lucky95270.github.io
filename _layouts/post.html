@@ -44,7 +44,7 @@ layout: default
   <div class="post-hero" style="background-image: url('{{ page.background | relative_url }}')" aria-hidden="true"></div>
   {% elsif page.image %}
   <div class="post-cover post-cover-photo">
-    <img src="{{ page.image }}" alt="{{ page.title | escape }}" loading="eager">
+    <img src="{{ page.image }}" alt="{{ page.title | escape }}" loading="eager" decoding="async" fetchpriority="high">
     <span class="post-cover-badge">{{ cat | default: '笔记' }}</span>
   </div>
   {% else %}
@@ -125,22 +125,6 @@ layout: default
   {% include comments.html %}
 </article>
 
-<script defer src="{{ '/assets/js/tech-media.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>
-<script defer src="{{ '/assets/js/editor-media.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>
-<script defer src="{{ '/assets/js/code-frame.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>
-
-<script type="application/ld+json">
-{
-  "@context": "https://schema.org",
-  "@type": "BlogPosting",
-  "headline": {{ page.title | jsonify }},
-  "description": {{ page.description | default: site.description | jsonify }},
-  "datePublished": {{ page.date | date_to_xmlschema | jsonify }},
-  {% if page.updated %}"dateModified": {{ page.updated | jsonify }},{% endif %}
-  "author": { "@type": "Person", "name": {{ site.author.name | default: "微光" | jsonify }} },
-  "publisher": { "@type": "Organization", "name": {{ site.title | jsonify }} },
-  "mainEntityOfPage": { "@type": "WebPage", "@id": {{ page.url | absolute_url | jsonify }} },
-  "url": {{ page.url | absolute_url | jsonify }},
-  "inLanguage": {{ site.lang | default: "zh-CN" | jsonify }}
-}
-</script>
+{% if page.content contains 'data-tm' %}<script defer src="{{ '/assets/js/tech-media.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>{% endif %}
+{% if page.content contains '<video' or page.content contains '<audio' or page.content contains 'data-media' %}<script defer src="{{ '/assets/js/editor-media.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>{% endif %}
+{% if page.content contains 'tm-code' or page.content contains '<pre' %}<script defer src="{{ '/assets/js/code-frame.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>{% endif %}

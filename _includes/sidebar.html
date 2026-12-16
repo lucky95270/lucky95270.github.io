@@ -1,5 +1,6 @@
 <aside class="v2-sidebar" id="sidebar" data-nav data-sidebar>
   <div class="v2-sidebar-inner">
+    <button class="v2-sidebar-close" type="button" data-sidebar-close aria-label="关闭侧栏" data-i18n-aria="nav.closeSidebar" title="关闭侧栏" data-i18n-title="nav.closeSidebar">×</button>
     <div class="v2-brand-row">
       <a class="v2-brand" href="{{ '/' | relative_url }}" aria-label="{{ site.title }}">
         <svg class="brand-logo" viewBox="0 0 40 40" aria-hidden="true">
@@ -14,7 +15,7 @@
           <circle cx="20" cy="20" r="2.2" fill="url(#brandGrad)"/>
         </svg>
       </a>
-      <h1 class="v2-site-name"><a href="{{ '/' | relative_url }}">{{ site.title }}</a></h1>
+      <div class="v2-site-name"><a href="{{ '/' | relative_url }}">{{ site.title }}</a></div>
     </div>
 
     <button class="v2-search-trigger" type="button" data-search-open>
@@ -24,13 +25,13 @@
     <button class="v2-collapse" type="button" data-sidebar-collapse>收起侧栏 ←</button>
 
     <nav class="v2-nav" aria-label="主导航">
-      <a class="v2-nav-link {% if page.url == '/' %}active{% endif %}" href="{{ '/' | relative_url }}" data-i18n="nav.home">首页</a>
-      <a class="v2-nav-link {% if page.url contains '/projects' %}active{% endif %}" href="{{ '/projects/' | relative_url }}" data-i18n="nav.projects">项目</a>
-      <a class="v2-nav-link {% if page.url contains '/archive' %}active{% endif %}" href="{{ '/archive/' | relative_url }}" data-i18n="nav.archive">归档</a>
-      <a class="v2-nav-link {% if page.url contains '/categories' %}active{% endif %}" href="{{ '/categories/' | relative_url }}" data-i18n="nav.categories">分类</a>
-      <a class="v2-nav-link {% if page.url contains '/tags' %}active{% endif %}" href="{{ '/tags/' | relative_url }}" data-i18n="nav.tags">标签</a>
-      <a class="v2-nav-link {% if page.url contains '/series' %}active{% endif %}" href="{{ '/series/' | relative_url }}" data-i18n="nav.series">系列</a>
-      <a class="v2-nav-link {% if page.url contains '/about' %}active{% endif %}" href="{{ '/about/' | relative_url }}" data-i18n="nav.about">关于</a>
+      <a class="v2-nav-link {% if page.url == '/' %}active{% endif %}" {% if page.url == '/' %}aria-current="page"{% endif %} href="{{ '/' | relative_url }}" data-i18n="nav.home">首页</a>
+      <a class="v2-nav-link {% if page.url contains '/projects' %}active{% endif %}" {% if page.url contains '/projects' %}aria-current="page"{% endif %} href="{{ '/projects/' | relative_url }}" data-i18n="nav.projects">项目</a>
+      <a class="v2-nav-link {% if page.url contains '/archive' %}active{% endif %}" {% if page.url contains '/archive' %}aria-current="page"{% endif %} href="{{ '/archive/' | relative_url }}" data-i18n="nav.archive">归档</a>
+      <a class="v2-nav-link {% if page.url contains '/categories' %}active{% endif %}" {% if page.url contains '/categories' %}aria-current="page"{% endif %} href="{{ '/categories/' | relative_url }}" data-i18n="nav.categories">分类</a>
+      <a class="v2-nav-link {% if page.url contains '/tags' %}active{% endif %}" {% if page.url contains '/tags' %}aria-current="page"{% endif %} href="{{ '/tags/' | relative_url }}" data-i18n="nav.tags">标签</a>
+      <a class="v2-nav-link {% if page.url contains '/series' %}active{% endif %}" {% if page.url contains '/series' %}aria-current="page"{% endif %} href="{{ '/series/' | relative_url }}" data-i18n="nav.series">系列</a>
+      <a class="v2-nav-link {% if page.url contains '/about' %}active{% endif %}" {% if page.url contains '/about' %}aria-current="page"{% endif %} href="{{ '/about/' | relative_url }}" data-i18n="nav.about">关于</a>
     </nav>
 
     <div class="v2-widget v2-cat-widget" data-cat-widget>

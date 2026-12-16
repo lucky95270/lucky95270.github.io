@@ -68,7 +68,7 @@ jobs:
         env:
           JEKYLL_NO_BUNDLER_REQUIRE: "true"
         run: |
-          gem install jekyll jekyll-feed jekyll-seo-tag jekyll-sitemap jekyll-paginate
+          gem install jekyll jekyll-feed jekyll-seo-tag jekyll-sitemap
           jekyll build -d _site
 
       - name: Upload artifact

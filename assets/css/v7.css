@@ -313,3 +313,60 @@ body.sidebar-collapsed .v2-menu-btn span {
 
 /* 侧栏收起按钮移到搜索框下方，始终无需滚到底部即可手动折叠 */
 .v2-collapse { width: 100%; }
+
+/* 搜索结果摘要与焦点 */
+.search-result-desc {
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.5;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.search-panel:focus-within { border-color: var(--accent); }
+
+/* 移动端抽屉：侧栏内提供关闭按钮（顶栏按钮会被打开的侧栏覆盖） */
+.v2-sidebar-inner { position: relative; }
+.v2-sidebar-close {
+  display: none;
+  position: absolute;
+  top: 0.55rem;
+  right: 0.55rem;
+  z-index: 2;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card-solid);
+  color: var(--accent);
+  font-size: 1.35rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.v2-sidebar-close:hover,
+.v2-sidebar-close:focus-visible { border-color: var(--accent); background: var(--accent-soft); outline: none; }
+@media (max-width: 1024px) {
+  .v2-sidebar-close { display: grid; }
+  .v2-brand-row { padding-right: 46px; }
+}
+
+/* 文章封面：固定宽高比，避免图片加载后页面跳动；任意比例图片统一裁切为横幅 */
+.post-cover.post-cover-photo {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 8.4;
+  max-height: 480px;
+  min-height: 0;
+}
+.post-cover.post-cover-photo img {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  object-fit: cover;
+  display: block;
+}
+@media (max-width: 760px) {
+  .post-cover.post-cover-photo { aspect-ratio: 16 / 9; max-height: 320px; }
+}

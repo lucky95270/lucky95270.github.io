@@ -50,10 +50,6 @@ plugins:
   - jekyll-feed
   - jekyll-seo-tag
   - jekyll-sitemap
-  - jekyll-paginate
-
-paginate: 6
-paginate_path: "/page/:num/"
 
 feed:
   posts_limit: 20
