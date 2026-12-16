@@ -9135,7 +9135,8 @@
     chatLoadBackupConfig();
     await loadAll();
     applyMenuVisibility();
-    setView('home');
+    // 初始化完成后仅当用户仍停留在首页时重绘首页；用户已切到 AI 配置/聊天时不能把视图重置回首页
+    if (state.view === 'home') renderHome();
   }
   window.addEventListener('beforeunload', function (e) { if (state.dirty) { e.preventDefault(); e.returnValue = ''; } });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
