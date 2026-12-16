@@ -139,6 +139,49 @@
     try { document.cookie = name + '=; path=/; max-age=0; SameSite=Lax'; } catch (e) {}
   }
 
+  /* 同标签页切换时的未确认修改交接（window.name，仅内存，不写 localStorage/cookie）：
+     mg-theme:<theme>|mg-pending:<encodeURIComponent(JSON)>
+     主题提示用于首屏防闪；mg-pending 是尚未收到服务端确认的修改，切页后继续应用并重试保存。 */
+  function readWindowName() { try { return String(window.name || ''); } catch (e) { return ''; } }
+  function parseWindowName() {
+    var out = { theme: '', pending: null };
+    var parts = readWindowName().split('|');
+    for (var i = 0; i < parts.length; i++) {
+      var part = parts[i];
+      if (part.indexOf('mg-theme:') === 0) {
+        var th = part.slice(9);
+        if (THEMES.indexOf(th) >= 0) out.theme = th;
+      } else if (part.indexOf('mg-pending:') === 0) {
+        try {
+          var raw = decodeURIComponent(part.slice(11));
+          var obj = JSON.parse(raw);
+          if (isObject(obj)) out.pending = obj;
+        } catch (e) {}
+      }
+    }
+    return out;
+  }
+  var windowState = parseWindowName();
+  var themeHint = windowState.theme;
+  var handoffPending = windowState.pending;
+  function writeWindowName(theme, pendingPatch) {
+    var parts = [];
+    if (themeHint) parts.push('mg-theme:' + themeHint);
+    else if (theme) parts.push('mg-theme:' + theme);
+    if (pendingPatch && isObject(pendingPatch) && Object.keys(pendingPatch).length) {
+      try {
+        var raw = JSON.stringify(pendingPatch);
+        if (raw.length <= 6000) parts.push('mg-pending:' + encodeURIComponent(raw));
+      } catch (e) {}
+    }
+    try { window.name = parts.join('|'); } catch (e) {}
+  }
+  function syncJournal() { writeWindowName(themeHint, merge(inflight || {}, pending || {})); }
+  function setThemeHint(theme) {
+    if (theme && THEMES.indexOf(theme) >= 0) themeHint = theme;
+    syncJournal();
+  }
+
   // 一次性读取旧版浏览器设置（迁移到服务端后清理；正常情况下不写回浏览器）
   function readLegacy() {
     var patch = {};
@@ -187,6 +230,7 @@
 
   var current = defaults();
   var pending = null;
+  var inflight = null;
   var timer = null;
   var saving = false;
   var saveChain = Promise.resolve();
@@ -210,6 +254,7 @@
     if (!pending) return Promise.resolve(true);
     var data = pending;
     pending = null;
+    inflight = data;
     saving = true;
     status('saving');
     // 使用 text/plain 的简单跨域请求，避免 JSON 预检在页面跳转时被取消；
@@ -225,14 +270,18 @@
     if (keepalive) opts.keepalive = true;
     saveChain = fetch(prefsUrl(), opts).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
       saving = false;
-      if (d && d.ok) { status('saved'); return true; }
+      inflight = null;
+      if (d && d.ok) { syncJournal(); status('saved'); return true; }
       // 保存失败：保留本次差异，等待下一次用户修改或显式重试时再提交
       pending = merge(data, pending || {});
+      syncJournal();
       status('error');
       return false;
     }).catch(function () {
       saving = false;
+      inflight = null;
       pending = merge(data, pending || {});
+      syncJournal();
       status('error');
       return false;
     });
@@ -240,6 +289,7 @@
   }
   function scheduleSave(patch, debounce) {
     pending = merge(pending || {}, patch);
+    syncJournal();
     if (timer) { clearTimeout(timer); timer = null; }
     if (debounce) {
       timer = setTimeout(function () { timer = null; flush(true); }, 180);
@@ -260,24 +310,37 @@
     if (settled) return;
     settled = true;
     var migration = null;
+    var patch = {};
     if (serverOk && isObject(serverPrefs)) {
       current = normalize(serverPrefs);
       // 补迁移服务端缺失的旧配置字段（例如老用户第一次使用服务端配置）
-      var patch = {};
       ['theme', 'defaultTheme', 'lang', 'font', 'particles', 'bookmarks', 'tocHidden', 'viewModes'].forEach(function (k) {
         if (has(legacy, k) && !has(serverPrefs, k)) patch[k] = legacy[k];
       });
       if (legacy.pager && (!isObject(serverPrefs.pager) || !has(serverPrefs.pager, 'pageSize'))) patch.pager = legacy.pager;
-      if (Object.keys(patch).length) {
-        current = normalize(merge(current, patch));
-        pending = merge(pending || {}, patch);
-        migration = flush(false).then(function (ok) { if (ok) cleanupLegacy(); });
-      } else {
-        cleanupLegacy();
-      }
     } else {
       // 服务端暂时不可用：本次页面沿用旧本地配置；不清除旧数据，等下次成功迁移
       current = normalize(merge(defaults(), legacy));
+    }
+    // 关键：上一页尚未得到服务端确认的修改优先于旧的服务端快照，避免切页时主题等设置回退。
+    // 这些修改只存在于 window.name（标签页内存），会在本页继续重试保存，成功后清除。
+    if (handoffPending && isObject(handoffPending)) {
+      patch = merge(patch, handoffPending);
+      handoffPending = null;
+    }
+    // 服务端没有该访客的主题记录（例如首次写入丢失、网络切换导致 IP 变化、接口返回空或失败）时，
+    // 用同标签页上一次主题兜底，避免切页后突然回到站点默认主题；服务端一旦有明确主题记录则以服务端为准。
+    var serverHasThemeChoice = serverOk && isObject(serverPrefs) && (has(serverPrefs, 'theme') || has(serverPrefs, 'defaultTheme'));
+    if (!has(patch, 'theme') && !serverHasThemeChoice && windowState.theme && THEMES.indexOf(windowState.theme) >= 0) {
+      patch.theme = windowState.theme;
+    }
+    if (Object.keys(patch).length) {
+      current = normalize(merge(current, patch));
+      pending = merge(pending || {}, patch);
+      syncJournal();
+      migration = flush(false).then(function (ok) { if (ok && serverOk) cleanupLegacy(); syncJournal(); });
+    } else if (serverOk) {
+      cleanupLegacy();
     }
     readyResolve(current);
     changed();
@@ -313,6 +376,7 @@
     get: function () { return current; },
     set: set,
     flush: flush,
-    normalize: normalize
+    normalize: normalize,
+    setThemeHint: setThemeHint
   };
 })();

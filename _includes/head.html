@@ -44,7 +44,8 @@
       // 不写入 localStorage/cookie/IndexedDB；服务端 /api/analytics/preferences 返回后仍以服务端配置为准。
       var hinted = '';
       try {
-        if (window.name && window.name.indexOf('mg-theme:') === 0) hinted = window.name.slice(9);
+        var nameHead = String(window.name || '').split('|')[0];
+        if (nameHead.indexOf('mg-theme:') === 0) hinted = nameHead.slice(9);
       } catch (e) {}
       var hasHint = hinted && allowed.indexOf(hinted) >= 0;
       root.setAttribute('data-theme', hasHint ? hinted : siteDefault);

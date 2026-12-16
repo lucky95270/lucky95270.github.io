@@ -84,8 +84,11 @@
   function applyTheme(theme, opts) {
     if (!THEME_NAMES[theme]) theme = readDefaultTheme();
     root.setAttribute('data-theme', theme);
-    // 仅同标签页内存提示，用于下一次页面加载时避免主题闪白；不持久化、不承载用户数据
-    try { window.name = 'mg-theme:' + theme; } catch (e) {}
+    // 同标签页内存提示，用于下一次页面加载时避免主题闪白；保留尚未确认保存的 mg-pending 交接。
+    try {
+      if (window.MG_PREFS && typeof window.MG_PREFS.setThemeHint === 'function') window.MG_PREFS.setThemeHint(theme);
+      else window.name = 'mg-theme:' + theme;
+    } catch (e) {}
     var meta = document.querySelector('meta[name="theme-color"]');
     if (meta && THEME_COLORS[theme]) meta.setAttribute('content', THEME_COLORS[theme]);
     $$('[data-theme-name]').forEach(function (el) { el.textContent = THEME_NAMES[theme] || theme; });
