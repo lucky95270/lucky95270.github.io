@@ -197,12 +197,12 @@ IP 取自 `CF-Connecting-IP`（生产由 Cloudflare 注入），缺失时回退 
 服务端用户配置，供前台主题、语言、字号、粒子、书签、界面状态与分页底栏默认设置使用。**不写 cookie、不依赖浏览器 localStorage**；访客身份按与统计相同的带密钥 IP 哈希（`analytics_user_prefs.visitor_hash`）隔离，后续接入账号时可迁移为账号键。
 
 - `GET`：返回 `{ok:true, prefs}`；没有配置时 `prefs` 为 `{}`。响应 `Cache-Control: no-store`，不写库。
-- `POST`：请求 `{prefs:{...}}`，body 上限 16KB；允许字段：`theme/defaultTheme/lang/font/particles/pager/bookmarks/tocHidden/viewModes`。服务端按白名单合并并收敛：主题/语言/分页主题/宽松度必须命中枚举；字号、分页字号、按钮大小和粒子参数按范围限制；书签仅允许站内 `/` 开头路径、最多 200 条；未知字段丢弃。返回 `{ok:true, prefs:完整配置}`。
+- `POST`：请求 `{prefs:{...}}`，body 上限 16KB；为支持跨域 keepalive 简单请求，额外接受 `Content-Type: text/plain`（仅本接口；visit/read 仍要求 `application/json`），服务端同样按 JSON 解析并做白名单校验；允许字段：`theme/defaultTheme/lang/font/particles/pager/bookmarks/tocHidden/viewModes`。服务端按白名单合并并收敛：主题/语言/分页主题/宽松度必须命中枚举；字号、分页字号、按钮大小和粒子参数按范围限制；书签仅允许站内 `/` 开头路径、最多 200 条；未知字段丢弃。返回 `{ok:true, prefs:完整配置}`。
 - `pager` 字段：`pageSize`(1–10000)、`collapsed`、`autoHide`、`density`(compact/comfortable)、`fontSize`(0.75–1.35)、`buttonSize`(0.75–1.35)、`theme`(auto/light/dark/accent)。默认 `pageSize=10`、`density=compact`、`fontSize=1`、`buttonSize=1`、`theme=auto`、不折叠、不自动隐藏。
-- `particles` 字段：`speed`(0.4–2.5)、`size`(0.5–2.2)、`count`(0 或 20–240)、`color`(`accent`/`rainbow`/`#rrggbb`)、`mode`(`dots`/`lines`)。
+- `particles` 字段：`speed`(0.4–2.5)、`size`(0.5–2.2)、`count`(0 表示自动；1–5000 任意整数)、`color`(`accent`/`rainbow`/`#rrggbb`)、`mode`(`dots`/`lines`/`feather`/`ink`)。
 - 侧栏折叠是**当前页面的手动操作**，不自动折叠、不写入本接口；每个页面默认展开，用户可点侧栏顶部按钮收起、点顶栏按钮展开。
 - 限流：每 IP 哈希每分钟 360 次；`OPTIONS` / CORS / 方法限制与其余接口一致；缺盐/缺库/未迁移返回 503。
-- 前端 `assets/js/prefs.js` 在首屏脚本阶段读取；首屏暂时隐藏页面避免主题闪烁，读取失败或超时回退默认/旧本地配置；旧版 `mg-*` localStorage 与 cookie 仅做一次性迁移，成功后清理。刷新按钮不会写入本接口。
+- 前端 `assets/js/prefs.js` 在首屏脚本阶段读取（带时间戳、no-store）；首屏暂时隐藏正文避免主题闪烁，读取失败或超时回退默认/旧本地配置；旧版 `mg-*` localStorage 与 cookie 仅做一次性迁移，成功后清理。刷新按钮不会写入本接口。
 - 缓存：`Cache-Control: public, max-age=30, s-maxage=60, stale-while-revalidate=120`；带 `ETag`；
   `If-None-Match` 命中时返回 `304`（空 body，仍带 CORS/ETag/Cache-Control）。
   经过 Cloudflare 边缘后 ETag 可能显示为弱标签 `W/"..."`；处理函数同时接受强/弱 ETag 的比较（也接受 `*`）。直接访问时 **无需** `no-store`；
@@ -239,7 +239,7 @@ IP 取自 `CF-Connecting-IP`（生产由 Cloudflare 注入），缺失时回退 
   （不需要 `Access-Control-Allow-Credentials`；不使用 cookie）。带其他 `Origin` 的请求（含 GET/OPTIONS）直接 403；
   没有 `Origin` 的请求（同源浏览器请求、curl 等）放行。**预览部署域名（`*.lucky95270-blog.pages.dev`）不在白名单**；
   从预览域名调用会被 403，这是有意限制。
-- **写接口 CSRF 面**：要求 `Content-Type: application/json` → 跨站简单请求（`text/plain` 表单）会被 415 拒绝；
+- **写接口 CSRF 面**：visit/read 要求 `Content-Type: application/json`，跨站 `text/plain` 简单请求会被 415 拒绝；preferences 为支持 keepalive 保存接受 `text/plain`，仍受 Origin 白名单与字段白名单/范围校验保护，只保存非敏感展示设置；
   带 JSON 的跨站请求会触发预检，非白名单来源拿不到 CORS 头且被 403。
 - **输入校验**：路径白名单式校验、`sessionId` 正则、`seconds` 数值范围、body 字节上限、只接受 JSON 对象；
   所有变量经参数绑定。
@@ -348,10 +348,10 @@ wrangler d1 execute lucky95270-blog --remote --command \
 node tools/test-analytics.mjs
 ```
 
-覆盖（44 项）：CORS 预检/白名单/未知来源、方法/Content-Type/JSON/超大 body、路径与 sessionId/seconds 校验、
+覆盖（45 项）：CORS 预检/白名单/未知来源、方法/Content-Type/JSON/超大 body、路径与 sessionId/seconds 校验、
 同一 IP 去重与访次累加、不同 IP 访客、普通路径、bot/curl/空 UA/prefetch 过滤、阅读心跳幂等（相同/更小/更大）、
 会话换路径不生效、平均阅读时长、站点累计、限流 40/90 与 429/Retry-After、overview ETag/304/HEAD/缓存头、
-preferences 空配置/合并保存/不同 IP 隔离/非法字段收敛/非法结构 400/CORS/方法限制、DB 中无原始 IP 与 visitor_hash 形态、
+preferences 空配置/合并保存/不同 IP 隔离/非法字段收敛/非法结构 400/CORS/方法限制、text/plain 简单请求、粒子 5000 与四种 mode、DB 中无原始 IP 与 visitor_hash 形态、
 站点累计=会话和、Asia/Shanghai 切天、缺盐/缺 D1/未迁移的 503。测试脚本会按文件名顺序加载 `migrations/*.sql`。
 
 测试使用随机文章路径（`/2026/12/12/analytics-test-<随机>/`）、随机 IP 与随机 sessionId，不依赖/不冲突已有数据。
@@ -384,7 +384,7 @@ node tools/test-analytics.mjs --base-url http://127.0.0.1:8788
   文章 URL 必须带尾斜杠（Jekyll 输出即带）。`posts` 的 key 就是上报的 `path`，分类排序用它求和。
 - `sessionId`：`crypto.randomUUID()`（36 字符，符合 `[A-Za-z0-9_-]{16,64}`）或等长随机串；**不要**用短 ID 或带空格/中文的 ID。
 - 阅读心跳：`seconds` 是**本次会话累计整秒**（不是增量），每 10 秒或 `visibilitychange/pageshow` 时 `fetch(..., {keepalive: true})`；
-  不要用 `navigator.sendBeacon` 发 `text/plain`（会被 415 拒绝；如必须用 beacon，请用 `Blob([...], {type:'application/json'})`，但 `fetch keepalive` 更稳）。
+  visit/read 不要用 `navigator.sendBeacon` 发 `text/plain`（会被 415 拒绝；如必须用 beacon，请用 `Blob([...], {type:'application/json'})`，但 `fetch keepalive` 更稳）。preferences 支持 `text/plain` + `fetch keepalive`，用于页面跳转时保存用户设置。
 - `visit` 一次页面加载只调一次（当前 `initAnalytics` 满足）；不要放在会重复触发的组件或轮询里。
 - `overview` 可在所有页面调用；分类排序/侧栏读取 `site` 与 `posts`。当前前端 `getAnalyticsOverview()` 做了会话级缓存（`overviewPromise`），
   如需跨页面新数据可另加 `cache: 'no-store'` 或短 TTL。
@@ -397,9 +397,9 @@ node tools/test-analytics.mjs --base-url http://127.0.0.1:8788
   在页面内更新站点数据与文章统计；不调用 `visit`/`read`，不写数据库，不重置阅读计时，不重建导航/菜单/分类 DOM，
   不改变主题、语言、字号、粒子与用户默认设置。刷新按钮点击会 `stopPropagation()`，避免关闭已打开的设置菜单。
 - **刷新进度**：按钮图标持续旋转；环形进度（`--refresh-progress`）在等待响应时平滑推进到 82%，响应到达后按真实读取字节/解析/应用阶段推进（52→86→91→100），完成后短暂停留再恢复；请求失败时同样恢复原样式。进度只由当前刷新请求驱动。
-- **用户配置**：`window.MG_PREFS.ready` 是首屏配置加载 Promise；`MG_PREFS.get()` 读当前配置，`MG_PREFS.set(patch)` 合并保存（约 220ms 去抖 + `pagehide` keepalive 刷新）；所有页面主题/语言/字号/粒子/书签/分页默认均来自服务端配置，不使用 localStorage/cookie；仅在服务端不可用时本次页面回退旧本地值。同标签页上一次主题仅通过 `window.name` 作为加载期间的临时视觉提示（白名单校验，不持久化），避免切换页面时闪站点默认主题；服务端配置仍是唯一持久来源。
+- **用户配置**：`window.MG_PREFS.ready` 是首屏配置加载 Promise；`MG_PREFS.get()` 读当前配置，`MG_PREFS.set(patch)` 合并保存——主题/语言/字号/粒子/分页等明确操作立即用 text/plain + keepalive POST 落库，滑杆输入做约 180ms 短去抖并在 change 时立即 flush；所有页面主题/语言/字号/粒子/书签/分页默认均来自服务端配置，不使用 localStorage/cookie/window.name 缓存；仅在服务端不可用时本次页面回退旧本地值。刷新不会重置这些设置。
 - **侧栏**：每个页面都默认展开，手动折叠/展开只作用于当前页面，不自动折叠、不写入用户配置；桌面折叠后顶栏按钮恢复推挤布局，移动端为抽屉。
-- **粒子**：所有页面统一显示；`mode` 支持 `dots`/`lines`，`color` 支持 `accent`/`rainbow`/自定义色；随机漫游约 1.4–4.6s 转向，宽屏按用户数量、窄屏按分辨率自适应收敛（线条模式上限更低），高负载按约 30fps 绘制以保持流畅。
+- **粒子**：所有页面统一显示；`mode` 支持 `dots` 粒子 / `lines` 线条 / `feather` 羽毛 / `ink` 水墨，`color` 支持 `accent`/`rainbow`/自定义色；随机漫游约 1.4–4.6s 转向，宽屏按用户数量、窄屏按分辨率自适应收敛，高负载按约 30fps 绘制以保持流畅；数量范围 1–5000（0=自动），服务端与前端同步限制。
 
 ## 11. 已知限制与后续
 
@@ -423,3 +423,4 @@ node tools/test-analytics.mjs --base-url http://127.0.0.1:8788
 
 - 2026-12-15：新增手动数据刷新按钮；`overview?article=` 只读处理函数与 `overview?refresh=1` 强制 no-store（无写入、无 ETag），前端原地更新统计且保持菜单/主题/语言/字号/粒子/滚动位置不变；测试增至 40 项。
 - 2026-12-15：新增服务端用户配置 `analytics_user_prefs` 与 `GET/POST /api/analytics/preferences`（迁移 0002 已应用）；主题/默认主题/语言/字号/粒子/书签/目录与视图状态、分页底栏默认设置实时保存到服务端，首屏防闪、旧 localStorage/cookie 一次性迁移并清理；分页底栏改为小图标、可折叠/自动隐藏/宽松度/字号/按钮大小/主题设置面板；刷新增加随真实请求与读取进度变化的环形进度；测试增至 44 项。
+- 2026-12-16：用户配置改为即时服务端保存（text/plain + keepalive，明确操作立即落库、滑杆短去抖），完全不使用浏览器缓存/window.name；粒子增加羽毛/水墨样式、数量上限 5000；测试增至 45 项。
