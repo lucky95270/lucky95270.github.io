@@ -105,5 +105,6 @@
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { Array.prototype.forEach.call(document.querySelectorAll('.tm-code-frame'), renderLineNumbers); });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
+  window.addEventListener('mg:code-frames', boot);
   window.initCodeFrames = boot;
 })();

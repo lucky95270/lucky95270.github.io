@@ -2618,16 +2618,39 @@
     }, 180);
   }
   function markCodeModified(frame) { if (frame) { frame.setAttribute('data-code-modified', nowCodeTime()); if (state.user && state.user.login) frame.setAttribute('data-code-modifier', state.user.login); } }
+  function studioPreLang(pre) {
+    var code = pre.querySelector('code');
+    var classes = [String((code && code.className) || ''), String(pre.className || '')];
+    var parent = pre.parentElement;
+    while (parent && classes.length < 5) {
+      classes.push(String(parent.className || ''));
+      parent = parent.parentElement;
+    }
+    for (var i = 0; i < classes.length; i++) {
+      var m = classes[i].match(/(?:^|\s)language-([a-z0-9+#._-]+)/i);
+      if (m) {
+        var lang = m[1].toLowerCase();
+        if (lang === 'sh') lang = 'bash';
+        if (lang === 'text') lang = 'plaintext';
+        if (CODE_PRISM[lang] || lang === 'plaintext') return lang;
+        return lang;
+      }
+    }
+    return 'plaintext';
+  }
   function upgradeLegacyCodeBlocks() {
     if (!state.tinymce) return;
     var map = { ink:'slate', sunset:'ember', night:'navy', paper:'paper', ocean:'ocean', forest:'forest', sakura:'sakura', mint:'mint', sand:'sand', graphite:'graphite' };
-    state.tinymce.dom.select('pre.tm-code').forEach(function (pre) {
+    var index = 0;
+    state.tinymce.dom.select('pre').forEach(function (pre) {
       if (pre.closest('.tm-code-frame')) return;
+      index++;
+      var legacy = pre.classList.contains('tm-code');
       var text = pre.innerText || pre.textContent || '';
-      var theme = map[pre.getAttribute('data-theme')] || getCodeDefaultTheme();
-      var name = pre.getAttribute('data-name') || '代码框';
-      var created = pre.getAttribute('data-created') || nowCodeTime();
-      var lang = pre.getAttribute('data-lang') || 'auto';
+      var theme = legacy ? (map[pre.getAttribute('data-theme')] || getCodeDefaultTheme()) : getCodeDefaultTheme();
+      var name = legacy ? (pre.getAttribute('data-name') || '代码框') : ('代码框 ' + index);
+      var created = legacy ? (pre.getAttribute('data-created') || nowCodeTime()) : nowCodeTime();
+      var lang = legacy ? (pre.getAttribute('data-lang') || 'auto') : studioPreLang(pre);
       var frame = state.tinymce.getDoc().createElement('div');
       frame.className = 'tm-code-frame';
       frame.setAttribute('data-code-theme', theme);
@@ -2637,11 +2660,12 @@
       frame.setAttribute('data-code-created', created);
       frame.setAttribute('data-code-meta', JSON.stringify(codeDefaultMeta()));
       frame.innerHTML = codeHeadHtml(frame) + '<pre class="tm-code-body" spellcheck="false"><br></pre>';
-      var bodyEl = frame.querySelector('.tm-code-body'); if (bodyEl) { bodyEl.textContent = text; if (!text) bodyEl.innerHTML = '<br>'; }
+      var bodyEl = frame.querySelector('.tm-code-body'); if (bodyEl) { bodyEl.textContent = text.replace(/\n+$/, ''); if (!text) bodyEl.innerHTML = '<br>'; }
       pre.parentNode.replaceChild(frame, pre);
       prepareCodeFrame(frame);
     });
   }
+
   function decorateCodeFrames() {
     if (!state.tinymce) return;
     upgradeLegacyCodeBlocks();

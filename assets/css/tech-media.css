@@ -575,3 +575,20 @@ p.tm-code-preface {
 .tm-code-frame[data-code-rows="1"] .tm-code-meta { grid-template-rows: repeat(1, auto); grid-auto-flow: column; grid-auto-columns: minmax(90px, 1fr); }
 .tm-code-frame[data-code-rows="2"] .tm-code-meta { grid-template-rows: repeat(2, auto); grid-auto-flow: column; grid-auto-columns: minmax(90px, 1fr); }
 .tm-code-frame[data-code-rows="3"] .tm-code-meta { grid-template-rows: repeat(3, auto); grid-auto-flow: column; grid-auto-columns: minmax(90px, 1fr); }
+
+/* Rouge/Kramdown 代码高亮映射到代码框主题 token 颜色 */
+.tm-code-frame .c, .tm-code-frame .c1, .tm-code-frame .cm, .tm-code-frame .cs, .tm-code-frame .cd { color: var(--tm-token-comment); font-style: var(--tm-code-comment-style, normal); }
+.tm-code-frame .k, .tm-code-frame .kc, .tm-code-frame .kd, .tm-code-frame .kn, .tm-code-frame .kp, .tm-code-frame .kr, .tm-code-frame .kt { color: var(--tm-token-keyword); font-weight: var(--tm-code-keyword-weight, 600); }
+.tm-code-frame .s, .tm-code-frame .s1, .tm-code-frame .s2, .tm-code-frame .sb, .tm-code-frame .sc, .tm-code-frame .sd, .tm-code-frame .se, .tm-code-frame .sh, .tm-code-frame .si, .tm-code-frame .sx, .tm-code-frame .sr, .tm-code-frame .ss { color: var(--tm-token-string); }
+.tm-code-frame .m, .tm-code-frame .mi, .tm-code-frame .mf, .tm-code-frame .mh, .tm-code-frame .mo, .tm-code-frame .mb, .tm-code-frame .mx, .tm-code-frame .il { color: var(--tm-token-number); }
+.tm-code-frame .nf, .tm-code-frame .fm { color: var(--tm-token-function); }
+.tm-code-frame .nc, .tm-code-frame .nn { color: var(--tm-token-class); }
+.tm-code-frame .nt { color: var(--tm-token-tag); }
+.tm-code-frame .na { color: var(--tm-token-attr); }
+.tm-code-frame .o, .tm-code-frame .ow { color: var(--tm-token-operator); }
+.tm-code-frame .p { color: var(--tm-token-punctuation); }
+.tm-code-frame .nb, .tm-code-frame .bp, .tm-code-frame .vc, .tm-code-frame .vg, .tm-code-frame .vi { color: var(--tm-token-builtin); }
+.tm-code-frame .nv { color: var(--tm-token-attr); }
+.tm-code-frame .err { color: var(--tm-token-tag); }
+.tm-code-frame .highlight { margin: 0; }
+.tm-code-frame .highlight pre { margin: 0; }

@@ -7,12 +7,12 @@
 <title>{{ page_title }}</title>
 {% seo title=false %}
 {% if page.noindex %}<meta name="robots" content="noindex,nofollow,noarchive"><meta name="googlebot" content="noindex,nofollow">{% endif %}
-<style>html.mg-prefs-loading{background:Canvas;color:CanvasText;color-scheme:light dark}html.mg-prefs-loading *,html.mg-prefs-loading *::before,html.mg-prefs-loading *::after{transition:none !important}html.mg-prefs-loading body{visibility:hidden}html.mg-prefs-loading::after{content:"";position:fixed;left:50%;top:50%;width:22px;height:22px;margin:-11px 0 0 -11px;border:2px solid color-mix(in srgb,currentColor 25%,transparent);border-top-color:currentColor;border-radius:50%;animation:mg-prefs-spin .8s linear infinite;z-index:9999;pointer-events:none}@keyframes mg-prefs-spin{to{transform:rotate(360deg)}}@media (prefers-reduced-motion:reduce){html.mg-prefs-loading::after{animation:none;opacity:.6}}</style>
+<style>html.mg-prefs-loading{background:Canvas;color:CanvasText;color-scheme:light dark}html.mg-prefs-loading.mg-theme-hint{background:var(--bg,Canvas);color:var(--text,CanvasText);color-scheme:normal}html.mg-prefs-loading *,html.mg-prefs-loading *::before,html.mg-prefs-loading *::after{transition:none !important}html.mg-prefs-loading body{visibility:hidden}html.mg-prefs-loading::after{content:"";position:fixed;left:50%;top:50%;width:22px;height:22px;margin:-11px 0 0 -11px;border:2px solid color-mix(in srgb,currentColor 25%,transparent);border-top-color:currentColor;border-radius:50%;animation:mg-prefs-spin .8s linear infinite;z-index:9999;pointer-events:none}@keyframes mg-prefs-spin{to{transform:rotate(360deg)}}@media (prefers-reduced-motion:reduce){html.mg-prefs-loading::after{animation:none;opacity:.6}}</style>
 <noscript><style>html.mg-prefs-loading body{visibility:visible}html.mg-prefs-loading::after{display:none}</style></noscript>
 <link rel="stylesheet" href="{{ '/assets/css/main.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 <link rel="stylesheet" href="{{ '/assets/css/v3.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 {% if page.layout == 'post' %}
-{% assign uses_tm = false %}{% if page.content contains 'data-tm' or page.content contains 'tm-code' or page.article_class == 'tech-article' %}{% assign uses_tm = true %}{% endif %}
+{% assign uses_tm = false %}{% if page.content contains 'data-tm' or page.content contains 'tm-code' or page.content contains '<pre' or page.article_class == 'tech-article' %}{% assign uses_tm = true %}{% endif %}
 {% if uses_tm %}<link rel="stylesheet" href="{{ '/assets/css/tech-media.css' | relative_url }}?v={{ site.time | date: '%s' }}">{% endif %}
 {% endif %}
 <link rel="stylesheet" href="{{ '/assets/css/v4.css' | relative_url }}?v={{ site.time | date: '%s' }}">
@@ -40,9 +40,15 @@
       var allowed = {{ site.themes | map: 'id' | jsonify }};
       var siteDefault = '{{ site.data.site_theme.default_theme | default: site.default_theme | default: "ivory" }}';
       if (allowed.indexOf(siteDefault) === -1) siteDefault = 'ivory';
-      // 不从任何本地缓存恢复用户主题：页面在服务端配置返回前保持站点默认主题并隐藏正文，
-      // 服务端返回后一次应用用户主题/语言/字号/粒子，避免跨页或刷新时使用过期缓存。
-      root.setAttribute('data-theme', siteDefault);
+      // 同标签页上一次主题仅作为加载期间的临时视觉提示，避免切页/刷新时白屏闪一下；
+      // 不写入 localStorage/cookie/IndexedDB；服务端 /api/analytics/preferences 返回后仍以服务端配置为准。
+      var hinted = '';
+      try {
+        if (window.name && window.name.indexOf('mg-theme:') === 0) hinted = window.name.slice(9);
+      } catch (e) {}
+      var hasHint = hinted && allowed.indexOf(hinted) >= 0;
+      root.setAttribute('data-theme', hasHint ? hinted : siteDefault);
+      if (hasHint) root.classList.add('mg-theme-hint');
       var nav = (navigator.language || 'zh').toLowerCase();
       var lang = 'zh';
       var map = [['zh','zh'],['ru','ru'],['vi','vi'],['es','es'],['pt','pt'],['fr','fr'],['de','de'],['ja','ja'],['ko','ko'],['en','en']];

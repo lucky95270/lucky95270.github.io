@@ -397,7 +397,7 @@ node tools/test-analytics.mjs --base-url http://127.0.0.1:8788
   在页面内更新站点数据与文章统计；不调用 `visit`/`read`，不写数据库，不重置阅读计时，不重建导航/菜单/分类 DOM，
   不改变主题、语言、字号、粒子与用户默认设置。刷新按钮点击会 `stopPropagation()`，避免关闭已打开的设置菜单。
 - **刷新进度**：按钮图标持续旋转；环形进度（`--refresh-progress`）在等待响应时平滑推进到 82%，响应到达后按真实读取字节/解析/应用阶段推进（52→86→91→100），完成后短暂停留再恢复；请求失败时同样恢复原样式。进度只由当前刷新请求驱动。
-- **用户配置**：`window.MG_PREFS.ready` 是首屏配置加载 Promise；`MG_PREFS.get()` 读当前配置，`MG_PREFS.set(patch)` 合并保存——主题/语言/字号/粒子/分页等明确操作立即用 text/plain + keepalive POST 落库，滑杆输入做约 180ms 短去抖并在 change 时立即 flush；所有页面主题/语言/字号/粒子/书签/分页默认均来自服务端配置，不使用 localStorage/cookie/window.name 缓存；仅在服务端不可用时本次页面回退旧本地值。刷新不会重置这些设置。
+- **用户配置**：`window.MG_PREFS.ready` 是首屏配置加载 Promise；`MG_PREFS.get()` 读当前配置，`MG_PREFS.set(patch)` 合并保存——主题/语言/字号/粒子/分页等明确操作立即用 text/plain + keepalive POST 落库，滑杆输入做约 180ms 短去抖并在 change 时立即 flush；所有页面主题/语言/字号/粒子/书签/分页默认均来自服务端配置，不写入 localStorage/cookie/IndexedDB；仅用同标签页内存里的 `window.name` 保存一个主题 ID 作为切页/刷新首次绘制前的防闪提示，服务端配置返回后仍以服务端为准；仅在服务端不可用时本次页面回退旧本地值。刷新不会重置这些设置。
 - **侧栏**：每个页面都默认展开，手动折叠/展开只作用于当前页面，不自动折叠、不写入用户配置；桌面折叠后顶栏按钮恢复推挤布局，移动端为抽屉。
 - **粒子**：所有页面统一显示；`mode` 支持 `dots` 粒子 / `lines` 线条 / `feather` 羽毛 / `ink` 水墨，`color` 支持 `accent`/`rainbow`/自定义色；随机漫游约 1.4–4.6s 转向，宽屏按用户数量、窄屏按分辨率自适应收敛，高负载按约 30fps 绘制以保持流畅；数量范围 1–5000（0=自动），服务端与前端同步限制。
 
@@ -423,4 +423,4 @@ node tools/test-analytics.mjs --base-url http://127.0.0.1:8788
 
 - 2026-12-15：新增手动数据刷新按钮；`overview?article=` 只读处理函数与 `overview?refresh=1` 强制 no-store（无写入、无 ETag），前端原地更新统计且保持菜单/主题/语言/字号/粒子/滚动位置不变；测试增至 40 项。
 - 2026-12-15：新增服务端用户配置 `analytics_user_prefs` 与 `GET/POST /api/analytics/preferences`（迁移 0002 已应用）；主题/默认主题/语言/字号/粒子/书签/目录与视图状态、分页底栏默认设置实时保存到服务端，首屏防闪、旧 localStorage/cookie 一次性迁移并清理；分页底栏改为小图标、可折叠/自动隐藏/宽松度/字号/按钮大小/主题设置面板；刷新增加随真实请求与读取进度变化的环形进度；测试增至 44 项。
-- 2026-12-16：用户配置改为即时服务端保存（text/plain + keepalive，明确操作立即落库、滑杆短去抖），完全不使用浏览器缓存/window.name；粒子增加羽毛/水墨样式、数量上限 5000；测试增至 45 项。
+- 2026-12-16：用户配置改为即时服务端保存（text/plain + keepalive，明确操作立即落库、滑杆短去抖），不写入 localStorage/cookie/IndexedDB；仅用同标签页 `window.name` 的主题 ID 作为切页防闪提示；粒子增加羽毛/水墨样式、数量上限 5000；测试增至 45 项。
