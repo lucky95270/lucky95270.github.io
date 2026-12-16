@@ -6192,14 +6192,14 @@
     document.addEventListener('keydown', function (e) { if (handleDataUiKey(e)) { e.preventDefault(); e.stopPropagation(); } }, true);
     $('#pagePane').addEventListener('change', onPageChange);
     $('#pagePane').addEventListener('input', onPageInput);
+    document.addEventListener('keydown', function (e) {
+      if (!state.aiProviderModal || e.key !== 'Escape') return;
+      if (state.aiProviderModal.picker) { state.aiProviderModal.picker = null; renderAIConfigPage(); e.preventDefault(); e.stopPropagation(); }
+      else { closeAIProviderModal(); e.preventDefault(); e.stopPropagation(); }
+    }, true);
     $('#pagePane').addEventListener('keydown', function (e) {
       if (!state.aiProviderModal) return;
       var id = e.target && e.target.id;
-      if (e.key === 'Escape') {
-        if (state.aiProviderModal.picker) { state.aiProviderModal.picker = null; renderAIConfigPage(); e.preventDefault(); e.stopPropagation(); }
-        else { closeAIProviderModal(); e.preventDefault(); e.stopPropagation(); }
-        return;
-      }
       if (id === 'ai-provider-model-input' && (e.key === 'Enter' || e.key === ',')) { e.preventDefault(); aiProviderAddManualModel(); return; }
       if (id === 'ai-provider-model-search' && e.key === 'Enter') { e.preventDefault(); }
     });
