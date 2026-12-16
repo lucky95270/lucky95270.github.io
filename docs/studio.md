@@ -201,20 +201,29 @@ Markdown 工具栏的「查找」打开文档内查找替换条，支持上一�
 - 账号注册、邮箱验证、找回密码、滑块/数字人机校验、多用户 RBAC 需要服务端账号体系；当前仍是 GitHub Token 单管理员模式，未用本地假登录冒充。
 
 
+## 2026-12 Codex 风格模型提供商
+
+- AI 配置页现在分为「模型提供商」与「已配置模型」两层，参考 Codex 的 `model_providers`: 一个提供商保存名称、Base URL、协议/wire API（Chat Completions / Responses / Anthropic Messages / Gemini generateContent）、API Key、附加 HTTP Headers（JSON）、查询参数（JSON）与默认附加请求体（JSON），模型只保存模型名、推理强调与覆盖请求体并引用 `providerId`。
+- 添加提供商的流程：顶部「＋ 添加提供商」→ 填名称/Base URL/协议/API Key（可选 Headers/Query/默认请求体）→ 保存；在提供商行点「添加模型」→ 填模型名或点「获取模型列表」→ 保存。修改提供商会同步到它下面的所有模型；删除提供商会同时清理其模型。
+- 兼容旧版「独立模型」配置：旧模型仍可独立编辑/测试/聊天；旧模型条目不会被自动删除。`Base URL` 可以填 API 根地址（推荐）或完整接口地址，Worker 会自动去掉多余的 `/chat/completions`、`/responses`、`/messages` 后缀，避免重复拼接。
+- 模型配置（包括 API Key、Headers、Query）只保存在私有 Cloudflare KV `STUDIO_AI_CONFIG`；`GET /config` 不返回任何 API Key（仅 `hasKey` 与末四位提示），不会写入公开仓库。聊天/会话数据继续保存在私有 Durable Object、私有仓库 `lucky95270/studio-private-data`；公开仓库只有代码与公开内容。
+- Worker 的 `/config`、`/models`、`/test`、`/chat` 都按提供商解析 Base URL/协议/Key/Headers/Query；支持多协议与非流式/流式聊天，模型测试使用提供商 Key（或临时输入的 Key）。
+- 本地验证：Worker 提供商单测 11/11；Studio 提供商 mock 206/206（含旧回归）；大文章/代码框回归 17/17。真实生产 AI 使用前请确认模型名是该提供商当前支持的名称（旧配置里的 `DeepSeek-V3` 已不被 DeepSeek API 接受，应改为 `deepseek-v4-pro`/`deepseek-flash` 或通过新提供商配置）。
+
 ## 2026-12 文章作品 / AI 私有配置
 
 - 文章作品页内嵌目录树、目录筛选、字段筛选（全部/标题/正文）、全选筛选结果、批量移动。
 - 桌面端文章卡可拖到目录树节点完成迁移；手机端用「移动」弹窗选择目标目录。
 - 移动弹窗的输入/下拉最小高度 44px、字体 15–16px，目录选项带缩进层级。
 - AI 配置使用独立 Worker `studio-ai` + 私有 Cloudflare KV：API Key 不进入公开仓库、不返回浏览器；Studio 浏览器只保存 GitHub token，AI 请求经 Pages 同源代理 `/api/ai/*` 转发（避免部分网络无法解析 workers.dev）。
-- 配置页支持多供应商/中转站、每个供应商多模型、协议、推理强调、附加请求体、测试连接、清除 Key、获取并填入模型列表；聊天页可按中转站/模型切换并调整推理强调。
+- 配置页支持模型提供商（Codex `model_providers` 风格：Base URL、协议、API Key、Headers、Query、默认请求体）与提供商下多模型；旧独立模型仍兼容。聊天页按提供商/中转站分组切换模型并调整推理强调。
 - 管理员密钥本机文件：`~/.dsh/blog-media/studio-ai-admin-key`（600，勿提交）。
 - 账号注册、邮箱验证、找回密码、人机验证、多用户 RBAC 仍需要独立账号后端，当前未用本地假登录冒充。
 
 
 ## 2026-12 AI 模型表单（最新）
 
-- 配置表单字段：厂商、模型名、Base URL、AppKey、协议（Chat Completions / Responses / Anthropic Messages / Gemini generateContent）、中转站（聊天时按它分组）、推理强调（auto/low/medium/high）、附加请求体（JSON 对象，可选）；可新增/修改多个模型，每个模型独立 AppKey。模型名可直接填写，也可点「获取模型列表」从当前中转站/协议拉取并填入。
+- 旧版独立模型表单字段：厂商、模型名、Base URL、AppKey、协议（Chat Completions / Responses / Anthropic Messages / Gemini generateContent）、中转站（聊天时按它分组）、推理强调（auto/low/medium/high）、附加请求体（JSON 对象，可选）；新模型建议在提供商下添加，由提供商统一管理 Base URL/协议/Key。模型名可直接填写，也可点「获取模型列表」从当前提供商/协议拉取并填入。
 - 「测试模型」发送身份问题，返回原始回复并解析厂商/模型/版本；厂商、模型各一行表单，识别成功显示蓝色「使用」，缺失显示「获取失败」且没有使用按钮。
 - 管理员 GitHub token 只在本机浏览器使用；AppKey 与配置保存在私有 Cloudflare KV，不写入公开仓库。
 - 已配置模型列表提供 使用 / 测试 / 复制 Key / 查看 / 替换 / 修改 / 删除。

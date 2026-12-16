@@ -2151,3 +2151,17 @@ details[open]>summary>.ai-tree-caret{transform:rotate(90deg)}
 .ai-request-body { min-height: 74px; font-family: var(--font-mono); font-size: 11px; line-height: 1.55; resize: vertical; }
 .ai-form-grid select.input { width: 100%; min-height: 36px; font-size: 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel-2); color: var(--text); padding: 7px 9px; }
 .ai-composer-opts .ai-mini-select { max-width: 42%; }
+
+/* Codex 风格模型提供商管理 */
+.ai-provider-card { margin-bottom: 14px; }
+.ai-provider-note {
+  grid-column: 1 / -1;
+  padding: 8px 10px;
+  border: 1px dashed var(--line);
+  border-radius: 9px;
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.55;
+  background: var(--panel-2);
+}
+.ai-provider-note b { color: var(--text); }

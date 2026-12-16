@@ -60,6 +60,9 @@
     aiConfig: null,
     aiEditingId: '',
     aiTestResult: null,
+    aiProviderEditingId: '',
+    aiProviderShowForm: false,
+    aiModelProvider: undefined,
     aiAdminKey: localStorage.getItem('studio_ai_admin') || '',
     aiSessions: null,
     aiSync: { ws: null, clientId: '', leases: {}, connecting: false, connected: false, applying: false, pendingLease: {}, lastBackup: 0 },
@@ -5785,7 +5788,15 @@
     }
     if ((h = e.target.closest('[data-trash-one-restore]'))) { var oid = h.getAttribute('data-trash-one-restore'); var oit = chatLoadStore().trash.find(function (x) { return x.id === oid; }); if (oit) { var oinfo = aiTrashPreviewInfo(oit); confirmAction('恢复回收站项', oinfo.join(' ')).then(function (ok) { if (!ok) return; var ores = chatRestoreTrash(oit); renderAITrashPage(); toast(aiRestoreToast(ores), ores && ores.ok ? 'ok' : 'fail'); }); } return; }
     if ((h = e.target.closest('[data-trash-preview]'))) { openTrashPreview(h.getAttribute('data-trash-preview')); return; }
-    if (e.target.closest('[data-ai-new]')) { state.aiEditingId = ''; state.aiTestResult = null; renderAIConfigPage(); return; }
+    if (e.target.closest('[data-ai-new]')) { state.aiEditingId = ''; state.aiTestResult = null; state.aiModelProvider = aiProviders().length ? aiProviders()[0].id : ''; renderAIConfigPage(); return; }
+    if (e.target.closest('[data-ai-provider-new]')) { state.aiProviderEditingId = ''; state.aiProviderShowForm = true; renderAIConfigPage(); return; }
+    if (e.target.closest('[data-ai-provider-cancel]')) { state.aiProviderEditingId = ''; state.aiProviderShowForm = false; renderAIConfigPage(); return; }
+    if (e.target.closest('[data-ai-save-provider]')) { saveAIProvider(); return; }
+    var pe = e.target.closest('[data-ai-provider-edit]');
+    if (pe) { var pp = aiProviderById(pe.getAttribute('data-ai-provider-edit')); fillAIProviderForm(pp); renderAIConfigPage(); return; }
+    var pd = e.target.closest('[data-ai-provider-delete]'); if (pd) { deleteAIProvider(pd.getAttribute('data-ai-provider-delete')); return; }
+    var pam = e.target.closest('[data-ai-provider-add-model]');
+    if (pam) { state.aiModelProvider = pam.getAttribute('data-ai-provider-add-model') || ''; state.aiEditingId = ''; state.aiTestResult = null; state.aiProviderShowForm = false; state.aiProviderEditingId = ''; renderAIConfigPage(); var mf = $('#ai-model-name'); if (mf) mf.focus(); return; }
     if (e.target.closest('[data-ai-save-model]')) { saveAIModel(); return; }
     if (e.target.closest('[data-ai-fetch-models]')) { fetchAIModelList(); return; }
     var fillModel = e.target.closest('[data-ai-model-fill]');
@@ -5807,7 +5818,7 @@
     var useM = e.target.closest('[data-ai-use]');
     if (useM) {
       var mid = useM.getAttribute('data-ai-use'); var mm = aiModels().find(function (x) { return x.id === mid; });
-      saveAIModels(aiModels().map(function (x) { return { id: x.id, vendor: x.vendor, model: x.model, base: x.base, key: '', hasKey: x.hasKey }; }), mid).then(function () { fillAIForm(mm || null); renderAIConfigPage(); toast('已切换当前模型'); }).catch(function (err) { toast('切换失败：' + err.message, 'fail'); });
+      saveAIModels(aiModels().map(aiModelSafeItem), mid).then(function () { fillAIForm(mm || null); renderAIConfigPage(); toast('已切换当前模型'); }).catch(function (err) { toast('切换失败：' + err.message, 'fail'); });
       return;
     }
     var ts = e.target.closest('[data-ai-test-saved]'); if (ts) { testAIModel(ts.getAttribute('data-ai-test-saved')); return; }
@@ -5963,6 +5974,12 @@
     if (t.hasAttribute && t.hasAttribute('data-hc-field')) { var c = state.aiHistory.conditions.find(function (x) { return x.id === t.getAttribute('data-hc-field'); }); if (c) { c.field = t.value; c.op = (t.value === 'sessionCreated' || t.value === 'messageAt') ? 'after' : (t.value === 'dir' || t.value === 'category' || t.value === 'tag') ? 'is' : 'contains'; c.value = ''; renderAIHistoryPage(); } return; }
     if (t.hasAttribute && t.hasAttribute('data-hc-op')) { var c2 = state.aiHistory.conditions.find(function (x) { return x.id === t.getAttribute('data-hc-op'); }); if (c2) { c2.op = t.value; aiHistRefresh(); } return; }
     if (t.hasAttribute && t.hasAttribute('data-hc-val')) { var c3 = state.aiHistory.conditions.find(function (x) { return x.id === t.getAttribute('data-hc-val'); }); if (c3) { c3.value = t.value; aiHistRefresh(); } return; }
+    if (e.target.id === 'ai-model-provider') {
+      state.aiModelProvider = e.target.value || '';
+      state.aiEditingId = '';
+      renderAIConfigPage();
+      return;
+    }
     if (e.target.id === 'chat-relay' && state.aiConfig) {
       var relayModels2 = aiModels().filter(function (m) { return m.hasKey && aiModelRelay(m) === e.target.value; });
       var ms = $('#chat-model'); if (ms) ms.innerHTML = chatModelOptions(relayModels2, relayModels2[0] ? relayModels2[0].id : '');
@@ -7025,6 +7042,7 @@
   }
   function aiFormValues() {
     return {
+      providerId: ($('#ai-model-provider') || {}).value || '',
       vendor: ($('#ai-vendor') || {}).value || '', model: ($('#ai-model-name') || {}).value || '',
       base: ($('#ai-base') || {}).value || '', key: ($('#ai-key') || {}).value || '',
       protocol: ($('#ai-protocol') || {}).value || 'chat', relay: ($('#ai-relay') || {}).value || '',
@@ -7033,6 +7051,7 @@
   }
   function fillAIForm(m) {
     state.aiEditingId = m ? m.id : '';
+    state.aiModelProvider = m ? (m.providerId || '') : (aiProviders().length ? aiProviders()[0].id : '');
     var v = $('#ai-vendor'), n = $('#ai-model-name'), b = $('#ai-base'), k = $('#ai-key');
     if (v) v.value = m ? m.vendor : '';
     if (n) n.value = m ? m.model : '';
@@ -7070,12 +7089,88 @@
       row('厂商', d.vendor, 'vendor') + row('模型', d.model, 'model') + row('版本', d.version, 'version', false) +
       '<details class="ai-raw"><summary>模型原始回复</summary><pre>' + esc(r.sample || '') + '</pre></details>';
   }
+  function aiProviders() { return (state.aiConfig && state.aiConfig.providers) || []; }
+  function aiProviderById(id) { return aiProviders().find(function (p) { return p.id === id; }) || null; }
+  function aiProviderName(m) {
+    if (m && m.providerId) { var p = aiProviderById(m.providerId); return p ? p.name : '提供商已删除'; }
+    return '';
+  }
+  function aiProviderSafeItem(p) {
+    return {
+      id: p.id, name: p.name, baseUrl: p.baseUrl, protocol: p.protocol || 'chat', key: '',
+      headers: p.headers || {}, query: p.query || {}, requestBody: p.requestBody || ''
+    };
+  }
+  function aiModelSafeItem(m) {
+    return {
+      id: m.id, providerId: m.providerId || '', vendor: m.vendor || '', model: m.model, base: m.base || '',
+      key: '', protocol: m.protocol || 'chat', relay: m.relay || '', reasoning: m.reasoning || 'auto',
+      requestBody: m.requestBody || '', hasKey: m.hasKey
+    };
+  }
+  function aiParseObjectText(text, label) {
+    var raw = String(text || '').trim();
+    if (!raw) return {};
+    var obj;
+    try { obj = JSON.parse(raw); } catch (err) { throw new Error(label + '必须是合法 JSON 对象'); }
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) throw new Error(label + '必须是 JSON 对象');
+    return obj;
+  }
+  function aiProviderFormValues() {
+    return {
+      name: (($('#ai-provider-name') || {}).value || '').trim(),
+      baseUrl: (($('#ai-provider-base') || {}).value || '').trim(),
+      protocol: (($('#ai-provider-protocol') || {}).value || 'chat'),
+      key: (($('#ai-provider-key') || {}).value || '').trim(),
+      headers: (($('#ai-provider-headers') || {}).value || '').trim(),
+      query: (($('#ai-provider-query') || {}).value || '').trim(),
+      requestBody: (($('#ai-provider-body') || {}).value || '').trim()
+    };
+  }
+  function fillAIProviderForm(p) {
+    state.aiProviderEditingId = p ? p.id : '';
+    state.aiProviderShowForm = true;
+    var el;
+    if ((el = $('#ai-provider-name'))) el.value = p ? p.name : '';
+    if ((el = $('#ai-provider-base'))) el.value = p ? p.baseUrl : '';
+    if ((el = $('#ai-provider-protocol'))) el.value = p ? (p.protocol || 'chat') : 'chat';
+    if ((el = $('#ai-provider-headers'))) el.value = p && p.headers && Object.keys(p.headers).length ? JSON.stringify(p.headers, null, 2) : '';
+    if ((el = $('#ai-provider-query'))) el.value = p && p.query && Object.keys(p.query).length ? JSON.stringify(p.query, null, 2) : '';
+    if ((el = $('#ai-provider-body'))) el.value = p ? (p.requestBody || '') : '';
+    if ((el = $('#ai-provider-key'))) { el.value = ''; el.placeholder = p && p.hasKey ? '已保存 ' + p.keyHint + '，留空保持不变' : '粘贴 API Key'; }
+  }
+  function renderAIProviderForm() {
+    if (!state.aiProviderShowForm && !state.aiProviderEditingId) return '';
+    var p = aiProviderById(state.aiProviderEditingId);
+    return '<div class="home-card ai-provider-card"><h2 id="ai-provider-form-title">' + (p ? '修改提供商' : '添加提供商') + '</h2>' +
+      '<div class="sub">参考 Codex 的 model provider：名称、Base URL、协议（wire API）与 API Key 独立于模型保存。Base URL 填 API 根地址，例如 <code>https://api.deepseek.com/v1</code>；Key 只保存在私有 KV，不会进入公开仓库。</div>' +
+      '<div class="ai-form-grid">' +
+        '<label>提供商名称<input id="ai-provider-name" class="input" value="' + esc(p ? p.name : '') + '" placeholder="DeepSeek / OpenAI / Kimi / 火山方舟"></label>' +
+        '<label>协议 / Wire API<select id="ai-provider-protocol" class="input">' + aiProtocolOptions(p ? (p.protocol || 'chat') : 'chat') + '</select></label>' +
+        '<label class="ai-form-full">Base URL<input id="ai-provider-base" class="input" value="' + esc(p ? p.baseUrl : '') + '" placeholder="https://api.openai.com/v1 / https://ark.cn-beijing.volces.com/api/v3"></label>' +
+        '<label class="ai-form-full">API Key<input id="ai-provider-key" class="input" type="password" placeholder="' + (p && p.hasKey ? '已保存 ' + esc(p.keyHint) + '，留空保持不变' : '粘贴 API Key') + '"></label>' +
+        '<label>附加 HTTP 请求头（JSON 对象，可选）<textarea id="ai-provider-headers" class="input ai-request-body" rows="3" placeholder=\'{"X-Organization":"..."}\'>' + esc(p && p.headers && Object.keys(p.headers).length ? JSON.stringify(p.headers, null, 2) : '') + '</textarea></label>' +
+        '<label>查询参数（JSON 对象，可选）<textarea id="ai-provider-query" class="input ai-request-body" rows="3" placeholder=\'{"api-version":"2025-01-01"}\'>' + esc(p && p.query && Object.keys(p.query).length ? JSON.stringify(p.query, null, 2) : '') + '</textarea></label>' +
+        '<label class="ai-form-full">默认附加请求体（JSON 对象，可选）<textarea id="ai-provider-body" class="input ai-request-body" rows="3" placeholder=\'{"temperature":0.2}\'>' + esc(p ? (p.requestBody || '') : '') + '</textarea></label>' +
+      '</div>' +
+      '<div class="ai-form-actions"><button class="btn primary" data-ai-save-provider type="button">保存提供商</button><button class="btn ghost" data-ai-provider-cancel type="button">取消</button></div></div>';
+  }
+  function renderAIProviderList() {
+    var list = aiProviders();
+    if (!list.length) return '<div class="home-empty">还没有提供商。点击上方「添加提供商」创建；旧独立模型仍可继续使用。</div>';
+    return '<div class="ai-model-list">' + list.map(function (p) {
+      return '<div class="ai-model-row" data-ai-provider-row="' + esc(p.id) + '"><div class="ai-model-main"><b>' + esc(p.name) + '</b><span>' + esc(p.baseUrl) + '</span><small>' + esc(p.protocol || 'chat') + ' · ' + (p.hasKey ? 'Key ' + esc(p.keyHint) : '未配置 Key') + ' · ' + (p.modelCount || 0) + ' 个模型</small></div>' +
+        '<div class="ai-model-actions"><button class="btn use-btn" data-ai-provider-add-model="' + esc(p.id) + '" type="button">添加模型</button><button class="btn ghost" data-ai-provider-edit="' + esc(p.id) + '" type="button">修改</button><button class="btn danger" data-ai-provider-delete="' + esc(p.id) + '" type="button">删除</button></div></div>';
+    }).join('') + '</div>';
+  }
   function renderAIModelList() {
     var list = aiModels();
     if (!list.length) return '<div class="home-empty">还没有模型配置，先在上方新增一个。</div>';
     return '<div class="ai-model-list">' + list.map(function (m) {
       var active = state.aiConfig.activeId === m.id;
-      return '<div class="ai-model-row' + (active ? ' active' : '') + '" data-ai-row="' + esc(m.id) + '"><div class="ai-model-main"><b>' + esc(m.vendor) + '</b><span>' + esc(m.model) + '</span><small>' + (m.hasKey ? 'AppKey ' + esc(m.keyHint) : '未配置 AppKey') + '</small></div>' +
+      var pn = aiProviderName(m);
+      var meta = (pn ? '提供商 ' + esc(pn) + ' · ' : '独立模型 · ') + (m.hasKey ? 'AppKey ' + esc(m.keyHint) : '未配置 AppKey');
+      return '<div class="ai-model-row' + (active ? ' active' : '') + '" data-ai-row="' + esc(m.id) + '"><div class="ai-model-main"><b>' + esc(m.vendor || pn || '') + '</b><span>' + esc(m.model) + '</span><small>' + meta + '</small></div>' +
         '<div class="ai-model-actions"><button class="btn use-btn" data-ai-use="' + esc(m.id) + '" type="button">使用</button><button class="btn ghost" data-ai-test-saved="' + esc(m.id) + '" type="button">测试</button><button class="btn ghost" data-ai-copy="' + esc(m.id) + '" type="button">复制 Key</button><button class="btn ghost" data-ai-view="' + esc(m.id) + '" type="button">查看</button><button class="btn ghost" data-ai-replace="' + esc(m.id) + '" type="button">替换</button><button class="btn ghost" data-ai-edit="' + esc(m.id) + '" type="button">修改</button><button class="btn danger" data-ai-delete="' + esc(m.id) + '" type="button">删除</button></div></div>';
     }).join('') + '</div>';
   }
@@ -7101,27 +7196,42 @@
     }
     if (!state.aiConfig) {
       pane.innerHTML = pageHead('AI 配置管理', '企业级多模型控制台') + '<div class="home-card"><div class="home-empty">正在读取私有配置…</div></div>';
-      loadAIConfig().then(function () { if (state.view === 'ai-config') { state.aiEditingId = aiModels()[0] ? aiModels()[0].id : ''; renderAIConfigPage(); } }).catch(function (e) {
+      loadAIConfig().then(function () { if (state.view === 'ai-config') { state.aiEditingId = aiModels()[0] ? aiModels()[0].id : ''; state.aiModelProvider = undefined; renderAIConfigPage(); } }).catch(function (e) {
         pane.innerHTML = pageHead('AI 配置管理', '企业级多模型控制台') + '<div class="home-card"><div class="home-empty">' + esc(e.message) + '</div><button class="btn ghost" data-page-view="ai-config" type="button">重试</button></div>';
       });
       return;
     }
     var editing = aiModels().find(function (m) { return m.id === state.aiEditingId; });
     var form = editing || { vendor: '', model: '', base: 'https://api.deepseek.com/v1', hasKey: false };
-    pane.innerHTML = pageHead('AI 配置管理', '多厂商、多模型、独立 AppKey；测试会向模型询问身份并解析厂商/型号') +
-      '<div class="ai-toolbar"><span class="ai-badge ok">GitHub 账号鉴权 · 私有 KV</span><button class="btn primary" data-ai-new type="button">＋ 新增模型</button></div>' +
-      '<div class="home-grid"><div class="home-card"><h2 id="ai-form-title">新增模型</h2><div class="sub">厂商、模型名、AppKey 是必填；保存后可继续添加下一个模型。</div>' +
-      '<div class="ai-form-grid"><label>厂商<input id="ai-vendor" class="input" value="' + esc(form.vendor) + '" placeholder="DeepSeek / OpenAI / Kimi / 火山方舟"></label>' +
+    if (state.aiModelProvider === undefined) state.aiModelProvider = editing && editing.providerId ? editing.providerId : '';
+    var providerId = state.aiModelProvider || '';
+    var provider = aiProviderById(providerId);
+    if (!providerId && !provider && aiProviders().length) { /* 保留显式的独立模型选择 */ }
+    var providerSelect = '<label class="ai-form-full">所属提供商<select id="ai-model-provider" class="input"><option value=""' + (!providerId ? ' selected' : '') + '>独立模型（旧版配置）</option>' +
+      aiProviders().map(function (p) { return '<option value="' + esc(p.id) + '"' + (p.id === providerId ? ' selected' : '') + '>' + esc(p.name) + '（' + esc(p.protocol || 'chat') + '）</option>'; }).join('') + '</select></label>';
+    var modelNameField = '<label class="ai-form-full">模型名（可直接填写，也可从模型列表选择）<span class="ai-model-picker"><input id="ai-model-name" class="input" value="' + esc(form.model) + '" placeholder="deepseek-chat / gpt-4o / claude-sonnet-4-5 / gemini-2.5-pro"><button class="btn ghost" data-ai-fetch-models type="button">获取模型列表</button></span><div id="ai-model-options" class="ai-model-options" hidden></div></label>';
+    var requestBodyField = '<label class="ai-form-full">附加请求体（JSON 对象，可选）<textarea id="ai-request-body" class="input ai-request-body" rows="3" placeholder=\'例如 {"temperature":0.2,"max_tokens":2048,"thinking":{"type":"enabled"}}\'>' + esc(form.requestBody || '') + '</textarea></label>';
+    var legacyFields = '<label>厂商<input id="ai-vendor" class="input" value="' + esc(form.vendor) + '" placeholder="DeepSeek / OpenAI / Kimi / 火山方舟"></label>' +
       '<label>中转站（可选）<input id="ai-relay" class="input" value="' + esc(form.relay || '') + '" placeholder="例如：火山方舟 / 官方 API；聊天时按它分组"></label>' +
       '<label>协议<select id="ai-protocol" class="input">' + aiProtocolOptions(form.protocol || 'chat') + '</select></label>' +
       '<label>推理强调<select id="ai-reasoning" class="input">' + aiReasoningOptions(form.reasoning || 'auto') + '</select></label>' +
-      '<label class="ai-form-full">模型名（可直接填写，也可从模型列表选择）<span class="ai-model-picker"><input id="ai-model-name" class="input" value="' + esc(form.model) + '" placeholder="deepseek-chat / gpt-4o / claude-sonnet-4-5 / gemini-2.5-pro"><button class="btn ghost" data-ai-fetch-models type="button">获取模型列表</button></span><div id="ai-model-options" class="ai-model-options" hidden></div></label>' +
+      modelNameField +
       '<label>Base URL<input id="ai-base" class="input" value="' + esc(form.base) + '" placeholder="https://api.openai.com/v1 / https://ark.cn-beijing.volces.com/api/v3"></label>' +
       '<label>AppKey<input id="ai-key" class="input" type="password" placeholder="' + (form.hasKey ? '已保存 ' + esc(form.keyHint) + '，留空保持不变' : '粘贴 AppKey') + '"></label>' +
-      '<label class="ai-form-full">附加请求体（JSON 对象，可选）<textarea id="ai-request-body" class="input ai-request-body" rows="3" placeholder=\'例如 {"temperature":0.2,"max_tokens":2048,"thinking":{"type":"enabled"}}\'>' + esc(form.requestBody || '') + '</textarea></label></div>' +
+      requestBodyField;
+    var providerFields = providerSelect +
+      (provider ? '<div class="ai-provider-note">当前提供商 <b>' + esc(provider.name) + '</b> · ' + esc(provider.protocol || 'chat') + ' · ' + esc(provider.baseUrl) + '。Base URL、协议与 API Key 由提供商统一管理，修改提供商会同步到其下所有模型。</div>' : '') +
+      '<label>推理强调<select id="ai-reasoning" class="input">' + aiReasoningOptions(form.reasoning || 'auto') + '</select></label>' +
+      modelNameField + requestBodyField;
+    pane.innerHTML = pageHead('AI 配置管理', '参考 Codex：先添加模型提供商（Base URL / 协议 / Key），再在提供商下添加模型；配置只保存在私有 KV') +
+      '<div class="ai-toolbar"><span class="ai-badge ok">GitHub 账号鉴权 · 私有 KV</span><button class="btn primary" data-ai-new type="button">＋ 新增模型</button><button class="btn" data-ai-provider-new type="button">＋ 添加提供商</button></div>' +
+      '<div class="home-card ai-provider-card"><h2>模型提供商</h2><div class="sub">类 Codex 的 model provider：base_url、wire_api/协议、API Key、HTTP headers、query parameters 与默认请求体分开保存；模型只引用提供商。</div>' +
+      renderAIProviderList() + renderAIProviderForm() + '</div>' +
+      '<div class="home-grid"><div class="home-card"><h2 id="ai-form-title">' + (editing ? '修改模型' : '新增模型') + '</h2><div class="sub">' + (providerId ? '模型归属于所选提供商；模型名与请求体覆盖项在此配置。' : '基础字段均在模型上配置；建议优先使用提供商管理，API Key 只保存在私有 KV。') + '</div>' +
+      '<div class="ai-form-grid">' + (providerId ? providerFields : providerSelect + legacyFields) + '</div>' +
       '<div class="ai-form-actions"><button class="btn primary" data-ai-test-current type="button">测试模型</button><button class="btn" data-ai-save-model type="button">保存模型</button><button class="btn ghost" data-ai-new type="button">清空表单</button></div>' +
       '<div id="ai-detect" class="ai-detect"></div></div>' +
-      '<div class="home-card"><h2>已配置模型</h2><div class="sub">点击「使用」切换当前对话模型</div>' + renderAIModelList() + '</div></div>' +
+      '<div class="home-card"><h2>已配置模型</h2><div class="sub">点击「使用」切换当前对话模型；提供商模型会自动使用提供商的 Base URL / Key。</div>' + renderAIModelList() + '</div></div>' +
       renderPrivateRepoCard();
     renderAIDetect();
   }
@@ -7144,10 +7254,14 @@
   }
   async function fetchAIModelList() {
     var v = aiFormValues(); var box = $('#ai-model-options'); if (!box) return;
-    if (!v.base.trim()) { toast('请先填写 Base URL', 'fail'); return; }
+    var pid = v.providerId || '';
+    if (pid) {
+      if (!aiProviderById(pid)) { toast('提供商不存在，请重新选择', 'fail'); return; }
+    } else if (!v.base.trim()) { toast('请先填写 Base URL', 'fail'); return; }
     box.hidden = false; box.innerHTML = '<div class="home-empty">正在获取模型列表…</div>';
     try {
-      var res = await aiFetch('/models', { method: 'POST', body: JSON.stringify({ id: state.aiEditingId || '', base: v.base.trim(), protocol: v.protocol, key: v.key.trim() }) });
+      var payload = pid ? { providerId: pid } : { id: state.aiEditingId || '', base: v.base.trim(), protocol: v.protocol, key: v.key.trim() };
+      var res = await aiFetch('/models', { method: 'POST', body: JSON.stringify(payload) });
       var data = await res.json();
       if (!data.ok) throw new Error(data.error || '获取失败');
       state.aiModelList = data.models || [];
@@ -7158,30 +7272,87 @@
       box.innerHTML = '<div class="ai-test-fail">获取失败：' + esc(e.message || e) + '</div>';
     }
   }
-  async function saveAIModels(models, activeId) {
-    var res = await aiFetch('/config', { method: 'POST', body: JSON.stringify({ models: models, activeId: activeId || (state.aiConfig && state.aiConfig.activeId) || '' }) });
+  async function saveAIConfig(payload) {
+    var res = await aiFetch('/config', { method: 'POST', body: JSON.stringify(payload) });
     var data = await res.json();
     if (!res.ok || !data.ok) throw new Error(data.error || '保存失败');
     state.aiConfig = data.config;
+    return data.config;
+  }
+  async function saveAIModels(models, activeId) {
+    return saveAIConfig({ models: models, activeId: activeId || (state.aiConfig && state.aiConfig.activeId) || '' });
+  }
+  async function saveAIProvider() {
+    var v = aiProviderFormValues();
+    if (!v.name) { toast('提供商名称必填', 'fail'); return; }
+    if (!v.baseUrl) { toast('Base URL 必填', 'fail'); return; }
+    var current = aiProviderById(state.aiProviderEditingId);
+    if (!v.key && !(current && current.hasKey)) { toast('请填写 API Key', 'fail'); return; }
+    var headers, query, requestBody;
+    try {
+      headers = aiParseObjectText(v.headers, '附加 HTTP 请求头');
+      query = aiParseObjectText(v.query, '查询参数');
+      if (v.requestBody) { var rb = JSON.parse(v.requestBody); if (!rb || typeof rb !== 'object' || Array.isArray(rb)) throw new Error('not object'); requestBody = JSON.stringify(rb); }
+      else requestBody = '';
+    } catch (e) { toast(e.message || 'JSON 配置格式错误', 'fail'); return; }
+    var id = state.aiProviderEditingId || ('p-' + (folderSlug(v.name) || 'provider') + '-' + Date.now().toString(36).slice(-6));
+    var next = { id: id, name: v.name, baseUrl: v.baseUrl, protocol: v.protocol, key: v.key, headers: headers, query: query, requestBody: requestBody };
+    var providers = aiProviders().map(aiProviderSafeItem);
+    var idx = providers.findIndex(function (p) { return p.id === id; });
+    if (idx >= 0) providers[idx] = next; else providers.push(next);
+    try {
+      await saveAIConfig({ providers: providers, models: aiModels().map(aiModelSafeItem), activeId: (state.aiConfig && state.aiConfig.activeId) || '' });
+      state.aiProviderEditingId = ''; state.aiProviderShowForm = false;
+      toast('提供商已保存'); renderAIConfigPage();
+    } catch (e) { toast('保存提供商失败：' + e.message, 'fail'); }
+  }
+  async function deleteAIProvider(id) {
+    var p = aiProviderById(id); if (!p) return;
+    var ok = await confirmAction('删除提供商', '删除提供商「' + p.name + '」及其下模型？API Key 会一并删除，无法恢复。');
+    if (!ok) return;
+    var providers = aiProviders().filter(function (x) { return x.id !== id; }).map(aiProviderSafeItem);
+    var models = aiModels().filter(function (m) { return m.providerId !== id; }).map(aiModelSafeItem);
+    try {
+      await saveAIConfig({ providers: providers, models: models, activeId: state.aiConfig.activeId || '' });
+      if (state.aiProviderEditingId === id) { state.aiProviderEditingId = ''; state.aiProviderShowForm = false; }
+      if (state.aiModelProvider === id) state.aiModelProvider = '';
+      toast('提供商已删除'); renderAIConfigPage();
+    } catch (e) { toast('删除提供商失败：' + e.message, 'fail'); }
   }
   async function saveAIModel() {
     var cur = aiModels().find(function (m) { return m.id === state.aiEditingId; });
-    var m = aiFormModel(cur);
-    if (!m.vendor || !m.model || !m.base) { toast('厂商、模型名、Base URL 必填', 'fail'); return; }
-    if (!m.key && !(cur && cur.hasKey)) { toast('请填写 AppKey', 'fail'); return; }
-    if (m.requestBody) {
+    var v = aiFormValues();
+    var providerId = v.providerId || '';
+    var provider = providerId ? aiProviderById(providerId) : null;
+    if (providerId && !provider) { toast('请选择有效的提供商', 'fail'); return; }
+    var modelName = String(v.model || '').trim();
+    if (!modelName) { toast('模型名必填', 'fail'); return; }
+    var requestBody = '';
+    if (v.requestBody) {
       try {
-        var rb = JSON.parse(m.requestBody);
+        var rb = JSON.parse(v.requestBody);
         if (!rb || typeof rb !== 'object' || Array.isArray(rb)) throw new Error('not object');
-        m.requestBody = JSON.stringify(rb);
+        requestBody = JSON.stringify(rb);
       } catch (e) { toast('附加请求体必须是 JSON 对象', 'fail'); return; }
     }
-    var models = aiModels().map(function (x) {
-      if (x.id === m.id) return { id: m.id, vendor: m.vendor, model: m.model, base: m.base, key: m.key, protocol: m.protocol, relay: m.relay, reasoning: m.reasoning, requestBody: m.requestBody, hasKey: x.hasKey };
-      return { id: x.id, vendor: x.vendor, model: x.model, base: x.base, key: '', protocol: x.protocol, relay: x.relay, reasoning: x.reasoning, requestBody: x.requestBody, hasKey: x.hasKey };
-    });
-    if (!models.some(function (x) { return x.id === m.id; })) models.push(m);
-    try { await saveAIModels(models, m.id); state.aiEditingId = m.id; toast('模型已保存'); renderAIConfigPage(); } catch (e) { toast('保存失败：' + e.message, 'fail'); }
+    var id = state.aiEditingId || (folderSlug((provider ? provider.name : v.vendor) + '-' + modelName) || 'model') + '-' + Date.now().toString(36).slice(-5);
+    var m;
+    if (providerId) {
+      m = { id: id, providerId: providerId, model: modelName, reasoning: v.reasoning || 'auto', requestBody: requestBody, key: '', hasKey: true };
+      if (!cur || cur.providerId !== providerId) { m.vendor = ''; m.base = ''; m.protocol = 'chat'; m.relay = ''; }
+    } else {
+      if (!v.vendor.trim() || !v.base.trim()) { toast('厂商、模型名、Base URL 必填', 'fail'); return; }
+      if (!v.key.trim() && !(cur && cur.hasKey)) { toast('请填写 AppKey', 'fail'); return; }
+      m = { id: id, providerId: '', vendor: v.vendor.trim(), model: modelName, base: v.base.trim(), key: v.key.trim(), protocol: v.protocol, relay: v.relay.trim(), reasoning: v.reasoning || 'auto', requestBody: requestBody, hasKey: cur && cur.hasKey };
+    }
+    var models = aiModels().map(function (x) { return aiModelSafeItem(x); });
+    var ix = models.findIndex(function (x) { return x.id === m.id; });
+    if (ix >= 0) models[ix] = m; else models.push(m);
+    try {
+      await saveAIModels(models, m.id);
+      state.aiEditingId = m.id; state.aiModelProvider = providerId;
+      toast('模型已保存'); renderAIConfigPage();
+    } catch (e) { toast('保存失败：' + e.message, 'fail'); }
   }
   async function testAIModel(id, key) {
     var m = aiModels().find(function (x) { return x.id === id; });
@@ -7193,7 +7364,7 @@
       var res = await aiFetch('/test', { method: 'POST', body: JSON.stringify({ id: target, key: key || '' }) });
       var data = await res.json(); state.aiTestResult = data; renderAIDetect();
       if (data.ok) {
-        var models = aiModels().map(function (x) { return { id: x.id, vendor: x.vendor, model: x.model, base: x.base, key: '', protocol: x.protocol, relay: x.relay, reasoning: x.reasoning, requestBody: x.requestBody, hasKey: x.hasKey }; });
+        var models = aiModels().map(aiModelSafeItem);
         var ix = models.findIndex(function (x) { return x.id === target; });
         if (ix >= 0) { models[ix].lastTest = { ok: true, vendor: data.detected && data.detected.vendor, model: data.detected && data.detected.model, at: new Date().toISOString() }; await saveAIModels(models).catch(function () {}); }
       }
@@ -7203,7 +7374,7 @@
     try { var res = await aiFetch('/key?id=' + encodeURIComponent(id)); var d = await res.json(); if (!d.ok) throw new Error(d.error || '读取失败'); var dlg = document.getElementById('dlg-ai-key'); if (dlg) dlg.remove(); var el = document.createElement('dialog'); el.id = 'dlg-ai-key'; el.className = 'dlg'; el.innerHTML = '<div class="dlg-form"><h2>AppKey</h2><label>当前 Key<input class="input" readonly value="' + esc(d.key) + '"></label><div class="dlg-actions"><button class="btn ghost" data-ai-key-close type="button">关闭</button><button class="btn primary" data-ai-key-copy type="button">复制</button></div></div>'; document.body.appendChild(el); el.showModal(); el.querySelector('[data-ai-key-close]').onclick = function () { el.close(); el.remove(); }; el.querySelector('[data-ai-key-copy]').onclick = function () { copyText(d.key); }; } catch (e) { toast('读取 Key 失败：' + e.message, 'fail'); }
   }
   async function copyAIKey(id) { try { var res = await aiFetch('/key?id=' + encodeURIComponent(id)); var d = await res.json(); if (!d.ok) throw new Error(d.error || '读取失败'); await copyText(d.key); toast('AppKey 已复制'); } catch (e) { toast('复制失败：' + e.message, 'fail'); } }
-  async function deleteAIModel(id) { var ok = await confirmAction('删除模型', '确定删除该模型配置与 AppKey？'); if (!ok) return; try { await saveAIModels(aiModels().filter(function (m) { return m.id !== id; }).map(function (m) { return { id: m.id, vendor: m.vendor, model: m.model, base: m.base, key: '', protocol: m.protocol, relay: m.relay, reasoning: m.reasoning, requestBody: m.requestBody, hasKey: m.hasKey }; }), state.aiConfig.activeId === id ? '' : state.aiConfig.activeId); if (state.aiEditingId === id) state.aiEditingId = ''; toast('已删除'); renderAIConfigPage(); } catch (e) { toast('删除失败：' + e.message, 'fail'); } }
+  async function deleteAIModel(id) { var ok = await confirmAction('删除模型', '确定删除该模型配置？提供商模型的 API Key 由提供商管理，不会被删除。独立模型的 AppKey 会随模型删除。'); if (!ok) return; try { await saveAIModels(aiModels().filter(function (m) { return m.id !== id; }).map(aiModelSafeItem), state.aiConfig.activeId === id ? '' : state.aiConfig.activeId); if (state.aiEditingId === id) state.aiEditingId = ''; toast('已删除'); renderAIConfigPage(); } catch (e) { toast('删除失败：' + e.message, 'fail'); } }
   var AI_CHAT_KEY = 'studio_ai_sessions_v2';
   function chatMakeSession() {
     return { id: 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), title: '新对话', messages: [], modelId: '', reasoning: '', dirId: '', categoryId: '', tags: [], createdAt: Date.now(), updatedAt: Date.now() };

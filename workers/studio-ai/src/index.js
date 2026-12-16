@@ -64,26 +64,96 @@ function validateRequestBody(v) {
   if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
   return JSON.stringify(o);
 }
-function safeConfig(cfg) {
+function cleanHeaderObject(v) {
+  const out = {};
+  if (!v) return out;
+  let o = v;
+  if (typeof v === 'string') { try { o = JSON.parse(v); } catch { return out; } }
+  if (!o || typeof o !== 'object' || Array.isArray(o)) return out;
+  for (const k of Object.keys(o)) {
+    const name = String(k).trim();
+    if (!/^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$/.test(name)) continue;
+    if (/^(host|content-length|transfer-encoding|connection|upgrade|accept-encoding)$/i.test(name)) continue;
+    const val = String(o[k] == null ? '' : o[k]).replace(/[\r\n]/g, ' ').slice(0, 4000);
+    if (val) out[name] = val;
+  }
+  return out;
+}
+function cleanQueryObject(v) {
+  const out = {};
+  if (!v) return out;
+  let o = v;
+  if (typeof v === 'string') { try { o = JSON.parse(v); } catch { return out; } }
+  if (!o || typeof o !== 'object' || Array.isArray(o)) return out;
+  for (const k of Object.keys(o)) {
+    const name = String(k).trim();
+    if (!name || name.length > 80) continue;
+    const val = String(o[k] == null ? '' : o[k]).slice(0, 2000);
+    if (val !== '') out[name] = val;
+  }
+  return out;
+}
+function mergeBodies(providerBody, modelBody) {
+  const a = parseRequestBody(providerBody), b = parseRequestBody(modelBody);
+  if (!Object.keys(a).length && !Object.keys(b).length) return '';
+  return JSON.stringify(deepMerge(a, b));
+}
+function normalizeProvider(p) {
+  p = p && typeof p === 'object' ? p : {};
+  const key = typeof p.key === 'string' ? p.key : '';
   return {
-    models: (cfg.models || []).map(m => ({
-      id: m.id, vendor: m.vendor, model: m.model, base: m.base,
-      protocol: normalizeProtocol(m.protocol), relay: m.relay || '',
-      reasoning: normalizeReasoning(m.reasoning), requestBody: m.requestBody || '',
-      hasKey: !!m.key, keyHint: m.key ? '••••' + String(m.key).slice(-4) : '',
-      lastTest: m.lastTest || null, createdAt: m.createdAt || null, updatedAt: m.updatedAt || null
-    })),
-    activeId: cfg.activeId || ''
+    id: String(p.id || '').slice(0, 80),
+    name: String(p.name || '').slice(0, 80),
+    baseUrl: String(p.baseUrl || p.base || p.base_url || '').trim().slice(0, 300),
+    protocol: normalizeProtocol(p.protocol || p.wire_api),
+    key,
+    headers: cleanHeaderObject(p.headers !== undefined ? p.headers : p.http_headers),
+    query: cleanQueryObject(p.query !== undefined ? p.query : p.query_params),
+    requestBody: normalizeRequestBody(p.requestBody),
+    createdAt: p.createdAt || null, updatedAt: p.updatedAt || null
   };
 }
 function normalizeModel(m) {
   return {
-    id: String(m.id || ''), vendor: String(m.vendor || ''), model: String(m.model || ''), base: String(m.base || ''),
+    id: String(m.id || ''), providerId: String(m.providerId || ''), vendor: String(m.vendor || ''),
+    model: String(m.model || ''), base: String(m.base || ''),
     key: typeof m.key === 'string' ? m.key : '',
     protocol: normalizeProtocol(m.protocol), relay: String(m.relay || ''), reasoning: normalizeReasoning(m.reasoning),
     requestBody: normalizeRequestBody(m.requestBody),
     lastTest: m.lastTest || null, createdAt: m.createdAt || null, updatedAt: m.updatedAt || null
   };
+}
+function resolveModel(cfg, m) {
+  if (!m || !m.providerId) return m;
+  const p = (cfg.providers || []).find(x => x.id === m.providerId);
+  if (!p) return m;
+  return Object.assign({}, m, {
+    vendor: p.name || m.vendor, relay: p.name || m.relay,
+    base: p.baseUrl || m.base, protocol: p.protocol || 'chat',
+    key: p.key || '', headers: p.headers || {}, query: p.query || {},
+    requestBody: mergeBodies(p.requestBody, m.requestBody)
+  });
+}
+function safeConfig(cfg) {
+  const models = (cfg.models || []).map(m => {
+    const r = resolveModel(cfg, m);
+    const key = r.key || '';
+    return {
+      id: r.id, providerId: r.providerId || '', vendor: r.vendor, model: r.model, base: r.base,
+      protocol: normalizeProtocol(r.protocol), relay: r.relay || '',
+      reasoning: normalizeReasoning(r.reasoning), requestBody: r.requestBody || '',
+      hasKey: !!key, keyHint: key ? '••••' + String(key).slice(-4) : '',
+      lastTest: r.lastTest || null, createdAt: r.createdAt || null, updatedAt: r.updatedAt || null
+    };
+  });
+  const providers = (cfg.providers || []).map(p => ({
+    id: p.id, name: p.name, baseUrl: p.baseUrl, protocol: normalizeProtocol(p.protocol),
+    hasKey: !!p.key, keyHint: p.key ? '••••' + String(p.key).slice(-4) : '',
+    headers: p.headers || {}, query: p.query || {}, requestBody: p.requestBody || '',
+    modelCount: models.filter(m => m.providerId === p.id).length,
+    createdAt: p.createdAt || null, updatedAt: p.updatedAt || null
+  }));
+  return { providers, models, activeId: cfg.activeId || '' };
 }
 function migrate(raw) {
   if (raw && Array.isArray(raw.models)) return raw;
@@ -99,12 +169,17 @@ function migrate(raw) {
 }
 async function readConfig(env) {
   const raw = await env.STUDIO_AI_CONFIG.get('config');
-  if (!raw) return { models: [], activeId: '' };
+  if (!raw) return { providers: [], models: [], activeId: '' };
   try {
     const parsed = migrate(JSON.parse(raw));
-    return { models: (parsed.models || []).map(normalizeModel).filter(m => m.id), activeId: parsed.activeId || '' };
-  } catch { return { models: [], activeId: '' }; }
+    return {
+      providers: (parsed.providers || []).map(normalizeProvider).filter(p => p.id),
+      models: (parsed.models || []).map(normalizeModel).filter(m => m.id),
+      activeId: parsed.activeId || ''
+    };
+  } catch { return { providers: [], models: [], activeId: '' }; }
 }
+
 function detectVendor(sample) {
   for (const [name, re] of KNOWN_VENDORS) if (re.test(sample)) return name;
   return '';
@@ -134,7 +209,32 @@ function detectVersion(sample) {
 }
 
 /* ---------------- multi-protocol providers ---------------- */
-function apiBase(base) { return String(base || '').trim().replace(/\/+$/, ''); }
+function apiBase(base) {
+  let b = String(base || '').trim().replace(/\/+$/, '');
+  // 兼容把完整接口地址当 Base URL：只保留 API 根路径
+  b = b.replace(/\/(chat\/completions|responses|messages|models\/[^/]+(?::(?:streamGenerateContent|generateContent))?)$/i, '');
+  return b;
+}
+function applyProviderHeaders(headers, entry) {
+  const extra = entry && entry.headers && typeof entry.headers === 'object' ? entry.headers : {};
+  for (const k of Object.keys(extra)) {
+    const name = String(k).trim();
+    if (!name || !/^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$/.test(name)) continue;
+    if (/^(host|content-length|transfer-encoding|connection|upgrade|accept-encoding)$/i.test(name)) continue;
+    headers[name] = String(extra[k] == null ? '' : extra[k]).replace(/[\r\n]/g, ' ');
+  }
+  return headers;
+}
+function appendProviderQuery(url, entry) {
+  const q = entry && entry.query && typeof entry.query === 'object' ? entry.query : {};
+  const keys = Object.keys(q);
+  if (!keys.length) return url;
+  try {
+    const u = new URL(url);
+    for (const k of keys) { if (k && q[k] !== undefined && q[k] !== null && String(q[k]) !== '') u.searchParams.set(k, String(q[k])); }
+    return u.toString();
+  } catch { return url; }
+}
 function cleanMessages(messages) {
   return (Array.isArray(messages) ? messages : [])
     .filter(m => m && typeof m.content === 'string' && (m.role === 'user' || m.role === 'assistant' || m.role === 'system'))
@@ -185,7 +285,7 @@ function buildProviderRequest(entry, messages, opts) {
   const effort = normalizeReasoning(opts.reasoning !== undefined ? opts.reasoning : entry.reasoning);
   const custom = parseRequestBody(entry.requestBody);
   const model = String(entry.model || '').replace(/^models\//, '');
-  let url, payload, headers = providerHeaders(protocol, entry.key);
+  let url, payload, headers = applyProviderHeaders(providerHeaders(protocol, entry.key), entry);
   const system = msgs.filter(m => m.role === 'system').map(m => m.content).join('\n\n');
   const dialog = mergeSameRole(msgs.filter(m => m.role !== 'system'));
   if (protocol === 'responses') {
@@ -227,6 +327,7 @@ function buildProviderRequest(entry, messages, opts) {
   payload = deepMerge(payload, custom);
   if (protocol !== 'gemini') payload.model = model;
   if (protocol === 'anthropic' && !payload.max_tokens) payload.max_tokens = 4096;
+  url = appendProviderQuery(url, entry);
   return { protocol, url, headers, payload };
 }
 function providerError(data, text) {
@@ -389,11 +490,11 @@ async function fetchProviderModels(entry, env) {
   const protocol = normalizeProtocol(entry.protocol);
   const base = apiBase(entry.base);
   if (!base) return { ok: false, error: 'missing_base' };
-  const headers = providerHeaders(protocol, entry.key);
+  const headers = applyProviderHeaders(providerHeaders(protocol, entry.key), entry);
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), Number(env.MODEL_TIMEOUT_MS || 30000));
   try {
-    const res = await fetch(base + '/models', { method: 'GET', headers, signal: ctrl.signal });
+    const res = await fetch(appendProviderQuery(base + '/models', entry), { method: 'GET', headers, signal: ctrl.signal });
     const text = await res.text();
     let data; try { data = JSON.parse(text); } catch { data = { raw: text }; }
     if (!res.ok) return { ok: false, status: res.status, error: providerError(data, text), protocol };
@@ -875,7 +976,8 @@ export default {
     }
     if (request.method === 'GET' && url.pathname === '/key') {
       const cfg = await readConfig(env);
-      const m = (cfg.models || []).find(x => x.id === url.searchParams.get('id'));
+      const raw = (cfg.models || []).find(x => x.id === url.searchParams.get('id'));
+      const m = raw ? resolveModel(cfg, raw) : null;
       if (!m || !m.key) return json({ ok: false, error: 'missing_key' }, 404, origin, env);
       return json({ ok: true, key: m.key }, 200, origin, env);
     }
@@ -890,13 +992,22 @@ export default {
       }
       const cfg = await readConfig(env);
       let entry = null;
-      if (body.id) entry = (cfg.models || []).find(x => x.id === body.id) || null;
-      if (!entry && body.base) entry = { base: body.base, protocol: 'chat', key: '' };
+      if (body.providerId) {
+        const p = (cfg.providers || []).find(x => x.id === body.providerId);
+        if (p) entry = { base: p.baseUrl, protocol: p.protocol, key: p.key, headers: p.headers, query: p.query };
+      }
+      if (!entry && body.id) {
+        const found = (cfg.models || []).find(x => x.id === body.id);
+        if (found) entry = resolveModel(cfg, found);
+      }
+      if (!entry && body.base) entry = { base: body.base, protocol: body.protocol || 'chat', key: '' };
       if (!entry) return json({ ok: false, error: 'missing_model' }, 400, origin, env);
       entry = Object.assign({}, entry);
       if (body.base) entry.base = String(body.base).trim();
       if (body.protocol) entry.protocol = normalizeProtocol(body.protocol);
       if (typeof body.key === 'string' && body.key.trim()) entry.key = body.key.trim();
+      if (body.headers !== undefined) entry.headers = cleanHeaderObject(body.headers);
+      if (body.query !== undefined) entry.query = cleanQueryObject(body.query);
       if (!entry.base) return json({ ok: false, error: 'missing_base' }, 400, origin, env);
       const result = await fetchProviderModels(entry, env);
       return json(result, 200, origin, env);
@@ -904,12 +1015,51 @@ export default {
     if (request.method === 'POST' && url.pathname === '/config') {
       let body; try { body = await request.json(); } catch { return json({ ok: false, error: 'invalid_json' }, 400, origin, env); }
       const current = await readConfig(env);
-      const oldMap = {}; (current.models || []).forEach(m => oldMap[m.id] = m);
-      const incoming = Array.isArray(body.models) ? body.models : [];
+      const oldProviders = {}; (current.providers || []).forEach(p => oldProviders[p.id] = p);
+      const oldModels = {}; (current.models || []).forEach(m => oldModels[m.id] = m);
       const now = new Date().toISOString();
       let badBody = false;
-      const models = incoming.map(m => {
-        const old = oldMap[m.id] || {};
+      let providers = current.providers || [];
+      if (Array.isArray(body.providers)) {
+        providers = body.providers.map(p => {
+          const old = oldProviders[p.id] || {};
+          let key = old.key || '';
+          if (typeof p.key === 'string') key = p.key === '__DELETE__' ? '' : (p.key.trim() ? p.key.trim() : key);
+          const rawBody = p.requestBody !== undefined ? p.requestBody : old.requestBody;
+          const requestBody = validateRequestBody(rawBody);
+          if (requestBody === null) { badBody = true; return null; }
+          return {
+            id: String(p.id || old.id || '').slice(0, 80),
+            name: String(p.name || old.name || '').slice(0, 80),
+            baseUrl: String(p.baseUrl || p.base || old.baseUrl || '').trim().slice(0, 300),
+            protocol: normalizeProtocol(p.protocol !== undefined ? p.protocol : old.protocol),
+            key,
+            headers: p.headers !== undefined ? cleanHeaderObject(p.headers) : (old.headers || {}),
+            query: p.query !== undefined ? cleanQueryObject(p.query) : (old.query || {}),
+            requestBody: requestBody || '',
+            createdAt: old.createdAt || now, updatedAt: now
+          };
+        }).filter(p => p && p.id && p.name && p.baseUrl);
+      }
+      if (badBody) return json({ ok: false, error: 'invalid_request_body' }, 400, origin, env);
+      const providerIds = new Set(providers.map(p => p.id));
+      const incomingModels = Array.isArray(body.models) ? body.models : (current.models || []);
+      const models = incomingModels.map(m => {
+        const old = oldModels[m.id] || {};
+        const pid = m.providerId !== undefined ? m.providerId : old.providerId;
+        if (pid) {
+          if (!providerIds.has(pid)) return null;
+          const rawBody = m.requestBody !== undefined ? m.requestBody : old.requestBody;
+          const requestBody = validateRequestBody(rawBody);
+          if (requestBody === null) { badBody = true; return null; }
+          return {
+            id: String(m.id || old.id || '').slice(0, 80), providerId: String(pid),
+            vendor: '', relay: '', model: String(m.model || old.model || '').slice(0, 140), base: '',
+            key: '', protocol: 'chat', reasoning: normalizeReasoning(m.reasoning !== undefined ? m.reasoning : old.reasoning),
+            requestBody: requestBody || '', lastTest: m.lastTest || old.lastTest || null,
+            createdAt: old.createdAt || now, updatedAt: now
+          };
+        }
         let key = old.key || '';
         if (typeof m.key === 'string') key = m.key === '__DELETE__' ? '' : (m.key.trim() ? m.key.trim() : key);
         const rawBody = m.requestBody !== undefined ? m.requestBody : old.requestBody;
@@ -924,17 +1074,21 @@ export default {
           requestBody: requestBody || '',
           lastTest: m.lastTest || old.lastTest || null, createdAt: old.createdAt || now, updatedAt: now
         };
-      }).filter(m => m && m.id && m.vendor && m.model && m.base);
+      }).filter(m => m && m.id && m.model && (m.providerId ? true : (m.vendor && m.base)));
       if (badBody) return json({ ok: false, error: 'invalid_request_body' }, 400, origin, env);
-      const cfg = { models, activeId: body.activeId || current.activeId || (models[0] && models[0].id) || '' };
+      const ids = new Set(models.map(m => m.id));
+      let activeId = typeof body.activeId === 'string' ? body.activeId : current.activeId;
+      if (!ids.has(activeId)) activeId = current.activeId && ids.has(current.activeId) ? current.activeId : (models[0] ? models[0].id : '');
+      const cfg = { providers, models, activeId };
       await env.STUDIO_AI_CONFIG.put('config', JSON.stringify(cfg));
       return json({ ok: true, config: safeConfig(cfg) }, 200, origin, env);
     }
     if (request.method === 'POST' && url.pathname === '/test') {
       let body; try { body = await request.json(); } catch { return json({ ok: false, error: 'invalid_json' }, 400, origin, env); }
       const cfg = await readConfig(env);
-      const m = (cfg.models || []).find(x => x.id === body.id);
-      if (!m) return json({ ok: false, error: 'model_not_found' }, 404, origin, env);
+      const rawModel = (cfg.models || []).find(x => x.id === body.id);
+      if (!rawModel) return json({ ok: false, error: 'model_not_found' }, 404, origin, env);
+      const m = resolveModel(cfg, rawModel);
       const key = typeof body.key === 'string' && body.key.trim() ? body.key.trim() : m.key;
       if (!key) return json({ ok: false, error: 'missing_key' }, 400, origin, env);
       const started = Date.now();
@@ -955,8 +1109,9 @@ export default {
         if (!lr.ok) return json({ ok: false, error: 'session_locked', message: 'another terminal is sending in this session' }, 409, origin, env);
       }
       const cfg = await readConfig(env);
-      const m = (cfg.models || []).find(x => x.id === body.modelId);
-      if (!m) return json({ ok: false, error: 'model_not_found' }, 404, origin, env);
+      const rawModel = (cfg.models || []).find(x => x.id === body.modelId);
+      if (!rawModel) return json({ ok: false, error: 'model_not_found' }, 404, origin, env);
+      const m = resolveModel(cfg, rawModel);
       if (!m.key) return json({ ok: false, error: 'missing_key' }, 400, origin, env);
       const messages = Array.isArray(body.messages) ? body.messages : [];
       const reasoning = body.reasoning !== undefined ? normalizeReasoning(body.reasoning) : normalizeReasoning(m.reasoning);
