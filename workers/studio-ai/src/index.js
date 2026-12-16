@@ -46,14 +46,43 @@ async function auth(request, env) {
   if (env.STUDIO_ADMIN_KEY && token === env.STUDIO_ADMIN_KEY) return true;
   return isOwnerToken(token, env);
 }
+const PROTOCOLS = ['chat', 'responses', 'anthropic', 'gemini'];
+const REASONING_VALUES = ['auto', 'low', 'medium', 'high'];
+const PROTOCOL_LABELS = { chat: 'Chat Completions', responses: 'Responses', anthropic: 'Messages', gemini: 'Gemini' };
+
+function normalizeProtocol(v) { return PROTOCOLS.includes(v) ? v : 'chat'; }
+function normalizeReasoning(v) { return REASONING_VALUES.includes(v) ? v : 'auto'; }
+function normalizeRequestBody(v) {
+  if (v === undefined || v === null) return '';
+  if (typeof v === 'object') { try { return JSON.stringify(v); } catch { return ''; } }
+  return String(v).trim().slice(0, 8000);
+}
+function validateRequestBody(v) {
+  if (v === undefined || v === null || v === '') return '';
+  let o;
+  try { o = typeof v === 'string' ? JSON.parse(v) : v; } catch { return null; }
+  if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
+  return JSON.stringify(o);
+}
 function safeConfig(cfg) {
   return {
     models: (cfg.models || []).map(m => ({
       id: m.id, vendor: m.vendor, model: m.model, base: m.base,
+      protocol: normalizeProtocol(m.protocol), relay: m.relay || '',
+      reasoning: normalizeReasoning(m.reasoning), requestBody: m.requestBody || '',
       hasKey: !!m.key, keyHint: m.key ? '••••' + String(m.key).slice(-4) : '',
       lastTest: m.lastTest || null, createdAt: m.createdAt || null, updatedAt: m.updatedAt || null
     })),
     activeId: cfg.activeId || ''
+  };
+}
+function normalizeModel(m) {
+  return {
+    id: String(m.id || ''), vendor: String(m.vendor || ''), model: String(m.model || ''), base: String(m.base || ''),
+    key: typeof m.key === 'string' ? m.key : '',
+    protocol: normalizeProtocol(m.protocol), relay: String(m.relay || ''), reasoning: normalizeReasoning(m.reasoning),
+    requestBody: normalizeRequestBody(m.requestBody),
+    lastTest: m.lastTest || null, createdAt: m.createdAt || null, updatedAt: m.updatedAt || null
   };
 }
 function migrate(raw) {
@@ -71,7 +100,10 @@ function migrate(raw) {
 async function readConfig(env) {
   const raw = await env.STUDIO_AI_CONFIG.get('config');
   if (!raw) return { models: [], activeId: '' };
-  try { return migrate(JSON.parse(raw)); } catch { return { models: [], activeId: '' }; }
+  try {
+    const parsed = migrate(JSON.parse(raw));
+    return { models: (parsed.models || []).map(normalizeModel).filter(m => m.id), activeId: parsed.activeId || '' };
+  } catch { return { models: [], activeId: '' }; }
 }
 function detectVendor(sample) {
   for (const [name, re] of KNOWN_VENDORS) if (re.test(sample)) return name;
@@ -100,19 +132,293 @@ function detectVersion(sample) {
   const m = sample.match(/(?:v|version|版本)\s*([0-9]+(?:\.[0-9A-Za-z-]+){0,4})/i) || sample.match(/\b([0-9]+\.[0-9]+(?:\.[0-9]+)?(?:[-.][A-Za-z0-9]+)?)\b/);
   return m ? m[1] : '';
 }
-async function callProvider(entry, messages, env, extra) {
+
+/* ---------------- multi-protocol providers ---------------- */
+function apiBase(base) { return String(base || '').trim().replace(/\/+$/, ''); }
+function cleanMessages(messages) {
+  return (Array.isArray(messages) ? messages : [])
+    .filter(m => m && typeof m.content === 'string' && (m.role === 'user' || m.role === 'assistant' || m.role === 'system'))
+    .map(m => ({ role: m.role, content: m.content }));
+}
+function mergeSameRole(messages) {
+  const out = [];
+  for (const m of messages) {
+    const role = m.role === 'assistant' ? 'assistant' : 'user';
+    if (out.length && out[out.length - 1].role === role) out[out.length - 1].content += '\n\n' + m.content;
+    else out.push({ role, content: m.content });
+  }
+  return out;
+}
+function providerHeaders(protocol, key) {
+  const h = { 'Content-Type': 'application/json', Accept: 'application/json' };
+  if (protocol === 'anthropic') {
+    h['anthropic-version'] = '2023-06-01';
+    if (key) { h['x-api-key'] = key; h['Authorization'] = 'Bearer ' + key; }
+  } else if (protocol === 'gemini') {
+    if (key) { h['x-goog-api-key'] = key; h['Authorization'] = 'Bearer ' + key; }
+  } else if (key) {
+    h['Authorization'] = 'Bearer ' + key;
+  }
+  return h;
+}
+function deepMerge(a, b) {
+  const out = Object.assign({}, a || {});
+  Object.keys(b || {}).forEach(k => {
+    const v = b[k];
+    if (v && typeof v === 'object' && !Array.isArray(v) && out[k] && typeof out[k] === 'object' && !Array.isArray(out[k])) out[k] = deepMerge(out[k], v);
+    else out[k] = v;
+  });
+  return out;
+}
+function parseRequestBody(raw) {
+  if (!raw) return {};
+  if (typeof raw === 'object') return raw;
+  try { const o = JSON.parse(String(raw)); return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; } catch { return {}; }
+}
+function reasoningBudget(effort) { return effort === 'low' ? 1024 : (effort === 'medium' ? 4096 : (effort === 'high' ? 8192 : 0)); }
+function buildProviderRequest(entry, messages, opts) {
+  opts = opts || {};
+  const protocol = normalizeProtocol(entry.protocol);
+  const base = apiBase(entry.base);
+  const msgs = cleanMessages(messages);
+  const stream = !!opts.stream;
+  const effort = normalizeReasoning(opts.reasoning !== undefined ? opts.reasoning : entry.reasoning);
+  const custom = parseRequestBody(entry.requestBody);
+  const model = String(entry.model || '').replace(/^models\//, '');
+  let url, payload, headers = providerHeaders(protocol, entry.key);
+  const system = msgs.filter(m => m.role === 'system').map(m => m.content).join('\n\n');
+  const dialog = mergeSameRole(msgs.filter(m => m.role !== 'system'));
+  if (protocol === 'responses') {
+    url = base + '/responses';
+    payload = { model, input: dialog.map(m => ({ role: m.role, content: m.content })), stream };
+    if (system) payload.instructions = system;
+    if (effort !== 'auto') payload.reasoning = { effort };
+    if (opts.temperature !== undefined) payload.temperature = opts.temperature;
+  } else if (protocol === 'anthropic') {
+    url = base + '/messages';
+    payload = {
+      model,
+      max_tokens: Number(opts.max_tokens) || 4096,
+      messages: dialog.map(m => ({ role: m.role, content: [{ type: 'text', text: m.content }] })),
+      stream
+    };
+    if (system) payload.system = system;
+    if (opts.temperature !== undefined) payload.temperature = opts.temperature;
+    if (effort !== 'auto') {
+      const budget = reasoningBudget(effort);
+      payload.thinking = { type: 'enabled', budget_tokens: budget };
+      if (payload.max_tokens < budget + 1024) payload.max_tokens = budget + 1024;
+    }
+  } else if (protocol === 'gemini') {
+    url = base + '/models/' + encodeURIComponent(model) + (stream ? ':streamGenerateContent?alt=sse' : ':generateContent');
+    payload = { contents: dialog.map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ type: 'text', text: m.content }] })) };
+    if (system) payload.systemInstruction = { parts: [{ type: 'text', text: system }] };
+    if (effort !== 'auto' || opts.temperature !== undefined) {
+      payload.generationConfig = {};
+      if (effort !== 'auto') payload.generationConfig.thinkingConfig = { thinkingBudget: reasoningBudget(effort) };
+      if (opts.temperature !== undefined) payload.generationConfig.temperature = opts.temperature;
+    }
+  } else {
+    url = base + '/chat/completions';
+    payload = { model, messages: msgs, stream };
+    if (opts.temperature !== undefined) payload.temperature = opts.temperature;
+    if (effort !== 'auto') payload.reasoning_effort = effort;
+  }
+  payload = deepMerge(payload, custom);
+  if (protocol !== 'gemini') payload.model = model;
+  if (protocol === 'anthropic' && !payload.max_tokens) payload.max_tokens = 4096;
+  return { protocol, url, headers, payload };
+}
+function providerError(data, text) {
+  if (data) {
+    if (data.error) return typeof data.error === 'string' ? data.error : (data.error.message || JSON.stringify(data.error));
+    if (data.message) return String(data.message);
+    if (data.raw) return String(data.raw).slice(0, 500);
+  }
+  return String(text || 'provider_error').slice(0, 500);
+}
+function extractProviderText(protocol, data, text) {
+  if (!data) return String(text || '');
+  if (protocol === 'responses') {
+    if (typeof data.output_text === 'string') return data.output_text;
+    const out = [];
+    (Array.isArray(data.output) ? data.output : []).forEach(item => {
+      (Array.isArray(item.content) ? item.content : []).forEach(part => {
+        if (part && (part.type === 'output_text' || part.type === 'text') && typeof part.text === 'string') out.push(part.text);
+      });
+    });
+    if (out.length) return out.join('');
+    if (data.choices) return extractProviderText('chat', data, text);
+  }
+  if (protocol === 'anthropic') {
+    if (Array.isArray(data.content)) return data.content.map(p => (p && typeof p.text === 'string') ? p.text : '').join('');
+    if (data.completion) return String(data.completion);
+  }
+  if (protocol === 'gemini') {
+    const cand = data.candidates && data.candidates[0];
+    if (cand && cand.content && Array.isArray(cand.content.parts)) return cand.content.parts.map(p => (p && typeof p.text === 'string') ? p.text : '').join('');
+    if (typeof data.text === 'string') return data.text;
+  }
+  const choice = data.choices && data.choices[0];
+  if (choice) {
+    if (choice.message && choice.message.content !== undefined) {
+      if (typeof choice.message.content === 'string') return choice.message.content;
+      if (Array.isArray(choice.message.content)) return choice.message.content.map(p => (p && (p.text || p.content)) || '').join('');
+    }
+    if (typeof choice.text === 'string') return choice.text;
+  }
+  if (typeof data.raw === 'string') return data.raw;
+  return '';
+}
+async function callProviderText(entry, messages, env, opts) {
+  const req = buildProviderRequest(entry, messages, opts || {});
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), Number(env.MODEL_TIMEOUT_MS || 60000));
   try {
-    const res = await fetch(entry.base.replace(/\/$/, '') + '/chat/completions', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + entry.key },
-      body: JSON.stringify(Object.assign({ model: entry.model, messages, stream: false }, extra || {})),
-      signal: ctrl.signal
-    });
+    const res = await fetch(req.url, { method: 'POST', headers: req.headers, body: JSON.stringify(req.payload), signal: ctrl.signal });
     const text = await res.text();
     let data; try { data = JSON.parse(text); } catch { data = { raw: text }; }
-    return { res, data };
+    return { res, data, text, protocol: req.protocol, request: req };
+  } finally { clearTimeout(timer); }
+}
+// 兼容旧调用（仅测试/内部）
+async function callProvider(entry, messages, env, extra) {
+  const protocol = normalizeProtocol(entry.protocol);
+  const opts = Object.assign({}, extra || {});
+  if (protocol === 'chat') opts.temperature = opts.temperature === undefined ? 0.7 : opts.temperature;
+  return callProviderText(entry, messages, env, opts);
+}
+function normalizeSseData(protocol, jd, eventType) {
+  if (!jd || typeof jd !== 'object') return '';
+  if (jd.error) return 'ERR:' + providerError(jd, '');
+  const type = jd.type || eventType || '';
+  if (protocol === 'responses') {
+    if (type === 'response.output_text.delta') return typeof jd.delta === 'string' ? jd.delta : '';
+    if (type === 'response.output_text.done') return '';
+    if (type === 'response.failed' || type === 'error') return 'ERR:' + providerError(jd.error || jd.response || jd, '');
+    if (jd.choices && jd.choices[0] && jd.choices[0].delta) return jd.choices[0].delta.content || '';
+    return '';
+  }
+  if (protocol === 'anthropic') {
+    if (type === 'content_block_delta') return jd.delta && jd.delta.text ? jd.delta.text : '';
+    if (type === 'message_start' || type === 'message_stop' || type === 'message_delta') return '';
+    if (type === 'error') return 'ERR:' + providerError(jd.error || jd, '');
+    return '';
+  }
+  if (protocol === 'gemini') {
+    if (jd.promptFeedback && jd.promptFeedback.blockReason) return 'ERR:blocked: ' + jd.promptFeedback.blockReason;
+    const cand = jd.candidates && jd.candidates[0];
+    if (!cand) return '';
+    const parts = cand.content && Array.isArray(cand.content.parts) ? cand.content.parts : [];
+    return parts.map(p => (p && typeof p.text === 'string') ? p.text : '').join('');
+  }
+  const delta = jd.choices && jd.choices[0] && jd.choices[0].delta;
+  if (delta) {
+    if (typeof delta.content === 'string') return delta.content;
+    if (Array.isArray(delta.content)) return delta.content.map(p => (p && p.text) || '').join('');
+  }
+  return '';
+}
+function sseFrame(piece) { return 'data: ' + JSON.stringify({ choices: [{ delta: { content: piece } }] }) + '\n\n'; }
+function sseErrorFrame(msg) { return 'data: ' + JSON.stringify({ error: String(msg || 'provider_error') }) + '\n\n'; }
+function normalizeSseBlock(block, protocol) {
+  const lines = String(block || '').split('\n');
+  let eventType = '';
+  const dataLines = [];
+  for (const line of lines) {
+    if (line.indexOf('event:') === 0) eventType = line.slice(6).trim();
+    else if (line.indexOf('data:') === 0) dataLines.push(line.slice(5).replace(/^ /, ''));
+  }
+  if (!dataLines.length) return '';
+  const raw = dataLines.join('\n').trim();
+  if (!raw || raw === '[DONE]') return '';
+  let jd; try { jd = JSON.parse(raw); } catch { return ''; }
+  const piece = normalizeSseData(protocol, jd, eventType);
+  if (piece.indexOf('ERR:') === 0) return sseErrorFrame(piece.slice(4));
+  if (!piece) return '';
+  return sseFrame(piece);
+}
+function createNormalizedSSEStream(upstream, protocol) {
+  const reader = upstream.body.getReader();
+  const decoder = new TextDecoder();
+  const encoder = new TextEncoder();
+  let buffer = '';
+  let finished = false;
+  return new ReadableStream({
+    async pull(controller) {
+      try {
+        while (true) {
+          if (finished) {
+            controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+            try { controller.close(); } catch (e) {}
+            return;
+          }
+          const { done, value } = await reader.read();
+          if (done) {
+            finished = true;
+            if (buffer.trim()) {
+              const out = normalizeSseBlock(buffer, protocol);
+              if (out) controller.enqueue(encoder.encode(out));
+            }
+            continue;
+          }
+          buffer += decoder.decode(value, { stream: true });
+          buffer = buffer.replace(/\r\n/g, '\n');
+          let idx;
+          let emitted = false;
+          while ((idx = buffer.indexOf('\n\n')) >= 0) {
+            const block = buffer.slice(0, idx);
+            buffer = buffer.slice(idx + 2);
+            const out = normalizeSseBlock(block, protocol);
+            if (out) { controller.enqueue(encoder.encode(out)); emitted = true; }
+          }
+          if (emitted) return;
+        }
+      } catch (e) {
+        try {
+          controller.enqueue(encoder.encode(sseErrorFrame(e && e.message ? e.message : e)));
+          controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+          controller.close();
+        } catch (err) {}
+      }
+    },
+    cancel() { try { reader.cancel(); } catch (e) {} }
+  });
+}
+async function fetchProviderModels(entry, env) {
+  const protocol = normalizeProtocol(entry.protocol);
+  const base = apiBase(entry.base);
+  if (!base) return { ok: false, error: 'missing_base' };
+  const headers = providerHeaders(protocol, entry.key);
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), Number(env.MODEL_TIMEOUT_MS || 30000));
+  try {
+    const res = await fetch(base + '/models', { method: 'GET', headers, signal: ctrl.signal });
+    const text = await res.text();
+    let data; try { data = JSON.parse(text); } catch { data = { raw: text }; }
+    if (!res.ok) return { ok: false, status: res.status, error: providerError(data, text), protocol };
+    let list = [];
+    if (protocol === 'gemini') {
+      list = (data.models || data.data || []).map(m => {
+        let id = String(m && (m.name || m.id) || '');
+        if (id.indexOf('models/') === 0) id = id.slice(7);
+        const methods = m && m.supportedGenerationMethods;
+        return { id, label: String((m && (m.displayName || m.display_name)) || id), methods: methods || null };
+      }).filter(m => m.id && (!m.methods || m.methods.indexOf('generateContent') >= 0));
+    } else {
+      const arr = Array.isArray(data.data) ? data.data : (Array.isArray(data.models) ? data.models : []);
+      list = arr.map(m => {
+        if (typeof m === 'string') return { id: m, label: m };
+        const id = String(m && (m.id || m.name || m.model) || '');
+        return { id, label: String((m && (m.display_name || m.displayName || m.name || m.id)) || id) };
+      }).filter(m => m.id);
+    }
+    const seen = new Set();
+    list = list.filter(m => { if (seen.has(m.id)) return false; seen.add(m.id); return true; });
+    list.sort((a, b) => String(a.id).localeCompare(String(b.id)));
+    return { ok: true, protocol, models: list.slice(0, 2000) };
+  } catch (e) {
+    return { ok: false, error: e && e.name === 'AbortError' ? 'timeout' : String(e && e.message ? e.message : e), protocol };
   } finally { clearTimeout(timer); }
 }
 
@@ -573,18 +879,53 @@ export default {
       if (!m || !m.key) return json({ ok: false, error: 'missing_key' }, 404, origin, env);
       return json({ ok: true, key: m.key }, 200, origin, env);
     }
+    if ((request.method === 'POST' || request.method === 'GET') && url.pathname === '/models') {
+      let body = {};
+      if (request.method === 'POST') { try { body = await request.json(); } catch { return json({ ok: false, error: 'invalid_json' }, 400, origin, env); } }
+      else {
+        body = {
+          id: url.searchParams.get('id') || '', base: url.searchParams.get('base') || '',
+          protocol: url.searchParams.get('protocol') || '', key: ''
+        };
+      }
+      const cfg = await readConfig(env);
+      let entry = null;
+      if (body.id) entry = (cfg.models || []).find(x => x.id === body.id) || null;
+      if (!entry && body.base) entry = { base: body.base, protocol: 'chat', key: '' };
+      if (!entry) return json({ ok: false, error: 'missing_model' }, 400, origin, env);
+      entry = Object.assign({}, entry);
+      if (body.base) entry.base = String(body.base).trim();
+      if (body.protocol) entry.protocol = normalizeProtocol(body.protocol);
+      if (typeof body.key === 'string' && body.key.trim()) entry.key = body.key.trim();
+      if (!entry.base) return json({ ok: false, error: 'missing_base' }, 400, origin, env);
+      const result = await fetchProviderModels(entry, env);
+      return json(result, 200, origin, env);
+    }
     if (request.method === 'POST' && url.pathname === '/config') {
       let body; try { body = await request.json(); } catch { return json({ ok: false, error: 'invalid_json' }, 400, origin, env); }
       const current = await readConfig(env);
       const oldMap = {}; (current.models || []).forEach(m => oldMap[m.id] = m);
       const incoming = Array.isArray(body.models) ? body.models : [];
       const now = new Date().toISOString();
+      let badBody = false;
       const models = incoming.map(m => {
         const old = oldMap[m.id] || {};
         let key = old.key || '';
         if (typeof m.key === 'string') key = m.key === '__DELETE__' ? '' : (m.key.trim() ? m.key.trim() : key);
-        return { id: String(m.id || old.id || '').slice(0, 80), vendor: String(m.vendor || old.vendor || '').slice(0, 80), model: String(m.model || old.model || '').slice(0, 140), base: String(m.base || old.base || '').slice(0, 300), key, lastTest: m.lastTest || old.lastTest || null, createdAt: old.createdAt || now, updatedAt: now };
-      }).filter(m => m.id && m.vendor && m.model && m.base);
+        const rawBody = m.requestBody !== undefined ? m.requestBody : old.requestBody;
+        const requestBody = validateRequestBody(rawBody);
+        if (requestBody === null) { badBody = true; return null; }
+        return {
+          id: String(m.id || old.id || '').slice(0, 80), vendor: String(m.vendor || old.vendor || '').slice(0, 80),
+          model: String(m.model || old.model || '').slice(0, 140), base: String(m.base || old.base || '').slice(0, 300), key,
+          protocol: normalizeProtocol(m.protocol !== undefined ? m.protocol : old.protocol),
+          relay: String(m.relay !== undefined ? (m.relay || '') : (old.relay || '')).slice(0, 80),
+          reasoning: normalizeReasoning(m.reasoning !== undefined ? m.reasoning : old.reasoning),
+          requestBody: requestBody || '',
+          lastTest: m.lastTest || old.lastTest || null, createdAt: old.createdAt || now, updatedAt: now
+        };
+      }).filter(m => m && m.id && m.vendor && m.model && m.base);
+      if (badBody) return json({ ok: false, error: 'invalid_request_body' }, 400, origin, env);
       const cfg = { models, activeId: body.activeId || current.activeId || (models[0] && models[0].id) || '' };
       await env.STUDIO_AI_CONFIG.put('config', JSON.stringify(cfg));
       return json({ ok: true, config: safeConfig(cfg) }, 200, origin, env);
@@ -598,11 +939,12 @@ export default {
       if (!key) return json({ ok: false, error: 'missing_key' }, 400, origin, env);
       const started = Date.now();
       try {
-        const { res, data } = await callProvider({ base: m.base, model: m.model, key }, [{ role: 'user', content: TEST_PROMPT }], env, { max_tokens: 200, temperature: 0 });
-        if (!res.ok) return json({ ok: false, status: res.status, error: (data && data.error && (data.error.message || data.error)) || 'provider_error' }, 200, origin, env);
-        const sample = (data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '';
+        const entry = Object.assign({}, m, { key, reasoning: 'auto' });
+        const { res, data, text, protocol } = await callProviderText(entry, [{ role: 'user', content: TEST_PROMPT }], env, { temperature: 0, max_tokens: 200 });
+        if (!res.ok || (data && data.error)) return json({ ok: false, status: res.status, error: providerError(data, text) }, 200, origin, env);
+        const sample = extractProviderText(protocol, data, text);
         const vendor = detectVendor(sample), modelName = detectModel(sample, ''), version = detectVersion(sample);
-        return json({ ok: true, latency: Date.now() - started, sample, detected: { vendor, model: modelName, version, complete: !!(vendor && modelName) }, configured: { vendor: m.vendor, model: m.model } }, 200, origin, env);
+        return json({ ok: true, latency: Date.now() - started, sample, protocol, detected: { vendor, model: modelName, version, complete: !!(vendor && modelName) }, configured: { vendor: m.vendor, model: m.model, protocol: m.protocol || 'chat', relay: m.relay || '' } }, 200, origin, env);
       } catch (e) { return json({ ok: false, error: e.name === 'AbortError' ? 'timeout' : String(e.message || e) }, 200, origin, env); }
     }
     if (request.method === 'POST' && url.pathname === '/chat') {
@@ -616,25 +958,32 @@ export default {
       const m = (cfg.models || []).find(x => x.id === body.modelId);
       if (!m) return json({ ok: false, error: 'model_not_found' }, 404, origin, env);
       if (!m.key) return json({ ok: false, error: 'missing_key' }, 400, origin, env);
+      const messages = Array.isArray(body.messages) ? body.messages : [];
+      const reasoning = body.reasoning !== undefined ? normalizeReasoning(body.reasoning) : normalizeReasoning(m.reasoning);
+      const req = buildProviderRequest(m, messages, { stream: !!body.stream, reasoning, temperature: body.temperature });
       if (body.stream) {
         const ctrl = new AbortController();
         const onAbort = () => ctrl.abort();
         request.signal.addEventListener('abort', onAbort);
         const timer = setTimeout(() => ctrl.abort(), Math.max(30000, Number(env.MODEL_TIMEOUT_MS || 60000) * 2));
         try {
-          const upstream = await fetch(m.base.replace(/\/$/, '') + '/chat/completions', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + m.key },
-            body: JSON.stringify({ model: m.model, messages: body.messages || [], stream: true, temperature: body.temperature ?? 0.7 }),
-            signal: ctrl.signal
-          });
+          const upstream = await fetch(req.url, { method: 'POST', headers: req.headers, body: JSON.stringify(req.payload), signal: ctrl.signal });
+          clearTimeout(timer);
           if (!upstream.ok) {
-            clearTimeout(timer); request.signal.removeEventListener('abort', onAbort);
+            request.signal.removeEventListener('abort', onAbort);
             const text = await upstream.text();
             let data; try { data = JSON.parse(text); } catch { data = { raw: text }; }
-            return json({ ok: false, status: upstream.status, error: (data && data.error && (data.error.message || data.error)) || 'provider_error' }, 200, origin, env);
+            return json({ ok: false, status: upstream.status, error: providerError(data, text) }, 200, origin, env);
           }
-          return new Response(upstream.body, {
+          const ct = (upstream.headers.get('content-type') || '').toLowerCase();
+          if (ct.indexOf('text/event-stream') < 0) {
+            const text = await upstream.text();
+            request.signal.removeEventListener('abort', onAbort);
+            let data; try { data = JSON.parse(text); } catch { data = { raw: text }; }
+            if (data && data.error) return json({ ok: false, status: upstream.status, error: providerError(data, text) }, 200, origin, env);
+            return json({ ok: true, modelId: m.id, vendor: m.vendor, model: m.model, protocol: req.protocol, content: extractProviderText(req.protocol, data, text), usage: data && (data.usage || data.usageMetadata) || null }, 200, origin, env);
+          }
+          return new Response(createNormalizedSSEStream(upstream, req.protocol), {
             status: 200,
             headers: {
               'Content-Type': 'text/event-stream; charset=utf-8',
@@ -648,9 +997,9 @@ export default {
         }
       }
       try {
-        const { res, data } = await callProvider(m, body.messages || [], env, { temperature: body.temperature ?? 0.7 });
-        if (!res.ok) return json({ ok: false, status: res.status, error: (data && data.error && (data.error.message || data.error)) || 'provider_error' }, 200, origin, env);
-        return json({ ok: true, modelId: m.id, vendor: m.vendor, model: m.model, content: data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content || '', usage: data && data.usage || null }, 200, origin, env);
+        const { res, data, text, protocol } = await callProviderText(m, messages, env, { stream: false, reasoning, temperature: body.temperature });
+        if (!res.ok || (data && data.error)) return json({ ok: false, status: res.status, error: providerError(data, text) }, 200, origin, env);
+        return json({ ok: true, modelId: m.id, vendor: m.vendor, model: m.model, protocol, content: extractProviderText(protocol, data, text), usage: data && (data.usage || data.usageMetadata) || null }, 200, origin, env);
       } catch (e) { return json({ ok: false, error: e.name === 'AbortError' ? 'timeout' : String(e.message || e) }, 200, origin, env); }
     }
     return json({ ok: false, error: 'not_found' }, 404, origin, env);

@@ -211,8 +211,8 @@
     saveStateEl.classList.toggle('is-error', s === 'error');
     saveStateEl.classList.toggle('is-saving', s === 'saving');
   }
-  function persist(patch) {
-    try { if (window.MG_PREFS && window.MG_PREFS.set) window.MG_PREFS.set({ pager: patch }); } catch (e) {}
+  function persist(patch, debounce) {
+    try { if (window.MG_PREFS && window.MG_PREFS.set) window.MG_PREFS.set({ pager: patch }, debounce ? { debounce: true } : null); } catch (e) {}
     setSaveState('saving');
   }
   function closeSizeMenu() {
@@ -565,8 +565,11 @@
       var key = input.getAttribute('data-pager-range');
       input.addEventListener('input', function () {
         settings = normalizeSettings(Object.assign({}, settings, key === 'fontSize' || key === 'buttonSize' ? { [key]: input.value } : {}));
-        persist({ [key]: settings[key] });
+        persist({ [key]: settings[key] }, true);
         applySettingsToDock();
+      });
+      input.addEventListener('change', function () {
+        try { if (window.MG_PREFS && window.MG_PREFS.flush) window.MG_PREFS.flush(true); } catch (e) {}
       });
       if (key === 'buttonSize') {
         input.addEventListener('wheel', function (e) {

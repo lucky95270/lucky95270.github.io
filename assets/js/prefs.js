@@ -69,10 +69,10 @@
     if (raw.size !== undefined) out.size = Math.round(numberIn(raw.size, 0.5, 2.2, out.size) * 10) / 10;
     if (raw.count !== undefined) {
       var c = Number(raw.count);
-      if (isFinite(c)) out.count = c > 0 ? Math.max(20, Math.min(240, Math.round(c / 10) * 10)) : 0;
+      if (isFinite(c)) out.count = c > 0 ? Math.max(1, Math.min(5000, Math.round(c))) : 0;
     }
     if (typeof raw.color === 'string' && /^(accent|rainbow|#[0-9a-fA-F]{6})$/.test(raw.color)) out.color = raw.color;
-    if (raw.mode === 'dots' || raw.mode === 'lines') out.mode = raw.mode;
+    if (raw.mode === 'dots' || raw.mode === 'lines' || raw.mode === 'feather' || raw.mode === 'ink') out.mode = raw.mode;
     return out;
   }
   function normalizeBookmarks(raw) {
@@ -129,6 +129,7 @@
     return '';
   }
   function prefsUrl() { return apiBase() + '/api/analytics/preferences'; }
+  function prefsGetUrl() { return prefsUrl() + '?_=' + Date.now().toString(36); }
 
   function readCookie(name) {
     var m = document.cookie.match(new RegExp('(?:^|; )' + name + '=([^;]*)'));
@@ -211,11 +212,15 @@
     pending = null;
     saving = true;
     status('saving');
+    // 使用 text/plain 的简单跨域请求，避免 JSON 预检在页面跳转时被取消；
+    // keepalive 让保存请求在用户点开侧栏链接后继续完成，服务端仍按 JSON 解析并做白名单校验。
     var opts = {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
       body: JSON.stringify({ prefs: data }),
-      cache: 'no-store'
+      cache: 'no-store',
+      keepalive: true,
+      mode: 'cors'
     };
     if (keepalive) opts.keepalive = true;
     saveChain = fetch(prefsUrl(), opts).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
@@ -233,15 +238,20 @@
     });
     return saveChain;
   }
-  function scheduleSave(patch) {
+  function scheduleSave(patch, debounce) {
     pending = merge(pending || {}, patch);
-    if (timer) clearTimeout(timer);
-    timer = setTimeout(function () { timer = null; flush(false); }, 220);
+    if (timer) { clearTimeout(timer); timer = null; }
+    if (debounce) {
+      timer = setTimeout(function () { timer = null; flush(true); }, 180);
+    } else {
+      // 主题、语言、字号、视图、分页等明确操作立即保存；滑块输入才做短去抖。
+      flush(true);
+    }
   }
-  function set(patch) {
+  function set(patch, opts) {
     if (!isObject(patch)) return current;
     current = normalize(merge(current, patch));
-    scheduleSave(patch);
+    scheduleSave(patch, !!(opts && opts.debounce));
     changed();
     return current;
   }
@@ -279,7 +289,7 @@
   }, 3000);
   var prefsFetch = (window.__MG_PREFS_FETCH__ && typeof window.__MG_PREFS_FETCH__.then === 'function')
     ? window.__MG_PREFS_FETCH__
-    : fetch(prefsUrl(), { cache: 'no-store' }).then(function (r) {
+    : fetch(prefsGetUrl(), { cache: 'no-store' }).then(function (r) {
         return r.ok ? r.json() : null;
       }).catch(function () { return null; });
   prefsFetch.then(function (data) {

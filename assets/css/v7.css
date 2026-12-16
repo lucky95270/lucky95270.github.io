@@ -370,3 +370,81 @@ body.sidebar-collapsed .v2-menu-btn span {
 @media (max-width: 760px) {
   .post-cover.post-cover-photo { aspect-ratio: 16 / 9; max-height: 320px; }
 }
+
+
+/* ============================================================
+   文字选中：任意主题/任意元素下保持高对比
+   background 用正文文字色，选中文字用当前主题背景色；
+   代码框使用自己的文本/背景变量，保证深色/浅色代码主题都清晰。
+   ============================================================ */
+::selection { background: var(--text, #111); color: var(--bg, #fff); }
+::-moz-selection { background: var(--text, #111); color: var(--bg, #fff); }
+.tm-code-frame ::selection,
+.tm-code-frame ::-moz-selection { background: var(--tm-code-text, #fff); color: var(--tm-code-bg, #111); }
+.post .post-content ::selection,
+.post .post-content ::-moz-selection { background: var(--post-color, var(--text)); color: var(--post-bg, var(--bg)); }
+input::selection, textarea::selection { background: var(--text, #111); color: var(--bg, #fff); }
+
+/* 文章页：作品出处卡片与目录阅读百分比（参考 oiox.cn 等博客的阅读体验） */
+.post-source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.55rem;
+  margin: 0.85rem auto 0;
+  padding: 0.65rem 0.85rem;
+  max-width: 900px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--card) 84%, transparent);
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.7;
+}
+.post-source-label {
+  flex: none;
+  padding: 0.08rem 0.45rem;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 650;
+  font-size: 0.72rem;
+}
+.post-source a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.post-source-repo { flex-basis: 100%; font-size: 0.74rem; color: var(--faint); }
+.toc-title-row { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; }
+.toc-percentage {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--accent);
+}
+
+/* 所有文章（不仅是科技长文）的正文都必须在单列网格里铺满列宽。
+   tech-media.css 里原本只有科技文章加载，普通文章含长代码/链接时 auto 外边距会让网格项按 max-content 撑到 760px 导致手机横向溢出。 */
+.post .post-content {
+  width: 100%;
+  max-width: min(100%, var(--post-width, 760px));
+  margin-left: 0;
+  margin-right: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.post .post-content pre {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.post .post-content table { max-width: 100%; }
+@media (max-width: 760px) {
+  .post .post-content table {
+    display: block;
+    width: 100%;
+    overflow-x: auto;
+    border-collapse: collapse;
+    font-size: 0.88em;
+  }
+  .post .post-content th,
+  .post .post-content td { min-width: 5.5rem; }
+}

@@ -40,6 +40,14 @@ layout: default
     </div>
   </header>
 
+  {% if page.source_url %}
+  <div class="post-source">
+    <span class="post-source-label" data-i18n="post.source">作品出处</span>
+    <span>本文整理自 <a href="{{ page.source_url }}" target="_blank" rel="noopener noreferrer">{{ page.source_title | default: '原文' }}</a>{% if page.source_author %}，作者：{{ page.source_author }}{% endif %}。版权归原作者所有，仅供学习交流；如有侵权请联系删除。</span>
+    {% if page.source_repo %}<span class="post-source-repo">项目地址：<a href="{{ page.source_repo }}" target="_blank" rel="noopener noreferrer">{{ page.source_repo }}</a></span>{% endif %}
+  </div>
+  {% endif %}
+
   {% if page.background %}
   <div class="post-hero" style="background-image: url('{{ page.background | relative_url }}')" aria-hidden="true"></div>
   {% elsif page.image %}
@@ -60,7 +68,7 @@ layout: default
     {% if page.toc != false %}
     <aside class="post-aside" aria-label="Table of contents">
       <div class="toc-card">
-        <div class="toc-title" data-i18n="post.toc">目录</div>
+        <div class="toc-title toc-title-row"><span data-i18n="post.toc">目录</span><span class="toc-percentage" data-toc-percentage>0%</span></div>
         <nav class="toc" data-toc></nav>
       </div>
       <div class="toc-card side-links">
@@ -84,6 +92,7 @@ layout: default
     </div>
     <p class="post-license">
       本文以 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh" target="_blank" rel="noopener noreferrer">CC BY-NC-SA 4.0</a> 授权，转载请注明作者与出处。
+      {% if page.source_url %}本文来源：<a href="{{ page.source_url }}" target="_blank" rel="noopener noreferrer">{{ page.source_title | default: '原文' }}</a>{% if page.source_author %}（{{ page.source_author }}）{% endif %}。{% endif %}
     </p>
   </footer>
 

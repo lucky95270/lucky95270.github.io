@@ -152,9 +152,9 @@ function errorResponse(request, methods, status, code, extraHeaders = {}) {
  * 请求校验
  * ------------------------------------------------------------------ */
 
-async function readJsonBody(request, maxBytes = MAX_BODY_BYTES) {
+async function readJsonBody(request, maxBytes = MAX_BODY_BYTES, allowTextPlain = false) {
   const contentType = (request.headers.get('Content-Type') || '').toLowerCase();
-  if (!contentType.startsWith('application/json')) {
+  if (!contentType.startsWith('application/json') && !(allowTextPlain && contentType.startsWith('text/plain'))) {
     return { fail: [415, 'unsupported_media_type'] };
   }
   const declared = Number(request.headers.get('Content-Length'));
@@ -626,13 +626,13 @@ function sanitizePrefsPatch(base, patch) {
     if (p.count !== undefined) {
       const c = Number(p.count);
       if (Number.isFinite(c)) {
-        out.particles.count = c > 0 ? Math.max(20, Math.min(240, Math.round(c / 10) * 10)) : 0;
+        out.particles.count = c > 0 ? Math.max(1, Math.min(5000, Math.round(c))) : 0;
       }
     }
     if (p.color !== undefined) {
       if (typeof p.color === 'string' && /^(accent|rainbow|#[0-9a-fA-F]{6})$/.test(p.color)) out.particles.color = p.color;
     }
-    if (p.mode !== undefined && (p.mode === 'dots' || p.mode === 'lines')) out.particles.mode = p.mode;
+    if (p.mode !== undefined && (p.mode === 'dots' || p.mode === 'lines' || p.mode === 'feather' || p.mode === 'ink')) out.particles.mode = p.mode;
   }
   if (has('pager') && patch.pager && typeof patch.pager === 'object' && !Array.isArray(patch.pager)) {
     const pg = patch.pager;
@@ -702,7 +702,7 @@ export async function handlePreferences(request, env) {
       return jsonResponse(request, methods, { ok: true, prefs });
     }
 
-    const body = await readJsonBody(request, MAX_PREFS_BYTES);
+    const body = await readJsonBody(request, MAX_PREFS_BYTES, true);
     if (body.fail) return errorResponse(request, methods, body.fail[0], body.fail[1]);
     if (!body.data.prefs || typeof body.data.prefs !== 'object' || Array.isArray(body.data.prefs)) {
       return errorResponse(request, methods, 400, 'invalid_preferences');

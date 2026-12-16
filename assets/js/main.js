@@ -12,7 +12,8 @@
   var $$ = function (sel, ctx) { return Array.prototype.slice.call((ctx || document).querySelectorAll(sel)); };
   var overviewPromise = null;
   function prefGet() { try { return (window.MG_PREFS && window.MG_PREFS.get && window.MG_PREFS.get()) || {}; } catch (e) { return {}; } }
-  function prefSet(patch) { try { if (window.MG_PREFS && window.MG_PREFS.set) window.MG_PREFS.set(patch); } catch (e) {} }
+  function prefSet(patch, opts) { try { if (window.MG_PREFS && window.MG_PREFS.set) window.MG_PREFS.set(patch, opts); } catch (e) {} }
+  function prefSetFlush() { try { if (window.MG_PREFS && window.MG_PREFS.flush) window.MG_PREFS.flush(true); } catch (e) {} }
 
   /* ---------- 语言 ---------- */
   var LANG_META = {
@@ -83,7 +84,6 @@
   function applyTheme(theme, opts) {
     if (!THEME_NAMES[theme]) theme = readDefaultTheme();
     root.setAttribute('data-theme', theme);
-    try { window.name = 'mg-theme:' + theme; } catch (e) {}
     var meta = document.querySelector('meta[name="theme-color"]');
     if (meta && THEME_COLORS[theme]) meta.setAttribute('content', THEME_COLORS[theme]);
     $$('[data-theme-name]').forEach(function (el) { el.textContent = THEME_NAMES[theme] || theme; });
@@ -374,9 +374,9 @@
     var count = Number(raw.count); if (!isFinite(count)) count = 0;
     speed = Math.max(0.4, Math.min(2.5, Math.round(speed * 10) / 10));
     size = Math.max(0.5, Math.min(2.2, Math.round(size * 10) / 10));
-    count = count > 0 ? Math.max(20, Math.min(240, Math.round(count / 10) * 10)) : 0;
+    count = count > 0 ? Math.max(1, Math.min(5000, Math.round(count))) : 0;
     var color = typeof raw.color === 'string' && /^(accent|rainbow|#[0-9a-fA-F]{6})$/.test(raw.color) ? raw.color : 'accent';
-    var mode = raw.mode === 'lines' ? 'lines' : 'dots';
+    var mode = { dots: 1, lines: 1, feather: 1, ink: 1 }[raw.mode] ? raw.mode : 'dots';
     return { speed: speed, size: size, count: count, color: color, mode: mode };
   }
   function readParticleSettings() {
@@ -411,24 +411,33 @@
       $$('[data-particle-summary]').forEach(function (el) {
         var isDefault = current.speed === 1 && current.size === 1 && current.count === 0 && current.color === 'accent' && current.mode === 'dots';
         if (isDefault) { el.textContent = t('particles.defaultLabel'); return; }
-        var modeLabel = current.mode === 'lines' ? t('particles.lines') : t('particles.dots');
+        var modeLabel = { dots: t('particles.dots'), lines: t('particles.lines'), feather: t('particles.feather'), ink: t('particles.ink') }[current.mode] || t('particles.dots');
         el.textContent = modeLabel + ' · ' + current.speed.toFixed(1) + '×';
       });
     }
-    function commit(next) {
+    function commit(next, debounce) {
       current = normalizeParticleSettings(next);
-      prefSet({ particles: current });
+      prefSet({ particles: current }, debounce ? { debounce: true } : null);
       paint();
       try { window.dispatchEvent(new CustomEvent('mg-particles-change', { detail: current })); } catch (e) {}
     }
-    function update(key, value) {
+    function update(key, value, debounce) {
       var next = { speed: current.speed, size: current.size, count: current.count, color: current.color, mode: current.mode };
       next[key] = value;
-      commit(next);
+      commit(next, debounce);
     }
-    $$('[data-particle-speed]').forEach(function (el) { el.addEventListener('input', function () { update('speed', el.value); }); });
-    $$('[data-particle-size]').forEach(function (el) { el.addEventListener('input', function () { update('size', el.value); }); });
-    $$('[data-particle-count]').forEach(function (el) { el.addEventListener('input', function () { update('count', el.value); }); });
+    $$('[data-particle-speed]').forEach(function (el) {
+      el.addEventListener('input', function () { update('speed', el.value, true); });
+      el.addEventListener('change', function () { prefSetFlush(); });
+    });
+    $$('[data-particle-size]').forEach(function (el) {
+      el.addEventListener('input', function () { update('size', el.value, true); });
+      el.addEventListener('change', function () { prefSetFlush(); });
+    });
+    $$('[data-particle-count]').forEach(function (el) {
+      el.addEventListener('input', function () { update('count', el.value, true); });
+      el.addEventListener('change', function () { prefSetFlush(); });
+    });
     $$('[data-particle-color]').forEach(function (el) {
       el.addEventListener('click', function () { update('color', el.getAttribute('data-particle-color') || 'accent'); });
     });
@@ -436,7 +445,7 @@
       el.addEventListener('input', function () { update('color', el.value); });
     });
     $$('[data-particle-mode]').forEach(function (el) {
-      el.addEventListener('click', function () { update('mode', el.getAttribute('data-particle-mode') === 'lines' ? 'lines' : 'dots'); });
+      el.addEventListener('click', function () { update('mode', el.getAttribute('data-particle-mode') || 'dots'); });
     });
     $$('[data-particle-reset]').forEach(function (el) {
       el.addEventListener('click', function () { commit({ speed: 1, size: 1, count: 0, color: 'accent', mode: 'dots' }); });
@@ -574,7 +583,10 @@
     function update() {
       var h = document.documentElement;
       var max = h.scrollHeight - h.clientHeight;
-      bar.style.width = (max > 0 ? (h.scrollTop / max) * 100 : 0) + '%';
+      var pct = max > 0 ? Math.max(0, Math.min(100, (h.scrollTop / max) * 100)) : 0;
+      bar.style.width = pct + '%';
+      var tocPct = $('[data-toc-percentage]');
+      if (tocPct) tocPct.textContent = Math.round(pct) + '%';
       ticking = false;
     }
     window.addEventListener('scroll', function () { if (!ticking) { ticking = true; requestAnimationFrame(update); } }, { passive: true });

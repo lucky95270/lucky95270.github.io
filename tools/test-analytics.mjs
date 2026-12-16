@@ -800,7 +800,7 @@ async function main() {
     await test('POST preferences 合并保存主题/语言/字号/粒子/分页/书签/界面状态', async () => {
       const patch = {
         theme: 'sky', defaultTheme: 'ivory', lang: 'zh', font: 19,
-        particles: { speed: 1.4, size: 1.2, count: 80, color: 'rainbow', mode: 'lines' },
+        particles: { speed: 1.4, size: 1.2, count: 5000, color: 'rainbow', mode: 'ink' },
         pager: { pageSize: 50, collapsed: true, autoHide: true, density: 'compact', fontSize: 0.9, buttonSize: 1.1, theme: 'dark' },
         bookmarks: ['/2026/12/13/style-test/', '/about/', '/about/'],
         tocHidden: true,
@@ -813,7 +813,7 @@ async function main() {
       assert.equal(res.json.prefs.defaultTheme, 'ivory');
       assert.equal(res.json.prefs.lang, 'zh');
       assert.equal(res.json.prefs.font, 19);
-      assert.deepEqual(res.json.prefs.particles, { speed: 1.4, size: 1.2, count: 80, color: 'rainbow', mode: 'lines' });
+      assert.deepEqual(res.json.prefs.particles, { speed: 1.4, size: 1.2, count: 5000, color: 'rainbow', mode: 'ink' });
       assert.equal(res.json.prefs.pager.pageSize, 50);
       assert.equal(res.json.prefs.pager.collapsed, true);
       assert.equal(res.json.prefs.pager.autoHide, true);
@@ -837,7 +837,7 @@ async function main() {
       assertError(bad, 400, 'invalid_preferences');
       const evil = await client.raw('POST', '/api/analytics/preferences', {
         origin: ORIGIN, ip: ipPrefsA,
-        body: { prefs: { theme: 'evil', lang: 'xx', font: 99, pager: { pageSize: 99999, fontSize: 9, buttonSize: -3, theme: 'neon', density: 'wide' }, bookmarks: ['https://evil.example', '/ok/', 123], hacked: 'x', particles: { speed: 99, color: 'javascript:' } } },
+        body: { prefs: { theme: 'evil', lang: 'xx', font: 99, pager: { pageSize: 99999, fontSize: 9, buttonSize: -3, theme: 'neon', density: 'wide' }, bookmarks: ['https://evil.example', '/ok/', 123], hacked: 'x', particles: { speed: 99, count: 99999, mode: 'evil', color: 'javascript:' } } },
       });
       assert.equal(evil.status, 200);
       assert.equal(evil.json.prefs.theme, 'sky', '非法主题应保持原值');
@@ -852,6 +852,23 @@ async function main() {
       assert.equal(evil.json.prefs.hacked, undefined);
       assert.equal(evil.json.prefs.particles.speed, 2.5);
       assert.equal(evil.json.prefs.particles.color, 'rainbow');
+      assert.equal(evil.json.prefs.particles.count, 5000);
+      assert.equal(evil.json.prefs.particles.mode, 'ink');
+    });
+
+    await test('POST preferences 支持 text/plain 简单请求（避免跳转时预检被取消）', async () => {
+      const res = await client.raw('POST', '/api/analytics/preferences', {
+        origin: ORIGIN, ip: ipPrefsA, contentType: 'text/plain;charset=UTF-8', body: { prefs: { font: 15, particles: { mode: 'feather', count: 4200 } } },
+      });
+      assert.equal(res.status, 200);
+      assert.equal(res.json.ok, true);
+      assert.equal(res.json.prefs.font, 15);
+      assert.equal(res.json.prefs.particles.mode, 'feather');
+      assert.equal(res.json.prefs.particles.count, 4200);
+      const other = await client.raw('POST', '/api/analytics/preferences', {
+        origin: ORIGIN, ip: ipPrefsA, contentType: 'application/x-www-form-urlencoded', body: 'prefs=x',
+      });
+      assertError(other, 415, 'unsupported_media_type');
     });
 
     await test('preferences 遵循 CORS、方法与配置缺失错误', async () => {

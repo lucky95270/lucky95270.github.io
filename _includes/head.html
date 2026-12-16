@@ -40,13 +40,9 @@
       var allowed = {{ site.themes | map: 'id' | jsonify }};
       var siteDefault = '{{ site.data.site_theme.default_theme | default: site.default_theme | default: "ivory" }}';
       if (allowed.indexOf(siteDefault) === -1) siteDefault = 'ivory';
-      // 同标签页上一次主题仅作为加载期间的临时视觉提示，避免深色用户在加载服务端配置时看到浅色闪屏；
-      // 真正的用户配置仍以服务端 /api/analytics/preferences 为准，不写入 localStorage/cookie。
-      var hinted = '';
-      try {
-        if (window.name && window.name.indexOf('mg-theme:') === 0) hinted = window.name.slice(9);
-      } catch (e) {}
-      root.setAttribute('data-theme', hinted && allowed.indexOf(hinted) >= 0 ? hinted : siteDefault);
+      // 不从任何本地缓存恢复用户主题：页面在服务端配置返回前保持站点默认主题并隐藏正文，
+      // 服务端返回后一次应用用户主题/语言/字号/粒子，避免跨页或刷新时使用过期缓存。
+      root.setAttribute('data-theme', siteDefault);
       var nav = (navigator.language || 'zh').toLowerCase();
       var lang = 'zh';
       var map = [['zh','zh'],['ru','ru'],['vi','vi'],['es','es'],['pt','pt'],['fr','fr'],['de','de'],['ja','ja'],['ko','ko'],['en','en']];
@@ -68,7 +64,7 @@
   window.__MG_PREFS_FETCH__ = (function () {
     try {
       var base = (window.MG_ANALYTICS && window.MG_ANALYTICS.origin) || (location.hostname === 'lucky95270.github.io' ? 'https://lucky95270-blog.pages.dev' : '');
-      return fetch(base + '/api/analytics/preferences', { cache: 'no-store' }).then(function (r) {
+      return fetch(base + '/api/analytics/preferences?_=' + Date.now().toString(36), { cache: 'no-store' }).then(function (r) {
         return r.ok ? r.json() : null;
       }).catch(function () { return null; });
     } catch (e) { return null; }
