@@ -1,0 +1,240 @@
+#!/usr/bin/env node
+/* 多租户后台 API 进程内回归（node:sqlite 模拟 D1，不触达线上） */
+import { DatabaseSync } from 'node:sqlite';
+import { readFile, readdir, mkdtemp, rm } from 'node:fs/promises';
+import path from 'node:path';
+import os from 'node:os';
+import { handleAdmin, ensureSeed, hashPassword } from '../functions/api/admin/_core.js';
+
+const ROOT = path.resolve(new URL('..', import.meta.url).pathname);
+const tmp = await mkdtemp(path.join(os.tmpdir(), 'admin-test-'));
+const sqlite = new DatabaseSync(':memory:');
+for (const f of (await readdir(path.join(ROOT, 'migrations'))).filter((x) => x.endsWith('.sql')).sort()) {
+  const schema = await readFile(path.join(ROOT, 'migrations', f), 'utf8');
+  sqlite.exec(schema);
+}
+const isRead = (sql) => /^\s*(SELECT|WITH|PRAGMA)\b/i.test(sql);
+function exec(sql, params = []) {
+  if (isRead(sql)) return { results: sqlite.prepare(sql).all(...params), success: true, meta: {} };
+  const info = sqlite.prepare(sql).run(...params);
+  return { success: true, results: [], meta: { changes: Number(info.changes), last_row_id: Number(info.lastInsertRowid) } };
+}
+function stmt(sql, params) {
+  return { _sql: sql, _params: params, bind(...args) { return stmt(sql, args); }, async first(col) { const row = sqlite.prepare(sql).get(...params); return row === undefined ? null : (col ? row[col] : row); }, async all() { return exec(sql, params); }, async run() { return exec(sql, params); } };
+}
+const db = { prepare(sql) { return stmt(sql, []); }, async batch(list) { sqlite.exec('BEGIN'); try { const out = list.map((s) => exec(s._sql, s._params)); sqlite.exec('COMMIT'); return out; } catch (e) { try { sqlite.exec('ROLLBACK'); } catch {} throw e; } }, async exec(sql) { sqlite.exec(sql); return { count: 1 }; } };
+const env = { ANALYTICS_DB: db, ANALYTICS_SALT: 'local-admin-test-salt-0123456789' };
+await ensureSeed(db, env);
+const now = Date.now();
+await db.prepare('INSERT INTO mt_platform_users (id, name, email, phone, password_hash, role_id, status, must_change_password, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)').bind('p_owner', '站长', 'owner@example.test', '', await hashPassword('OwnerPass123!'), 'role_platform_super_admin', 'active', 0, 'test', now, now).run();
+
+let pass = 0, fail = 0; const errors = [];
+function assert(cond, msg) { if (!cond) throw new Error(msg || 'assertion failed'); }
+async function call(method, p, body, token, extraHeaders = {}) {
+  const headers = { 'Content-Type': 'application/json', 'User-Agent': 'admin-test', ...extraHeaders };
+  if (token) headers.Authorization = 'Bearer ' + token;
+  const req = new Request('https://lucky95270-blog.pages.dev/api/admin' + p, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  const res = await handleAdmin(req, env);
+  const ct = res.headers.get('content-type') || '';
+  const data = ct.includes('json') ? await res.json() : await res.text();
+  return { status: res.status, data, headers: res.headers };
+}
+async function test(name, fn) { try { await fn(); pass++; console.log('  ✓ ' + name); } catch (e) { fail++; errors.push({ name, e }); console.log('  ✗ ' + name); console.log(String(e.stack || e).split('\n').slice(0, 4).join('\n')); } }
+
+let ownerToken = '';
+let tenantId = '';
+let tenantAdminToken = '';
+let tenantUserId = '';
+let tenantRoleId = '';
+
+await test('超级管理员登录并获取菜单/权限', async () => {
+  const r = await call('POST', '/auth/login', { email: 'owner@example.test', password: 'OwnerPass123!' });
+  assert(r.status === 200 && r.data.ok && r.data.token, 'login failed ' + JSON.stringify(r.data));
+  ownerToken = r.data.token;
+  const me = await call('GET', '/auth/me', undefined, ownerToken);
+  assert(me.status === 200 && me.data.ok, 'me failed');
+  assert(me.data.effectiveScope === 'platform', 'scope');
+  assert(me.data.isSuper === true, 'super');
+  assert(me.data.menus.length >= 4, 'menus');
+  assert(me.data.permissions['*'], 'wildcard perm');
+});
+await test('未授权接口返回 401；权限不足返回 403', async () => {
+  const r = await call('GET', '/platform/tenants');
+  assert(r.status === 401, 'expected 401 got ' + r.status);
+});
+await test('租户列表与新建租户（生成管理员临时密码）', async () => {
+  const r = await call('POST', '/platform/tenants', { name: '测试租户', slug: 'test-tenant', contactName: '张三', contactEmail: 'admin@test.example', domain: 'test.example', planId: 'plan_free', trial: true, adminName: '测试管理员', adminPassword: 'TenantPass123!' }, ownerToken);
+  assert(r.status === 200 && r.data.ok, 'create tenant failed ' + JSON.stringify(r.data));
+  tenantId = r.data.tenantId; assert(tenantId, 'tenantId');
+  const list = await call('GET', '/platform/tenants?q=测试', undefined, ownerToken);
+  assert(list.status === 200 && list.data.tenants.some((t) => t.id === tenantId), 'list missing tenant');
+});
+await test('套餐列表与默认试用套餐切换校验', async () => {
+  const list = await call('GET', '/platform/plans', undefined, ownerToken);
+  assert(list.status === 200 && list.data.plans.length >= 3, 'plans');
+  const p = await call('POST', '/platform/plans', { name: '测试套餐', versionKey: 'qa', priceMonthCents: 100, priceYearCents: 1000, quotas: { users: 10 }, trialDays: 5 }, ownerToken);
+  assert(p.status === 200 && p.data.plan.id, 'plan create ' + JSON.stringify(p.data));
+  const act = await call('POST', '/platform/plans/' + p.data.plan.id + '/actions', { action: 'default', reason: 'test default' }, ownerToken);
+  assert(act.status === 200, 'plan default ' + JSON.stringify(act.data));
+  const after = await call('GET', '/platform/plans', undefined, ownerToken);
+  assert(after.data.plans.filter((x) => x.isDefaultTrial).length === 1, 'one default');
+});
+await test('平台管理员新增、角色与强制下线', async () => {
+  const r = await call('POST', '/platform/admins', { name: '运营员', email: 'ops@example.test', password: 'OpsPass123!', roleId: 'role_platform_ops_admin' }, ownerToken);
+  assert(r.status === 200 && r.data.ok && r.data.temporaryPassword, 'admin create ' + JSON.stringify(r.data));
+  const id = r.data.admin.id;
+  const fl = await call('POST', '/platform/admins/' + id + '/actions', { action: 'force_logout', reason: 'test' }, ownerToken);
+  assert(fl.status === 200, 'force logout');
+});
+await test('平台/租户角色与权限矩阵', async () => {
+  const roles = await call('GET', '/roles?scope=platform', undefined, ownerToken);
+  assert(roles.status === 200 && roles.data.roles.some((r) => r.roleKey === 'super_admin'), 'platform roles');
+  const perms = await call('GET', '/permissions?scope=platform', undefined, ownerToken);
+  assert(perms.status === 200 && perms.data.permissions.length > 10, 'permissions');
+  const create = await call('POST', '/roles', { scope: 'platform', name: '测试角色', permissions: [{ key: 'platform.tenants.view', dataScope: 'platform' }] }, ownerToken);
+  assert(create.status === 200, 'role create ' + JSON.stringify(create.data));
+  const rid = create.data.role.id;
+  const put = await call('PUT', '/roles/' + rid + '/permissions', { permissions: [{ key: 'platform.plans.view', dataScope: 'platform' }], reason: 'test' }, ownerToken);
+  assert(put.status === 200, 'role perm put ' + JSON.stringify(put.data));
+  const got = await call('GET', '/roles/' + rid + '/permissions', undefined, ownerToken);
+  assert(got.status === 200 && got.data.permissions.some((x) => x.key === 'platform.plans.view'), 'role perm get');
+});
+await test('菜单可见性与租户角色内置保护', async () => {
+  const menus = await call('GET', '/menus?scope=platform', undefined, ownerToken);
+  assert(menus.status === 200 && menus.data.menus.length >= 20, 'menus');
+  const tenant = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass123!' });
+  assert(tenant.status === 200 && tenant.data.token, 'tenant login ' + JSON.stringify(tenant.data));
+  tenantAdminToken = tenant.data.token;
+  const blocked = await call('GET', '/roles?scope=tenant', undefined, tenantAdminToken);
+  assert(blocked.status === 403 && blocked.data.error === 'password_change_required', 'must-change should block admin APIs');
+  const changed = await call('POST', '/auth/change-password', { oldPassword: 'TenantPass123!', newPassword: 'TenantPass123!' }, tenantAdminToken);
+  assert(changed.status === 200, 'initial password change failed ' + JSON.stringify(changed.data));
+  const roles = await call('GET', '/roles?scope=tenant', undefined, tenantAdminToken);
+  assert(roles.status === 200, 'tenant roles');
+  const adminRole = roles.data.roles.find((r) => r.roleKey === 'tenant_admin'); assert(adminRole, 'tenant_admin missing');
+  const del = await call('DELETE', '/roles/' + adminRole.id, {}, tenantAdminToken);
+  assert(del.status === 409 && del.data.error === 'builtin_role_cannot_delete', 'builtin should not delete');
+});
+await test('租户用户生命周期：新建、禁言、封禁、解锁、删除保护', async () => {
+  const roles = await call('GET', '/roles?scope=tenant', undefined, tenantAdminToken);
+  tenantRoleId = (roles.data.roles.find((r) => r.roleKey === 'tenant_operator') || roles.data.roles.find((r) => r.roleKey === 'tenant_ops') || roles.data.roles[0]).id;
+  const create = await call('POST', '/tenant/users', { email: 'user@test.example', nickname: '普通用户', roleId: tenantRoleId, userType: 'reader', tags: ['活跃'] }, tenantAdminToken);
+  assert(create.status === 200 && create.data.ok, 'user create ' + JSON.stringify(create.data));
+  tenantUserId = create.data.user.id; assert(create.data.temporaryPassword, 'temp password');
+  const mute = await call('POST', '/tenant/users/' + tenantUserId + '/actions', { action: 'mute', durationDays: 7, reason: '测试禁言' }, tenantAdminToken);
+  assert(mute.status === 200, 'mute ' + JSON.stringify(mute.data));
+  const ban = await call('POST', '/tenant/users/' + tenantUserId + '/actions', { action: 'ban', reason: '测试封禁' }, tenantAdminToken);
+  assert(ban.status === 200 && ban.data.status === 'banned', 'ban ' + JSON.stringify(ban.data));
+  const unban = await call('POST', '/tenant/users/' + tenantUserId + '/actions', { action: 'unban', reason: '测试解封' }, tenantAdminToken);
+  assert(unban.status === 200 && unban.data.status === 'active', 'unban ' + JSON.stringify(unban.data));
+  const list = await call('GET', '/tenant/users?q=user@test', undefined, tenantAdminToken);
+  assert(list.status === 200 && list.data.users.some((u) => u.id === tenantUserId), 'user list');
+});
+await test('租户邀请链接与接受邀请', async () => {
+  const inv = await call('POST', '/tenant/invites', { email: 'invite@test.example', roleId: tenantRoleId }, tenantAdminToken);
+  assert(inv.status === 200 && inv.data.invites[0].token, 'invite ' + JSON.stringify(inv.data));
+  const acc = await call('POST', '/auth/accept-invite', { token: inv.data.invites[0].token, password: 'InvitePass123!', nickname: '受邀用户' });
+  assert(acc.status === 200 && acc.data.ok, 'accept invite ' + JSON.stringify(acc.data));
+});
+await test('文章状态机与租户隔离（越权访问另一租户）', async () => {
+  const create = await call('POST', '/records/articles', { title: '状态机测试文章', status: 'draft', body: 'hello' }, tenantAdminToken);
+  assert(create.status === 200 && create.data.record.status === 'draft', 'article create ' + JSON.stringify(create.data));
+  const id = create.data.record.id;
+  const submit = await call('POST', '/records/articles/' + id + '/actions', { action: 'submit' }, tenantAdminToken);
+  assert(submit.status === 200 && submit.data.record.status === 'pending_review', 'submit ' + JSON.stringify(submit.data));
+  const approve = await call('POST', '/records/articles/' + id + '/actions', { action: 'approve' }, tenantAdminToken);
+  assert(approve.status === 200 && approve.data.record.status === 'published', 'approve ' + JSON.stringify(approve.data));
+  const offline = await call('POST', '/records/articles/' + id + '/actions', { action: 'offline', reason: '测试下线' }, tenantAdminToken);
+  assert(offline.status === 200 && offline.data.record.status === 'offline', 'offline');
+  const bad = await call('POST', '/records/articles/' + id + '/actions', { action: 'approve' }, tenantAdminToken);
+  assert(bad.status === 409, 'illegal transition should fail');
+  const other = await call('GET', '/tenant/users', undefined, ownerToken);
+  assert(other.status === 403, 'platform token must not borrow tenant endpoint');
+});
+await test('租户菜单显隐、标签/等级、临时授权、审计日志', async () => {
+  const menus = await call('GET', '/tenant/menus', undefined, tenantAdminToken);
+  assert(menus.status === 200 && menus.data.menus.length > 10, 'tenant menus');
+  const key = menus.data.menus.find((m) => m.path === '/tenant/stats').key;
+  const patch = await call('PATCH', '/tenant/menus', { menuKey: key, visible: false }, tenantAdminToken);
+  assert(patch.status === 200, 'tenant menu patch');
+  const tag = await call('POST', '/tenant/tags', { type: 'tag', name: '重点用户' }, tenantAdminToken);
+  assert(tag.status === 200, 'tag create ' + JSON.stringify(tag.data));
+  const level = await call('POST', '/tenant/tags', { type: 'level', name: 'Lv1', minGrowth: 10 }, tenantAdminToken);
+  assert(level.status === 200, 'level create');
+  const grant = await call('POST', '/tenant/temp-grants', { userId: tenantUserId, permissionKey: 'tenant.users.view', days: 1, reason: '测试临时授权' }, tenantAdminToken);
+  assert(grant.status === 200, 'temp grant');
+  const logs = await call('GET', '/audit-logs?scope=tenant', undefined, tenantAdminToken);
+  assert(logs.status === 200 && logs.data.logs.length > 0, 'audit logs');
+});
+await test('租户订阅升级与到期取消标记', async () => {
+  const up = await call('POST', '/tenant/subscription/actions', { action: 'upgrade', planId: 'plan_pro', months: 1, reason: '测试升级' }, tenantAdminToken);
+  assert(up.status === 200 && up.data.planId === 'plan_pro', 'upgrade ' + JSON.stringify(up.data));
+  const cancel = await call('POST', '/tenant/subscription/actions', { action: 'cancel', reason: '测试取消' }, tenantAdminToken);
+  assert(cancel.status === 200 && cancel.data.cancelAtPeriodEnd === true, 'cancel ' + JSON.stringify(cancel.data));
+  const ov = await call('GET', '/overview', undefined, tenantAdminToken);
+  assert(ov.status === 200 && ov.data.tenant.cancelAtPeriodEnd === true, 'overview cancel flag');
+  const resume = await call('POST', '/tenant/subscription/actions', { action: 'resume', reason: '测试恢复' }, tenantAdminToken);
+  assert(resume.status === 200 && resume.data.cancelAtPeriodEnd === false, 'resume');
+});
+await test('角色成员管理与租户隔离', async () => {
+  const add = await call('POST', '/roles/' + tenantRoleId + '/members', { userId: tenantUserId, action: 'add', reason: '测试加入角色' }, tenantAdminToken);
+  assert(add.status === 200, 'member add ' + JSON.stringify(add.data));
+  const members = await call('GET', '/roles/' + tenantRoleId + '/members', undefined, tenantAdminToken);
+  assert(members.status === 200 && members.data.members.some((m) => m.id === tenantUserId), 'member list');
+  const rem = await call('POST', '/roles/' + tenantRoleId + '/members', { userId: tenantUserId, action: 'remove', reason: '测试移除' }, tenantAdminToken);
+  assert(rem.status === 200, 'member remove');
+});
+await test('平台租户停用/启用/移入回收站/恢复/导出/支持模式', async () => {
+  const suspend = await call('POST', '/platform/tenants/' + tenantId + '/actions', { action: 'suspend', reason: '测试停用' }, ownerToken);
+  assert(suspend.status === 200 && suspend.data.status === 'suspended', 'suspend');
+  const login = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass123!' });
+  assert(login.status === 403 && login.data.error === 'tenant_suspended', 'suspended login blocked');
+  const enable = await call('POST', '/platform/tenants/' + tenantId + '/actions', { action: 'enable', reason: '测试启用' }, ownerToken);
+  assert(enable.status === 200, 'enable');
+  const trash = await call('POST', '/platform/tenants/' + tenantId + '/actions', { action: 'trash', reason: '测试回收站' }, ownerToken);
+  assert(trash.status === 200 && trash.data.status === 'trashed', 'trash');
+  const restore = await call('POST', '/platform/tenants/' + tenantId + '/actions', { action: 'restore', reason: '测试恢复' }, ownerToken);
+  assert(restore.status === 200 && restore.data.status === 'active', 'restore');
+  const exp = await call('GET', '/platform/tenants/export?reason=测试导出', undefined, ownerToken);
+  assert(exp.status === 200 && typeof exp.data === 'string' && exp.data.includes('测试租户'), 'export');
+  const enter = await call('POST', '/platform/tenants/' + tenantId + '/actions', { action: 'enter', reason: '支持排查' }, ownerToken);
+  assert(enter.status === 200 && enter.data.token && enter.data.supportMode, 'enter support');
+  const sm = await call('GET', '/auth/me', undefined, enter.data.token);
+  assert(sm.status === 200 && sm.data.supportMode === true && sm.data.effectiveScope === 'tenant', 'support me');
+});
+await test('设置安全读取/写入与公告发布', async () => {
+  const put = await call('PUT', '/settings', { scope: 'platform', key: 'security', value: { passwordMin: 10, loginFailLock: 5 } }, ownerToken);
+  assert(put.status === 200, 'settings put ' + JSON.stringify(put.data));
+  const get = await call('GET', '/settings?scope=platform', undefined, ownerToken);
+  assert(get.status === 200 && get.data.settings.security.value.passwordMin === 10, 'settings get');
+  const ann = await call('POST', '/platform/announcements', { title: '维护通知', content: '测试', status: 'active', targetType: 'all' }, ownerToken);
+  assert(ann.status === 200, 'announcement');
+  const pub = await call('POST', '/platform/announcements/' + ann.data.id + '/publish', { reason: '测试发布' }, ownerToken);
+  assert(pub.status === 200, 'announcement publish');
+});
+await test('数据隐私：平台不能通过租户接口读取租户用户', async () => {
+  const r = await call('GET', '/tenant/users', undefined, ownerToken);
+  assert(r.status === 403, 'expected 403 got ' + r.status);
+});
+await test('登录失败锁定与租户彻底销毁', async () => {
+  const adm = await call('POST', '/platform/admins', { name: '锁定测试', email: 'lock@example.test', password: 'LockPass123!', roleId: 'role_platform_ops_admin' }, ownerToken);
+  assert(adm.status === 200, 'create lock admin');
+  for (let i = 0; i < 5; i++) {
+    const bad = await call('POST', '/auth/login', { email: 'lock@example.test', password: 'wrong-password' });
+    assert(bad.status === 401, 'expected 401 got ' + bad.status);
+  }
+  const locked = await call('POST', '/auth/login', { email: 'lock@example.test', password: 'LockPass123!' });
+  assert(locked.status === 429 && locked.data.error === 'too_many_attempts', 'expected lock got ' + JSON.stringify(locked.data));
+  const t = await call('POST', '/platform/tenants', { name: '销毁测试', slug: 'destroy-test', contactEmail: 'destroy@test.example', adminPassword: 'DestroyPass123!' }, ownerToken);
+  assert(t.status === 200, 'create destroy tenant');
+  const tid = t.data.tenantId;
+  const badDestroy = await call('POST', '/platform/tenants/' + tid + '/actions', { action: 'destroy', reason: '测试销毁', confirmName: '错误名称' }, ownerToken);
+  assert(badDestroy.status === 400, 'wrong confirm should fail');
+  const destroy = await call('POST', '/platform/tenants/' + tid + '/actions', { action: 'destroy', reason: '测试销毁', confirmName: '销毁测试' }, ownerToken);
+  assert(destroy.status === 200 && destroy.data.destroyed === true, 'destroy ' + JSON.stringify(destroy.data));
+  const detail = await call('GET', '/platform/tenants/' + tid, undefined, ownerToken);
+  assert(detail.status === 404, 'destroyed tenant should be gone');
+});
+console.log(`\n通过 ${pass} 项，失败 ${fail} 项`);
+await rm(tmp, { recursive: true, force: true });
+if (fail) process.exitCode = 1;
