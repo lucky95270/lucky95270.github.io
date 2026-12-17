@@ -837,9 +837,10 @@
     if (!me) return;
     var allowed = {};
     (function walk(list) { (list || []).forEach(function (m) { if (m.path) allowed[m.path] = true; if (m.children) walk(m.children); }); })(me.menus || []);
+    var canPlatformOverview = me.effectiveScope === 'platform' && !me.supportMode && !!(me.permissions && (me.permissions['*'] === 'platform' || me.permissions['platform.ops.view']));
     $$('#side-nav [data-admin-route]').forEach(function (b) {
       var route = b.getAttribute('data-admin-route');
-      var ok = !!allowed[route];
+      var ok = !!allowed[route] || (route === '/platform/overview' && canPlatformOverview);
       b.classList.toggle('admin-hidden', !ok);
       if (ok) b.removeAttribute('aria-hidden'); else b.setAttribute('aria-hidden', 'true');
     });
