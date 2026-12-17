@@ -458,7 +458,7 @@ async function handleAuth(request, env, db, seg, method) {
       const raw = randomToken(24); const hash = await sha256Hex('reset:' + raw);
       const id = uuid(); const ts = now();
       await run(db, 'INSERT INTO mt_password_resets (id, scope, user_id, token_hash, expires_at, created_at) VALUES (?,?,?,?,?,?)', id, userType, userId, hash, ts + 30 * 60 * 1000, ts);
-      await queueNotification(db, { scope: userType === 'platform' ? 'platform' : 'tenant', tenantId: u ? u.tenant_id : '', userId, email, channel: 'email', type: 'password_reset', title: '密码重置链接', body: '重置链接 30 分钟内有效：/admin/#/reset-password?token=' + raw, link: '/admin/#/reset-password?token=' + raw });
+      await queueNotification(db, { scope: userType === 'platform' ? 'platform' : 'tenant', tenantId: u ? u.tenant_id : '', userId, email, channel: 'email', type: 'password_reset', title: '密码重置链接', body: '重置链接 30 分钟内有效：/studio/?admin_reset=' + raw, link: '/studio/?admin_reset=' + raw });
     }
     return respond(request, 'POST', { ok: true, message: '如果该邮箱存在，重置链接已进入通知队列' });
   }
@@ -1240,8 +1240,8 @@ async function handleTenantInvites(request, env, db, seg, method, url, auth) {
       if (await first(db, 'SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)=? AND deleted_at IS NULL', tenantId, email)) { out.push({ email, error: 'email_exists' }); continue; }
       const raw = randomToken(24); const hash = await sha256Hex('invite:' + raw); const id = uuid();
       await run(db, 'INSERT INTO mt_invites (id, tenant_id, email, role_id, token_hash, status, invited_by, expires_at, created_at) VALUES (?,?,?,?,?,?,?,?,?)', id, tenantId, email, role.id, hash, 'pending', auth.userId, ts + 72 * 3600 * 1000, ts);
-      await queueNotification(db, { scope: 'tenant', tenantId, email, channel: 'email', type: 'invite', title: '租户邀请', body: '您被邀请加入，链接 72 小时内有效：/admin/#/accept-invite?token=' + raw, link: '/admin/#/accept-invite?token=' + raw });
-      out.push({ id, email, token: raw, url: '/admin/#/accept-invite?token=' + raw, expiresAt: ts + 72 * 3600 * 1000 });
+      await queueNotification(db, { scope: 'tenant', tenantId, email, channel: 'email', type: 'invite', title: '租户邀请', body: '您被邀请加入，链接 72 小时内有效：/studio/?admin_invite=' + raw, link: '/studio/?admin_invite=' + raw });
+      out.push({ id, email, token: raw, url: '/studio/?admin_invite=' + raw, expiresAt: ts + 72 * 3600 * 1000 });
     }
     await audit(db, auth, 'user.invite', 'invite', '', '邀请用户', str(body.reason, 300), null, { emails: out.map((x) => x.email), roleId: role.id }, { ipHash: await ipHash(request, env) });
     return respond(request, 'POST', { ok: true, invites: out });

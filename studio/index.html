@@ -30,6 +30,7 @@ layout: null
   <link rel="stylesheet" href="{{ '/assets/studio/app.css' | relative_url }}?v={{ site.time | date: '%s' }}">
   <link rel="stylesheet" href="{{ '/assets/studio/color-studio.css' | relative_url }}?v={{ site.time | date: '%s' }}">
   <link rel="stylesheet" href="{{ '/assets/studio/themes.css' | relative_url }}?v={{ site.time | date: '%s' }}">
+  <link rel="stylesheet" href="{{ '/assets/studio/admin.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 </head>
 <body>
 <div id="app" class="app" data-state="loading" data-view="home" data-page="1">
@@ -84,15 +85,67 @@ layout: null
           <button class="nav-group-toggle" type="button" data-group-toggle="settings"><span class="ni">⚙</span> 设置 <span class="g-arrow">▾</span></button>
           <div class="nav-group-items" data-group-items="settings">
             <button class="nav-item sub" data-view="time-tasks" type="button"><span class="ni">·</span> 定时任务</button>
-            <button class="nav-item sub" data-view="menu-admin" type="button"><span class="ni">·</span> 菜单管理</button>
-            <button class="nav-item sub" data-view="permissions" type="button"><span class="ni">·</span> 权限管理</button>
-            <button class="nav-item sub" data-view="tenants" type="button"><span class="ni">·</span> 租户管理</button>
-            <button class="nav-item sub" data-view="users" type="button"><span class="ni">·</span> 用户管理</button>
-            <button class="nav-item sub" data-view="announcements" type="button"><span class="ni">·</span> 公告管理</button>
-            <a class="nav-item sub" href="{{ '/console/' | relative_url }}" target="_blank" rel="noopener"><span class="ni">·</span> 多租户管理后台</a>
           </div>
         </div>
 
+
+        <div class="nav-group admin-nav-group" data-nav-group="admin-platform" data-open="1">
+          <button class="nav-group-toggle" type="button" data-group-toggle="admin-platform"><span class="ni">▦</span> 平台管理 <span class="g-arrow">▾</span></button>
+          <div class="nav-group-items" data-group-items="admin-platform">
+            <button class="nav-item sub" data-view="admin" data-admin-route="/platform/overview" type="button"><span class="ni">·</span> 平台概览</button>
+            <button class="nav-item sub" data-view="admin" data-admin-route="/platform/tenants" type="button"><span class="ni">·</span> 租户管理</button>
+            <button class="nav-item sub" data-view="admin" data-admin-route="/platform/tenant-trash" type="button"><span class="ni">·</span> 租户回收站</button>
+            <button class="nav-item sub" data-view="admin" data-admin-route="/platform/plans" type="button"><span class="ni">·</span> 套餐管理</button>
+            <button class="nav-item sub" data-view="admin" data-admin-route="/platform/packs" type="button"><span class="ni">·</span> 增值服务与资源包</button>
+            <button class="nav-item sub" data-view="admin" data-admin-route="/platform/orders" type="button"><span class="ni">·</span> 订单列表</button>
+            <button class="nav-item sub" data-view="admin" data-admin-route="/platform/refunds" type="button"><span class="ni">·</span> 退款管理</button>
+            <button class="nav-item sub" data-view="admin" data-admin-route="/platform/invoices" type="button"><span class="ni">·</span> 发票管理</button>
+            <button class="nav-item sub" data-view="admin" data-admin-route="/platform/coupons" type="button"><span class="ni">·</span> 优惠券管理</button>
+            <button class="nav-item sub" data-view="admin" data-admin-route="/platform/trial-rules" type="button"><span class="ni">·</span> 试用与到期规则</button>
+            <button class="nav-item sub" data-view="admin" data-admin-route="/platform/admins" type="button"><span class="ni">·</span> 平台管理员</button>
+            <button class="nav-item sub" data-view="admin" data-admin-route="/platform/roles" type="button"><span class="ni">·</span> 平台角色配置</button>
+            <button class="nav-item sub" data-view="admin" data-admin-route="/platform/risk" type="button"><span class="ni">·</span> 全局内容风控</button>
+            <button class="nav-item sub" data-view="admin" data-admin-route="/platform/announcements" type="button"><span class="ni">·</span> 公告管理</button>
+            <button class="nav-item sub" data-view="admin" data-admin-route="/platform/plugins" type="button"><span class="ni">·</span> 应用与插件市场</button>
+            <button class="nav-item sub" data-view="admin" data-admin-route="/platform/security" type="button"><span class="ni">·</span> 全局安全配置</button>
+            <button class="nav-item sub" data-view="admin" data-admin-route="/platform/ops" type="button"><span class="ni">·</span> 运维监控</button>
+            <button class="nav-item sub" data-view="admin" data-admin-route="/platform/audit" type="button"><span class="ni">·</span> 全局审计日志</button>
+          </div>
+        </div>
+        <div class="nav-group admin-nav-group" data-nav-group="admin-tenant" data-open="1">
+          <button class="nav-group-toggle" type="button" data-group-toggle="admin-tenant"><span class="ni">▥</span> 租户管理 <span class="g-arrow">▾</span></button>
+          <div class="nav-group-items" data-group-items="admin-tenant">
+            <button class="nav-item sub" data-view="admin" data-admin-route="/tenant/dashboard" type="button"><span class="ni">·</span> 仪表盘</button>
+            <button class="nav-item sub" data-view="admin" data-admin-route="/tenant/users" type="button"><span class="ni">·</span> 用户管理</button>
+            <button class="nav-item sub" data-view="admin" data-admin-route="/tenant/user-tags" type="button"><span class="ni">·</span> 标签与分层</button>
+            <button class="nav-item sub" data-view="admin" data-admin-route="/tenant/blacklists" type="button"><span class="ni">·</span> 黑白名单</button>
+            <button class="nav-item sub" data-view="admin" data-admin-route="/tenant/realname" type="button"><span class="ni">·</span> 实名认证审核</button>
+            <button class="nav-item sub" data-view="admin" data-admin-route="/tenant/appeals" type="button"><span class="ni">·</span> 用户申诉处理</button>
+            <button class="nav-item sub" data-view="admin" data-admin-route="/tenant/roles" type="button"><span class="ni">·</span> 角色列表</button>
+            <button class="nav-item sub" data-view="admin" data-admin-route="/tenant/permissions" type="button"><span class="ni">·</span> 权限管理</button>
+            <button class="nav-item sub" data-view="admin" data-admin-route="/tenant/temp-grants" type="button"><span class="ni">·</span> 临时授权</button>
+            <button class="nav-item sub" data-view="admin" data-admin-route="/tenant/menus" type="button"><span class="ni">·</span> 菜单管理</button>
+            <button class="nav-item sub" data-view="admin" data-admin-route="/tenant/articles" type="button"><span class="ni">·</span> 文章管理</button>
+            <button class="nav-item sub" data-view="admin" data-admin-route="/tenant/article-trash" type="button"><span class="ni">·</span> 草稿箱与回收站</button>
+            <button class="nav-item sub" data-view="admin" data-admin-route="/tenant/categories" type="button"><span class="ni">·</span> 分类管理</button>
+            <button class="nav-item sub" data-view="admin" data-admin-route="/tenant/tags" type="button"><span class="ni">·</span> 标签管理</button>
+            <button class="nav-item sub" data-view="admin" data-admin-route="/tenant/series" type="button"><span class="ni">·</span> 专栏与专题</button>
+            <button class="nav-item sub" data-view="admin" data-admin-route="/tenant/comments" type="button"><span class="ni">·</span> 评论管理</button>
+            <button class="nav-item sub" data-view="admin" data-admin-route="/tenant/reports" type="button"><span class="ni">·</span> 举报处理中心</button>
+            <button class="nav-item sub" data-view="admin" data-admin-route="/tenant/messages" type="button"><span class="ni">·</span> 私信与站内信</button>
+            <button class="nav-item sub" data-view="admin" data-admin-route="/tenant/subscription" type="button"><span class="ni">·</span> 订阅与账单</button>
+            <button class="nav-item sub" data-view="admin" data-admin-route="/tenant/membership" type="button"><span class="ni">·</span> 会员体系</button>
+            <button class="nav-item sub" data-view="admin" data-admin-route="/tenant/monetization" type="button"><span class="ni">·</span> 内容变现配置</button>
+            <button class="nav-item sub" data-view="admin" data-admin-route="/tenant/settlements" type="button"><span class="ni">·</span> 创作者结算</button>
+            <button class="nav-item sub" data-view="admin" data-admin-route="/tenant/site" type="button"><span class="ni">·</span> 站点基础信息</button>
+            <button class="nav-item sub" data-view="admin" data-admin-route="/tenant/security" type="button"><span class="ni">·</span> 登录与安全设置</button>
+            <button class="nav-item sub" data-view="admin" data-admin-route="/tenant/seo" type="button"><span class="ni">·</span> 内容与 SEO 设置</button>
+            <button class="nav-item sub" data-view="admin" data-admin-route="/tenant/integrations" type="button"><span class="ni">·</span> 第三方服务</button>
+            <button class="nav-item sub" data-view="admin" data-admin-route="/tenant/backups" type="button"><span class="ni">·</span> 数据备份与恢复</button>
+            <button class="nav-item sub" data-view="admin" data-admin-route="/tenant/stats" type="button"><span class="ni">·</span> 数据统计</button>
+            <button class="nav-item sub" data-view="admin" data-admin-route="/tenant/audit" type="button"><span class="ni">·</span> 租户操作日志</button>
+          </div>
+        </div>
         <button class="nav-item" data-view="profile" type="button"><span class="ni">◉</span> 个人中心</button>
       </nav>
 
@@ -297,7 +350,18 @@ layout: null
     <a class="btn primary block" id="btn-login" href="#">使用 GitHub 登录</a>
     <button class="btn ghost block" id="btn-token-login" type="button">使用 Personal Access Token</button>
     <p class="login-note">没有独立密码；授权后回到本页即可。</p>
+    <details class="login-admin-details" id="login-admin-details">
+      <summary>管理员登录 · 邮箱 / 密码</summary>
+      <form id="studio-admin-login-form" class="studio-login-admin-form">
+        <label>邮箱<input id="studio-admin-email" type="email" autocomplete="username" required></label>
+        <label>密码<input id="studio-admin-password" type="password" autocomplete="current-password" required></label>
+        <button class="btn primary block" type="submit">登录管理平台</button>
+        <div id="studio-admin-login-error" class="login-error" hidden></div>
+        <div class="login-admin-links"><a href="{{ '/studio/' | relative_url }}#admin-forgot">忘记密码</a><span>租户用户请使用邀请链接</span></div>
+      </form>
+    </details>
   </div>
+  <div class="login-admin-public" id="studio-admin-public" hidden></div>
 </div>
 
 <!-- Dialogs -->
@@ -647,6 +711,7 @@ layout: null
   <script src="{{ '/assets/studio/vendor/prism/prism-elixir.min.js' | relative_url }}"></script>
   <script src="{{ '/assets/studio/vendor/prism/prism-clojure.min.js' | relative_url }}"></script>
 <script src="{{ '/assets/studio/vendor/prism/prism-line-numbers.min.js' | relative_url }}"></script>
+<script src="{{ '/assets/studio/admin.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>
 <script src="{{ '/assets/studio/app.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>
 <div id="ui-tip" class="ui-tip" hidden></div>
 </body>

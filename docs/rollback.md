@@ -1,6 +1,6 @@
 # 生产发布与回滚手册（2026-12-17 多租户管理后台）
 
-本次发布把分支 `feat/multi-tenant-auth-users` 合并到 `main`，新增 `/console/` 多租户管理后台与 `/api/admin/*` 接口，并对 D1 执行 `migrations/0003_multitenant_admin.sql`。原 Studio（AI 助手、文章写作）和 `/admin/` Decap CMS 不变。
+本次发布把分支 `feat/multi-tenant-auth-users` 合并到 `main`，新增多租户管理能力与 `/api/admin/*` 接口，并对 D1 执行 `migrations/0003_multitenant_admin.sql`。后续已将原本的独立 `/console/` 管理页合并进 Studio（`/studio/` 侧栏管理菜单），`/console/` 仅作兼容跳转；原 Studio（AI 助手、文章写作）和 `/admin/` Decap CMS 不变。
 
 ## 发布前版本与备份
 
@@ -30,7 +30,7 @@
 2. 等待两个部署工作流成功：
    - `Deploy Jekyll site to GitHub Pages`
    - `Deploy to Cloudflare Pages`
-3. 验证 `/console/` 已不再出现，旧首页、文章、归档、统计接口、Studio 写作台仍正常；`/api/admin/*` 返回 404。
+3. 验证 `/studio/` 中管理菜单已不再出现，旧首页、文章、归档、统计接口、Studio 写作台仍正常；`/api/admin/*` 返回 404。
 
 ### 紧急一键回到发布前版本（谨慎）
 
@@ -90,7 +90,7 @@ npx wrangler d1 time-travel restore lucky95270-blog --bookmark=<发布前书签>
 - [ ] `/archive/`、`/categories/`、文章页、`/studio/` 正常
 - [ ] `/api/analytics/overview?refresh=1` 返回 200 且 `Cache-Control: no-store`
 - [ ] `/api/analytics/preferences` 仍可读取已有用户配置
-- [ ] `/console/` 不再提供新版后台（恢复到旧版后为 404 或旧页面）
+- [ ] `/studio/` 不再提供新版管理菜单（恢复到旧版后管理菜单消失）；`/console/` 兼容跳转仍指向 `/studio/`
 - [ ] `/admin/` Decap CMS 未被覆盖
 - [ ] 确认没有删除真实统计和用户配置
 
@@ -102,4 +102,4 @@ npx wrangler d1 time-travel restore lucky95270-blog --bookmark=<发布前书签>
 npx wrangler d1 migrations apply lucky95270-blog --remote
 ```
 
-然后推送 `main`，等待 GitHub Actions 与 Cloudflare Pages 工作流成功，再验证 `/console/` 和 `/api/admin/`。
+然后推送 `main`，等待 GitHub Actions 与 Cloudflare Pages 工作流成功，再验证 `/studio/` 的侧栏管理菜单和 `/api/admin/`。

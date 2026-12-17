@@ -133,6 +133,7 @@ await test('租户用户生命周期：新建、禁言、封禁、解锁、删�
 await test('租户邀请链接与接受邀请', async () => {
   const inv = await call('POST', '/tenant/invites', { email: 'invite@test.example', roleId: tenantRoleId }, tenantAdminToken);
   assert(inv.status === 200 && inv.data.invites[0].token, 'invite ' + JSON.stringify(inv.data));
+  assert(String(inv.data.invites[0].url || '').startsWith('/studio/?admin_invite='), 'invite url should use studio entry: ' + inv.data.invites[0].url);
   const acc = await call('POST', '/auth/accept-invite', { token: inv.data.invites[0].token, password: 'InvitePass123!', nickname: '受邀用户' });
   assert(acc.status === 200 && acc.data.ok, 'accept invite ' + JSON.stringify(acc.data));
 });

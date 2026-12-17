@@ -52,7 +52,7 @@ comments:
 
 ## 管理后台（多租户权限 / 用户 / 菜单）
 
-- 后台入口：`/console/`；平台站长使用 GitHub Token 初始化登录；租户管理员使用邮箱密码登录，首次登录强制改密。
+- 后台入口：直接使用 `/studio/` 管理平台，侧栏新增「平台管理」「租户管理」菜单；平台站长用 GitHub 登录 Studio 后自动进入平台管理，租户管理员可在 Studio 登录层使用邮箱密码登录，首次登录强制改密；旧 `/console/` 仅兼容跳转。
 - 权限：菜单 → 按钮 → 接口三级，`mt_*` 多租户表与 D1 迁移 `0003_multitenant_admin.sql`；租户数据默认按 `tenant_id` 行级隔离。
 - 详细说明见 [docs/admin.md](docs/admin.md)。
 - 测试：`node tools/test-admin.mjs`。

@@ -100,6 +100,9 @@
     folderMode: 'article',
     current: null,
     view: 'home',
+    adminRoute: '/platform/overview',
+    adminOnly: false,
+    adminMe: null,
     folder: 'all',
     tag: '',
     query: '',
@@ -444,10 +447,64 @@
   }
 
   // ---------- auth ----------
-  function showLogin() { $('#login-layer').hidden = false; $('#app').setAttribute('data-state', 'login'); }
+  function showLogin() {
+    var card = $('.login-card'); if (card) card.hidden = false;
+    var pub = $('#studio-admin-public'); if (pub) pub.hidden = true;
+    $('#login-layer').hidden = false; $('#app').setAttribute('data-state', 'login');
+  }
   function hideLogin() { $('#login-layer').hidden = true; $('#app').setAttribute('data-state', 'ready'); }
+  function firstAdminPath(me) {
+    var paths = [];
+    (function walk(list) { (list || []).forEach(function (m) { if (m.path) paths.push(m.path); if (m.children) walk(m.children); }); })((me && me.menus) || []);
+    if (paths.length) return paths[0];
+    // 没有任何管理菜单权限的账号（如被邀请为普通用户）显示友好提示，不进入会返回 permission_denied 的页面
+    return '/tenant/no-access';
+  }
+  function enterAdminOnly(me) {
+    state.adminOnly = true; state.adminMe = me || null;
+    var app = $('#app'); if (app) app.classList.add('admin-only');
+    var who = $('#who'); if (who) who.textContent = (me && me.user && (me.user.name || me.user.nickname)) || (me && me.user && me.user.email) || '管理员';
+    hideLogin();
+    if (window.StudioAdmin) StudioAdmin.setGithubToken(state.token || '');
+    openAdminRoute(firstAdminPath(me));
+  }
+  function showAdminPublicAuth(mode, params) {
+    $('#login-layer').hidden = false; $('#app').setAttribute('data-state', 'login');
+    var card = $('.login-card'); if (card) card.hidden = true;
+    var pub = $('#studio-admin-public'); if (!pub) return;
+    pub.hidden = false;
+    if (window.StudioAdmin) StudioAdmin.publicAuth(mode, params || {}, pub);
+    else pub.innerHTML = '<div class="login-card"><p>管理模块尚未加载，请刷新页面。</p></div>';
+  }
+  function bindAdminLogin() {
+    var form = $('#studio-admin-login-form'); if (!form || form.__bound) return; form.__bound = true;
+    form.addEventListener('submit', async function (e) {
+      e.preventDefault();
+      var err = $('#studio-admin-login-error'); if (err) { err.hidden = true; err.textContent = ''; }
+      if (!window.StudioAdmin) { if (err) { err.hidden = false; err.textContent = '管理模块尚未加载'; } return; }
+      try {
+        var me = await StudioAdmin.loginEmail($('#studio-admin-email').value.trim(), $('#studio-admin-password').value);
+        enterAdminOnly(me);
+      } catch (ex) {
+        if (err) { err.hidden = false; err.textContent = StudioAdmin.errMsg ? StudioAdmin.errMsg(ex) : (ex.message || '登录失败'); }
+      }
+    });
+  }
+  function detectAdminPublicAuth() {
+    try {
+      var q = new URLSearchParams(location.search);
+      if (q.get('admin_invite')) return { mode: 'accept-invite', params: { token: q.get('admin_invite') } };
+      if (q.get('admin_reset')) return { mode: 'reset-password', params: { token: q.get('admin_reset') } };
+      if (q.get('admin_forgot')) return { mode: 'forgot-password', params: {} };
+      if ((location.hash || '').indexOf('admin-forgot') >= 0) return { mode: 'forgot-password', params: {} };
+    } catch (e) {}
+    return null;
+  }
   function logout(show) {
     state.token = ''; localStorage.removeItem(LS.token); state.user = null;
+    state.adminOnly = false; state.adminMe = null;
+    var app = $('#app'); if (app) app.classList.remove('admin-only');
+    if (window.StudioAdmin) { try { StudioAdmin.setGithubToken(''); StudioAdmin.logout(); } catch (e) {} }
     state.docs = []; state.current = null; $('#doc-list').innerHTML = '';
     if (show !== false) showLogin();
   }
@@ -456,6 +513,7 @@
     try {
       var u = await gh('/user');
       state.user = u; $('#who').textContent = '@' + (u.login || 'lucky95270');
+      if (window.StudioAdmin) StudioAdmin.setGithubToken(state.token || '');
       return true;
     } catch (e) { return false; }
   }
@@ -510,7 +568,7 @@
   }
 
   // ---------- page views ----------
-  var PAGE_VIEWS = { home: 1, favorites: 1, projects: 1, 'projects-github': 1, 'projects-gitcode': 1, 'projects-gitee': 1, categories: 1, tags: 1, transfer: 1, backup: 1, 'time-tasks': 1, 'ai-config': 1, 'ai-chat': 1, 'ai-history': 1, 'ai-trash': 1, 'menu-admin': 1, permissions: 1, tenants: 1, users: 1, announcements: 1, profile: 1 };
+  var PAGE_VIEWS = { home: 1, favorites: 1, projects: 1, 'projects-github': 1, 'projects-gitcode': 1, 'projects-gitee': 1, categories: 1, tags: 1, transfer: 1, backup: 1, 'time-tasks': 1, 'ai-config': 1, 'ai-chat': 1, 'ai-history': 1, 'ai-trash': 1, 'menu-admin': 1, permissions: 1, tenants: 1, users: 1, announcements: 1, profile: 1, admin: 1 };
   function isPageView(v) { return !!PAGE_VIEWS[v]; }
 
   // ---------- sidebar / list ----------
@@ -702,19 +760,25 @@
     $('#btn-select').textContent = state.selecting ? '完成' : '选择';
   }
   function setView(view) {
+    var legacyAdmin = { 'menu-admin': '/tenant/menus', permissions: '/tenant/permissions', tenants: '/platform/tenants', users: '/tenant/users', announcements: '/platform/announcements' };
+    if (legacyAdmin[view]) { state.adminRoute = legacyAdmin[view]; view = 'admin'; }
     if (view !== 'ai-config') { state.aiProviderModal = null; document.body.classList.remove('ai-modal-open'); }
     state.view = view; state.folder = 'all'; state.tag = '';
     state.selecting = false; state.selected.clear();
     closeSidebar();
     $('#app').setAttribute('data-view', view);
-    var label = view === 'home' ? '首页' : view === 'media' ? '资源库' : view === 'drafts' ? '草稿' : view === 'favorites' ? '我的收藏' : view === 'starred' ? '我的收藏' : view === 'time-tasks' ? '定时任务' : '全部文章';
+    var label = view === 'home' ? '首页' : view === 'media' ? '资源库' : view === 'drafts' ? '草稿' : view === 'favorites' ? '我的收藏' : view === 'starred' ? '我的收藏' : view === 'time-tasks' ? '定时任务' : view === 'admin' ? (function () { var b = $$('#side-nav [data-admin-route]').filter(function (x) { return x.getAttribute('data-admin-route') === state.adminRoute; })[0]; return b ? b.textContent.replace(/^·\s*/, '').trim() : '管理后台'; })() : '全部文章';
     $('#crumb').textContent = label;
     if (isPageView(view)) {
       $('#app').setAttribute('data-page', '1');
       $('#pagePane').hidden = false;
       if (view !== 'ai-chat') { $('#pagePane').classList.remove('chat-page'); document.body.classList.remove('chat-fullscreen'); }
       else { $('#pagePane').classList.add('chat-page'); }
-      $$('#side-nav .nav-item').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-view') === view); });
+      $$('#side-nav .nav-item').forEach(function (b) {
+        var isAdminItem = b.hasAttribute('data-admin-route');
+        var active = view === 'admin' ? (isAdminItem && b.getAttribute('data-admin-route') === state.adminRoute) : (!isAdminItem && b.getAttribute('data-view') === view);
+        b.classList.toggle('active', active);
+      });
       openActiveGroups();
       renderPage(view);
       refreshSchedule();
@@ -731,13 +795,56 @@
   function openActiveGroups() {
     $$('.nav-group').forEach(function (g) {
       var items = g.querySelectorAll('[data-view]');
-      var active = Array.prototype.some.call(items, function (b) { return b.getAttribute('data-view') === state.view; });
+      var active = Array.prototype.some.call(items, function (b) {
+        if (state.view === 'admin' && b.hasAttribute('data-admin-route')) return b.getAttribute('data-admin-route') === state.adminRoute;
+        return state.view !== 'admin' && !b.hasAttribute('data-admin-route') && b.getAttribute('data-view') === state.view;
+      });
       if (active) g.classList.remove('collapsed');
     });
   }
   function renderPage(view) {
-    var fn = { home: renderHome, favorites: renderFavoritesPage, projects: function () { renderProjects('all'); }, 'projects-github': function () { renderProjects('github'); }, 'projects-gitcode': function () { renderProjects('gitcode'); }, 'projects-gitee': function () { renderProjects('gitee'); }, categories: renderCategoriesPage, tags: renderTagsPage, transfer: renderTransferPage, backup: renderBackupPage, 'time-tasks': renderTimeTasksPage, 'ai-config': renderAIConfigPage, 'ai-chat': renderAIChatPage, 'ai-history': renderAIHistoryPage, 'ai-trash': renderAITrashPage, 'menu-admin': renderMenuAdminPage, permissions: renderPermissionsPage, tenants: renderTenantsPage, users: renderUsersPage, announcements: renderAnnouncementsPage, profile: renderProfilePage }[view];
+    var legacyAdmin = { 'menu-admin': '/tenant/menus', permissions: '/tenant/permissions', tenants: '/platform/tenants', users: '/tenant/users', announcements: '/platform/announcements' };
+    if (legacyAdmin[view]) { state.adminRoute = legacyAdmin[view]; setView('admin'); return; }
+    var fn = { home: renderHome, favorites: renderFavoritesPage, projects: function () { renderProjects('all'); }, 'projects-github': function () { renderProjects('github'); }, 'projects-gitcode': function () { renderProjects('gitcode'); }, 'projects-gitee': function () { renderProjects('gitee'); }, categories: renderCategoriesPage, tags: renderTagsPage, transfer: renderTransferPage, backup: renderBackupPage, 'time-tasks': renderTimeTasksPage, 'ai-config': renderAIConfigPage, 'ai-chat': renderAIChatPage, 'ai-history': renderAIHistoryPage, 'ai-trash': renderAITrashPage, profile: renderProfilePage, admin: renderAdminPage }[view];
     if (fn) fn();
+  }
+  function openAdminRoute(path) {
+    path = String(path || '/platform/overview');
+    if (path.charAt(0) !== '/') path = '/' + path;
+    state.adminRoute = path.split('?')[0];
+    if (state.view === 'admin') {
+      $('#crumb').textContent = (function () { var b = $$('#side-nav [data-admin-route]').filter(function (x) { return x.getAttribute('data-admin-route') === state.adminRoute; })[0]; return b ? b.textContent.replace(/^·\s*/, '').trim() : '管理后台'; })();
+      $$('#side-nav .nav-item').forEach(function (b) { b.classList.toggle('active', b.hasAttribute('data-admin-route') && b.getAttribute('data-admin-route') === state.adminRoute); });
+      renderPage('admin');
+    } else {
+      setView('admin');
+    }
+    closeSidebar();
+  }
+  function renderAdminPage() {
+    var pane = $('#pagePane');
+    if (!window.StudioAdmin) { pane.innerHTML = pageHead('管理平台', '管理模块未加载') + '<div class="home-card"><div class="home-empty">请刷新页面重试。</div></div>'; return; }
+    StudioAdmin.setGithubToken(state.token || '');
+    StudioAdmin.setNavigate(openAdminRoute);
+    StudioAdmin.setOnMeChange(syncAdminNav);
+    StudioAdmin.render(state.adminRoute || (state.adminOnly ? '/tenant/dashboard' : '/platform/overview'), pane);
+  }
+  function syncAdminNav(me) {
+    state.adminMe = me || null;
+    if (!me) return;
+    var allowed = {};
+    (function walk(list) { (list || []).forEach(function (m) { if (m.path) allowed[m.path] = true; if (m.children) walk(m.children); }); })(me.menus || []);
+    $$('#side-nav [data-admin-route]').forEach(function (b) {
+      var route = b.getAttribute('data-admin-route');
+      var ok = !!allowed[route];
+      b.classList.toggle('admin-hidden', !ok);
+      if (ok) b.removeAttribute('aria-hidden'); else b.setAttribute('aria-hidden', 'true');
+    });
+    $$('.admin-nav-group').forEach(function (g) {
+      var items = Array.prototype.slice.call(g.querySelectorAll('[data-admin-route]'));
+      var any = items.some(function (b) { return !b.classList.contains('admin-hidden'); });
+      g.classList.toggle('admin-hidden', !any);
+    });
   }
   function setPane(pane) {
     state.mobilePane = pane;
@@ -5849,6 +5956,7 @@
     if (rp) { var rm = aiModels().find(function (x) { return x.id === rp.getAttribute('data-ai-replace'); }); fillAIForm(rm || null); renderAIConfigPage(); var kk = $('#ai-key'); if (kk) { kk.placeholder = '输入新的 AppKey 替换'; kk.focus(); } return; }
     var dl = e.target.closest('[data-ai-delete]'); if (dl) { deleteAIModel(dl.getAttribute('data-ai-delete')); return; }
     var pv = e.target.closest('[data-page-view]'); if (pv) { setView(pv.getAttribute('data-page-view')); return; }
+    var ad = e.target.closest('[data-admin-route]'); if (ad) { openAdminRoute(ad.getAttribute('data-admin-route')); return; }
     var ct = e.target.closest('[data-chart-type]'); if (ct) { state.chartType = ct.getAttribute('data-chart-type'); localStorage.setItem('studio_chart_type', state.chartType); renderHome(); return; }
     var ft = e.target.closest('[data-fav-tab]'); if (ft) { state.favTab = ft.getAttribute('data-fav-tab'); renderFavoritesPage(); return; }
     var rf = e.target.closest('[data-res-fav]');
@@ -6144,12 +6252,14 @@
   }
 
   function bindUI() {
-    $$('#side-nav .nav-item').forEach(function (b) { b.addEventListener('click', function () { setView(b.getAttribute('data-view')); }); });
+    $$('#side-nav .nav-item').forEach(function (b) { b.addEventListener('click', function () { var ar = b.getAttribute('data-admin-route'); if (ar) openAdminRoute(ar); else setView(b.getAttribute('data-view')); }); });
     var groupState = {}; try { groupState = JSON.parse(localStorage.getItem('studio_nav_groups_v2') || '{}'); } catch (e) {}
     $$('[data-group-toggle]').forEach(function (b) {
       var key = b.getAttribute('data-group-toggle');
       var g = b.closest('.nav-group');
-      if (groupState[key] !== false) g.classList.add('collapsed');
+      var defaultCollapsed = !g.hasAttribute('data-open');
+      var collapsed = groupState[key] === undefined ? defaultCollapsed : (groupState[key] !== false);
+      if (collapsed) g.classList.add('collapsed');
       b.addEventListener('click', function () {
         g.classList.toggle('collapsed');
         groupState[key] = g.classList.contains('collapsed');
@@ -6856,7 +6966,7 @@
     }
   }
   function refreshNow(auto) {
-    if (!state.refresh || !state.token) return;
+    if (!state.refresh || (!state.token && state.view !== 'admin')) return;
     if (state.refresh.busy) return; // 防重入：上一次刷新还没结束
     var editor = $('#editorPane');
     if (editor && !editor.hidden) { if (!auto) toast('编辑器打开时不执行后台刷新，避免丢失未保存内容'); return; }
@@ -6872,7 +6982,7 @@
     var extra = Promise.resolve();
     var ai = view.indexOf('ai-') === 0;
     // 自动与手动刷新都重取当前视图数据；自动刷新遇到编辑器打开/正在输入/弹窗/聊天流式时由 refreshShouldSkip 跳过。
-    if (!ai) {
+    if (!ai && view !== 'admin') {
       if (view === 'media') extra = loadMedia();
       else extra = loadAll();
     }
@@ -9422,30 +9532,10 @@
       growChatInput(ta);
     }
   }
-  function renderMenuAdminPage() {
-    var items = [['home','首页'],['starred','我的收藏'],['projects','项目'],['all','文章作品'],['media','媒体资源库'],['categories','分类管理'],['tags','标签管理'],['transfer','导入导出'],['backup','备份管理'],['time-tasks','定时任务'],['ai','AI 助手'],['settings','设置'],['profile','个人中心']];
-    var hidden = []; try { hidden = JSON.parse(localStorage.getItem('studio_menu_hidden') || '[]'); } catch (e) {}
-    $('#pagePane').innerHTML = pageHead('菜单管理', '控制侧栏菜单显示；配置保存在本机') + '<div class="home-card"><div class="home-list">' + items.map(function (it) { return '<label class="home-row"><input type="checkbox" data-menu-toggle="' + it[0] + '" ' + (hidden.indexOf(it[0]) < 0 ? 'checked' : '') + '> <b>' + it[1] + '</b></label>'; }).join('') + '</div></div>';
-  }
-  function renderPermissionsPage() {
-    $('#pagePane').innerHTML = pageHead('权限管理', '当前为单管理员模式；RBAC 需要接入服务端账号体系') +
-      '<div class="home-card"><div class="home-list"><div class="home-row"><b>管理员 · lucky95270</b><small>全部权限</small></div><div class="home-row"><b>编辑者</b><small>文章 / 资源</small></div><div class="home-row"><b>访客</b><small>只读</small></div></div><p class="home-empty">真实的多用户权限需要 Worker + D1/KV 账号服务，页面不会用本地勾选冒充安全权限。</p></div>';
-  }
-  function renderTenantsPage() {
-    $('#pagePane').innerHTML = pageHead('租户管理', '当前部署为单租户个人知识库') + '<div class="home-card"><div class="home-row"><b>默认租户</b><small>lucky95270.github.io</small></div><p class="home-empty">多租户需要服务端数据库与隔离策略，当前静态 GitHub 后台不支持。</p></div>';
-  }
-  function renderUsersPage() {
-    var u = state.user || {};
-    $('#pagePane').innerHTML = pageHead('用户管理', '当前登录账号') + '<div class="home-card"><div class="home-row"><b>@' + esc(u.login || 'lucky95270') + '</b><small>管理员</small></div><div class="home-row"><b>GitHub</b><small>' + esc(u.html_url || 'github.com/lucky95270') + '</small></div><p class="home-empty">账号注册、邮箱验证、找回密码需要服务端接口；当前只用 GitHub 登录。</p></div>';
-  }
-  function renderAnnouncementsPage() {
-    var text = localStorage.getItem('studio_announcement') || '';
-    $('#pagePane').innerHTML = pageHead('公告管理', '本机公告草稿；不会自动发布到公开站点') + '<div class="home-card"><textarea id="announcement-text" class="input" style="min-height:140px">' + esc(text) + '</textarea><button class="btn primary" data-announcement-save type="button" style="margin-top:10px">保存公告</button></div>';
-  }
   function renderProfilePage() {
     var u = state.user || {};
     var favs = state.docs.filter(function (d) { return d.fm && d.fm.starred; }).length;
-    $('#pagePane').innerHTML = pageHead('个人中心', '账号与创作概况') + '<div class="home-grid"><div class="home-card"><h2>@' + esc(u.login || 'lucky95270') + '</h2><div class="sub">' + esc(u.bio || 'AI 创作者 · 硅上微光') + '</div><div class="home-list"><div class="home-row"><b>文章</b><small>' + state.docs.length + ' 篇</small></div><div class="home-row"><b>收藏</b><small>' + favs + ' 篇</small></div><div class="home-row"><b>GitHub</b><small>' + esc(u.public_repos || '') + ' 仓库</small></div></div></div><div class="home-card"><h2>账号</h2><button class="btn ghost" data-page-view="users" type="button">用户管理</button><button class="btn ghost" data-open-github type="button" style="margin-left:6px">打开 GitHub</button></div></div>';
+    $('#pagePane').innerHTML = pageHead('个人中心', '账号与创作概况') + '<div class="home-grid"><div class="home-card"><h2>@' + esc(u.login || 'lucky95270') + '</h2><div class="sub">' + esc(u.bio || 'AI 创作者 · 硅上微光') + '</div><div class="home-list"><div class="home-row"><b>文章</b><small>' + state.docs.length + ' 篇</small></div><div class="home-row"><b>收藏</b><small>' + favs + ' 篇</small></div><div class="home-row"><b>GitHub</b><small>' + esc(u.public_repos || '') + ' 仓库</small></div></div></div><div class="home-card"><h2>账号</h2><button class="btn ghost" data-admin-route="/platform/admins" type="button">平台管理员</button><button class="btn ghost" data-open-github type="button" style="margin-left:6px">打开 GitHub</button></div></div>';
   }
   // ---------- init ----------
   async function init() {
@@ -9465,7 +9555,21 @@
       }
     } catch (e) {}
     $('#btn-login').href = OAUTH + '/auth?redirect=' + encodeURIComponent(location.origin + location.pathname);
-    if (!state.token) { showLogin(); return; }
+    if (window.StudioAdmin) {
+      StudioAdmin.setGithubToken(state.token || '');
+      StudioAdmin.setNavigate(openAdminRoute);
+      StudioAdmin.setOnMeChange(syncAdminNav);
+      StudioAdmin.setOnAdminLogin(function (me) { enterAdminOnly(me); });
+    }
+    bindAdminLogin();
+    var publicAuth = detectAdminPublicAuth();
+    if (publicAuth) { showAdminPublicAuth(publicAuth.mode, publicAuth.params); return; }
+    if (!state.token) {
+      if (window.StudioAdmin && StudioAdmin.resume) {
+        try { var am = await StudioAdmin.resume(); if (am) { enterAdminOnly(am); return; } } catch (e) {}
+      }
+      showLogin(); return;
+    }
     var ok = await verifyToken();
     if (!ok) { showLogin(); return; }
     hideLogin();
