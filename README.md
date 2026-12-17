@@ -50,6 +50,13 @@ comments:
 
 统计由 Cloudflare Pages Functions + D1 实时提供（`functions/api/analytics/`、`migrations/0001_analytics.sql`，部署见 `docs/analytics.md`）；GitHub Pages 静态站通过 `https://lucky95270-blog.pages.dev` 的接口读取。IP 只以带密钥的 SHA-256 哈希存储，不保存原始地址；自然日按 Asia/Shanghai 切分。未访问过的数据不预填、不伪造。
 
+## 管理后台（多租户权限 / 用户 / 菜单）
+
+- 后台入口：`/console/`；平台站长使用 GitHub Token 初始化登录；租户管理员使用邮箱密码登录，首次登录强制改密。
+- 权限：菜单 → 按钮 → 接口三级，`mt_*` 多租户表与 D1 迁移 `0003_multitenant_admin.sql`；租户数据默认按 `tenant_id` 行级隔离。
+- 详细说明见 [docs/admin.md](docs/admin.md)。
+- 测试：`node tools/test-admin.mjs`。
+
 ## 本地预览
 
 ```bash
