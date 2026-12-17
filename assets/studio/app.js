@@ -559,7 +559,10 @@
       state.folders.forEach(function (f) { ids[f.id] = 1; });
       docs.forEach(function (d) { if (d.folder && !ids[d.folder]) { ids[d.folder] = 1; state.folders.push({ id: d.folder, name: d.folder }); } });
       renderSidebar();
-      if (isPageView(state.view)) renderPage(state.view); else renderList();
+      // 后台管理页面由 StudioAdmin 自己负责渲染；并发/初始化加载完成时不要覆盖它
+      if (state.view !== 'admin') {
+        if (isPageView(state.view)) renderPage(state.view); else renderList();
+      }
       renderLandingRecent();
     } catch (e) {
       toast('加载失败：' + e.message, 'fail');

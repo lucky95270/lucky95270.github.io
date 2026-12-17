@@ -10,6 +10,8 @@
   var token = '';
   try { token = sessionStorage.getItem(TOKEN_KEY) || ''; } catch (e) {}
   var state = { me: null, resources: {}, route: '', query: new URLSearchParams(), support: null, adminOnly: false };
+  var renderSeq = 0;
+  var sessionPromise = null;
   var ctx = { githubToken: '', navigate: null, onMeChange: null, root: null, contentRoot: null, onAdminLogin: null };
 
   var $ = function (s, c) { return (c || document).querySelector(s); };
@@ -100,7 +102,13 @@
     if (token) {
       try { await refreshSession(); return true; } catch (e) { if (e.status !== 401) throw e; saveToken(''); }
     }
-    if (ctx.githubToken) { await loginWithGithub(ctx.githubToken); return true; }
+    if (ctx.githubToken) {
+      // 并发 render/refresh 时只建立一次管理会话，避免多次 auth/github 与状态互相覆盖
+      if (!sessionPromise) {
+        sessionPromise = loginWithGithub(ctx.githubToken).then(function () { return true; }, function (e) { throw e; }).then(function (v) { sessionPromise = null; return v; }, function (e) { sessionPromise = null; throw e; });
+      }
+      await sessionPromise; return true;
+    }
     return false;
   }
   async function logout() {
@@ -637,6 +645,7 @@
   }
   async function render(path, root) {
     path = normalizePath(path); ensureOverlay(); ctx.root = root;
+    var seq = ++renderSeq;
     state.route = path.split('?')[0]; state.query = new URLSearchParams(path.split('?')[1] || '');
     if (!root) return;
     if (!root.querySelector('#studio-admin-content')) {
@@ -645,13 +654,17 @@
     var contentRoot = root.querySelector('#studio-admin-content'); ctx.contentRoot = contentRoot;
     try {
       var ok = await ensureSession();
+      if (seq !== renderSeq) return;
       if (!ok) { renderLoginForm(contentRoot, path); return; }
       if (state.me.user && state.me.user.mustChangePassword) { await renderChangePasswordForm(contentRoot); return; }
       if (!state.resources || !Object.keys(state.resources).length) { try { state.resources = (await api('/meta/resources')).resources || {}; } catch (e) { state.resources = {}; } }
+      if (seq !== renderSeq) return;
       contentRoot.innerHTML = '<div class="a-card a-empty">正在加载…</div>';
       await renderRoute(state.route, contentRoot);
+      if (seq !== renderSeq) return;
       await renderAdminBar();
     } catch (e) {
+      if (seq !== renderSeq) return;
       if (e.status === 401) { saveToken(''); if (ctx.githubToken) { try { await loginWithGithub(ctx.githubToken); await renderRoute(state.route, contentRoot); await renderAdminBar(); return; } catch (ex) {} } renderLoginForm(contentRoot, path); return; }
       contentRoot.innerHTML = '<div class="a-error">' + esc(errMsg(e)) + '</div>';
     }
