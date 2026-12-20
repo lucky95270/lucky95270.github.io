@@ -1012,7 +1012,7 @@ async function roleList(db, scope, tenantId, auth) {
   return rows.map((r) => ({ id: r.id, scope: r.scope, tenantId: r.tenant_id, name: r.name, roleKey: r.role_key, builtin: !!r.builtin, parentId: r.parent_id, status: r.status, description: r.description, permCount: Number(r.perm_count || 0), memberCount: Number(r.member_count || 0), createdAt: r.created_at, updatedAt: r.updated_at }));
 }
 async function handleRoles(request, env, db, seg, method, url, auth) {
-  requireAuth(db, request, env);
+
   if (!seg.length) {
     if (method === 'GET') {
       const scope = url.searchParams.get('scope') || auth.effectiveScope;
@@ -1136,7 +1136,7 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
 }
 
 async function handlePermissions(request, env, db, url, auth) {
-  requireAuth(db, request, env);
+
   const scope = url.searchParams.get('scope') || auth.effectiveScope;
   if (scope === 'platform') { requirePlatform(auth); requirePerm(auth, 'platform.roles.view'); }
   else requirePerm(auth, 'tenant.roles.view');
@@ -1145,7 +1145,7 @@ async function handlePermissions(request, env, db, url, auth) {
 }
 
 async function handleMenus(request, env, db, seg, method, url, auth) {
-  requireAuth(db, request, env);
+
   if (!seg.length && method === 'GET') {
     const scope = url.searchParams.get('scope') || auth.effectiveScope;
     if (scope === 'platform') { requirePlatform(auth); requirePerm(auth, 'platform.roles.view'); }
@@ -1168,7 +1168,7 @@ async function handleMenus(request, env, db, seg, method, url, auth) {
 }
 
 async function handleTenantMenus(request, env, db, method, url, auth) {
-  requireAuth(db, request, env); requireTenant(auth);
+   requireTenant(auth);
   if (method === 'GET') {
     requirePerm(auth, 'tenant.menus.view');
     const rows = await all(db, "SELECT * FROM mt_menus WHERE scope='tenant' ORDER BY sort_order ASC");
@@ -1265,7 +1265,7 @@ async function syncUserTags(db, tenantId, userId, tags) {
   return list;
 }
 async function handleTenantUsers(request, env, db, seg, method, url, auth) {
-  requireAuth(db, request, env); const tenantId = requireTenant(auth);
+   const tenantId = requireTenant(auth);
   if (seg[0] === 'export' && method === 'GET') {
     requirePerm(auth, 'tenant.users.export'); const reason = str(url.searchParams.get('reason'), 300); if (!reason) fail(400, 'reason_required');
     const users = await all(db, 'SELECT u.*, r.name AS role_name FROM mt_tenant_users u LEFT JOIN mt_roles r ON r.id=u.role_id WHERE u.tenant_id=? AND u.deleted_at IS NULL ORDER BY u.created_at DESC', tenantId);
@@ -1416,6 +1416,11 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
     const tags = body.tags !== undefined ? normalizeTags(body.tags) : safeJson(row.tags_json, []);
     const nextUserType = body.userType !== undefined ? normalizeUserType(body.userType, row.user_type || 'reader') : row.user_type;
     const nextLevelId = body.levelId !== undefined ? await assertTenantLevel(db, tenantId, str(body.levelId, 80)) : row.level_id;
+    if (body.nickname !== undefined && !str(body.nickname, 80)) fail(400, 'nickname_required');
+    if (body.password) {
+      requirePerm(auth, 'tenant.users.reset_password');
+      assertPasswordPolicy(str(body.password, 200));
+    }
     await run(db, 'UPDATE mt_tenant_users SET nickname=?, email=?, role_id=?, user_type=?, level_id=?, growth_value=?, remark=?, tags_json=?, updated_at=? WHERE id=?', body.nickname !== undefined ? str(body.nickname, 80) : row.nickname, email, roleId, nextUserType, nextLevelId, body.growthValue !== undefined ? Math.max(0, int(body.growthValue, row.growth_value)) : row.growth_value, body.remark !== undefined ? str(body.remark, 500) : row.remark, JSON.stringify(tags), now(), id);
     if (body.roleId !== undefined && roleId !== row.role_id) {
       await run(db, 'DELETE FROM mt_tenant_user_roles WHERE user_id=? AND role_id=?', id, row.role_id);
@@ -1423,8 +1428,6 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
     }
     if (body.tags !== undefined) await syncUserTags(db, tenantId, id, tags);
     if (body.password) {
-      requirePerm(auth, 'tenant.users.reset_password');
-      assertPasswordPolicy(str(body.password, 200));
       await run(db, 'UPDATE mt_tenant_users SET password_hash=?, must_change_password=1, updated_at=? WHERE id=?', await hashPassword(str(body.password, 200)), now(), id);
       await revokeSessions(db, 'tenant', id);
     }
@@ -1452,7 +1455,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
 }
 
 async function handleTenantInvites(request, env, db, seg, method, url, auth) {
-  requireAuth(db, request, env); const tenantId = requireTenant(auth);
+   const tenantId = requireTenant(auth);
   if (!seg.length && method === 'GET') {
     requirePerm(auth, 'tenant.users.view'); const rows = await all(db, 'SELECT i.*, r.name AS role_name FROM mt_invites i LEFT JOIN mt_roles r ON r.id=i.role_id WHERE i.tenant_id=? ORDER BY i.created_at DESC', tenantId);
     return respond(request, 'GET', { ok: true, invites: rows.map((i) => ({ id: i.id, email: i.email, roleId: i.role_id, roleName: i.role_name || '', status: i.status, expiresAt: i.expires_at, createdAt: i.created_at, acceptedAt: i.accepted_at })) });
@@ -1489,7 +1492,7 @@ async function handleTenantInvites(request, env, db, seg, method, url, auth) {
 }
 
 async function handleTenantTags(request, env, db, seg, method, url, auth) {
-  requireAuth(db, request, env); const tenantId = requireTenant(auth);
+   const tenantId = requireTenant(auth);
   if (!seg.length && method === 'GET') {
     requirePerm(auth, 'tenant.user_tags.view');
     const tags = await all(db, 'SELECT * FROM mt_user_tags WHERE tenant_id=? ORDER BY created_at ASC', tenantId);
@@ -1543,7 +1546,7 @@ async function handleTenantTags(request, env, db, seg, method, url, auth) {
 }
 
 async function handleTenantBlacklists(request, env, db, seg, method, url, auth) {
-  requireAuth(db, request, env); const tenantId = requireTenant(auth);
+   const tenantId = requireTenant(auth);
   if (!seg.length && method === 'GET') {
     requirePerm(auth, 'tenant.blacklists.view'); const rows = await all(db, 'SELECT * FROM mt_blacklists WHERE tenant_id=? ORDER BY created_at DESC', tenantId);
     return respond(request, 'GET', { ok: true, blacklists: rows.map((r) => ({ id: r.id, kind: r.kind, value: r.value, reason: r.reason, expiresAt: r.expires_at, createdAt: r.created_at, createdBy: r.created_by })) });
@@ -1570,7 +1573,7 @@ async function handleTenantBlacklists(request, env, db, seg, method, url, auth) 
 }
 
 async function handleTenantRealname(request, env, db, seg, method, url, auth) {
-  requireAuth(db, request, env); const tenantId = requireTenant(auth);
+   const tenantId = requireTenant(auth);
   if (!seg.length && method === 'GET') {
     requirePerm(auth, 'tenant.realname.view'); const rows = await all(db, 'SELECT r.*, u.nickname, u.email FROM mt_realname_requests r LEFT JOIN mt_tenant_users u ON u.id=r.user_id WHERE r.tenant_id=? ORDER BY r.submitted_at DESC', tenantId);
     return respond(request, 'GET', { ok: true, requests: rows.map((r) => ({ id: r.id, userId: r.user_id, user: r.nickname || '', email: r.email || '', realName: r.real_name, idType: r.id_type, idMasked: r.id_number_masked, faceResult: r.face_result, status: r.status, reason: r.reason, submittedAt: r.submitted_at, reviewedAt: r.reviewed_at })) });
@@ -1596,7 +1599,7 @@ async function handleTenantRealname(request, env, db, seg, method, url, auth) {
 }
 
 async function handleTenantAppeals(request, env, db, seg, method, url, auth) {
-  requireAuth(db, request, env); const tenantId = requireTenant(auth);
+   const tenantId = requireTenant(auth);
   if (!seg.length && method === 'GET') {
     requirePerm(auth, 'tenant.appeals.view'); const rows = await all(db, 'SELECT a.*, u.nickname, u.email FROM mt_appeals a LEFT JOIN mt_tenant_users u ON u.id=a.user_id WHERE a.tenant_id=? ORDER BY a.created_at DESC', tenantId);
     return respond(request, 'GET', { ok: true, appeals: rows.map((a) => ({ id: a.id, userId: a.user_id, user: a.nickname || '', email: a.email || '', kind: a.kind, targetId: a.target_id, reason: a.reason, evidence: safeJson(a.evidence_json, []), status: a.status, resolution: a.resolution, createdAt: a.created_at, resolvedAt: a.resolved_at })) });
@@ -1623,7 +1626,7 @@ async function handleTenantAppeals(request, env, db, seg, method, url, auth) {
 }
 
 async function handleTenantTempGrants(request, env, db, seg, method, url, auth) {
-  requireAuth(db, request, env); const tenantId = requireTenant(auth);
+   const tenantId = requireTenant(auth);
   if (!seg.length && method === 'GET') {
     requirePerm(auth, 'tenant.temp_grants.view'); const rows = await all(db, 'SELECT g.*, u.nickname, u.email, r.name AS role_name FROM mt_temp_grants g LEFT JOIN mt_tenant_users u ON u.id=g.user_id LEFT JOIN mt_roles r ON r.id=g.role_id WHERE g.tenant_id=? ORDER BY g.created_at DESC', tenantId);
     return respond(request, 'GET', { ok: true, grants: rows.map((g) => ({ id: g.id, userId: g.user_id, user: g.nickname || '', email: g.email || '', roleId: g.role_id, roleName: g.role_name || '', permissionKey: g.permission_key, reason: g.reason, expiresAt: g.expires_at, revokedAt: g.revoked_at, createdAt: g.created_at })) });
@@ -1648,7 +1651,7 @@ async function handleTenantTempGrants(request, env, db, seg, method, url, auth) 
 }
 
 async function handleTenantSupportGrants(request, env, db, seg, method, url, auth) {
-  requireAuth(db, request, env); const tenantId = requireTenant(auth);
+   const tenantId = requireTenant(auth);
   if (!seg.length && method === 'GET') {
     requirePerm(auth, 'tenant.security.view'); const rows = await all(db, 'SELECT g.*, p.name AS platform_name, p.email AS platform_email FROM mt_support_grants g LEFT JOIN mt_platform_users p ON p.id=g.platform_user_id WHERE g.tenant_id=? ORDER BY g.created_at DESC', tenantId);
     return respond(request, 'GET', { ok: true, grants: rows.map((g) => ({ id: g.id, platformUserId: g.platform_user_id, platformName: g.platform_name || '', platformEmail: g.platform_email || '', reason: g.reason, expiresAt: g.expires_at, revokedAt: g.revoked_at, createdAt: g.created_at })) });
@@ -1675,7 +1678,7 @@ function recordRow(r) {
   return Object.assign({}, data, { id: r.id, name: r.name || data.name || data.title || '', status: r.status, resource: r.resource, tenantId: r.tenant_id, createdAt: r.created_at, updatedAt: r.updated_at, createdBy: r.created_by, updatedBy: r.updated_by, data });
 }
 async function handleRecords(request, env, db, seg, method, url, auth, resource) {
-  requireAuth(db, request, env);
+
   const cfg = resourceConfig(resource); if (!cfg) fail(404, 'resource_not_found');
   if (cfg.scope === 'platform') { requirePlatform(auth); requirePerm(auth, cfg.permView); }
   else { requireTenant(auth); requirePerm(auth, cfg.permView); }
@@ -1690,7 +1693,7 @@ async function handleRecords(request, env, db, seg, method, url, auth, resource)
     return textResponse(request, 'GET', '\ufeff' + csv(csvRows, headers), 'text/csv; charset=utf-8', resource + '.csv');
   }
   if (resource === 'articles' && seg[0] === 'batch' && method === 'POST') {
-    requirePerm(auth, 'tenant.articles.batch'); const body = await readJson(request); const ids = Array.isArray(body.ids) ? body.ids.map((x) => str(x, 80)).slice(0, 500) : []; if (!ids.length) fail(400, 'ids_required'); const action = str(body.action, 30); const reason = requireReason(body); const ts = now(); let changed = 0; const errors = [];
+    requirePerm(auth, 'tenant.articles.batch'); const body = await readJson(request); const ids = Array.isArray(body.ids) ? Array.from(new Set(body.ids.map((x) => str(x, 80)).filter(Boolean))).slice(0, 500) : []; if (!ids.length) fail(400, 'ids_required'); const action = str(body.action, 30); const reason = requireReason(body); const ts = now(); let changed = 0; const errors = [];
     for (const id of ids) {
       const row = await first(db, 'SELECT * FROM mt_records WHERE id=? AND scope=? AND tenant_id=? AND resource=? AND deleted_at IS NULL', id, 'tenant', tenantId, 'articles'); if (!row) { errors.push({ id, error: 'not_found' }); continue; }
       const data = safeJson(row.data_json, {}); let status = row.status; let allowed = true;
@@ -1701,6 +1704,7 @@ async function handleRecords(request, env, db, seg, method, url, auth, resource)
       else allowed = false;
       if (!allowed) { errors.push({ id, error: 'state_not_allowed' }); continue; }
       if (status === 'published' && !data.publishedAt) data.publishedAt = ts;
+      data.status = status;
       await run(db, 'UPDATE mt_records SET status=?, data_json=?, updated_by=?, updated_at=? WHERE id=?', status, JSON.stringify(data), auth.userId, ts, id); changed++;
     }
     await audit(db, auth, 'article.batch.' + action, 'articles', '', '批量操作文章', reason, null, { ids, changed, errors }, { ipHash: await ipHash(request, env) });
@@ -1720,7 +1724,8 @@ async function handleRecords(request, env, db, seg, method, url, auth, resource)
       requirePerm(auth, resource === 'articles' ? 'tenant.articles.create' : cfg.permManage);
       const body = await readJson(request); let data; try { data = validateRecordFields(cfg, body); } catch (e) { fail(400, e.message, { fields: e.fields }); }
       let status = body.status || data.status || (resource === 'articles' ? 'draft' : 'active');
-      if (resource === 'articles') { if (!['draft', 'pending_review'].includes(status)) status = 'draft'; data.status = status; if (status === 'published') data.publishedAt = now(); }
+      if (resource === 'articles') { if (!['draft', 'pending_review'].includes(status)) status = 'draft'; }
+      if (cfg.fields.some((f) => f.key === 'status')) data.status = status;
       if (body.name !== undefined && !data.name && cfg.fields.every((f) => f.key !== 'name')) data.name = str(body.name, 200);
       const id = uuid(); const ts = now(); const name = data.name || data.title || data.code || (cfg.label + ' #' + id.slice(0, 6));
       await run(db, 'INSERT INTO mt_records (id, scope, tenant_id, resource, name, status, data_json, created_by, updated_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)', id, cfg.scope, tenantId, resource, name, status, JSON.stringify(data), auth.userId, auth.userId, ts, ts);
@@ -1742,10 +1747,11 @@ async function handleRecords(request, env, db, seg, method, url, auth, resource)
     else if (action === 'offline') { if (row.status !== 'published') fail(409, 'state_not_allowed'); status = 'offline'; data.offlineReason = reason; }
     else if (action === 'trash') { if (row.status === 'trash') fail(409, 'state_not_allowed'); status = 'trash'; data.trashReason = reason; }
     else if (action === 'restore') { if (row.status !== 'trash') fail(409, 'state_not_allowed'); status = 'draft'; }
-    else if (action === 'delete') { if (row.status !== 'trash') fail(409, 'state_not_allowed'); await run(db, 'UPDATE mt_records SET deleted_at=?, deleted_by=?, updated_by=?, updated_at=?, data_json=? WHERE id=?', now(), auth.userId, auth.userId, now(), JSON.stringify(data), id); await audit(db, auth, 'article.delete', 'articles', id, row.name, reason, { status: row.status }, { deleted: true }, { ipHash: await ipHash(request, env) }); return respond(request, 'POST', { ok: true, status: 'deleted' }); }
+    else if (action === 'delete') { if (row.status !== 'trash') fail(409, 'state_not_allowed'); data.status = 'deleted'; await run(db, 'UPDATE mt_records SET deleted_at=?, deleted_by=?, updated_by=?, updated_at=?, data_json=? WHERE id=?', now(), auth.userId, auth.userId, now(), JSON.stringify(data), id); await audit(db, auth, 'article.delete', 'articles', id, row.name, reason, { status: row.status }, { deleted: true }, { ipHash: await ipHash(request, env) }); return respond(request, 'POST', { ok: true, status: 'deleted' }); }
     else if (action === 'pin') { data.pinned = !data.pinned; data.pinExpiresAt = int(body.expiresAt, 0) || null; status = row.status; }
     else if (action === 'recommend') { data.recommended = !data.recommended; data.recommendSort = int(body.sort, 0); status = row.status; }
     else if (action === 'schedule') { const at = int(body.scheduledAt, 0); if (!at) fail(400, 'scheduled_at_required'); data.scheduledAt = at; data.status = row.status; status = row.status; }
+    data.status = status;
     await run(db, 'UPDATE mt_records SET status=?, data_json=?, updated_by=?, updated_at=? WHERE id=?', status, JSON.stringify(data), auth.userId, now(), id);
     await audit(db, auth, 'article.' + action, 'articles', id, row.name, reason, { status: row.status }, { status, data: allowAuditData(data) }, { ipHash: await ipHash(request, env) });
     return respond(request, 'POST', { ok: true, record: recordRow(await first(db, 'SELECT * FROM mt_records WHERE id=?', id)) });
@@ -1756,8 +1762,9 @@ async function handleRecords(request, env, db, seg, method, url, auth, resource)
   if (method === 'PATCH') {
     requirePerm(auth, cfg.permEdit || cfg.permManage);
     const body = await readJson(request); const oldData = safeJson(row.data_json, {}); let data; try { data = validateRecordFields(cfg, Object.assign({}, oldData, body)); } catch (e) { fail(400, e.message, { fields: e.fields }); }
-    if (resource === 'articles') { data.status = oldData.status || row.status; }
+    if (resource === 'articles') { data.status = row.status; }
     let status = resource === 'articles' ? row.status : (body.status || data.status || row.status);
+    if (cfg.fields.some((f) => f.key === 'status')) data.status = status;
     const name = data.name || data.title || data.code || row.name;
     await run(db, 'UPDATE mt_records SET name=?, status=?, data_json=?, updated_by=?, updated_at=? WHERE id=?', name, status, JSON.stringify(data), auth.userId, now(), id);
     await audit(db, auth, 'record.edit.' + resource, resource, id, name, str(body.reason, 300), { name: row.name, status: row.status }, { name, status }, { ipHash: await ipHash(request, env) });
@@ -1776,7 +1783,7 @@ async function handleRecords(request, env, db, seg, method, url, auth, resource)
 function allowAuditData(data) { const out = {}; for (const k of Object.keys(data || {})) { const v = String(data[k] == null ? '' : data[k]); if (/pass|token|secret|key/i.test(k)) continue; out[k] = v.slice(0, 500); } return out; }
 
 async function handleTenantSubscription(request, env, db, seg, method, url, auth) {
-  requireAuth(db, request, env); const tenantId = requireTenant(auth); requirePerm(auth, 'tenant.subscription.manage');
+   const tenantId = requireTenant(auth); requirePerm(auth, 'tenant.subscription.manage');
   if (method !== 'POST' || seg[0] !== 'actions') fail(405, 'method_not_allowed');
   const body = await readJson(request); const action = str(body.action, 30); const reason = requireReason(body); const tenant = await first(db, 'SELECT * FROM mt_tenants WHERE id=?', tenantId); if (!tenant) fail(404, 'tenant_not_found');
   const ts = now();
@@ -1826,7 +1833,7 @@ function settingPermission(auth, scope, key, mode) {
   return hasPerm(auth, view ? 'tenant.site.view' : 'tenant.site.manage');
 }
 async function handleSettings(request, env, db, seg, method, url, auth) {
-  requireAuth(db, request, env);
+
   if (!seg.length && method === 'GET') {
     const scope = url.searchParams.get('scope') || (auth.effectiveScope === 'platform' ? 'platform' : 'tenant');
     if (!['platform', 'tenant'].includes(scope)) fail(400, 'scope_invalid');
@@ -1857,7 +1864,7 @@ async function handleSettings(request, env, db, seg, method, url, auth) {
 }
 
 async function handleAudit(request, env, db, seg, method, url, auth) {
-  requireAuth(db, request, env);
+
   const exportMode = seg[0] === 'export';
   if (auth.effectiveScope === 'platform' && !auth.supportMode) { requirePlatform(auth); requirePerm(auth, exportMode ? 'platform.audit.export' : 'platform.audit.view'); }
   else { requireTenant(auth); requirePerm(auth, exportMode ? 'tenant.audit.export' : 'tenant.audit.view'); }
@@ -1908,7 +1915,7 @@ async function buildOverview(db, auth) {
   return { scope: 'tenant', generatedAt: now(), tenant: tenant ? { id: tenant.id, name: tenant.name, status: tenant.status, planId: tenant.plan_id, planName: plan ? plan.name : '', expiresAt: tenant.expires_at, trialEndsAt: tenant.trial_ends_at, cancelAtPeriodEnd: !!tenant.cancel_at_period_end, quotas: safeJson(tenant.quotas_json, {}) } : null, users: { total: Number(userStats?.total || 0), active: Number(userStats?.active || 0), disabled: Number(userStats?.disabled || 0), banned: Number(userStats?.banned || 0), muted: Number(userStats?.muted || 0) }, recordCounts: counts, pending: { articles: Number(pendingArticles?.c || 0), comments: Number(pendingComments?.c || 0), reports: Number(pendingReports?.c || 0) }, recentAudits: logs };
 }
 async function handleOverview(request, env, db, seg, method, url, auth) {
-  requireAuth(db, request, env); requirePerm(auth, auth.effectiveScope === 'platform' && !auth.supportMode ? 'platform.ops.view' : 'tenant.dashboard.view');
+   requirePerm(auth, auth.effectiveScope === 'platform' && !auth.supportMode ? 'platform.ops.view' : 'tenant.dashboard.view');
   if (seg[0] === 'export' && method === 'GET') {
     if (auth.effectiveScope === 'platform') fail(404, 'not_supported'); requireTenant(auth); requirePerm(auth, 'tenant.stats.export'); const reason = str(url.searchParams.get('reason'), 300); if (!reason) fail(400, 'reason_required');
     const data = await buildOverview(db, auth); await audit(db, auth, 'stats.export', 'overview', auth.tenantId, '统计报表导出', reason, null, null, { ipHash: await ipHash(request, env) });
@@ -1918,7 +1925,7 @@ async function handleOverview(request, env, db, seg, method, url, auth) {
 }
 
 async function handleNotifications(request, env, db, seg, method, url, auth) {
-  requireAuth(db, request, env); const scope = auth.effectiveScope === 'platform' && !auth.supportMode ? 'platform' : 'tenant'; const tid = scope === 'tenant' ? auth.tenantId : '';
+   const scope = auth.effectiveScope === 'platform' && !auth.supportMode ? 'platform' : 'tenant'; const tid = scope === 'tenant' ? auth.tenantId : '';
   requirePerm(auth, scope === 'platform' ? 'platform.ops.view' : 'tenant.users.view');
   if (!seg.length && method === 'GET') {
     const rows = await all(db, 'SELECT * FROM mt_notifications WHERE scope=? AND tenant_id=? AND (user_id=? OR recipient_email=?) ORDER BY created_at DESC LIMIT 100', scope, tid, auth.userId, (auth.user && auth.user.email) || '');
