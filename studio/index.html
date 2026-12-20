@@ -551,9 +551,7 @@ layout: null
       <label>默认行高<input type="number" id="set-default-leading" min="1.4" max="2.4" step="0.05" value="1.9"></label>
       <label>默认宽度<input type="number" id="set-default-width" min="560" max="960" step="20" value="760"></label>
     </div>
-    <div class="grid2"><label>AI 接口地址<input id="set-ai-base" placeholder="https://api.openai.com/v1"></label><label>AI 模型<input id="set-ai-model" placeholder="gpt-4o-mini"></label></div>
-    <label>AI API Key<input id="set-ai-key" type="password" placeholder="sk-..."></label>
-    <p class="hint">媒体令牌 / AI Key 只保存在本机浏览器 localStorage。</p>
+    <p class="hint">AI 模型与 API Key 已迁移到服务端私有 KV 管理：前往「AI 助手 → 配置管理」，密钥不会保存在本机浏览器。</p>
     <div class="dlg-actions"><button class="btn ghost" value="cancel" formnovalidate>取消</button><button class="btn primary" value="save">保存</button></div>
   </form>
 </dialog>

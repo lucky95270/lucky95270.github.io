@@ -50,7 +50,7 @@
   var icon = function (n) { return ({ all: '▤', drafts: '◫', media: '▨', folder: '▸' })[n] || ''; };
 
   var state = {
-    token: localStorage.getItem(LS.token) || '',
+    token: (function () { try { return sessionStorage.getItem('studio_gh_token_session') || ''; } catch (e) { return ''; } })(),
     user: null,
     docs: [],
     folders: [],
@@ -65,7 +65,7 @@
     aiModelProvider: undefined,
     aiProviderModal: null,
     aiProviderTests: {},
-    aiAdminKey: localStorage.getItem('studio_ai_admin') || '',
+    aiAdminKey: '',
     aiSessions: null,
     aiSync: { ws: null, clientId: '', leases: {}, connecting: false, connected: false, applying: false, pendingLease: {}, lastBackup: 0 },
     aiStream: null,
@@ -502,7 +502,7 @@
     return null;
   }
   function logout(show) {
-    state.token = ''; localStorage.removeItem(LS.token); state.user = null;
+    state.token = ''; try { localStorage.removeItem(LS.token); sessionStorage.removeItem('studio_gh_token_session'); } catch (e) {} state.user = null;
     state.adminOnly = false; state.adminMe = null;
     var app = $('#app'); if (app) app.classList.remove('admin-only');
     if (window.StudioAdmin) { try { StudioAdmin.setGithubToken(''); StudioAdmin.logout(); } catch (e) {} }
@@ -521,8 +521,10 @@
   async function tokenLogin() {
     var v = prompt('粘贴 GitHub Personal Access Token（需 repo 权限）');
     if (!v) return;
-    state.token = v.trim(); localStorage.setItem(LS.token, state.token);
-    if (await verifyToken()) { hideLogin(); loadAll(); } else { state.token = ''; localStorage.removeItem(LS.token); toast('Token 无效或没有仓库权限', 'fail'); }
+    state.token = v.trim();
+    try { sessionStorage.setItem('studio_gh_token_session', state.token); } catch (e) {}
+    try { localStorage.removeItem(LS.token); } catch (e) {}
+    if (await verifyToken()) { hideLogin(); loadAll(); } else { state.token = ''; try { sessionStorage.removeItem('studio_gh_token_session'); } catch (e) {} toast('Token 无效或没有仓库权限', 'fail'); }
   }
 
   // ---------- load ----------
@@ -5153,9 +5155,6 @@
   function openSettings() {
     $('#set-gh-token').value = state.token || '';
     $('#set-upload-token').value = localStorage.getItem(LS.upload) || '';
-    $('#set-ai-base').value = localStorage.getItem('studio_ai_base') || '';
-    $('#set-ai-model').value = localStorage.getItem('studio_ai_model') || '';
-    $('#set-ai-key').value = localStorage.getItem('studio_ai_key') || '';
     $('#set-theme').value = localStorage.getItem(LS.theme) || 'light';
     $('#set-default-size').value = localStorage.getItem('studio_default_size') || 16;
     $('#set-default-leading').value = localStorage.getItem('studio_default_leading') || 1.9;
@@ -6868,12 +6867,9 @@
       if (e.submitter && e.submitter.value === 'save') {
         var gh = $('#set-gh-token').value.trim();
         var t = $('#set-upload-token').value.trim();
-        if (gh && gh !== state.token) { state.token = gh; localStorage.setItem(LS.token, gh); state.docs = []; hideLogin(); loadAll(); }
-        else if (!gh) { state.token = ''; localStorage.removeItem(LS.token); showLogin(); }
+        if (gh && gh !== state.token) { state.token = gh; try { sessionStorage.setItem('studio_gh_token_session', gh); localStorage.removeItem(LS.token); } catch (e) {} state.docs = []; hideLogin(); loadAll(); }
+        else if (!gh) { state.token = ''; try { localStorage.removeItem(LS.token); sessionStorage.removeItem('studio_gh_token_session'); } catch (e) {} showLogin(); }
         if (t) localStorage.setItem(LS.upload, t); else localStorage.removeItem(LS.upload);
-        localStorage.setItem('studio_ai_base', $('#set-ai-base').value.trim());
-        localStorage.setItem('studio_ai_model', $('#set-ai-model').value.trim());
-        localStorage.setItem('studio_ai_key', $('#set-ai-key').value.trim());
         applyTheme($('#set-theme').value);
         localStorage.setItem('studio_default_size', $('#set-default-size').value);
         localStorage.setItem('studio_default_leading', $('#set-default-leading').value);
@@ -9692,7 +9688,7 @@
       var m = location.hash.match(/studio_token=([^&]+)/);
       if (m) {
         state.token = decodeURIComponent(m[1]);
-        localStorage.setItem(LS.token, state.token);
+        try { sessionStorage.setItem('studio_gh_token_session', state.token); } catch (e) {}
         history.replaceState(null, '', location.pathname);
       }
     } catch (e) {}
