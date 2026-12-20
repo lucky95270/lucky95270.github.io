@@ -98,3 +98,4 @@ node tools/test-analytics.mjs
 - 角色列表（平台/租户）、平台公告：分页与每页条数；审计日志：服务端分页、每页条数与跳页。
 - Studio AI 聊天模型选择器：按中转站分组、搜索模型/厂商/协议、当前模型勾选、键盘 Esc 关闭、移动端适配；其余 AI 聊天与写作逻辑不变。
 - 后台样式加载顺序：`app.css` → `color-studio.css` → `themes.css` → `admin.css` → `dawn.css`；前台 `dawn.css` 只作用于未设置博客主题 id 的页面，避免覆盖 13 套主题。
+- 顶栏刷新在管理页面会通过 `StudioAdmin.refresh()` 重新请求当前管理视图（含分页/筛选参数），不重建侧栏、不丢分页，刷新期间有进度环与 aria-busy，结束后恢复。

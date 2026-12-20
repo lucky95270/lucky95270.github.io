@@ -7071,12 +7071,16 @@
     if (!ai && view !== 'admin') {
       if (view === 'media') extra = loadMedia();
       else extra = loadAll();
+    } else if (view === 'admin' && window.StudioAdmin && typeof StudioAdmin.refresh === 'function') {
+      // 后台页面刷新时重新拉取当前管理视图数据，保持路由/筛选/分页不变
+      extra = StudioAdmin.refresh();
     }
     var firstStage = refreshFetchLatest().then(function () {
       refreshSetProgress(56);
       if (ai) refreshSetProgress(84);
     });
     var secondStage = extra.then(function () { if (!ai) refreshSetProgress(84); });
+    if (view === 'admin') refreshSetProgress(56);
     var finish = function () {
       state.refresh.busy = false;
       refreshSetBusy(false);
@@ -7090,11 +7094,11 @@
     Promise.all([firstStage, secondStage]).then(function () {
       refreshSetProgress(92);
       if (state.view !== view) return;
-      refreshRenderCurrent();
+      if (view !== 'admin') refreshRenderCurrent();
       refreshRestore(cap);
       refreshSetProgress(100);
     }, function () {
-      if (state.view === view) { refreshRenderCurrent(); refreshRestore(cap); }
+      if (state.view === view) { if (view !== 'admin') refreshRenderCurrent(); refreshRestore(cap); }
     }).then(done, done);
   }
   function pageHead(title, sub) {

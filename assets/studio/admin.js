@@ -818,7 +818,7 @@
     setNavigate: function (fn) { ctx.navigate = fn; },
     setOnMeChange: function (fn) { ctx.onMeChange = fn; },
     setOnAdminLogin: function (fn) { ctx.onAdminLogin = fn; },
-    refresh: function () { if (ctx.root) return render(state.route, ctx.root); return Promise.resolve(); },
+    refresh: function () { if (ctx.root) { var q = (state.query && state.query.toString()) ? ('?' + state.query.toString()) : ''; return render(state.route + q, ctx.root); } return Promise.resolve(); },
     errMsg: errMsg
   };
 })();
