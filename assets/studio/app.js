@@ -5862,7 +5862,7 @@
     var mpc = e.target.closest('[data-ai-model-popover]');
     if (mpc) {
       var wrap = mpc.closest('.ai-model-picker-wrap'); var panel = wrap && wrap.querySelector('[data-ai-model-panel]');
-      if (panel) { var opening = panel.hidden; closeChatModelPickers(); panel.hidden = !opening; mpc.setAttribute('aria-expanded', opening ? 'true' : 'false'); if (opening) { var q = panel.querySelector('[data-ai-model-search]'); if (q) { q.value = ''; $$('.ai-model-pick', panel).forEach(function (b) { b.style.display = ''; }); q.focus(); } } }
+      if (panel) { var opening = panel.hidden; closeChatModelPickers(); panel.hidden = !opening; mpc.setAttribute('aria-expanded', opening ? 'true' : 'false'); if (opening) { positionChatModelPopover(mpc, panel); var q = panel.querySelector('[data-ai-model-search]'); if (q) { q.value = ''; $$('.ai-model-pick', panel).forEach(function (b) { b.style.display = ''; }); q.focus(); } } }
       return;
     }
     var mpp = e.target.closest('[data-ai-model-pick]');
@@ -6403,6 +6403,10 @@
           picks[nxt].focus();
         }
         return;
+      }
+      if (document.querySelector('.ai-model-popover:not([hidden])') && e.key === 'Enter') {
+        var activePick = document.activeElement && document.activeElement.closest ? document.activeElement.closest('.ai-model-pick') : null;
+        if (activePick) { e.preventDefault(); e.stopPropagation(); selectChatModel(activePick.getAttribute('data-ai-model-pick')); return; }
       }
       if (!state.aiProviderModal || e.key !== 'Escape') return;
       if (state.aiProviderModal.picker) { state.aiProviderModal.picker = null; renderAIConfigPage(); e.preventDefault(); e.stopPropagation(); }
@@ -8630,7 +8634,7 @@
       body += '<div class="ai-model-group" data-ai-model-group>' + esc(relayName) + '</div>';
       groups[relayName].forEach(function (m) {
         var active = m.id === currentId;
-        body += '<button type="button" class="ai-model-pick' + (active ? ' active' : '') + '" data-ai-model-pick="' + esc(m.id) + '" data-ai-model-search-text="' + esc((relayName + ' ' + (m.vendor || '') + ' ' + m.model + ' ' + (m.protocol || '')).toLowerCase()) + '">' +
+        body += '<button type="button" class="ai-model-pick' + (active ? ' active' : '') + '" data-ai-model-pick="' + esc(m.id) + '" data-ai-model-search-text="' + esc((relayName + ' ' + (m.vendor || '') + ' ' + m.model + ' ' + (m.protocol || '')).toLowerCase()) + '" aria-selected="' + (active ? 'true' : 'false') + '">' +
           '<span class="ai-model-pick-dot"></span><span class="ai-model-pick-main"><b>' + esc(m.model) + '</b><small>' + esc((m.vendor || relayName) + ' · ' + (m.protocol || 'chat') + (m.reasoning && m.reasoning !== 'auto' ? ' · 推理 ' + m.reasoning : '')) + '</small></span>' +
           '<span class="ai-model-pick-check">✓</span></button>';
       });
@@ -8645,6 +8649,17 @@
         '<div class="ai-model-popover-foot"><span>' + allModels.length + ' 个可用模型</span><span>↑↓ 选择 · Esc 关闭</span></div>' +
       '</div></div>';
   }
+  function positionChatModelPopover(btn, panel) {
+    if (!btn || !panel || window.innerWidth <= 700) return;
+    var r = btn.getBoundingClientRect();
+    var pw = panel.offsetWidth || 380;
+    var ph = panel.offsetHeight || 300;
+    var left = Math.min(window.innerWidth - pw - 12, Math.max(12, r.left));
+    var top = r.top - ph - 10;
+    if (top < 12) top = Math.min(window.innerHeight - ph - 12, r.bottom + 10);
+    panel.style.left = Math.round(left) + 'px';
+    panel.style.top = Math.round(Math.max(12, top)) + 'px';
+  }
   function closeChatModelPickers() {
     $$('.ai-model-popover').forEach(function (p) { p.hidden = true; });
     $$('[data-ai-model-popover]').forEach(function (b) { b.setAttribute('aria-expanded', 'false'); });
@@ -8654,14 +8669,28 @@
     var sel = document.getElementById('chat-model');
     var m = aiModels().find(function (x) { return x.id === (sel && sel.value); });
     var cur = btn.querySelector('[data-ai-model-current]'); if (cur) cur.textContent = chatModelPickerLabel(m);
+    btn.title = '切换模型 · ' + chatModelPickerLabel(m);
+    btn.setAttribute('aria-label', '切换模型 · ' + chatModelPickerLabel(m));
     $$('.ai-model-pick').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-ai-model-pick') === (sel && sel.value)); });
+    var panel = document.querySelector('.ai-model-popover:not([hidden])');
+    if (panel) { var act = panel.querySelector('.ai-model-pick.active'); if (act) act.setAttribute('aria-selected', 'true'); }
   }
   function selectChatModel(id) {
     var sel = document.getElementById('chat-model'); if (!sel) return;
+    if (sel.value === id) { closeChatModelPickers(); return; }
     sel.value = id;
     sel.dispatchEvent(new Event('change', { bubbles: true }));
     paintChatModelPicker();
     closeChatModelPickers();
+    var m = aiModels().find(function (x) { return x.id === id; });
+    if (m) {
+      try { toast('已切换模型：' + chatModelPickerLabel(m)); } catch (e) {}
+      try {
+        var live = document.getElementById('chat-model-live');
+        if (!live) { live = document.createElement('span'); live.id = 'chat-model-live'; live.className = 'visually-hidden'; live.setAttribute('aria-live', 'polite'); document.body.appendChild(live); }
+        live.textContent = '已切换模型：' + chatModelPickerLabel(m);
+      } catch (e) {}
+    }
   }
   function filterChatModelPicks(panel, query) {
     if (!panel) return;

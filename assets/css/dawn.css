@@ -289,3 +289,32 @@ body.v2 .menu-item:hover { background: var(--bg-soft); }
 @media (prefers-reduced-motion: reduce) {
   body.v2 *, body.v2 *::before, body.v2 *::after { transition-duration: 0.001ms !important; }
 }
+
+
+/* ============================================================
+   DawnUI 深化：键盘焦点、仪表盘与文章页阅读体验
+   ============================================================ */
+body.v2 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+body.v2 .v2-nav-link:focus-visible,
+body.v2 .v2-ctrl:focus-visible,
+body.v2 .v2-cat:focus-visible { outline-offset: -2px; }
+body.v2 .home-kpi b { font-variant-numeric: tabular-nums; }
+body.v2 .home-panel h3 { display: flex; align-items: center; gap: .45rem; }
+body.v2 .home-panel h3::before {
+  content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex: none;
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+body.v2 .home-data-list dd { font-variant-numeric: tabular-nums; }
+body.v2 .home-data-list > div { transition: border-color .18s var(--dawn-ease); }
+body.v2 .home-data-list > div:hover { border-bottom-color: var(--accent); }
+body.v2 .post .post-content { border: 1px solid color-mix(in srgb, var(--border) 65%, transparent); }
+body.v2 .post .post-content p { margin-bottom: 1.15em; }
+body.v2 .post .post-content a { text-decoration-thickness: 1px; }
+body.v2 .post .post-content a:hover { color: var(--accent); }
+body.v2 .post-header .post-desc { font-size: 0.96rem; line-height: 1.75; }
+body.v2 .post-stats .stat-row { transition: background .18s var(--dawn-ease); }
+body.v2 .post-stats .stat-row:hover { background: var(--bg-soft); }
+body.v2 .search-panel { border-radius: 20px; border: 1px solid var(--border); background: var(--card-solid); box-shadow: 0 28px 80px color-mix(in srgb, #000 24%, transparent); }
+body.v2 .search-input { border-radius: 999px; }
+body.v2 .search-result { border-radius: 12px; }
+body.v2 .search-result:hover, body.v2 .search-result.active { background: var(--bg-soft); }

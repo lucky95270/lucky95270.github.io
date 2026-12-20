@@ -278,3 +278,144 @@ html[data-theme-id] .topbar {
 html[data-theme-id] body {
   background: var(--th-body-bg, var(--bg));
 }
+
+/* ============================================================
+   Round 6: DawnUI 深化 —— 统一导航层级、模型切换、后台工作区
+   （不影响博客主题 id 场景；仅补充交互细节）
+   ============================================================ */
+
+/* 侧栏导航：一级/二级分组使用统一的细线与留白节奏 */
+.nav-group { margin: 2px 0; }
+.nav-group-toggle, .nav-subgroup-toggle {
+  min-height: 30px; padding: 5px 10px; border-radius: 10px; font-size: 11.5px;
+  letter-spacing: .01em; transition: background .2s var(--dawn-ease), color .2s var(--dawn-ease);
+}
+.nav-item { min-height: 30px; padding: 5px 10px; font-size: 12px; }
+.nav-item.active { background: color-mix(in srgb, var(--accent) 10%, var(--panel-3)); color: var(--text); }
+.nav-item.active .ni { color: var(--accent); }
+.nav-item.admin-hidden, .nav-subgroup.admin-hidden, .nav-group.admin-hidden { display: none !important; }
+.studio-admin-bar { border-bottom: 1px solid var(--line); background: var(--panel); }
+
+/* AI 模型切换器：更轻的胶囊、清晰选中态与键盘焦点 */
+.ai-model-picker-wrap { position: relative; display: inline-flex; align-items: center; }
+.ai-model-picker-btn {
+  gap: 7px; min-height: 32px; padding: 5px 11px; max-width: min(300px, 58vw);
+  border-color: var(--line); background: var(--panel); font-size: 12px; font-weight: 550;
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--text) 5%, transparent) inset;
+}
+.ai-model-picker-btn:hover, .ai-model-picker-btn:focus-visible {
+  outline: none; border-color: var(--text); background: var(--panel-2);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.ai-model-picker-btn[aria-expanded="true"] { border-color: var(--accent); background: var(--panel-2); }
+.ai-model-picker-btn .amp-dot { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent); }
+.ai-model-popover {
+  width: min(380px, calc(100vw - 22px)); max-height: min(70vh, 520px); overflow: hidden;
+  display: flex; flex-direction: column; border-radius: 18px; padding: 12px;
+  animation: dawn-pop-in .18s var(--dawn-pop) both;
+}
+@keyframes dawn-pop-in { from { opacity: 0; transform: translateY(6px) scale(.98); } to { opacity: 1; transform: none; } }
+.ai-model-popover .ai-model-search { flex: none; height: 34px; font-size: 12.5px; }
+.ai-model-picks { flex: 1; max-height: 300px; padding-right: 2px; }
+.ai-model-pick { min-height: 46px; padding: 8px 10px; border-radius: 12px; transition: background .16s var(--dawn-ease), box-shadow .16s var(--dawn-ease); }
+.ai-model-pick:hover { background: var(--panel-2); }
+.ai-model-pick.active { background: color-mix(in srgb, var(--accent) 9%, var(--panel-2)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 42%, var(--line)); }
+.ai-model-pick:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--accent) inset; }
+.ai-model-pick-dot { width: 9px; height: 9px; }
+.ai-model-pick-main b { font-size: 12.5px; letter-spacing: -.01em; }
+.ai-model-pick-main small { font-size: 10.5px; }
+.ai-model-pick:disabled { opacity: .45; cursor: not-allowed; }
+.ai-model-popover-foot { flex: none; padding-top: 9px; font-size: 10.5px; }
+.ai-model-empty { padding: 24px 12px; }
+
+/* 后台工作区：多租户菜单与页面统一 DawnUI 卡片/工具栏 */
+.studio-admin-content .a-page-head h1 { letter-spacing: -.028em; font-weight: 700; }
+.studio-admin-content .a-page-head p { color: var(--muted); }
+.studio-admin-content .a-card { border-color: var(--line); border-radius: 16px; background: var(--panel); box-shadow: none; }
+.studio-admin-content .a-toolbar { min-height: 38px; flex-wrap: wrap; }
+.studio-admin-content .a-btn { min-height: 32px; border-radius: 999px; }
+.studio-admin-content .a-input, .studio-admin-content .a-textarea, .studio-admin-content .a-select {
+  border-color: var(--line); background: var(--panel-2); color: var(--text); border-radius: 11px;
+}
+.studio-admin-content .a-input:focus, .studio-admin-content .a-textarea:focus, .studio-admin-content .a-select:focus {
+  outline: none; border-color: var(--text); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.studio-admin-content .a-table th { position: sticky; top: 0; z-index: 1; }
+.a-toast { border-radius: 999px; border-color: var(--line); background: var(--panel); color: var(--text); box-shadow: var(--shadow); }
+.a-toast.fail { border-color: color-mix(in srgb, var(--danger) 45%, var(--line)); color: var(--danger); }
+
+/* 窄屏模型切换：面板改为全宽底部弹层，避免被裁切 */
+@media (max-width: 640px) {
+  .ai-model-picker-btn { max-width: min(230px, 56vw); min-height: 34px; }
+  .ai-model-popover { position: fixed; left: 10px; right: 10px; bottom: 10px; top: auto; width: auto; max-height: 68vh; z-index: 180; }
+  .ai-model-picks { max-height: 46vh; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-model-popover { animation: none; }
+}
+
+/* 登录层 / 公开认证页：DawnUI 中性表面与清晰的表单节奏 */
+.login-layer {
+  background: radial-gradient(900px 520px at 50% 0%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 64%), var(--bg);
+}
+.login-card, .login-admin-public .a-card {
+  width: min(420px, 100%); border: 1px solid var(--line); border-radius: 20px;
+  background: var(--panel); box-shadow: 0 22px 60px color-mix(in srgb, #000 20%, transparent);
+  padding: 26px 24px;
+}
+.login-card h1 { font-family: var(--font); font-weight: 700; letter-spacing: -.025em; font-size: 24px; }
+.studio-login-admin-form label { display: grid; gap: 5px; margin-top: 10px; color: var(--muted); font-size: 11.5px; }
+.studio-login-admin-form input[type="email"], .studio-login-admin-form input[type="password"] {
+  width: 100%; min-height: 38px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 11px;
+  background: var(--panel-2); color: var(--text); font: inherit; font-size: 13px; transition: border-color .18s, box-shadow .18s;
+}
+.studio-login-admin-form input:focus { outline: none; border-color: var(--text); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent); }
+.studio-login-admin-form .login-admin-links { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; color: var(--muted); font-size: 11px; }
+.studio-login-admin-form details { margin-top: 14px; border-top: 1px solid var(--line-soft); padding-top: 12px; }
+.studio-login-admin-form details summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+.studio-login-admin-form details summary:hover { color: var(--text); }
+
+/* 修复模型弹层被聊天记录层遮挡：聊天区容器不再形成裁剪上下文，
+   模型切换面板固定在浮层之上（桌面向上展开、手机底部弹层）。 */
+.ai-chat-shell { overflow: visible; position: relative; }
+.ai-chat-log { position: relative; z-index: 0; }
+.ai-composer { position: relative; z-index: 60; }
+.ai-model-picker-wrap { position: relative; z-index: 70; }
+.ai-model-popover {
+  z-index: 200 !important; pointer-events: auto; isolation: isolate;
+  transform: none !important;
+}
+.ai-model-pick { position: relative; z-index: 1; }
+
+/* 聊天页允许模型弹层浮出聊天容器（page-pane.chat-page 原为 overflow:hidden） */
+.page-pane.chat-page { overflow: visible; }
+.page-pane.chat-page .ai-chat-shell { overflow: visible; }
+@media (max-width: 960px) {
+  .page-pane.chat-page { overflow: visible; }
+  .ai-chat-shell { overflow: visible; }
+}
+
+/* 模型弹层必须脱离横向滚动的选项条裁剪 */
+.ai-composer-opts { overflow: visible; flex-wrap: wrap; row-gap: 6px; }
+.ai-model-picker-wrap { position: relative; z-index: 80; }
+.ai-model-popover {
+  position: fixed; z-index: 260 !important; width: min(380px, calc(100vw - 22px));
+  max-height: min(66vh, 520px); display: flex; flex-direction: column; overflow: hidden;
+  pointer-events: auto;
+}
+.ai-model-picker-btn { white-space: nowrap; }
+@media (max-width: 700px) {
+  .ai-composer-opts { flex-wrap: nowrap; overflow-x: auto; }
+  .ai-model-popover { position: fixed; left: 10px; right: 10px; width: auto; bottom: 10px; top: auto; }
+}
+
+/* fixed 模型弹层：按触发器/视口动态定位（JS 在打开时设置 top/left），默认贴右下并限制在视口内 */
+.ai-model-popover {
+  top: auto; right: auto; bottom: auto; left: 0;
+  max-height: min(64vh, 480px);
+  box-sizing: border-box;
+}
+.ai-model-popover.ai-model-popover-open { top: 0; left: 0; visibility: visible; }
+@media (max-width: 700px) {
+  .ai-model-popover { left: 10px !important; right: 10px !important; width: auto !important; top: auto !important; bottom: 10px !important; }
+}
