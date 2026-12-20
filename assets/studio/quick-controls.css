@@ -1,6 +1,6 @@
 /* Studio 右上角常驻快捷控制：字号 / 动效 / 语言 / 主题 */
 .studio-quickbar {
-  position: fixed; top: 11px; right: 12px; z-index: 360;
+  position: fixed; top: 9px; right: 10px; z-index: 360;
   display: flex; align-items: center; gap: 3px; padding: 4px;
   max-width: calc(100vw - 16px);
   border: 1px solid var(--lume-line, var(--line));
@@ -41,6 +41,7 @@
 }
 .sq-pop[hidden] { display: none !important; }
 .sq-pop-themes { width: 268px; }
+.sq-pop-all { width: min(360px, calc(100vw - 20px)); }
 .sq-pop-title { padding: 3px 5px 7px; font-size: 11px; font-weight: 700; letter-spacing: .04em; color: var(--muted); }
 .sq-pop-group { padding: 7px 4px 4px; font-size: 10.5px; color: var(--faint); }
 .sq-toggle, .sq-item, .sq-theme {
@@ -66,10 +67,17 @@
 .sq-themes { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; }
 .sq-theme { justify-content: flex-start; gap: 6px; font-size: 11px; }
 .sq-theme .swatch { width: 12px; height: 12px; flex: none; margin: 0; border-radius: 4px; border: 1px solid var(--line); }
+.sq-section { padding: 8px 3px 10px; border-bottom: 1px solid color-mix(in srgb, var(--line) 72%, transparent); }
+.sq-section:last-child { border-bottom: 0; padding-bottom: 2px; }
+.sq-section .sq-pop-title { padding: 2px 2px 6px; }
+.sq-chip-row { display: flex; gap: 5px; }
+.sq-chip { flex: 1; min-height: 30px; border: 1px solid color-mix(in srgb, var(--line) 78%, transparent); border-radius: 9px; background: transparent; color: var(--text); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.sq-chip.active, .sq-chip:hover { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 13%, transparent); }
+.sq-lang-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 4px; }
+.sq-pop-sub { padding: 5px 4px 3px; font-size: 10.5px; color: var(--faint); }
 
 /* 顶部栏避让常驻快捷控件 */
-.topbar { padding-right: 228px; }
-body.has-studio-quickbar .top-actions #btn-theme { display: none; }
+.topbar { padding-right: 104px; }
 
 /* 环境光层 / 动态粒子 / 静态图片背景 / 鼠标聚焦氛围光 */
 .studio-ambient { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; opacity: .85; }
@@ -120,14 +128,14 @@ html.studio-fx-no-pointer #studio-pointer-glow,
 html.studio-fx-static-image #studio-pointer-glow { opacity: 0; }
 
 @media (max-width: 960px) {
-  .studio-quickbar { top: 8px; right: 6px; padding: 3px; gap: 1px; border-radius: 13px; }
-  .sq-btn { min-height: 28px; padding: 0 7px; gap: 4px; font-size: 11px; }
+  .studio-quickbar { top: 7px; right: 6px; padding: 3px; gap: 0; border-radius: 12px; }
+  .sq-btn { min-height: 34px; padding: 0 9px; gap: 4px; font-size: 11px; }
   .sq-btn .sq-lbl { display: none; }
   .sq-ico { font-size: 14px; }
-  .sq-caret { min-height: 28px; padding: 0 4px; }
-  .sq-pop { position: fixed; top: 52px; left: 8px; right: 8px; width: auto; max-height: 62vh; }
-  .topbar { padding-right: 154px; }
-  .ed-topbar { padding-right: 154px; }
+  .sq-gear { min-width: 36px; padding: 0 8px; }
+  .sq-pop { position: absolute; top: calc(100% + 8px); left: auto; right: 0; width: min(340px, calc(100vw - 16px)); max-height: calc(100dvh - 74px); }
+  .topbar { padding-right: 48px; }
+  .ed-topbar { padding-right: 48px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .studio-ambient i { animation: none !important; }

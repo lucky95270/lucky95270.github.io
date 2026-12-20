@@ -1,4 +1,7 @@
 <div class="mg-quickbar" id="mg-quickbar" role="toolbar" aria-label="外观与语言快捷控制">
+  <button type="button" class="mg-qbtn mg-qgear" data-mg-popbtn="all" aria-haspopup="true" aria-expanded="false" aria-label="外观与语言设置" title="外观与语言设置">
+    <span class="mg-qico" aria-hidden="true">⚙</span>
+  </button>
   <button type="button" class="mg-qbtn" data-mg-quick="font" title="切换字号" aria-label="切换字号">
     <span class="mg-qico" aria-hidden="true">A</span><span class="mg-qlbl" data-mg-label="font">字号</span>
   </button>
@@ -6,12 +9,38 @@
     <button type="button" class="mg-qbtn" data-mg-popbtn="effects" aria-haspopup="true" aria-expanded="false" title="动效与氛围设置">
       <span class="mg-qico" aria-hidden="true">✦</span><span class="mg-qlbl" data-mg-label="effects">动效</span>
     </button>
-    <div class="mg-qpop" data-mg-pop="effects" hidden>
+    <div class="mg-qpop mg-qpop-effects" data-mg-pop="effects" hidden>
       <div class="mg-qpop-title" data-mg-label="effectsTitle">动效与氛围</div>
       <button type="button" class="mg-qtoggle" data-mg-fx="ambient" aria-pressed="true"><span data-mg-label="ambient">主题氛围光</span><i aria-hidden="true"></i></button>
       <button type="button" class="mg-qtoggle" data-mg-fx="pointer" aria-pressed="true"><span data-mg-label="pointer">鼠标聚焦氛围光</span><i aria-hidden="true"></i></button>
       <button type="button" class="mg-qtoggle" data-mg-fx="particles" aria-pressed="true"><span data-mg-label="particles">动态粒子背景</span><i aria-hidden="true"></i></button>
       <button type="button" class="mg-qtoggle" data-mg-fx="staticImage" aria-pressed="false"><span data-mg-label="staticImage">静态图片背景</span><i aria-hidden="true"></i></button>
+      <div class="mg-particles-box" data-particle-panel>
+        <div class="mg-sub-title" data-mg-label="particleTitle">粒子样式</div>
+        <div class="particle-mode-buttons mg-modes" role="group" aria-label="粒子样式">
+          <button type="button" class="particle-mode-btn active" data-particle-mode="dots" aria-pressed="true"><span data-i18n="particles.dots">粒子</span></button>
+          <button type="button" class="particle-mode-btn" data-particle-mode="lines" aria-pressed="false"><span data-i18n="particles.lines">线条</span></button>
+          <button type="button" class="particle-mode-btn" data-particle-mode="feather" aria-pressed="false"><span data-i18n="particles.feather">羽毛</span></button>
+          <button type="button" class="particle-mode-btn" data-particle-mode="ink" aria-pressed="false"><span data-i18n="particles.ink">水墨</span></button>
+        </div>
+        <label class="mg-slider-row"><span><span data-i18n="particles.speed">移动速度</span> <output data-particle-out="speed">1.0×</output></span><input type="range" data-particle-speed min="0.4" max="2.5" step="0.1" value="1"></label>
+        <label class="mg-slider-row"><span><span data-i18n="particles.size">粒子大小</span> <output data-particle-out="size">1.0×</output></span><input type="range" data-particle-size min="0.5" max="2.2" step="0.1" value="1"></label>
+        <label class="mg-slider-row"><span><span data-i18n="particles.count">粒子数量</span> <output data-particle-out="count">自动</output></span><input type="range" data-particle-count min="1" max="5000" step="1" value="110"></label>
+        <div class="mg-color-row">
+          <span data-i18n="particles.color">粒子颜色</span>
+          <div class="mg-swatches">
+            <button type="button" class="mg-swatch accent" data-particle-color="accent" title="跟随主题" aria-label="跟随主题"></button>
+            <button type="button" class="mg-swatch rainbow" data-particle-color="rainbow" title="彩色" aria-label="彩色"></button>
+            <button type="button" class="mg-swatch" data-particle-color="#c08a5a" style="--sw:#c08a5a" title="暖金" aria-label="暖金"></button>
+            <button type="button" class="mg-swatch" data-particle-color="#3b82f6" style="--sw:#3b82f6" title="蓝" aria-label="蓝"></button>
+            <button type="button" class="mg-swatch" data-particle-color="#8b5cf6" style="--sw:#8b5cf6" title="紫" aria-label="紫"></button>
+            <button type="button" class="mg-swatch" data-particle-color="#ec4899" style="--sw:#ec4899" title="粉" aria-label="粉"></button>
+            <button type="button" class="mg-swatch" data-particle-color="#10b981" style="--sw:#10b981" title="绿" aria-label="绿"></button>
+            <input type="color" class="mg-color-picker" data-particle-color-picker value="#c08a5a" aria-label="自定义粒子颜色">
+          </div>
+        </div>
+        <button type="button" class="mg-reset-btn" data-particle-reset data-i18n="particles.reset">恢复默认粒子</button>
+      </div>
     </div>
   </div>
   <div class="mg-qwrap">
@@ -33,6 +62,50 @@
     <div class="mg-qpop mg-qpop-themes" data-mg-pop="theme" hidden>
       <div class="mg-qpop-title" data-mg-label="themeTitle">主题与明暗</div>
       {% assign theme_groups = site.themes | group_by: "group" %}
+      {% for g in theme_groups %}
+      <div class="mg-qpop-group">{{ g.name }}</div>
+      <div class="mg-qthemes">
+        {% for t in g.items %}
+        <button type="button" class="mg-qtheme" data-mg-theme="{{ t.id }}"><span class="swatch swatch-{{ t.id }}" aria-hidden="true"></span><span>{{ t.name }}</span><b aria-hidden="true">✓</b></button>
+        {% endfor %}
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+  <div class="mg-qpop mg-qpop-all" data-mg-pop="all" hidden>
+    <div class="mg-section">
+      <div class="mg-sec-title" data-mg-label="font">字号</div>
+      <div class="mg-chip-row">
+        <button type="button" class="mg-chip" data-mg-all-font="15">15</button>
+        <button type="button" class="mg-chip" data-mg-all-font="17">17</button>
+        <button type="button" class="mg-chip" data-mg-all-font="19">19</button>
+        <button type="button" class="mg-chip" data-mg-all-font="21">21</button>
+      </div>
+    </div>
+    <div class="mg-section">
+      <div class="mg-sec-title" data-mg-label="effectsTitle">动效与氛围</div>
+      <button type="button" class="mg-qtoggle" data-mg-fx="ambient" aria-pressed="true"><span data-mg-label="ambient">主题氛围光</span><i aria-hidden="true"></i></button>
+      <button type="button" class="mg-qtoggle" data-mg-fx="pointer" aria-pressed="true"><span data-mg-label="pointer">鼠标聚焦氛围光</span><i aria-hidden="true"></i></button>
+      <button type="button" class="mg-qtoggle" data-mg-fx="particles" aria-pressed="true"><span data-mg-label="particles">动态粒子背景</span><i aria-hidden="true"></i></button>
+      <button type="button" class="mg-qtoggle" data-mg-fx="staticImage" aria-pressed="false"><span data-mg-label="staticImage">静态图片背景</span><i aria-hidden="true"></i></button>
+      <div class="mg-sub-title" data-mg-label="particleTitle">粒子样式</div>
+      <div class="particle-mode-buttons mg-modes" role="group" aria-label="粒子样式">
+        <button type="button" class="particle-mode-btn active" data-particle-mode="dots" aria-pressed="true"><span data-i18n="particles.dots">粒子</span></button>
+        <button type="button" class="particle-mode-btn" data-particle-mode="lines" aria-pressed="false"><span data-i18n="particles.lines">线条</span></button>
+        <button type="button" class="particle-mode-btn" data-particle-mode="feather" aria-pressed="false"><span data-i18n="particles.feather">羽毛</span></button>
+        <button type="button" class="particle-mode-btn" data-particle-mode="ink" aria-pressed="false"><span data-i18n="particles.ink">水墨</span></button>
+      </div>
+    </div>
+    <div class="mg-section">
+      <div class="mg-sec-title" data-mg-label="langTitle">界面语言</div>
+      <div class="mg-lang-grid">
+        {% for lang in site.languages %}
+        <button type="button" class="mg-qitem" data-mg-lang="{{ lang.code }}"><span aria-hidden="true">{{ lang.flag }}</span><span>{{ lang.name }}</span><b aria-hidden="true">✓</b></button>
+        {% endfor %}
+      </div>
+    </div>
+    <div class="mg-section">
+      <div class="mg-sec-title" data-mg-label="themeTitle">主题与明暗</div>
       {% for g in theme_groups %}
       <div class="mg-qpop-group">{{ g.name }}</div>
       <div class="mg-qthemes">

@@ -28,6 +28,7 @@ html { --mg-px: 50vw; --mg-py: 35vh; }
   color: var(--accent, #0a84ff); outline: none;
 }
 .mg-qico { font-size: 13px; font-weight: 700; color: var(--accent, #0a84ff); line-height: 1; }
+.mg-qgear { display: none; }
 .mg-qwrap { position: relative; display: inline-flex; align-items: center; }
 .mg-qpop {
   position: absolute; top: calc(100% + 10px); right: 0; z-index: 220; width: 224px;
@@ -42,6 +43,7 @@ html { --mg-px: 50vw; --mg-py: 35vh; }
 }
 .mg-qpop[hidden] { display: none !important; }
 .mg-qpop-themes { width: 268px; }
+.mg-qpop-effects { width: 304px; }
 .mg-qpop-title { padding: 3px 5px 7px; font-size: 11px; font-weight: 700; letter-spacing: .04em; color: var(--muted, #6e6e73); }
 .mg-qpop-group { padding: 7px 4px 4px; font-size: 10.5px; color: var(--faint, #86868b); }
 .mg-qtoggle, .mg-qitem, .mg-qtheme {
@@ -68,6 +70,33 @@ html { --mg-px: 50vw; --mg-py: 35vh; }
 .mg-qthemes { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; }
 .mg-qtheme { justify-content: flex-start; gap: 6px; font-size: 11px; }
 .mg-qtheme .swatch { width: 12px; height: 12px; flex: none; margin: 0; }
+.mg-particles-box { margin-top: 8px; padding: 9px 7px 7px; border-top: 1px solid color-mix(in srgb, var(--border, rgba(0,0,0,.14)) 70%, transparent); }
+.mg-sub-title { padding: 2px 3px 6px; font-size: 10.5px; font-weight: 700; color: var(--muted, #6e6e73); letter-spacing: .03em; }
+.mg-modes { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+.mg-modes .particle-mode-btn { flex: 1 1 calc(50% - 4px); min-height: 28px; padding: 4px 6px; border: 1px solid color-mix(in srgb, var(--border, rgba(0,0,0,.14)) 75%, transparent); border-radius: 8px; background: transparent; color: var(--text, #1d1d1f); font: inherit; font-size: 11px; cursor: pointer; }
+.mg-modes .particle-mode-btn.active { border-color: var(--accent, #0a84ff); background: color-mix(in srgb, var(--accent, #0a84ff) 14%, transparent); color: var(--accent, #0a84ff); font-weight: 700; }
+.mg-slider-row { display: block; margin: 7px 0; font-size: 10.5px; color: var(--muted, #6e6e73); }
+.mg-slider-row > span { display: flex; justify-content: space-between; gap: 6px; margin-bottom: 3px; }
+.mg-slider-row input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent, #0a84ff); }
+.mg-color-row { margin: 8px 0; font-size: 10.5px; color: var(--muted, #6e6e73); }
+.mg-swatches { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 5px; }
+.mg-swatch { width: 18px; height: 18px; padding: 0; border: 1px solid color-mix(in srgb, var(--border, rgba(0,0,0,.14)) 80%, transparent); border-radius: 50%; cursor: pointer; background: var(--sw, var(--accent, #0a84ff)); }
+.mg-swatch.accent { background: conic-gradient(#ff6b6b, #ffd43b, #69db7c, #4dabf7, #9775fa, #ff6b6b); }
+.mg-swatch.rainbow { background: linear-gradient(135deg, #ff6b6b, #ffd43b, #4dabf7, #9775fa); }
+.mg-swatch.active { outline: 2px solid var(--accent, #0a84ff); outline-offset: 2px; }
+.mg-color-picker { width: 24px; height: 22px; padding: 0; border: 0; background: transparent; cursor: pointer; }
+.mg-reset-btn { width: 100%; min-height: 28px; margin-top: 4px; border: 1px solid color-mix(in srgb, var(--border, rgba(0,0,0,.14)) 75%, transparent); border-radius: 8px; background: transparent; color: var(--muted, #6e6e73); font: inherit; font-size: 10.5px; cursor: pointer; }
+.mg-reset-btn:hover { color: var(--accent, #0a84ff); border-color: var(--accent, #0a84ff); }
+
+/* 手机统一设置气泡 */
+.mg-qpop-all { width: min(340px, calc(100vw - 20px)); }
+.mg-section { padding: 8px 4px 10px; border-bottom: 1px solid color-mix(in srgb, var(--border, rgba(0,0,0,.14)) 65%, transparent); }
+.mg-section:last-child { border-bottom: 0; padding-bottom: 2px; }
+.mg-sec-title { padding: 2px 2px 6px; font-size: 11px; font-weight: 700; letter-spacing: .04em; color: var(--muted, #6e6e73); }
+.mg-chip-row { display: flex; gap: 5px; }
+.mg-chip { flex: 1; min-height: 30px; border: 1px solid color-mix(in srgb, var(--border, rgba(0,0,0,.14)) 75%, transparent); border-radius: 9px; background: transparent; color: var(--text, #1d1d1f); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.mg-chip.active, .mg-chip:hover { border-color: var(--accent, #0a84ff); color: var(--accent, #0a84ff); background: color-mix(in srgb, var(--accent, #0a84ff) 12%, transparent); }
+.mg-lang-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 4px; }
 
 /* 鼠标聚焦氛围光 */
 .mg-pointer-glow {
@@ -100,21 +129,32 @@ html.mg-fx-static-image body.v2 .post-card {
 }
 
 @media (min-width: 1025px) {
+  .mg-qpop-all { display: none !important; }
   body.has-quickbar .v2-main .site-main { padding-top: 4.3rem; }
-  body.sidebar-collapsed.has-quickbar .v2-main .site-main { padding-top: 5.4rem; }
+  body.sidebar-collapsed .mg-quickbar { top: 66px; }
+  body.sidebar-collapsed.has-quickbar .v2-main .site-main { padding-top: 6.2rem; }
 }
-@media (max-width: 1024px) {
+@media (min-width: 721px) and (max-width: 1024px) {
   .mg-quickbar { top: 64px; right: 8px; padding: 3px; gap: 1px; border-radius: 13px; }
   .mg-qbtn { min-height: 28px; padding: 0 7px; gap: 4px; font-size: 11px; }
   .mg-qbtn .mg-qlbl { display: none; }
   .mg-qico { font-size: 14px; }
   .mg-qcaret { min-height: 28px; padding: 0 4px; }
-  .mg-qpop { position: fixed; top: 108px; left: 8px; right: 8px; width: auto; max-height: 62vh; }
+  .mg-qpop { position: absolute; top: calc(100% + 8px); left: auto; right: 0; width: min(340px, calc(100vw - 16px)); max-height: min(70dvh, 560px); }
+  .mg-qpop-all { display: none !important; }
   body.has-quickbar .v2-main .site-main { padding-top: 5.4rem; }
 }
-@media (max-width: 480px) {
-  .mg-quickbar { top: 60px; right: 6px; }
-  .mg-qpop { top: 102px; }
+@media (max-width: 720px) {
+  .mg-quickbar { top: 8px; right: 8px; padding: 3px; gap: 0; border-radius: 12px; }
+  .mg-quickbar > .mg-qwrap,
+  .mg-quickbar > .mg-qbtn:not(.mg-qgear) { display: none !important; }
+  .mg-qgear { display: inline-flex; min-height: 34px; min-width: 34px; padding: 0 9px; }
+  .mg-qgear .mg-qico { font-size: 16px; }
+  body.v2 .v2-topbar { padding-right: 52px !important; }
+  .mg-qpop { position: absolute; top: calc(100% + 8px); left: auto; right: 0; width: min(340px, calc(100vw - 16px)); max-height: calc(100dvh - 74px); }
+  .mg-qpop-all:not([hidden]) { display: block !important; }
+  .mg-qpop-themes { width: auto; }
+  body.has-quickbar .v2-main .site-main { padding-top: 1.2rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   .mg-pointer-glow { display: none !important; }

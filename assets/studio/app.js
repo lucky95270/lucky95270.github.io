@@ -6947,7 +6947,6 @@
       var b = e.target.closest('[data-h]'); if (b) scrollToHeading(+b.getAttribute('data-h'));
     });
     if ($('#btn-settings')) $('#btn-settings').addEventListener('click', openSettings);
-    $('#btn-theme').addEventListener('click', function () { applyTheme(document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light'); });
     if ($('#btn-article-more')) $('#btn-article-more').addEventListener('click', function () { state.articleMoreOpen = !state.articleMoreOpen; renderList(); });
     $('#btn-excerpt').addEventListener('click', function () {
       state.hideExcerpt = !state.hideExcerpt;

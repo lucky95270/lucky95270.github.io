@@ -1546,6 +1546,9 @@
   }
   function closeMenus() { $$('.dropdown.open, .nav-item.open').forEach(function (d) { d.classList.remove('open'); }); }
 
+  // 右上角常驻快捷设置复用同一套主题/语言/字号逻辑。
+  window.MG_UI = { applyTheme: applyTheme, switchLang: switchLang, applyFont: applyFont };
+
   function init() {
     if (window.MG_PREFS && window.MG_PREFS.ready && window.MG_PREFS.ready.then) {
       window.MG_PREFS.ready.then(function () { boot(); }, function () { boot(); });

@@ -57,11 +57,21 @@ layout: null
 <div class="studio-ambient" aria-hidden="true"><i></i><i></i><i></i></div>
 <canvas id="studio-particle-canvas" aria-hidden="true"></canvas>
 <div id="studio-pointer-glow" aria-hidden="true"></div>
-<div class="studio-quickbar" id="studio-quickbar" role="toolbar" aria-label="外观与语言快捷控制">
-  <button type="button" class="sq-btn" data-sq="font" title="切换界面字号"><span class="sq-ico" aria-hidden="true">A</span><span class="sq-lbl" data-sq-label="font">字号</span></button>
-  <div class="sq-wrap">
-    <button type="button" class="sq-btn" data-sq-popbtn="effects" aria-haspopup="true" aria-expanded="false" title="动效与氛围"><span class="sq-ico" aria-hidden="true">✦</span><span class="sq-lbl" data-sq-label="effects">动效</span></button>
-    <div class="sq-pop" data-sq-pop="effects" hidden>
+<div class="studio-quickbar" id="studio-quickbar" role="toolbar" aria-label="外观与语言快捷设置">
+  <button type="button" class="sq-btn sq-gear" data-sq-popbtn="all" aria-haspopup="true" aria-expanded="false" title="外观与语言设置" aria-label="外观与语言设置">
+    <span class="sq-ico" aria-hidden="true">⚙</span><span class="sq-lbl" data-sq-label="settings">设置</span>
+  </button>
+  <div class="sq-pop sq-pop-all" data-sq-pop="all" hidden>
+    <div class="sq-section">
+      <div class="sq-pop-title" data-sq-label="fontTitle">字号</div>
+      <div class="sq-chip-row">
+        <button type="button" class="sq-chip" data-sq-scale="0.9">90%</button>
+        <button type="button" class="sq-chip" data-sq-scale="1">100%</button>
+        <button type="button" class="sq-chip" data-sq-scale="1.1">110%</button>
+        <button type="button" class="sq-chip" data-sq-scale="1.2">120%</button>
+      </div>
+    </div>
+    <div class="sq-section">
       <div class="sq-pop-title" data-sq-label="effectsTitle">动效与氛围</div>
       <button type="button" class="sq-toggle" data-sq-fx="ambient" aria-pressed="true"><span data-sq-label="ambient">主题氛围光</span><i aria-hidden="true"></i></button>
       <button type="button" class="sq-toggle" data-sq-fx="pointer" aria-pressed="true"><span data-sq-label="pointer">鼠标聚焦氛围光</span><i aria-hidden="true"></i></button>
@@ -69,34 +79,29 @@ layout: null
       <button type="button" class="sq-toggle" data-sq-fx="particles" aria-pressed="true"><span data-sq-label="particles">动态粒子</span><i aria-hidden="true"></i></button>
       <button type="button" class="sq-toggle" data-sq-fx="staticImage" aria-pressed="false"><span data-sq-label="staticImage">静态图片背景</span><i aria-hidden="true"></i></button>
     </div>
-  </div>
-  <div class="sq-wrap">
-    <button type="button" class="sq-btn" data-sq-popbtn="lang" aria-haspopup="true" aria-expanded="false" title="切换语言"><span class="sq-ico" aria-hidden="true">文</span><span class="sq-lbl" data-sq-label="lang">语言</span></button>
-    <div class="sq-pop" data-sq-pop="lang" hidden>
+    <div class="sq-section">
       <div class="sq-pop-title" data-sq-label="langTitle">界面语言</div>
-      <button type="button" class="sq-item" data-sq-lang="zh"><span>中文</span><b aria-hidden="true">✓</b></button>
-      <button type="button" class="sq-item" data-sq-lang="en"><span>English</span><b aria-hidden="true">✓</b></button>
-      <button type="button" class="sq-item" data-sq-lang="ja"><span>日本語</span><b aria-hidden="true">✓</b></button>
-      <button type="button" class="sq-item" data-sq-lang="ko"><span>한국어</span><b aria-hidden="true">✓</b></button>
-      <button type="button" class="sq-item" data-sq-lang="es"><span>Español</span><b aria-hidden="true">✓</b></button>
-      <button type="button" class="sq-item" data-sq-lang="fr"><span>Français</span><b aria-hidden="true">✓</b></button>
-      <button type="button" class="sq-item" data-sq-lang="de"><span>Deutsch</span><b aria-hidden="true">✓</b></button>
-      <button type="button" class="sq-item" data-sq-lang="pt"><span>Português</span><b aria-hidden="true">✓</b></button>
-      <button type="button" class="sq-item" data-sq-lang="ru"><span>Русский</span><b aria-hidden="true">✓</b></button>
-      <button type="button" class="sq-item" data-sq-lang="vi"><span>Tiếng Việt</span><b aria-hidden="true">✓</b></button>
+      <div class="sq-lang-grid">
+        <button type="button" class="sq-item" data-sq-lang="zh"><span>中文</span><b aria-hidden="true">✓</b></button>
+        <button type="button" class="sq-item" data-sq-lang="en"><span>English</span><b aria-hidden="true">✓</b></button>
+        <button type="button" class="sq-item" data-sq-lang="ja"><span>日本語</span><b aria-hidden="true">✓</b></button>
+        <button type="button" class="sq-item" data-sq-lang="ko"><span>한국어</span><b aria-hidden="true">✓</b></button>
+        <button type="button" class="sq-item" data-sq-lang="es"><span>Español</span><b aria-hidden="true">✓</b></button>
+        <button type="button" class="sq-item" data-sq-lang="fr"><span>Français</span><b aria-hidden="true">✓</b></button>
+        <button type="button" class="sq-item" data-sq-lang="de"><span>Deutsch</span><b aria-hidden="true">✓</b></button>
+        <button type="button" class="sq-item" data-sq-lang="pt"><span>Português</span><b aria-hidden="true">✓</b></button>
+        <button type="button" class="sq-item" data-sq-lang="ru"><span>Русский</span><b aria-hidden="true">✓</b></button>
+        <button type="button" class="sq-item" data-sq-lang="vi"><span>Tiếng Việt</span><b aria-hidden="true">✓</b></button>
+      </div>
     </div>
-  </div>
-  <div class="sq-wrap">
-    <button type="button" class="sq-btn" data-sq-theme-toggle title="切换明暗主题"><span class="sq-ico" aria-hidden="true">◐</span><span class="sq-lbl" data-sq-label="theme">主题</span></button>
-    <button type="button" class="sq-caret" data-sq-popbtn="theme" aria-label="选择主题" aria-haspopup="true" aria-expanded="false">▾</button>
-    <div class="sq-pop sq-pop-themes" data-sq-pop="theme" hidden>
+    <div class="sq-section">
       <div class="sq-pop-title" data-sq-label="themeTitle">主题与明暗</div>
-      <div class="sq-pop-group">基础</div>
+      <div class="sq-pop-sub" data-sq-label="themeBase">基础</div>
       <div class="sq-themes">
         <button type="button" class="sq-theme" data-sq-theme="light"><span>浅色</span><b>✓</b></button>
         <button type="button" class="sq-theme" data-sq-theme="dark"><span>深色</span><b>✓</b></button>
       </div>
-      <div class="sq-pop-group">博客主题</div>
+      <div class="sq-pop-sub" data-sq-label="themeBlog">博客主题</div>
       <div class="sq-themes" id="sq-theme-list"></div>
     </div>
   </div>
@@ -307,7 +312,6 @@ layout: null
         <button class="icon-btn" id="btn-settings" type="button" title="设置" aria-label="设置">⚙</button>
         <button class="btn ghost" id="btn-import" type="button">导入</button>
         <button class="btn ghost" id="btn-export-all" type="button">导出</button>
-        <button class="icon-btn" id="btn-theme" type="button" title="切换明暗">◐</button>
       </div>
     </header>
 
