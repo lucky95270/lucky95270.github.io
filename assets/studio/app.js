@@ -396,6 +396,8 @@
   function wordCount(md) {
     // 中文字数：去掉 HTML 标签、链接地址和 Markdown 标记后再数，避免 data-chart 等属性把字数撑大。
     var s = String(md || '');
+    s = s.replace(/<figure\b[^>]*class\s*=\s*"[^"]*tm-ed-chart[^"]*"[^>]*>[\s\S]*?<\/figure>/gi, ' ');
+    s = s.replace(/<svg\b[\s\S]*?<\/svg>/gi, ' ');
     s = s.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ');
     s = s.replace(/<[^>]*>/g, ' ');
     s = s.replace(/!\[[^\]]*\]\([^)]+\)/g, ' ').replace(/\[([^\]]*)\]\([^)]+\)/g, '$1');
@@ -1226,7 +1228,11 @@
   function updateWordCount() {
     var n = 0;
     if (state.mode === 'markdown') n = wordCount(expandMediaTokens($('#md-input').value));
-    else if (state.tinymce) n = wordCount(state.tinymce.getBody().innerText || '');
+    else if (state.tinymce) {
+      var clone = state.tinymce.getBody().cloneNode(true);
+      Array.prototype.forEach.call(clone.querySelectorAll('.tm-ed-chart'), function (el) { el.remove(); });
+      n = wordCount(clone.innerText || '');
+    }
     else n = wordCount($('#md-input').value);
     $('#chip-words').textContent = n + ' 字 · 约 ' + Math.max(1, Math.round(n / 400)) + ' 分钟';
     return n;
@@ -2131,6 +2137,7 @@
     if (!state.current) return;
     mdRememberSelection();
     rememberRichSelection();
+    if ($('#table-data')) $('#table-data').value = '';
     $('#dlg-table').showModal();
   }
   function openEditorFocus() {
@@ -6802,18 +6809,68 @@
     else { insertFileLink(url, name); }
     $('#dlg-media-picker').close();
   }
-  function insertTable(rows, cols, header) {
+  function parseTableData(text) {
+    var raw = String(text || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+    var lines = raw.split('\n').filter(function (line) { return line.trim() !== ''; });
+    if (!lines.length) return [];
+    var delim = lines[0].indexOf('\t') >= 0 ? '\t' : ',';
+    function splitLine(line) {
+      var out = [], cur = '', quoted = false;
+      for (var i = 0; i < line.length; i++) {
+        var ch = line[i];
+        if (quoted) {
+          if (ch === '"' && line[i + 1] === '"') { cur += '"'; i++; }
+          else if (ch === '"') quoted = false;
+          else cur += ch;
+        } else if (ch === '"' && cur === '') quoted = true;
+        else if (ch === delim) { out.push(cur.trim()); cur = ''; }
+        else cur += ch;
+      }
+      out.push(cur.trim());
+      return out;
+    }
+    return lines.map(splitLine);
+  }
+  function insertTable(rows, cols, header, matrix) {
+    var data = Array.isArray(matrix) && matrix.length ? matrix : null;
+    if (data) {
+      var maxLen = 0; data.forEach(function (r) { if (r.length > maxLen) maxLen = r.length; });
+      data = data.map(function (r) { return r.concat(Array.from({ length: maxLen - r.length }, function () { return ''; })); });
+      rows = data.length; cols = maxLen;
+    }
+    if (!rows || !cols) { toast('表格至少需要 1 行 1 列', 'fail'); return; }
+    var headerRow = data ? (header ? data[0] : null) : null;
+    var bodyRows = data ? (header ? data.slice(1) : data) : null;
     if (state.mode === 'markdown' || !state.tinymce) {
-      var lines = [];
-      lines.push('| ' + Array.from({ length: cols }, function (_, i) { return '列 ' + (i + 1); }).join(' | ') + ' |');
-      lines.push('| ' + Array.from({ length: cols }, function () { return '---'; }).join(' | ') + ' |');
-      for (var r = 1; r < rows; r++) lines.push('| ' + Array.from({ length: cols }, function () { return ' '; }).join(' | ') + ' |');
-      insertMarkdownAtCursor('\n' + lines.join('\n') + '\n');
+      if (data) {
+        var head = headerRow || Array.from({ length: cols }, function (_, i) { return '列 ' + (i + 1); });
+        var mdLines = [];
+        mdLines.push('| ' + head.map(function (c) { return String(c || '').replace(/\|/g, '\\|').replace(/\n/g, '<br>'); }).join(' | ') + ' |');
+        mdLines.push('| ' + Array.from({ length: cols }, function () { return '---'; }).join(' | ') + ' |');
+        (bodyRows || []).forEach(function (r) { mdLines.push('| ' + r.map(function (c) { return String(c || '').replace(/\|/g, '\\|').replace(/\n/g, '<br>'); }).join(' | ') + ' |'); });
+        insertMarkdownAtCursor('\n' + mdLines.join('\n') + '\n');
+      } else {
+        var lines = [];
+        lines.push('| ' + Array.from({ length: cols }, function (_, i) { return '列 ' + (i + 1); }).join(' | ') + ' |');
+        lines.push('| ' + Array.from({ length: cols }, function () { return '---'; }).join(' | ') + ' |');
+        for (var r = 1; r < rows; r++) lines.push('| ' + Array.from({ length: cols }, function () { return ' '; }).join(' | ') + ' |');
+        insertMarkdownAtCursor('\n' + lines.join('\n') + '\n');
+      }
       return;
     }
-    var h = '<table><thead><tr>' + Array.from({ length: cols }, function (_, i) { return '<th>列 ' + (i + 1) + '</th>'; }).join('') + '</tr></thead><tbody>';
-    for (var i = 1; i < rows; i++) h += '<tr>' + Array.from({ length: cols }, function () { return '<td><br></td>'; }).join('') + '</tr>';
-    h += '</tbody></table><p><br></p>';
+    var h = '';
+    if (data) {
+      var headCells = (headerRow || Array.from({ length: cols }, function (_, i) { return '列 ' + (i + 1); })).map(function (c) { return '<th>' + (esc(c) || '<br>').replace(/\n/g, '<br>') + '</th>'; }).join('');
+      h = '<table><thead><tr>' + headCells + '</tr></thead><tbody>';
+      (bodyRows || []).forEach(function (row) {
+        h += '<tr>' + row.map(function (c) { return '<td>' + (esc(c) || '<br>').replace(/\n/g, '<br>') + '</td>'; }).join('') + '</tr>';
+      });
+      h += '</tbody></table><p><br></p>';
+    } else {
+      h = '<table><thead><tr>' + Array.from({ length: cols }, function (_, i) { return '<th>列 ' + (i + 1) + '</th>'; }).join('') + '</tr></thead><tbody>';
+      for (var i = 1; i < rows; i++) h += '<tr>' + Array.from({ length: cols }, function () { return '<td><br></td>'; }).join('') + '</tr>';
+      h += '</tbody></table><p><br></p>';
+    }
     restoreRichSelection();
     ensureBlockInsertionPoint();
     state.tinymce.insertContent(h);
@@ -8235,7 +8292,12 @@
       e.preventDefault();
       var action = e.submitter ? e.submitter.value : 'cancel';
       $('#dlg-table').close();
-      if (action === 'ok') insertTable(parseInt($('#table-rows').value, 10) || 2, parseInt($('#table-cols').value, 10) || 2, $('#table-header').checked);
+      if (action === 'ok') {
+        var matrix = parseTableData($('#table-data') ? $('#table-data').value : '');
+        if (matrix.length) insertTable(matrix.length, matrix[0].length, $('#table-header').checked, matrix);
+        else insertTable(parseInt($('#table-rows').value, 10) || 2, parseInt($('#table-cols').value, 10) || 2, $('#table-header').checked);
+        if ($('#table-data')) $('#table-data').value = '';
+      }
     });
     $('#btn-table-custom').addEventListener('click', function () { closeFormatSheet(); openInsertTable(); });
 

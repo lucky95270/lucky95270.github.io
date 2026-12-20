@@ -798,6 +798,10 @@ layout: null
     <h2>插入表格</h2>
     <div class="grid2"><label>行数<input type="number" id="table-rows" min="2" max="30" value="2"></label><label>列数<input type="number" id="table-cols" min="2" max="12" value="2"></label></div>
     <label class="check"><input type="checkbox" id="table-header" checked> 首行为表头</label>
+    <label>粘贴 CSV / TSV 数据（可选，自动识别行列）
+      <textarea id="table-data" rows="3" placeholder="例如：&#10;姓名,城市,访问量&#10;张三,北京,1200&#10;李四,上海,980" spellcheck="false"></textarea>
+    </label>
+    <p class="hint">填写后优先按粘贴的数据生成表格；支持逗号或 Tab 分隔、带引号的字段，空行会自动忽略。</p>
     <div class="dlg-actions"><button class="btn ghost" value="cancel" formnovalidate>取消</button><button class="btn primary" value="ok">插入</button></div>
   </form>
 </dialog>
