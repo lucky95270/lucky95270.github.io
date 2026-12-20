@@ -8,8 +8,8 @@ Studio 是独立于 Pages CMS / Decap 的三栏写作工作区，直接读写博
 
 - GitHub 登录按钮走 `blog-cms-oauth` Worker，回到 `/studio/`。
 - 也可在登录页或「设置」里粘贴 GitHub Token（`contents:write`）。
-- 媒体令牌见 `~/.dsh/blog-media/upload-token`。
-- GitHub Token 仅在当前标签页 sessionStorage 中使用；媒体上传令牌保存在本机 localStorage（单独作用域，不写入公开仓库）；AI 供应商与 API Key 全部在服务端私有 KV 中管理（AI 助手 → 配置管理），不写入浏览器。旧的浏览器 AI Key 字段不再使用。
+- 媒体上传由 Pages Functions `/api/media/*` 在服务端注入 `MEDIA_UPLOAD_TOKEN`（Secret），浏览器不保存、不读取、不发送媒体上传令牌；旧版本存在浏览器中的媒体令牌会在打开 Studio 时自动清除。
+- GitHub Token 仅在当前标签页 sessionStorage 中使用（不写 localStorage）；AI 供应商与 API Key 全部在服务端私有 KV 中管理（AI 助手 → 配置管理），不写入浏览器。旧的浏览器 AI Key 字段不再使用。
 
 ## 布局与设备
 

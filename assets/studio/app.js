@@ -18,6 +18,10 @@
     token: 'studio_gh_token', upload: 'studio_upload_token', theme: 'studio_theme_v2',
     mode: 'studio_mode', sidebar: 'studio_sidebar', name: 'studio_commit_name', email: 'studio_commit_email'
   };
+  // 媒体上传令牌由 Pages Functions 服务端注入；浏览器不保存、不读取、不发送。
+  function mediaAuthHeaders(extra) {
+    return Object.assign({}, extra || {});
+  }
   var DEFAULT_TYPO = { font: 'serif', size: 16, leading: 1.9, width: 760 };
 
   // Studio 主题：保留原有 dark / light，并增加博客前台 13 套主题。
@@ -4728,17 +4732,11 @@
   async function uploadBlob(blob, name, opts) {
     opts = opts || {};
     if (!opts.raw) blob = await compressImage(blob, name);
-    var token = localStorage.getItem(LS.upload);
-    if (!token) {
-      var v = prompt('请输入媒体上传令牌（~/.dsh/blog-media/upload-token）');
-      if (!v) throw new Error('缺少上传令牌');
-      token = v.trim(); localStorage.setItem(LS.upload, token);
-    }
     var fd = new FormData();
     fd.append('file', blob, name || ('file-' + Date.now()));
     fd.append('folder', opts.folder || '');
     fd.append('kind', opts.kind || '');
-    var res = await fetch(MEDIA + '/upload', { method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: fd });
+    var res = await fetch(MEDIA + '/upload', { method: 'POST', headers: mediaAuthHeaders(), body: fd });
     if (!res.ok) throw new Error('上传失败 ' + res.status);
     var data = await res.json();
     return opts.raw ? data : data.url;
@@ -4795,10 +4793,8 @@
     $('#list-title').textContent = '资源库';
     $('#list-sub').textContent = '文档 / 文件 / 视频 / 音频 / 图片';
     $('#doc-list').innerHTML = '<div class="doc-empty">加载中…</div>';
-    var token = localStorage.getItem(LS.upload);
-    if (!token) { $('#doc-list').innerHTML = '<div class="doc-empty"><b>需要上传令牌</b>在设置里填入媒体令牌后使用</div>'; return; }
     try {
-      var res = await fetch(noCacheUrl(MEDIA + '/list?limit=1000'), { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store' });
+      var res = await fetch(noCacheUrl(MEDIA + '/list?limit=1000'), { headers: mediaAuthHeaders(), cache: 'no-store' });
       if (!res.ok) throw new Error('读取失败');
       var data = await res.json();
       state.media = data.objects || [];
@@ -4849,8 +4845,6 @@
   }
   async function resourceUpload(files) {
     if (!files || !files.length) return;
-    var token = localStorage.getItem(LS.upload);
-    if (!token) { toast('请先在设置里填写媒体令牌', 'fail'); return; }
     var done = 0;
     for (var i = 0; i < files.length; i++) {
       try {
@@ -4887,8 +4881,7 @@
     else { toast('目录已重命名'); renderMedia(); }
   }
   async function moveResources(keys, folder) {
-    var token = localStorage.getItem(LS.upload);
-    var res = await fetch(MEDIA + '/move', { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify({ keys: keys, folder: folder || '' }) });
+    var res = await fetch(MEDIA + '/move', { method: 'POST', headers: mediaAuthHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ keys: keys, folder: folder || '' }) });
     if (!res.ok) { toast('迁移失败', 'fail'); return; }
     toast('已迁移 ' + keys.length + ' 个资源');
     state.librarySelected.clear(); loadMedia();
@@ -4896,17 +4889,15 @@
   async function deleteResources(keys) {
     var ok = await confirmAction('删除资源', '确定删除 ' + keys.length + ' 个资源？');
     if (!ok) return;
-    var token = localStorage.getItem(LS.upload);
     for (var i = 0; i < keys.length; i++) {
-      await fetch(MEDIA + '/object?key=' + encodeURIComponent(keys[i]), { method: 'DELETE', headers: { Authorization: 'Bearer ' + token } });
+      await fetch(MEDIA + '/object?key=' + encodeURIComponent(keys[i]), { method: 'DELETE', headers: mediaAuthHeaders() });
     }
     state.librarySelected.clear(); toast('已删除'); loadMedia();
   }
   async function deleteMedia(key) {
     var ok = await confirmAction('删除图片', '确定删除 ' + key + '？该操作不可恢复。');
     if (!ok) return;
-    var token = localStorage.getItem(LS.upload);
-    var res = await fetch(MEDIA + '/object?key=' + encodeURIComponent(key), { method: 'DELETE', headers: { Authorization: 'Bearer ' + token } });
+    var res = await fetch(MEDIA + '/object?key=' + encodeURIComponent(key), { method: 'DELETE', headers: mediaAuthHeaders() });
     if (res.ok) { toast('已删除'); loadMedia(); } else toast('删除失败', 'fail');
   }
 
@@ -5162,7 +5153,7 @@
   }
   function openSettings() {
     $('#set-gh-token').value = state.token || '';
-    $('#set-upload-token').value = localStorage.getItem(LS.upload) || '';
+    if ($('#set-upload-token')) $('#set-upload-token').value = '';
     $('#set-theme').value = localStorage.getItem(LS.theme) || 'light';
     $('#set-default-size').value = localStorage.getItem('studio_default_size') || 16;
     $('#set-default-leading').value = localStorage.getItem('studio_default_leading') || 1.9;
@@ -5621,9 +5612,7 @@
     setDirty(true); updateWordCount(); scheduleOutline();
   }
   async function fetchMediaObjects() {
-    var token = localStorage.getItem(LS.upload);
-    if (!token) { toast('请先在设置里填写媒体令牌', 'fail'); return []; }
-    var res = await fetch(noCacheUrl(MEDIA + '/list?limit=200'), { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store' });
+    var res = await fetch(noCacheUrl(MEDIA + '/list?limit=200'), { headers: mediaAuthHeaders(), cache: 'no-store' });
     if (!res.ok) throw new Error('读取媒体库失败');
     var data = await res.json();
     return data.objects || [];
@@ -6876,10 +6865,8 @@
       e.preventDefault();
       if (e.submitter && e.submitter.value === 'save') {
         var gh = $('#set-gh-token').value.trim();
-        var t = $('#set-upload-token').value.trim();
         if (gh && gh !== state.token) { state.token = gh; try { sessionStorage.setItem('studio_gh_token_session', gh); localStorage.removeItem(LS.token); } catch (e) {} state.docs = []; hideLogin(); loadAll(); }
         else if (!gh) { state.token = ''; try { localStorage.removeItem(LS.token); sessionStorage.removeItem('studio_gh_token_session'); } catch (e) {} showLogin(); }
-        if (t) localStorage.setItem(LS.upload, t); else localStorage.removeItem(LS.upload);
         applyTheme($('#set-theme').value);
         localStorage.setItem('studio_default_size', $('#set-default-size').value);
         localStorage.setItem('studio_default_leading', $('#set-default-leading').value);
@@ -7114,9 +7101,7 @@
     // 防重入：cb 会再次 renderHome，若媒体为空/无上传令牌时仍允许进入会无限递归（栈溢出）。
     if (state.mediaLoaded) return;
     state.mediaLoaded = true;
-    var token = localStorage.getItem(LS.upload);
-    if (!token) { cb && cb(); return; }
-    fetch(noCacheUrl(MEDIA + '/list?limit=1000'), { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : { objects: [] }; }).then(function (d) {
+    fetch(noCacheUrl(MEDIA + '/list?limit=1000'), { headers: mediaAuthHeaders(), cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : { objects: [] }; }).then(function (d) {
       state.media = d.objects || []; cb && cb();
     }).catch(function () { cb && cb(); });
   }
@@ -9689,6 +9674,8 @@
   async function init() {
     refreshInit();
     setTimeout(endStudioLoading, 0);
+    // 旧版本曾把媒体上传令牌/旧 GitHub Token 存在 localStorage；现在已改为服务端注入或 sessionStorage，启动时清理残留。
+    try { localStorage.removeItem('studio_upload_token'); localStorage.removeItem('studio_gh_token'); } catch (e) {}
     applyTheme(localStorage.getItem(LS.theme) || 'light');
     $('#app').classList.toggle('sidebar-collapsed', state.sidebarCollapsed);
     $('#app').classList.toggle('hide-excerpt', state.hideExcerpt);

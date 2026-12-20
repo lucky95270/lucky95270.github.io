@@ -43,13 +43,7 @@ sitemap: false
   <p class="sub">上传到 Cloudflare R2，返回可粘贴到文章里的链接。仅本机使用，不公开链接。</p>
 
   <section class="card">
-    <label for="token">上传令牌（只保存在本机浏览器）</label>
-    <input id="token" type="password" autocomplete="off" placeholder="粘贴上传令牌">
-    <div class="row">
-      <button id="saveToken" class="primary" type="button">保存令牌</button>
-      <button id="clearToken" type="button">清除本机令牌</button>
-    </div>
-    <p class="hint">令牌可在服务器 <code>~/.dsh/blog-media/upload-token</code> 找到；更换令牌后在这里重新保存。</p>
+    <p class="hint">上传令牌由 Pages Functions 服务端注入，浏览器不保存、不读取、不发送任何令牌；直接选择图片即可上传。</p>
   </section>
 
   <section class="card">
@@ -70,9 +64,7 @@ sitemap: false
 </main>
 <script>
 (function () {
-  var WORKER = 'https://blog-media-upload.gmyyds2022.workers.dev';
-  var KEY = 'blog_upload_token';
-  var tokenEl = document.getElementById('token');
+  var WORKER = location.hostname === 'lucky95270.github.io' ? 'https://lucky95270-blog.pages.dev/api/media' : '/api/media';
   var fileEl = document.getElementById('file');
   var drop = document.getElementById('drop');
   var btn = document.getElementById('upload');
@@ -81,24 +73,12 @@ sitemap: false
   var selected = null;
   var objectUrl = null;
 
-  tokenEl.value = localStorage.getItem(KEY) || '';
+  try { localStorage.removeItem('blog_upload_token'); } catch (e) {}
 
   function toast(text, ok) {
     statusEl.textContent = text;
     statusEl.className = ok ? 'ok' : 'err';
   }
-
-  document.getElementById('saveToken').onclick = function () {
-    var v = tokenEl.value.trim();
-    if (!v) { toast('请先填写令牌', false); return; }
-    localStorage.setItem(KEY, v);
-    toast('令牌已保存在本机浏览器', true);
-  };
-  document.getElementById('clearToken').onclick = function () {
-    localStorage.removeItem(KEY);
-    tokenEl.value = '';
-    toast('本机令牌已清除', true);
-  };
 
   function pick(file) {
     if (!file) return;
@@ -118,14 +98,12 @@ sitemap: false
   drop.addEventListener('drop', function (ev) { if (ev.dataTransfer && ev.dataTransfer.files) pick(ev.dataTransfer.files[0]); });
 
   btn.onclick = function () {
-    var token = tokenEl.value.trim() || localStorage.getItem(KEY) || '';
-    if (!token) { toast('请先填写并保存令牌', false); return; }
     if (!selected) { toast('请先选择图片', false); return; }
     var fd = new FormData();
     fd.append('file', selected);
     btn.disabled = true;
     toast('上传中…', true);
-    fetch(WORKER + '/upload', { method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: fd })
+    fetch(WORKER + '/upload', { method: 'POST', body: fd })
       .then(function (res) { return res.json().then(function (body) { return { res: res, body: body }; }); })
       .then(function (x) {
         if (!x.res.ok || !x.body.url) throw new Error((x.body && (x.body.error || x.body.error)) || ('HTTP ' + x.res.status));

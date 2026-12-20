@@ -21,8 +21,16 @@ export async function onRequest(context) {
   const url = new URL(request.url);
   const target = 'https://blog-media-upload.gmyyds2022.workers.dev' + rest + url.search;
   const headers = { 'User-Agent': 'blog-studio-pages' };
-  const auth = request.headers.get('Authorization');
-  if (auth) headers.Authorization = auth;
+  // 媒体 Worker 的上传令牌只保存在 Pages 服务端环境变量 MEDIA_UPLOAD_TOKEN（Secret），
+  // 浏览器永远不需要持有或发送上传令牌。旧的浏览器令牌请求头会被丢弃。
+  const serverToken = context.env && context.env.MEDIA_UPLOAD_TOKEN;
+  if (!serverToken) {
+    return new Response(JSON.stringify({ ok: false, error: 'media_unconfigured' }), {
+      status: 503,
+      headers: { 'Content-Type': 'application/json', ...cors(request) },
+    });
+  }
+  headers.Authorization = 'Bearer ' + serverToken;
   const ct = request.headers.get('Content-Type');
   if (ct) headers['Content-Type'] = ct;
   const init = { method: request.method, headers, redirect: 'manual' };
