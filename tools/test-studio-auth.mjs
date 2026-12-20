@@ -14,7 +14,7 @@ import {
   handleStudioSession,
   loadStudioSession
 } from '../functions/api/studio/_core.js';
-import { onRequest as githubProxy } from '../functions/api/github/[[path]].js';
+import { onRequest as githubProxy, githubPathAllowed } from '../functions/api/github/[[path]].js';
 import { onRequest as aiProxy } from '../functions/api/ai/[[path]].js';
 import { handleAdmin } from '../functions/api/admin/_core.js';
 
@@ -684,6 +684,15 @@ await test('Logout 撤销服务端会话并清 Cookie，后续 me/代理/admin �
   assertEqual(github.status, 401, 'revoked github proxy status');
   const admin = await handleAdmin(await adminRequest('/auth/github-session', { cookie }), env);
   assertEqual(admin.status, 401, 'revoked admin github-session status');
+});
+
+await test('GitHub 代理仓库路径边界：拒绝同前缀其他仓库与父级路径', async () => {
+  assertEqual(githubPathAllowed('/user'), true, '/user allowed');
+  assertEqual(githubPathAllowed('/repos/lucky95270/lucky95270.github.io'), true, 'repo root allowed');
+  assertEqual(githubPathAllowed('/repos/lucky95270/lucky95270.github.io/contents/_posts/a.md'), true, 'repo child allowed');
+  assertEqual(githubPathAllowed('/repos/lucky95270/lucky95270.github.io-evil/contents'), false, 'same-prefix repo rejected');
+  assertEqual(githubPathAllowed('/repos/lucky95270/lucky95270.github.io/../secret'), false, 'parent traversal rejected');
+  assertEqual(githubPathAllowed(''), false, 'empty path rejected');
 });
 
 await test('前端静态断言：app.js/admin.js 无浏览器 GitHub Token 存储、请求头与 hash 解析', async () => {

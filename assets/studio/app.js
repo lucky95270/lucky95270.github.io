@@ -6838,25 +6838,27 @@
   }
   function parseTableData(text) {
     var raw = String(text || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
-    var lines = raw.split('\n').filter(function (line) { return line.trim() !== ''; });
-    if (!lines.length) return [];
-    var delim = lines[0].indexOf('\t') >= 0 ? '\t' : ',';
-    function splitLine(line) {
-      var out = [], cur = '', quoted = false;
-      for (var i = 0; i < line.length; i++) {
-        var ch = line[i];
-        if (quoted) {
-          if (ch === '"' && line[i + 1] === '"') { cur += '"'; i++; }
-          else if (ch === '"') quoted = false;
-          else cur += ch;
-        } else if (ch === '"' && cur === '') quoted = true;
-        else if (ch === delim) { out.push(cur.trim()); cur = ''; }
+    if (!raw.trim()) return [];
+    var firstLine = raw.split('\n')[0] || '';
+    var delim = firstLine.indexOf('\t') >= 0 ? '\t' : ',';
+    var rows = [], row = [], cur = '', quoted = false;
+    for (var i = 0; i < raw.length; i++) {
+      var ch = raw[i];
+      if (quoted) {
+        if (ch === '"' && raw[i + 1] === '"') { cur += '"'; i++; }
+        else if (ch === '"') quoted = false;
         else cur += ch;
-      }
-      out.push(cur.trim());
-      return out;
+      } else if (ch === '"' && cur === '') quoted = true;
+      else if (ch === delim) { row.push(cur.trim()); cur = ''; }
+      else if (ch === '\n') {
+        row.push(cur.trim()); cur = '';
+        if (row.some(function (c) { return c !== ''; })) rows.push(row);
+        row = [];
+      } else cur += ch;
     }
-    return lines.map(splitLine);
+    row.push(cur.trim());
+    if (row.some(function (c) { return c !== ''; })) rows.push(row);
+    return rows;
   }
   function insertTable(rows, cols, header, matrix) {
     var data = Array.isArray(matrix) && matrix.length ? matrix : null;

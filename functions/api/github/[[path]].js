@@ -5,6 +5,11 @@ import { loadStudioSession } from '../studio/_core.js';
 
 const ALLOWED_ORIGINS_DEFAULT = ['https://lucky95270.github.io', 'https://lucky95270-blog.pages.dev'];
 const ALLOWED_REPO = '/repos/lucky95270/lucky95270.github.io';
+export function githubPathAllowed(canonicalPath) {
+  if (!canonicalPath) return false;
+  if (canonicalPath.includes('\\') || canonicalPath.includes('//') || /(^|\/)\.\.(\/|$)/.test(canonicalPath)) return false;
+  return canonicalPath === '/user' || canonicalPath === ALLOWED_REPO || canonicalPath.startsWith(ALLOWED_REPO + '/');
+}
 
 function configuredOrigins(env) {
   const extra = String((env && env.STUDIO_ALLOWED_ORIGINS) || '').split(',').map((item) => item.trim()).filter(Boolean);
@@ -77,7 +82,7 @@ export async function onRequest(context) {
   // 只允许 Studio 实际需要的 GitHub 路径，避免把高权限会话令牌变成任意 GitHub API 代理。
   let canonicalPath = '';
   try { canonicalPath = decodeURIComponent(new URL(target).pathname); } catch (e) { canonicalPath = ''; }
-  if (!canonicalPath || /(\.\.|%2e|%2f|%5c|\\|\/\/)/i.test(rest) || (canonicalPath !== '/user' && !canonicalPath.startsWith(ALLOWED_REPO))) {
+  if (!canonicalPath || /(\.\.|%2e|%2f|%5c|\\|\/\/)/i.test(rest) || !githubPathAllowed(canonicalPath)) {
     return jsonError(request, env, 403, 'github_path_not_allowed');
   }
   const contentLength = Number(request.headers.get('Content-Length') || 0);

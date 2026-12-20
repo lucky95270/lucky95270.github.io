@@ -66,6 +66,10 @@ export async function onRequest(context) {
   const rest = '/' + (Array.isArray(segs) ? segs.join('/') : String(segs || ''));
   const url = new URL(request.url);
   const target = AI_WORKER + rest + url.search;
+  const declaredLength = Number(request.headers.get('Content-Length') || 0);
+  if (Number.isFinite(declaredLength) && declaredLength > 4 * 1024 * 1024) {
+    return jsonError(request, env, 413, 'body_too_large');
+  }
   const headers = {
     'User-Agent': 'blog-studio-pages',
     Origin: 'https://lucky95270-blog.pages.dev',
