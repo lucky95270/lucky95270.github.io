@@ -890,9 +890,10 @@
     var slugTouched = false;
     var storageUnavailable = false;
     var savingArticle = false;
-    var baseline = { title: '', body: '' };
+    var baseline = { title: '', body: '', slug: '' };
     function draftDirty() {
-      return String(titleInput.value || '') !== baseline.title || String(bodyInput.value || '') !== baseline.body;
+      return String(titleInput.value || '') !== baseline.title || String(bodyInput.value || '') !== baseline.body ||
+        (!current && String(slugInput.value || '') !== String(baseline.slug || ''));
     }
     function confirmDiscardDraft() {
       return !draftDirty() || paConfirm('未保存的修改', '当前文章有未保存的修改，确定放弃这些修改吗？');
@@ -971,7 +972,7 @@
       slugInput.value = '';
       slugInput.readOnly = false;
       bodyInput.value = '';
-      baseline = { title: '', body: '' };
+      baseline = { title: '', body: '', slug: '' };
       slugTouched = false;
       editorLabel.textContent = '新建文章';
       editorMode.textContent = '新文件';
@@ -1012,7 +1013,7 @@
         slugInput.value = stem;
         slugInput.readOnly = true;
         bodyInput.value = parsed.body;
-        baseline = { title: titleInput.value, body: bodyInput.value };
+        baseline = { title: titleInput.value, body: bodyInput.value, slug: stem };
         slugTouched = true;
         editorLabel.textContent = '编辑文章';
         editorMode.textContent = current.path;
@@ -1061,7 +1062,7 @@
         slugTouched = true;
         editorLabel.textContent = '编辑文章';
         editorMode.textContent = current.path;
-        baseline = { title: titleInput.value, body: bodyInput.value };
+        baseline = { title: titleInput.value, body: bodyInput.value, slug: slugInput.value };
         setArticleSuccess(result.created ? '文章已创建并保存。' : '文章已保存。');
         await loadArticles();
         markActive();

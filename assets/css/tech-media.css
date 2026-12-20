@@ -342,6 +342,11 @@ pre.tm-code[data-theme="graphite"]::before { background:rgba(255,255,255,.06); c
   letter-spacing: .01em;
   text-shadow: none;
 }
+/* 零宽哨兵：让末尾换行产生的空行真正拥有行盒，避免最后一个空行不显示、行号多算一行。 */
+.tm-code-body::after {
+  content: "\200b";
+  white-space: pre-wrap;
+}
 .tm-code-frame ::selection { background: color-mix(in srgb, var(--tm-code-accent) 32%, transparent); color: var(--tm-code-text); }
 
 .tm-code-body:empty::before {

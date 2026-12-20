@@ -38,7 +38,7 @@
   function jsonText(v) { return esc(typeof v === 'string' ? v : JSON.stringify(v, null, 2)); }
   var toastTimer = 0;
   function toast(msg, kind) {
-    var el = $('#a-toast'); el.textContent = msg; el.className = 'a-toast show' + (kind === 'fail' ? ' fail' : '');
+    var el = toastEl(); el.textContent = msg; el.className = 'a-toast show' + (kind === 'fail' ? ' fail' : '');
     clearTimeout(toastTimer); toastTimer = setTimeout(function () { el.className = 'a-toast'; }, 3200);
   }
   function errMsg(e) {
@@ -81,7 +81,10 @@
         method: opts.method || 'GET', headers: headers,
         body: opts.body === undefined ? undefined : JSON.stringify(opts.body), cache: 'no-store', credentials: 'include'
       }, 25000);
-    } catch (e) { throw Object.assign(new Error('network_error'), { code: 'network_error' }); }
+    } catch (e) {
+      if (e && (e.code === 'request_timeout' || e.name === 'AbortError')) throw Object.assign(new Error('request_timeout'), { code: 'request_timeout' });
+      throw Object.assign(new Error('network_error'), { code: 'network_error' });
+    }
     var data = null; try { data = await res.json(); } catch (e) {}
     if (!res.ok || !data || data.ok === false) {
       var err = new Error((data && data.error) || ('http_' + res.status));
@@ -138,6 +141,7 @@
   }
   async function logout() {
     try { if (token) await fetch(API_BASE + '/api/admin/auth/logout', { method: 'POST', headers: { Authorization: 'Bearer ' + token }, cache: 'no-store', credentials: 'include' }); } catch (e) {}
+    try { closeModal(); } catch (e) {}
     saveToken(''); clearSupportState(); state.me = null; state.support = null;
   }
   /* ---------------- modal / forms ---------------- */
@@ -200,10 +204,11 @@
     var req = f.required ? ' <span class="req">*</span>' : '';
     var id = 'f_' + Math.random().toString(36).slice(2, 9); var v = value === undefined || value === null ? (f.default !== undefined ? f.default : '') : value;
     var input = '';
-    if (f.type === 'textarea') input = '<textarea class="a-textarea" id="' + id + '" data-field="' + esc(f.key) + '"' + (f.rows ? ' rows="' + f.rows + '"' : '') + '>' + esc(v) + '</textarea>';
-    else if (f.type === 'select') input = '<select class="a-select" id="' + id + '" data-field="' + esc(f.key) + '">' + (f.options || []).map(function (o) { var val = Array.isArray(o) ? o[0] : o; var lab = Array.isArray(o) ? o[1] : o; return '<option value="' + esc(val) + '"' + (String(v) === String(val) ? ' selected' : '') + '>' + esc(lab) + '</option>'; }).join('') + '</select>';
+    var reqAttr = f.required ? ' required' : '';
+    if (f.type === 'textarea') input = '<textarea class="a-textarea" id="' + id + '" data-field="' + esc(f.key) + '"' + (f.rows ? ' rows="' + f.rows + '"' : '') + reqAttr + '>' + esc(v) + '</textarea>';
+    else if (f.type === 'select') input = '<select class="a-select" id="' + id + '" data-field="' + esc(f.key) + '"' + reqAttr + '>' + (f.options || []).map(function (o) { var val = Array.isArray(o) ? o[0] : o; var lab = Array.isArray(o) ? o[1] : o; return '<option value="' + esc(val) + '"' + (String(v) === String(val) ? ' selected' : '') + '>' + esc(lab) + '</option>'; }).join('') + '</select>';
     else if (f.type === 'checkbox') input = '<label class="a-check"><input type="checkbox" id="' + id + '" data-field="' + esc(f.key) + '"' + (v ? ' checked' : '') + '> ' + esc(f.label || '') + '</label>';
-    else input = '<input class="a-input" id="' + id + '" type="' + (f.type === 'number' ? 'number' : f.type === 'datetime' ? 'datetime-local' : f.type === 'password' ? 'password' : f.type === 'email' ? 'email' : 'text') + '" data-field="' + esc(f.key) + '" value="' + esc(f.type === 'datetime' ? toLocalInput(v) : v) + '"' + (f.placeholder ? ' placeholder="' + esc(f.placeholder) + '"' : '') + '>';
+    else input = '<input class="a-input" id="' + id + '" type="' + (f.type === 'number' ? 'number' : f.type === 'datetime' ? 'datetime-local' : f.type === 'password' ? 'password' : f.type === 'email' ? 'email' : 'text') + '" data-field="' + esc(f.key) + '" value="' + esc(f.type === 'datetime' ? toLocalInput(v) : v) + '"' + (f.placeholder ? ' placeholder="' + esc(f.placeholder) + '"' : '') + reqAttr + '>';
     return '<div class="a-field"' + (f.full ? ' style="grid-column:1/-1"' : '') + '><label for="' + id + '">' + esc(f.label || f.key) + req + '</label>' + input + (f.hint ? '<span class="hint">' + esc(f.hint) + '</span>' : '') + '</div>';
   }
   function readFields(root, fields) {
@@ -214,11 +219,24 @@
       var settled = false;
       function settle(v) { if (settled) return; settled = true; modalCancel = null; resolve(v); }
       modalCancel = function () { settle(null); };
-      var fields = opts.fields || []; var body = '<form id="a-modal-form" class="a-form"><div class="a-two">' + fields.map(function (f) { return fieldHtml(f, opts.values ? opts.values[f.key] : undefined); }).join('') + '</div><div id="a-form-error" class="a-error" hidden></div></form>';
+      var fields = opts.fields || []; var body = '<form id="a-modal-form" class="a-form" novalidate><div class="a-two">' + fields.map(function (f) { return fieldHtml(f, opts.values ? opts.values[f.key] : undefined); }).join('') + '</div><div id="a-form-error" class="a-error" hidden></div></form>';
       var root = openModal({ title: opts.title, body: body, wide: opts.wide, footer: '<button type="button" class="a-btn" data-modal-close>取消</button><button type="button" class="a-btn a-btn-primary" id="a-form-submit">' + esc(opts.submitLabel || '保存') + '</button>' });
       var form = $('#a-modal-form', root); var busy = false;
       var submitBtn = $('#a-form-submit', root);
-      var doSubmit = async function () { if (busy) return; var data = readFields(form, fields); var errEl = $('#a-form-error', form); errEl.hidden = true; busy = true; submitBtn.disabled = true; try { var res = await opts.onSubmit(data); modalCancel = null; closeModal(); settle(res); } catch (e) { errEl.hidden = false; errEl.textContent = errMsg(e); busy = false; submitBtn.disabled = false; } };
+      var doSubmit = async function () {
+        if (busy) return;
+        var data = readFields(form, fields); var errEl = $('#a-form-error', form); errEl.hidden = true;
+        var missing = fields.filter(function (f) { return f.required && (data[f.key] === '' || data[f.key] == null || data[f.key] === false); });
+        if (missing.length) {
+          errEl.hidden = false; errEl.textContent = '请填写：' + missing.map(function (f) { return f.label || f.key; }).join('、');
+          var firstField = missing[0] && $('[data-field="' + missing[0].key + '"]', form);
+          if (firstField && firstField.focus) firstField.focus();
+          return;
+        }
+        busy = true; submitBtn.disabled = true;
+        try { var res = await opts.onSubmit(data); modalCancel = null; closeModal(); settle(res); }
+        catch (e) { errEl.hidden = false; errEl.textContent = errMsg(e); busy = false; submitBtn.disabled = false; }
+      };
       submitBtn.addEventListener('click', doSubmit);
       form.addEventListener('submit', function (e) { e.preventDefault(); doSubmit(); });
       $$('[data-modal-close]', root).forEach(function (b) { b.addEventListener('click', function () { settle(null); }); });

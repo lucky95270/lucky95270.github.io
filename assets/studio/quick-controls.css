@@ -137,11 +137,17 @@ html.studio-fx-static-image #studio-pointer-glow { opacity: 0; }
   .sq-ico { font-size: 14px; }
   .sq-gear { min-width: 36px; padding: 0 8px; }
   .sq-pop { position: absolute; top: calc(100% + 8px); left: auto; right: 0; width: min(340px, calc(100vw - 16px)); max-height: calc(100dvh - 74px); }
-  .topbar { padding-right: 48px; }
-  .ed-topbar { padding-right: 48px; }
+  .topbar { padding-right: 54px; }
+  .ed-topbar { padding-right: 54px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .studio-ambient i { animation: none !important; }
   #studio-pointer-glow { display: none !important; }
   .studio-quickbar * { transition: none !important; }
+}
+
+/* 缩放时 #app 被 zoom，常驻设置栏不缩放：用 JS 计算后的安全区避免顶栏按钮与齿轮重叠 */
+#app .topbar, #app .ed-topbar { padding-right: var(--studio-quick-safe, 84px) !important; box-sizing: border-box; }
+@media (max-width: 960px) {
+  #app .topbar, #app .ed-topbar { padding-right: var(--studio-quick-safe, 54px) !important; }
 }

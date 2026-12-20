@@ -646,3 +646,9 @@ textarea:disabled {
     flex: 1 1 auto;
   }
 }
+
+/* 手机端公开账号表单控件字号 16px，避免 iOS 聚焦缩放 */
+@media (max-width: 960px) {
+  .public-auth-card :is(input, textarea, select),
+  .dlg :is(input, textarea, select) { font-size: 16px !important; }
+}

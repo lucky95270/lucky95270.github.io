@@ -753,7 +753,7 @@
   }
   function allTags() {
     var map = {};
-    state.docs.forEach(function (d) { (d.tags || []).forEach(function (t) { map[t] = (map[t] || 0) + 1; }); });
+    state.docs.forEach(function (d) { if (d.draft) return; (d.tags || []).forEach(function (t) { map[t] = (map[t] || 0) + 1; }); });
     return Object.keys(map).sort(function (a, b) { return map[b] - map[a]; }).slice(0, 24).map(function (t) { return { name: t, count: map[t] }; });
   }
   function buildFolderTree() {
@@ -1122,13 +1122,26 @@
   }
 
   // ---------- editor ----------
+  function defaultTypoSetting() {
+    var t = Object.assign({}, DEFAULT_TYPO);
+    try {
+      var s = Number(localStorage.getItem('studio_default_size'));
+      var l = Number(localStorage.getItem('studio_default_leading'));
+      var w = Number(localStorage.getItem('studio_default_width'));
+      if (isFinite(s) && s >= 10 && s <= 40) t.size = Math.round(s);
+      if (isFinite(l) && l >= 1.2 && l <= 3) t.leading = Math.round(l * 100) / 100;
+      if (isFinite(w) && w >= 480 && w <= 1400) t.width = Math.round(w);
+    } catch (e) {}
+    return t;
+  }
   function typoOf(fm) {
     fm = fm || {};
+    var d = defaultTypoSetting();
     return {
       font: fm.font === 'sans' ? 'sans' : 'serif',
-      size: parseInt(fm.font_size, 10) || 16,
-      leading: parseFloat(fm.line_height) || 1.9,
-      width: parseInt(fm.content_width, 10) || 760
+      size: parseInt(fm.font_size, 10) || d.size,
+      leading: parseFloat(fm.line_height) || d.leading,
+      width: parseInt(fm.content_width, 10) || d.width
     };
   }
   function normalizeColor(value, fallback) {
@@ -1177,6 +1190,27 @@
       } catch (e) {}
     }
   }
+  function editorThemeCss(isLight) {
+    var bg = isLight ? '#ffffff' : '#11161d';
+    var text = isLight ? '#20252b' : '#e7edf4';
+    var preBg = isLight ? '#f6f8fa' : '#161c25';
+    var preLine = isLight ? '#e4ded3' : '#232b36';
+    var thBg = isLight ? '#faf8f4' : '#1b2230';
+    var quoteColor = isLight ? '#66707c' : '#93a0b0';
+    var accent = isLight ? '#12876e' : '#4fd1b0';
+    var thumb = isLight ? '#cfc7ba' : '#3a4656';
+    return 'html{overflow-y:auto!important;height:auto;scrollbar-width:thin;background:' + bg + '} body::-webkit-scrollbar{width:8px} body::-webkit-scrollbar-thumb{background:' + thumb + ';border-radius:4px} body{overflow-y:auto!important;min-height:100%;padding-bottom:110px!important;-webkit-overflow-scrolling:touch;touch-action:pan-y;background:' + bg + ';color:' + text + ';font-family:Georgia,"Noto Serif SC",serif;font-size:16px;line-height:1.9;padding:0 4px 70px;max-width:760px;margin:0 auto} pre{white-space:nowrap;word-break:break-word;background:' + preBg + ';border:1px solid ' + preLine + ';border-radius:10px;padding:12px 14px;overflow:auto} body.code-wrap pre,body.code-wrap pre code{white-space:pre-wrap;word-break:break-word} code{font-family:ui-monospace,monospace} table{border-collapse:collapse;width:100%} th,td{border:1px solid ' + preLine + ';padding:6px 9px} th{background:' + thBg + '} blockquote{border-left:3px solid ' + accent + ';margin:1em 0;padding:.4em 1em;background:' + preBg + ';color:' + quoteColor + '} a{color:' + accent + '} .callout{border:1px solid ' + preLine + ';border-left:4px solid ' + accent + ';border-radius:10px;padding:10px 14px;margin:1em 0;background:' + preBg + '} .callout.warn{border-left-color:#b7791f} .subtitle{font-size:1.1em;color:' + quoteColor + ';font-weight:500} img{max-width:100%;max-height:70vh;object-fit:contain;border-radius:10px;display:block;margin:1em auto} .tm-code-gutter{pointer-events:auto!important;touch-action:manipulation} .tm-code-gutter .tm-code-ln{pointer-events:auto!important;cursor:pointer;padding:0 7px;margin-right:-7px;border-radius:4px} .tm-code-gutter .tm-code-ln:active{background:color-mix(in srgb,var(--tm-code-accent) 20%,transparent)} @media(max-width:640px){.tm-code-body{font-size:max(16px,var(--tm-code-size))!important}.tm-code-gutter{font-size:max(16px,var(--tm-code-size))!important}.tm-code-gutter .tm-code-ln{padding:0 10px;margin-right:-10px}.tm-code-tools select,.tm-code-tools button{min-height:36px!important;height:36px!important;font-size:12px!important}.tm-code-gutter .tm-code-ln.is-current{font-weight:750}.tm-code-head{flex-direction:row!important;align-items:center!important;gap:6px!important;padding:8px 9px!important}.tm-code-meta{display:flex!important;flex:1 1 auto!important;min-width:0;overflow-x:auto;gap:10px!important;scrollbar-width:none}.tm-code-meta::-webkit-scrollbar{display:none}.tm-code-meta-line{flex:0 0 auto;white-space:nowrap;font-size:10px!important}.tm-code-meta-value{max-width:110px}.tm-code-tools{flex-wrap:nowrap!important;justify-content:flex-start!important;max-width:54%;overflow-x:auto;scrollbar-width:none}.tm-code-tools::-webkit-scrollbar{display:none}.tm-code-tools select,.tm-code-tools button{flex:0 0 auto}}';
+  }
+  function refreshEditorThemeCss() {
+    if (!state.tinymce) return;
+    try {
+      var doc = state.tinymce.getDoc();
+      if (!doc || !doc.head) return;
+      var style = doc.getElementById('studio-editor-theme');
+      if (!style) { style = doc.createElement('style'); style.id = 'studio-editor-theme'; doc.head.appendChild(style); }
+      style.textContent = editorThemeCss(document.documentElement.getAttribute('data-theme') === 'light');
+    } catch (e) {}
+  }
   function editorHostHeight() { return Math.max(320, ($('#editor-host').clientHeight || 520)); }
   function updateWordCount() {
     var n = 0;
@@ -1202,7 +1236,14 @@
         holder.innerHTML = String(html);
         Array.prototype.forEach.call(holder.querySelectorAll('.tm-code-frame'), function (frame) {
           var token = '@@TMFRAME' + richFrameParts.length + '@@';
-          richFrameParts.push(frame.outerHTML);
+          var clean = frame.cloneNode(true);
+          Array.prototype.forEach.call(clean.querySelectorAll('.tm-code-gutter'), function (n) { n.remove(); });
+          Array.prototype.forEach.call(clean.querySelectorAll('.tm-code-tools .tm-code-theme-btn, .tm-code-tools .tm-code-lang-btn, .tm-code-tools .tm-code-style-btn, .tm-code-tools .tm-code-more-btn, .tm-code-tools .tm-code-sel-btn, .tm-code-tools .tm-code-before-btn, .tm-code-tools .tm-code-expand-btn'), function (n) { n.remove(); });
+          Array.prototype.forEach.call(clean.querySelectorAll('[contenteditable]'), function (n) { n.setAttribute('contenteditable', 'false'); });
+          clean.removeAttribute('contenteditable');
+          clean.style.removeProperty('--tm-code-gutter-w');
+          Array.prototype.forEach.call(clean.querySelectorAll('.is-current, .is-selected'), function (n) { n.classList.remove('is-current', 'is-selected'); });
+          richFrameParts.push(clean.outerHTML);
           frame.parentNode.replaceChild(document.createTextNode('\n\n' + token + '\n\n'), frame);
         });
         html = holder.innerHTML;
@@ -1362,6 +1403,8 @@
     var editorStyle = isLight
       ? 'html{overflow-y:auto!important;height:auto;scrollbar-width:thin} body::-webkit-scrollbar{width:8px} body::-webkit-scrollbar-thumb{background:#cfc7ba;border-radius:4px} body{overflow-y:auto!important;min-height:100%;padding-bottom:110px!important;-webkit-overflow-scrolling:touch;touch-action:pan-y;background:#ffffff;color:#20252b;font-family:Georgia,"Noto Serif SC",serif;font-size:16px;line-height:1.9;padding:0 4px 70px;max-width:760px;margin:0 auto} pre{white-space:nowrap;word-break:break-word;background:#f6f8fa;border:1px solid #e4ded3;border-radius:10px;padding:12px 14px;overflow:auto} body.code-wrap pre,body.code-wrap pre code{white-space:pre-wrap;word-break:break-word} code{font-family:ui-monospace,monospace} table{border-collapse:collapse;width:100%} th,td{border:1px solid #e4ded3;padding:6px 9px} th{background:#faf8f4} blockquote{border-left:3px solid #12876e;margin:1em 0;padding:.4em 1em;background:#faf8f4;color:#66707c} a{color:#12876e} .callout{border:1px solid #e4ded3;border-left:4px solid #12876e;border-radius:10px;padding:10px 14px;margin:1em 0;background:#faf8f4} .callout.warn{border-left-color:#b7791f} .subtitle{font-size:1.1em;color:#66707c;font-weight:500} img{max-width:100%;max-height:70vh;object-fit:contain;border-radius:10px;display:block;margin:1em auto}'
       : 'html{overflow-y:auto!important;height:auto;scrollbar-width:thin} body::-webkit-scrollbar{width:8px} body::-webkit-scrollbar-thumb{background:#3a4656;border-radius:4px} body{overflow-y:auto!important;min-height:100%;padding-bottom:110px!important;-webkit-overflow-scrolling:touch;touch-action:pan-y;background:#11161d;color:#e7edf4;font-family:Georgia,"Noto Serif SC",serif;font-size:16px;line-height:1.9;padding:0 4px 70px;max-width:760px;margin:0 auto} pre{white-space:nowrap;word-break:break-word;background:#161c25;border:1px solid #232b36;border-radius:10px;padding:12px 14px;overflow:auto} body.code-wrap pre,body.code-wrap pre code{white-space:pre-wrap;word-break:break-word} code{font-family:ui-monospace,monospace} table{border-collapse:collapse;width:100%} th,td{border:1px solid #232b36;padding:6px 9px} th{background:#1b2230} blockquote{border-left:3px solid #4fd1b0;margin:1em 0;padding:.4em 1em;background:#161c25;color:#93a0b0} a{color:#4fd1b0} .callout{border:1px solid #232b36;border-left:4px solid #4fd1b0;border-radius:10px;padding:10px 14px;margin:1em 0;background:#161c25} .callout.warn{border-left-color:#e8b45a} .subtitle{font-size:1.1em;color:#93a0b0;font-weight:500} img{max-width:100%;max-height:70vh;object-fit:contain;border-radius:10px;display:block;margin:1em auto}';
+
+    editorStyle += ' .tm-code-gutter{pointer-events:auto!important;touch-action:manipulation} .tm-code-gutter .tm-code-ln{pointer-events:auto!important;cursor:pointer;padding:0 7px;margin-right:-7px;border-radius:4px} .tm-code-gutter .tm-code-ln:active{background:color-mix(in srgb,var(--tm-code-accent) 20%,transparent)} @media(max-width:640px){.tm-code-body{font-size:max(16px,var(--tm-code-size))!important}.tm-code-gutter{font-size:max(16px,var(--tm-code-size))!important}.tm-code-gutter .tm-code-ln{padding:0 10px;margin-right:-10px}.tm-code-tools select,.tm-code-tools button{min-height:36px!important;height:36px!important;font-size:12px!important}.tm-code-gutter .tm-code-ln.is-current{font-weight:750}.tm-code-head{flex-direction:row!important;align-items:center!important;gap:6px!important;padding:8px 9px!important}.tm-code-meta{display:flex!important;flex:1 1 auto!important;min-width:0;overflow-x:auto;gap:10px!important;scrollbar-width:none}.tm-code-meta::-webkit-scrollbar{display:none}.tm-code-meta-line{flex:0 0 auto;white-space:nowrap;font-size:10px!important}.tm-code-meta-value{max-width:110px}.tm-code-tools{flex-wrap:nowrap!important;justify-content:flex-start!important;max-width:54%;overflow-x:auto;scrollbar-width:none}.tm-code-tools::-webkit-scrollbar{display:none}.tm-code-tools select,.tm-code-tools button{flex:0 0 auto}}';
     try {
     tinymce.init({
       selector: '#rich-input',
@@ -1433,7 +1476,7 @@
             s.removeAllRanges(); s.addRange(r);
             ed.selection.setRng(r);
             var frame = ed.dom.getParent(body, '.tm-code-frame');
-            if (frame) { markCodeModified(frame); setDirty(true); setTimeout(function () { updateCodeGutter(frame); updateCodeCaretLine(frame); }, 0); }
+            if (frame) { markCodeModified(frame); setDirty(true); scheduleCodeGutter(frame); requestAnimationFrame(function () { try { updateCodeCaretLine(frame); } catch (e) {} }); }
           } catch (err) {}
         });
         ed.on('input change undo redo', onEditorChange);
@@ -2203,36 +2246,136 @@
     while ((n = walker.nextNode())) out.push(n);
     return out;
   }
-  function codeOffsetToNode(body, offset) {
-    var nodes = codeTextNodes(body), pos = 0;
-    for (var i = 0; i < nodes.length; i++) {
-      var len = nodes[i].nodeValue.length;
-      if (offset <= pos + len) return { node: nodes[i], offset: Math.max(0, offset - pos) };
-      pos += len;
+  /* 代码框统一文本模型：文本节点、<br> 以及块级元素边界都映射为字符偏移。
+     旧实现只统计文本节点长度，遇到 <br>/块级换行时偏移会错位，导致行号、选区、
+     自动缩进与格式应用全部窜行。这里让“原始文本 ↔ DOM 位置”共用同一模型。 */
+  function codeModel(body) {
+    if (!body) return { text: '', segs: [] };
+    var text = '', segs = [];
+    function pushText(node) {
+      var v = String(node.nodeValue || '').replace(/\u00a0/g, ' ').replace(/\r/g, '');
+      if (!v) return;
+      segs.push({ type: 'text', node: node, start: text.length, len: v.length });
+      text += v;
     }
-    return { node: body, offset: body.childNodes.length };
+    function pushVirtual(node, side) {
+      segs.push({ type: 'virtual', node: node, side: side, start: text.length, len: 1 });
+      text += '\n';
+    }
+    function walk(node) {
+      for (var c = node.firstChild; c; c = c.nextSibling) {
+        if (c.nodeType === 3) { pushText(c); continue; }
+        if (c.nodeType !== 1) continue;
+        var tag = c.tagName;
+        if (tag === 'BR') { segs.push({ type: 'br', node: c, start: text.length, len: 1 }); text += '\n'; continue; }
+        if (tag === 'DIV' || tag === 'P') {
+          if (text && text.charAt(text.length - 1) !== '\n') pushVirtual(c, 'before');
+          walk(c);
+          if (c.nextSibling && text && text.charAt(text.length - 1) !== '\n') pushVirtual(c, 'after');
+          continue;
+        }
+        walk(c);
+      }
+    }
+    walk(body);
+    // 空代码框通常只有一个占位 <br>，它不代表一条空行。
+    if (text === '\n' && segs.length === 1 && segs[0].type === 'br') return { text: '', segs: [] };
+    return { text: text, segs: segs };
+  }
+  function codeSegmentStart(model, seg) {
+    if (!seg) return null;
+    return model.segs.indexOf(seg);
+  }
+  function codeSegmentBoundary(seg, side) {
+    if (!seg) return null;
+    if (seg.type === 'text') return { node: seg.node, offset: side === 'end' ? seg.node.nodeValue.length : 0 };
+    var node = seg.node, parent = node.parentNode;
+    if (!parent) return null;
+    var idx = Array.prototype.indexOf.call(parent.childNodes, node);
+    var after = seg.type === 'br' ? side === 'end' : seg.side === 'after';
+    return { node: parent, offset: idx + (after ? 1 : 0) };
+  }
+  function codeModelBoundary(model, offset, bias) {
+    var segs = model.segs;
+    if (!segs.length) return null;
+    offset = Math.max(0, Math.min(model.text.length, Number(offset) || 0));
+    if (offset <= 0) return codeSegmentBoundary(segs[0], 'start');
+    if (offset >= model.text.length) return codeSegmentBoundary(segs[segs.length - 1], 'end');
+    for (var i = 0; i < segs.length; i++) {
+      var seg = segs[i], end = seg.start + seg.len;
+      if (offset > seg.start && offset < end) {
+        if (seg.type === 'text') return { node: seg.node, offset: offset - seg.start };
+        continue;
+      }
+      if (offset === seg.start) {
+        if (bias === 'end' && i > 0) return codeSegmentBoundary(segs[i - 1], 'end');
+        return codeSegmentBoundary(seg, 'start');
+      }
+      if (offset === end) {
+        if (bias === 'start' && i < segs.length - 1) return codeSegmentBoundary(segs[i + 1], 'start');
+        return codeSegmentBoundary(seg, 'end');
+      }
+    }
+    return codeSegmentBoundary(segs[segs.length - 1], 'end');
+  }
+  function codeOffsetToNode(body, offset) {
+    var model = codeModel(body), b = codeModelBoundary(model, offset, 'start');
+    return b || { node: body, offset: body.childNodes.length };
   }
   function codeRangeFromOffsets(body, start, end) {
     if (!body) return null;
     try {
       var doc = body.ownerDocument;
-      var a = codeOffsetToNode(body, Math.max(0, start));
-      var b = codeOffsetToNode(body, Math.max(start, end));
+      var model = codeModel(body);
+      start = Math.max(0, Math.min(model.text.length, Number(start) || 0));
+      end = Math.max(0, Math.min(model.text.length, Number(end == null ? start : end) || 0));
+      if (end < start) { var sw = start; start = end; end = sw; }
+      var a = codeModelBoundary(model, start, 'start');
+      var b = start === end ? a : codeModelBoundary(model, end, 'end');
+      if (!a || !b) return null;
       var r = doc.createRange();
-      r.setStart(a.node, Math.min(a.offset, a.node.nodeValue != null ? a.node.nodeValue.length : a.node.childNodes.length));
-      r.setEnd(b.node, Math.min(b.offset, b.node.nodeValue != null ? b.node.nodeValue.length : b.node.childNodes.length));
+      r.setStart(a.node, a.offset);
+      if (start === end) r.collapse(true); else r.setEnd(b.node, b.offset);
       return r;
     } catch (e) { return null; }
+  }
+  function codeOffsetAtDomPoint(body, model, container, offset) {
+    if (!body || !container) return 0;
+    var doc = body.ownerDocument;
+    if (container.nodeType === 3) {
+      for (var i = 0; i < model.segs.length; i++) {
+        var ts = model.segs[i];
+        if (ts.type === 'text' && ts.node === container) return ts.start + Math.max(0, Math.min(ts.node.nodeValue.length, Number(offset) || 0));
+      }
+    }
+    var point = doc.createRange();
+    point.setStart(container, Math.min(Number(offset) || 0, container.nodeType === 3 ? container.nodeValue.length : container.childNodes.length));
+    point.collapse(true);
+    if (!model.segs.length) return 0;
+    function compare(boundary) {
+      if (!boundary) return 0;
+      var r = doc.createRange();
+      r.setStart(boundary.node, boundary.offset);
+      r.collapse(true);
+      try { return point.compareBoundaryPoints(0, r); } catch (e) { return 0; }
+    }
+    for (var j = 0; j < model.segs.length; j++) {
+      var seg = model.segs[j];
+      var sb = codeSegmentBoundary(seg, 'start');
+      if (compare(sb) <= 0) return seg.start;
+      var eb = codeSegmentBoundary(seg, 'end');
+      if (compare(eb) < 0) return seg.start;
+    }
+    return model.text.length;
   }
   function codeRangeOffsets(body, range) {
     if (!body || !range) return null;
     try {
-      var pre = body.ownerDocument.createRange();
-      pre.selectNodeContents(body);
-      pre.setEnd(range.startContainer, range.startOffset);
-      var start = pre.toString().length;
-      pre.setEnd(range.endContainer, range.endOffset);
-      return { start: start, end: pre.toString().length };
+      var model = codeModel(body);
+      var start = codeOffsetAtDomPoint(body, model, range.startContainer, range.startOffset);
+      var end = codeOffsetAtDomPoint(body, model, range.endContainer, range.endOffset);
+      if (end < start) { var sw = start; start = end; end = sw; }
+      return { start: start, end: end };
     } catch (e) { return null; }
   }
   function codeLineBounds(text, offset) {
@@ -2410,10 +2553,12 @@
       }
       return;
     }
+    var segStarts = new Map();
+    codeModel(body).segs.forEach(function (sg) { if (sg.type === 'text') segStarts.set(sg.node, sg.start); });
     var nodes = codeTextNodes(body);
     var pos = 0;
     nodes.forEach(function (node) {
-      var text = node.nodeValue, start = pos, end = pos + text.length;
+      var text = node.nodeValue, start = segStarts.has(node) ? segStarts.get(node) : pos, end = start + text.length;
       pos = end;
       var boundaries = [0, text.length];
       entries.forEach(function (e) {
@@ -2530,6 +2675,7 @@
     if (!frame) return;
     var gutter = ensureCodeGutter(frame), body = codeBody(frame);
     if (!gutter || !body) return;
+    bindCodeGutterObservers(frame, body);
     if (frame.getAttribute('data-code-line-numbers') === '0') {
       gutter.hidden = true; frame.classList.remove('has-line-numbers');
       frame.style.setProperty('--tm-code-gutter-w', '0px');
@@ -2540,61 +2686,113 @@
     var text = codeRawText(frame);
     var lines = text ? text.split('\n') : [''];
     var digits = String(lines.length).length;
-    // 行号列使用 border-box：宽度必须扣除左右 padding（8px + 7px）并留出余量，
-    // 否则两位/三位数行号（第 10、100 行）会被 overflow:hidden 裁掉。
     var numCh = Math.max(2, digits);
     gutter.style.minWidth = '0';
     gutter.style.maxWidth = 'none';
     gutter.style.boxSizing = 'border-box';
     gutter.style.width = 'calc(' + numCh + 'ch + 18px)';
+    var doc = body.ownerDocument;
+    var win = doc.defaultView || window;
+    var cs = win.getComputedStyle(body);
     var bodyRect = body.getBoundingClientRect();
-    var lineHeight = parseFloat((body.ownerDocument.defaultView || window).getComputedStyle(body).lineHeight) || 22;
+    var lineHeight = parseFloat(cs.lineHeight) || 22;
+    var padTop = parseFloat(cs.paddingTop) || 0;
+    var padBottom = parseFloat(cs.paddingBottom) || 0;
+    var scrollTop = body.scrollTop || 0;
     var starts = [0]; for (var i = 1; i < lines.length; i++) starts.push(starts[i - 1] + lines[i - 1].length + 1);
-    var savedSel = codeNativeSelection(body);
-    var savedOff = savedSel ? savedSel.start : null;
-    gutter.innerHTML = '';
-    var prevTop = 0;
-    lines.forEach(function (ln, i) {
-      var top = prevTop;
-      var marker = null;
-      try {
-        var mr = codeRangeFromOffsets(body, starts[i], starts[i]);
-        if (mr) {
-          marker = body.ownerDocument.createElement('span');
-          marker.setAttribute('data-code-ln-marker', '1');
-          marker.style.cssText = 'display:inline-block;width:0;height:0;overflow:hidden;vertical-align:top;';
-          mr.insertNode(marker);
-          var mrect = marker.getBoundingClientRect();
-          top = mrect.top - bodyRect.top;
-          if (marker.parentNode) marker.parentNode.removeChild(marker);
-        }
-      } catch (e) {
-        if (marker && marker.parentNode) marker.parentNode.removeChild(marker);
-        if (i === 0) top = 0; else top = prevTop + lineHeight;
-      }
-      if (!isFinite(top) || top < 0) top = i === 0 ? 0 : prevTop + lineHeight;
-      prevTop = top + lineHeight;
-      var n = body.ownerDocument.createElement('span');
-      n.className = 'tm-code-ln';
-      n.setAttribute('data-line', String(i + 1));
-      n.textContent = String(i + 1);
-      n.style.top = top + 'px';
-      gutter.appendChild(n);
-    });
-    if (savedOff != null) {
-      try {
-        var rr = codeRangeFromOffsets(body, savedOff, savedOff);
-        state.tinymce.selection.setRng(rr); setCodeNativeCaret(body, savedOff, savedOff);
-      } catch (e) {}
+    var model = codeModel(body), segs = model.segs;
+    var tops = new Array(lines.length);
+    var segIdx = 0;
+    function rectToLineTop(rc) {
+      if (!rc || !isFinite(rc.top) || rc.height <= 0) return null;
+      return rc.top - bodyRect.top + scrollTop - Math.max(0, (lineHeight - rc.height) / 2);
     }
-    gutter.style.height = Math.max(body.offsetHeight, lines.length * lineHeight) + 'px';
-    gutter.style.top = body.offsetTop + 'px';
+    for (var li = 0; li < lines.length; li++) {
+      var off = starts[li];
+      if (off >= text.length) continue; // 尾随空行稍后按内容底部精确回推
+      while (segIdx < segs.length && off >= segs[segIdx].start + segs[segIdx].len) segIdx++;
+      var seg = segs[segIdx];
+      if (!seg || off < seg.start || off >= seg.start + seg.len) continue;
+      if (seg.type === 'text') {
+        var local = off - seg.start;
+        var rr = doc.createRange();
+        rr.setStart(seg.node, local);
+        if (local < seg.node.nodeValue.length) rr.setEnd(seg.node, local + 1); else rr.collapse(true);
+        var rc0 = rr.getBoundingClientRect();
+        tops[li] = rectToLineTop(rc0);
+      } else if (seg.type === 'br') {
+        tops[li] = rectToLineTop(seg.node.getBoundingClientRect());
+      }
+    }
+    // 空行没有可测量字符时，用相邻已知行与内容底部回推；不向 contenteditable 插入任何节点。
+    for (var mi = 0; mi < lines.length; mi++) {
+      if (tops[mi] != null) continue;
+      var p = mi - 1; while (p >= 0 && tops[p] == null) p--;
+      var q = mi + 1; while (q < lines.length && tops[q] == null) q++;
+      if (p >= 0 && q < lines.length) tops[mi] = tops[p] + (tops[q] - tops[p]) * (mi - p) / (q - p);
+      else if (p >= 0) {
+        var trailing = lines.length - 1 - p;
+        var contentBottom = Math.max(body.scrollHeight, body.offsetHeight) - padBottom;
+        for (var tk = 1; tk <= trailing; tk++) tops[p + tk] = contentBottom - (trailing - tk + 1) * lineHeight;
+        break;
+      } else if (q < lines.length) tops[mi] = tops[q] - lineHeight * (q - mi);
+      else tops[mi] = padTop + mi * lineHeight;
+    }
+    gutter.innerHTML = '';
+    var frag = doc.createDocumentFragment();
+    for (var gi = 0; gi < lines.length; gi++) {
+      var top = tops[gi];
+      if (top == null || !isFinite(top)) top = padTop + gi * lineHeight;
+      var n = doc.createElement('span');
+      n.className = 'tm-code-ln';
+      n.setAttribute('data-line', String(gi + 1));
+      n.textContent = String(gi + 1);
+      n.style.top = top + 'px';
+      frag.appendChild(n);
+    }
+    gutter.appendChild(frag);
+    syncCodeGutterPosition(frame);
     var gutterWidth = Math.ceil(gutter.getBoundingClientRect().width) || 32;
     frame.style.setProperty('--tm-code-gutter-w', gutterWidth + 'px');
     body.style.removeProperty('padding-left');
-    Array.prototype.forEach.call(gutter.children, function (n) { if (Number(n.getAttribute('data-line')) === codeLineIndex(text, codeTextOffset(body) || 0) + 1) n.classList.add('is-current'); });
+    var currentLine = codeLineIndex(text, codeTextOffset(body) || 0) + 1;
+    Array.prototype.forEach.call(gutter.children, function (n) { n.classList.toggle('is-current', Number(n.getAttribute('data-line')) === currentLine); });
     updateCodeCaretLine(frame);
     updateCodeMultiHighlight(frame);
+  }
+  function syncCodeGutterPosition(frame) {
+    if (!frame) return;
+    var gutter = codeGutterEl(frame), body = codeBody(frame);
+    if (!gutter || !body) return;
+    var scrollable = body.scrollHeight > body.clientHeight + 1;
+    gutter.style.top = (body.offsetTop - (scrollable ? (body.scrollTop || 0) : 0)) + 'px';
+    gutter.style.height = (scrollable ? body.clientHeight : body.offsetHeight) + 'px';
+  }
+  function bindCodeGutterObservers(frame, body) {
+    if (!frame || !body) return;
+    if (!body.__codeScrollBound) {
+      body.__codeScrollBound = true;
+      body.addEventListener('scroll', function () { syncCodeGutterPosition(frame); }, { passive: true });
+    }
+    if (window.ResizeObserver && !body.__codeResizeBound) {
+      body.__codeResizeBound = true;
+      try {
+        var ro = new ResizeObserver(function () { scheduleCodeGutter(frame); });
+        ro.observe(body);
+        body.__codeResizeObserver = ro;
+      } catch (e) {}
+    }
+  }
+  function scheduleCodeGutter(frame) {
+    if (!frame) return;
+    if (codeComposing) { frame.__codeGutterPending = true; return; }
+    if (frame.__codeGutterRaf) return;
+    var raf = (frame.ownerDocument && frame.ownerDocument.defaultView && frame.ownerDocument.defaultView.requestAnimationFrame) || window.requestAnimationFrame || function (cb) { return setTimeout(cb, 16); };
+    frame.__codeGutterRaf = raf(function () {
+      frame.__codeGutterRaf = 0;
+      if (!frame.isConnected) return;
+      try { updateCodeGutter(frame); } catch (e) {}
+    });
   }
   function openEdSheet(title, html) {
     $('#ed-sheet-title').textContent = title;
@@ -2710,7 +2908,7 @@
     if (!b.innerHTML.trim()) b.innerHTML = '<br>';
     return b;
   }
-  function codeRawText(frame) { var b = codeBody(frame); if (!b) return ''; var t = b.innerText != null ? b.innerText : b.textContent; t = String(t || '').replace(/\u00a0/g, ' ').replace(/\r/g, ''); if (!t.trim()) return ''; return t; }
+  function codeRawText(frame) { var b = codeBody(frame); if (!b) return ''; return codeModel(b).text; }
   function setCodeBodyLang(frame, lang) {
     var b = codeBody(frame); if (!b) return;
     b.className = String(b.className || '').replace(/\blanguage-[\w-]+/g, '').replace(/\s+/g, ' ').trim();
@@ -2780,11 +2978,13 @@
       renderCodeFrame(f);
     });
   }
-  var codeDropdownEl = null, codeDropdownCleanup = null;
+  var codeDropdownEl = null, codeDropdownCleanup = null, codeDropdownBtn = null;
   function closeCodeDropdown() {
     if (codeDropdownCleanup) { try { codeDropdownCleanup(); } catch (e) {} codeDropdownCleanup = null; }
     if (codeDropdownEl && codeDropdownEl.parentNode) codeDropdownEl.parentNode.removeChild(codeDropdownEl);
     codeDropdownEl = null;
+    if (codeDropdownBtn && codeDropdownBtn.setAttribute) codeDropdownBtn.setAttribute('aria-expanded', 'false');
+    codeDropdownBtn = null;
   }
   function codeDropdownThemeHtml(active) {
     return CODE_THEMES.map(function (t) {
@@ -2806,10 +3006,13 @@
     closeCodeDropdown();
     if (!btn || !frame || !state.tinymce) return;
     var active = kind === 'theme' ? (frame.getAttribute('data-code-theme') || getCodeDefaultTheme()) : (frame.getAttribute('data-code-lang') || 'auto');
+    codeDropdownBtn = btn;
+    btn.setAttribute('aria-expanded', 'true');
     var menu = document.createElement('div');
     menu.className = 'code-dd-menu';
     menu.setAttribute('role', 'listbox');
     menu.setAttribute('aria-label', kind === 'theme' ? '代码框主题' : '代码框格式');
+    menu.tabIndex = -1;
     menu.innerHTML = '<div class="code-dd-head"><b>' + (kind === 'theme' ? '代码框主题' : '代码框格式') + '</b><span>' + (kind === 'theme' ? '点击直接切换' : '搜索或滚动选择') + '</span></div>' +
       (kind === 'lang' ? '<input class="code-dd-search" type="search" placeholder="搜索格式，如 Python、SQL…" autocomplete="off">' : '') +
       '<div class="code-dd-list' + (kind === 'theme' ? ' code-dd-theme-grid' : '') + '">' + (kind === 'theme' ? codeDropdownThemeHtml(active) : codeDropdownLangHtml(active)) + '</div>';
@@ -2859,6 +3062,7 @@
       if (l) { applyCodeLanguage(frame, l.getAttribute('data-code-dd-lang')); closeCodeDropdown(); try { state.tinymce.focus(); } catch (err) {} return; }
     });
     var search = menu.querySelector('.code-dd-search');
+    function ddOptions() { return Array.prototype.slice.call(menu.querySelectorAll('[role="option"]:not([hidden])')); }
     if (search) {
       setTimeout(function () { try { search.focus(); } catch (e) {} }, 30);
       search.addEventListener('input', function () {
@@ -2867,13 +3071,30 @@
           b.hidden = !!q && b.textContent.toLowerCase().indexOf(q) < 0;
         });
       });
+    } else {
+      setTimeout(function () {
+        var cur = menu.querySelector('[role="option"][aria-selected="true"]') || ddOptions()[0];
+        if (cur) { try { cur.focus({ preventScroll: true }); } catch (e) {} }
+      }, 30);
     }
+    menu.addEventListener('keydown', function (e) {
+      if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+      var opts = ddOptions(); if (!opts.length) return;
+      var cur = opts.indexOf(document.activeElement);
+      if (cur < 0 && document.activeElement === search) cur = -1;
+      if (e.key === 'Home') cur = 0;
+      else if (e.key === 'End') cur = opts.length - 1;
+      else if (e.key === 'ArrowDown') cur = cur + 1 >= opts.length ? 0 : cur + 1;
+      else cur = cur <= 0 ? opts.length - 1 : cur - 1;
+      e.preventDefault();
+      try { opts[cur].focus({ preventScroll: true }); } catch (err) {}
+    });
   }
   function codeToolsHtml(frame) {
     var theme = frame.getAttribute('data-code-theme') || getCodeDefaultTheme();
     var lang = frame.getAttribute('data-code-lang') || 'auto';
-    return '<button class="tm-code-theme-btn tm-code-dd" type="button" title="选择代码框主题" aria-label="选择代码框主题" aria-haspopup="listbox"><span class="tm-code-btn-label">' + esc(codeThemeLabel(theme)) + '</span><span class="tm-code-caret">▾</span></button>' +
-      '<button class="tm-code-lang-btn tm-code-dd" type="button" title="选择代码格式" aria-label="选择代码格式" aria-haspopup="listbox"><span class="tm-code-btn-label">' + esc(codeLangLabel(lang)) + '</span><span class="tm-code-caret">▾</span></button>' +
+    return '<button class="tm-code-theme-btn tm-code-dd" type="button" title="选择代码框主题" aria-label="选择代码框主题" aria-haspopup="listbox" aria-expanded="false"><span class="tm-code-btn-label">' + esc(codeThemeLabel(theme)) + '</span><span class="tm-code-caret">▾</span></button>' +
+      '<button class="tm-code-lang-btn tm-code-dd" type="button" title="选择代码格式" aria-label="选择代码格式" aria-haspopup="listbox" aria-expanded="false"><span class="tm-code-btn-label">' + esc(codeLangLabel(lang)) + '</span><span class="tm-code-caret">▾</span></button>' +
       '<button class="tm-code-copy-btn" type="button" title="复制代码">复制</button>' +
       '<button class="tm-code-style-btn" type="button" title="字体、字号与代码框设置">Aa</button>' +
       '<button class="tm-code-sel-btn" type="button" title="设置选中代码的字体、颜色、边框">选区</button>' +
@@ -3000,17 +3221,13 @@
     if (!state.tinymce || !code) return null;
     var sel = state.tinymce.selection.getRng();
     if (!code.contains(sel.startContainer)) return null;
-    var r = state.tinymce.getDoc().createRange(); r.selectNodeContents(code); r.setEnd(sel.startContainer, sel.startOffset); return r.toString().length;
+    try { return codeOffsetAtDomPoint(code, codeModel(code), sel.startContainer, sel.startOffset); } catch (e) { return null; }
   }
   function setCodeCaret(code, offset) {
     if (!state.tinymce || !code) return;
-    var doc = state.tinymce.getDoc(), walker = doc.createTreeWalker(code, NodeFilter.SHOW_TEXT, null), node, pos = 0;
-    while ((node = walker.nextNode())) {
-      var len = node.nodeValue.length;
-      if (offset <= pos + len) { var r = doc.createRange(); r.setStart(node, Math.max(0, offset - pos)); r.collapse(true); state.tinymce.selection.setRng(r); return; }
-      pos += len;
-    }
-    var rr = doc.createRange(); rr.selectNodeContents(code); rr.collapse(false); state.tinymce.selection.setRng(rr);
+    var r = codeRangeFromOffsets(code, offset, offset);
+    if (r) { try { r.collapse(true); } catch (e) {} state.tinymce.selection.setRng(r); }
+    else { var rr = state.tinymce.getDoc().createRange(); rr.selectNodeContents(code); rr.collapse(false); state.tinymce.selection.setRng(rr); }
   }
   function highlightCodeFrame(frame, keepCaret) {
     if (!frame || !window.Prism) return;
@@ -3516,6 +3733,38 @@
     if (!ed || ed.__codeEvents) return;
     ed.__codeEvents = true;
     var doc = ed.getDoc();
+    if (!window.__studioCodeGutterResizeBound) {
+      window.__studioCodeGutterResizeBound = true;
+      window.addEventListener('resize', function () {
+        if (!state.tinymce) return;
+        try { codeFrames().forEach(scheduleCodeGutter); } catch (e) {}
+      });
+    }
+    if (window.ResizeObserver && !ed.__codeGutterResizeObserver) {
+      try {
+        var codeGutterRO = new ResizeObserver(function () {
+          if (!state.tinymce || !ed.getContainer) return;
+          try { codeFrames().forEach(function (f) { syncCodeGutterPosition(f); scheduleCodeGutter(f); }); } catch (e) {}
+        });
+        codeGutterRO.observe(ed.getContainer());
+        ed.__codeGutterResizeObserver = codeGutterRO;
+      } catch (e) {}
+    }
+    // 代码框只接受纯文本粘贴，避免网页/IDE 的富文本标签把代码变成 div/span 造成行号错乱。
+    doc.addEventListener('paste', function (e) {
+      var body = e.target && e.target.closest && e.target.closest('pre.tm-code-body');
+      if (!body) return;
+      var frame = e.target.closest('.tm-code-frame'); if (!frame) return;
+      var text = e.clipboardData && e.clipboardData.getData ? e.clipboardData.getData('text/plain') : '';
+      e.preventDefault(); e.stopPropagation();
+      if (!text) return;
+      text = String(text).replace(/\r\n?/g, '\n');
+      if (insertCodePlainText(text)) {
+        updateCodeStylesForInput(frame);
+        afterCodeTextInsert(frame);
+        setTimeout(function () { try { updateCodeGutter(frame); updateCodeCaretLine(frame); } catch (err) {} }, 0);
+      }
+    }, true);
     function codeToolAction(target) {
       if (!target || !target.closest) return false;
       var copy = target.closest('.tm-code-copy-btn');
@@ -3602,6 +3851,7 @@
       clearCodeDeleteWarning();
       var f = frameFromSelection();
       if (f) {
+        if (codeComposing) { f.__codeGutterPending = true; return; }
         var newText0 = codeRawText(f);
         if (f.__caretBefore != null) {
           var delta0 = newText0.length - String(f.__textBefore || '').length;
@@ -3613,12 +3863,20 @@
         setTimeout(function () { restoreCodeCaretTarget(f); }, 80);
         updateCodeStylesForInput(f);
         markCodeModified(f);
-        // 输入过程中不重建信息头/Prism HTML，也不立即刷新行号，避免选区被重置。
-        setTimeout(function () { try { updateCodeGutter(f); } catch (e) {} }, 900);
+        // 行号只读取几何、不改写代码 DOM；每帧同步，空行/换行/自动折行都能实时对齐。
+        scheduleCodeGutter(f);
       }
     });
     ed.on('compositionstart', function () { if (state.selectedCodeFrame) clearCodeFrameSelection(); codeComposing = true; });
-    ed.on('compositionend', function () { codeComposing = false; });
+    ed.on('compositionend', function () {
+      codeComposing = false;
+      var cf = frameFromSelection() || state.activeCode;
+      if (cf && cf.isConnected) {
+        updateCodeStylesForInput(cf);
+        markCodeModified(cf);
+        scheduleCodeGutter(cf);
+      }
+    });
     ed.on('blur', function () { /* 不在失焦时重写 HTML，避免输入后光标被重置 */ });
     function refreshCodeSelectionState() {
       var f = frameFromSelection();
@@ -3641,6 +3899,7 @@
       if (!body) return;
       var frame = e.target.closest('.tm-code-frame');
       if (!frame || frame.__caretBefore == null) return;
+      if (codeComposing || e.isComposing) { frame.__caretBefore = null; frame.__codeGutterPending = true; return; }
       var newText = codeRawText(frame);
       var delta = newText.length - String(frame.__textBefore || '').length;
       frame.__caretTarget = Math.max(0, Math.min(newText.length, frame.__caretBefore + delta));
@@ -3649,6 +3908,7 @@
       frame.__caretBefore = null;
       setTimeout(function () { restoreCodeCaretTarget(frame); }, 0);
       setTimeout(function () { restoreCodeCaretTarget(frame); }, 80);
+      scheduleCodeGutter(frame);
     }, true);
     doc.addEventListener('focusout', function (e) {
       var body = e.target && e.target.closest && e.target.closest('.tm-code-body');
@@ -3669,17 +3929,30 @@
     doc.addEventListener('mouseup', function () { requestAnimationFrame(refreshCodeSelectionState); }, true);
     // 光标行背景 + Ctrl/⌘ 点击多选整行（非相邻多行）
     doc.addEventListener('click', function (e) {
-      if (!(e.ctrlKey || e.metaKey)) return;
       var ln = e.target && e.target.closest && e.target.closest('.tm-code-ln');
       if (ln) {
         e.preventDefault(); e.stopPropagation();
         var lf = e.target.closest('.tm-code-frame');
+        if (!lf) return;
         var text = codeRawText(lf);
         var idx = Number(ln.getAttribute('data-line')) - 1;
         var start = 0; for (var i = 0; i < idx; i++) { var j = text.indexOf('\n', start); if (j < 0) break; start = j + 1; }
-        addCodeMultiLine(lf, start);
+        if (e.ctrlKey || e.metaKey) { addCodeMultiLine(lf, start); return; }
+        // 普通点击（包括触屏轻点）选中整行；桌面端仍可用 Ctrl/⌘ 多选非连续行。
+        try {
+          var lb = codeLineBounds(text, start);
+          var lbBody = codeBody(lf);
+          var lr = codeRangeFromOffsets(lbBody, lb.start, lb.end);
+          if (lr) {
+            state.tinymce.selection.setRng(lr);
+            setCodeNativeCaret(lbBody, lb.start, lb.end);
+            state.tinymce.focus();
+            scheduleCodeGutter(lf);
+          }
+        } catch (err) {}
         return;
       }
+      if (!(e.ctrlKey || e.metaKey)) return;
       var cb = e.target && e.target.closest && e.target.closest('.tm-code-body');
       if (!cb) return;
       e.preventDefault(); e.stopPropagation();
@@ -3713,8 +3986,16 @@
       if (body && !body.__codeScrollBound) {
         body.__codeScrollBound = true;
         body.addEventListener('scroll', function () {
-          var g = codeGutterEl(frame); if (g) g.scrollTop = body.scrollTop;
+          syncCodeGutterPosition(frame);
         });
+        if (window.ResizeObserver && !body.__codeResizeBound) {
+          body.__codeResizeBound = true;
+          try {
+            var ro = new ResizeObserver(function () { scheduleCodeGutter(frame); });
+            ro.observe(body);
+            body.__codeResizeObserver = ro;
+          } catch (e) {}
+        }
       }
     });
   }
@@ -3792,6 +4073,9 @@
   function afterCodeTextInsert(frame) {
     if (!frame) return;
     markCodeModified(frame); setDirty(true);
+    // 自动缩进回车是程序化插入，不触发浏览器 input；必须主动在下一帧刷新行号。
+    scheduleCodeGutter(frame);
+    requestAnimationFrame(function () { if (frame.isConnected) { try { updateCodeCaretLine(frame); } catch (e) {} } });
   }
   function restoreCodeCaretTarget(frame) {
     if (!frame || frame.__caretTarget == null) return;
@@ -4722,14 +5006,38 @@
   }
 
   function scheduleOutline() { clearTimeout(outlineTimer); outlineTimer = setTimeout(renderOutline, 350); }
+  var autosaveWarned = false;
   function autosave(md) {
     if (!state.current) return false;
     try {
       localStorage.setItem('studio_auto_' + state.current.path, JSON.stringify({ body: md, title: $('#ed-title').value, at: Date.now() }));
       return true;
-    } catch (e) { return false; }
+    } catch (e) {
+      if (!autosaveWarned) {
+        autosaveWarned = true;
+        toast('本机自动恢复点保存失败：浏览器存储空间不足，请及时手动保存', 'fail');
+      }
+      return false;
+    }
   }
   function clearAutosave(path) { try { localStorage.removeItem('studio_auto_' + path); } catch (e) {} }
+  function pruneAutosaves() {
+    try {
+      var now = Date.now(), alive = {};
+      (state.docs || []).forEach(function (d) { if (d && d.path) alive['studio_auto_' + d.path] = 1; });
+      if (state.current && state.current.path) alive['studio_auto_' + state.current.path] = 1;
+      var items = [];
+      for (var i = 0; i < localStorage.length; i++) {
+        var k = localStorage.key(i);
+        if (!k || k.indexOf('studio_auto_') !== 0) continue;
+        var at = 0; try { var v = JSON.parse(localStorage.getItem(k) || 'null'); at = v && Number(v.at) || 0; } catch (e) {}
+        if (!alive[k] || (at && now - at > 30 * 86400000)) { try { localStorage.removeItem(k); } catch (e) {} continue; }
+        items.push({ key: k, at: at });
+      }
+      items.sort(function (a, b) { return b.at - a.at; });
+      items.slice(40).forEach(function (it) { try { localStorage.removeItem(it.key); } catch (e) {} });
+    } catch (e) {}
+  }
   function hasAutosave(path) {
     try {
       var v = JSON.parse(localStorage.getItem('studio_auto_' + path) || 'null');
@@ -4953,6 +5261,7 @@
   }
   async function publishDoc() {
     if (!state.current) return;
+    if (state.saving) { toast('正在保存，请稍候再发布', 'fail'); return; }
     if (!state.current.draft) return saveDoc(true);
     var doc = state.current;
     state.saving = true;
@@ -5067,6 +5376,7 @@
     try {
       if (entries.length === 1) {
         var d = state.docs.filter(function (x) { return x.path === entries[0]; })[0];
+        if (!d) { toast('文章列表已变化，请刷新后重试删除', 'fail'); return; }
         await deleteFile(d.path, d.sha, 'studio: 删除《' + d.title + '》');
       } else {
         await commitAtomic([], entries, 'studio: 批量删除 ' + entries.length + ' 篇文章');
@@ -5085,13 +5395,15 @@
   // ---------- media ----------
   async function compressImage(blob, name) {
     try {
-      if (!blob.type || blob.type.indexOf('image/') !== 0 || blob.size < 1.6 * 1024 * 1024) return blob;
+      // 仅压缩不透明 JPEG；GIF 动图、SVG 矢量、透明 PNG/WebP 一律原样上传，避免动画/透明通道被 JPEG 白底破坏。
+      if (blob.type !== 'image/jpeg' || blob.size < 1.6 * 1024 * 1024) return blob;
       var bmp = await createImageBitmap(blob);
       var max = 2400, w = bmp.width, h = bmp.height;
       if (w > max || h > max) { var k = Math.min(max / w, max / h); w = Math.round(w * k); h = Math.round(h * k); }
       var canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h;
       var ctx = canvas.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); ctx.drawImage(bmp, 0, 0, w, h);
       var out = await new Promise(function (resolve) { canvas.toBlob(resolve, 'image/jpeg', 0.9); });
+      try { if (bmp.close) bmp.close(); } catch (e) {}
       if (!out || out.size >= blob.size) return blob;
       var fname = (name || 'image').replace(/\.[^.]+$/, '') + '.jpg';
       toast('图片已压缩 ' + Math.round(blob.size / 1024) + 'KB → ' + Math.round(out.size / 1024) + 'KB');
@@ -5102,12 +5414,13 @@
     opts = opts || {};
     if (!opts.raw) blob = await compressImage(blob, name);
     var fd = new FormData();
-    fd.append('file', blob, name || ('file-' + Date.now()));
+    fd.append('file', blob, (blob && blob.name) || name || ('file-' + Date.now()));
     fd.append('folder', opts.folder || '');
     fd.append('kind', opts.kind || '');
     var res = await fetchWithTimeout(MEDIA + '/upload', { method: 'POST', headers: mediaAuthHeaders(), body: fd }, 120000);
     if (!res.ok) throw new Error('上传失败（HTTP ' + res.status + '）');
     var data = await res.json();
+    if (!data || (data.ok === false) || !data.url) throw new Error((data && data.error) || '上传响应无效');
     return opts.raw ? data : data.url;
   }
   function kindOf(key) {
@@ -5167,6 +5480,7 @@
       if (!res.ok) throw new Error('HTTP ' + res.status);
       var data = await res.json();
       state.media = data.objects || [];
+      state.mediaLoaded = true; state.mediaLoadError = false;
       renderMedia();
     } catch (e) {
       $('#doc-list').innerHTML = '<div class="doc-empty"><b>资源库读取失败</b>' + esc(e.message) + '<div class="home-actions-row home-actions-lead"><button class="btn ghost" data-retry-load-media type="button">重试</button></div></div>';
@@ -5184,7 +5498,7 @@
     }
     return '<div class="resource-row" data-page-row data-res-key="' + esc(o.key) + '" data-res-url="' + esc(o.url) + '" data-res-kind="' + k + '" title="' + esc(name + ' · ' + folder + ' · ' + k + ' · ' + Math.round((o.size || 0) / 1024) + 'KB') + '"><label class="res-check"><input type="checkbox" data-lib-check="' + esc(o.key) + '"' + checked + '></label><div class="res-row-icon">' + (k === 'video' ? '▶' : k === 'audio' ? '♪' : k === 'document' ? '▤' : k === 'image' ? '▧' : '▧') + '</div><div class="res-row-main"><b class="truncate" title="' + esc(name) + '">' + esc(name) + '</b><small class="truncate" title="' + esc(folder) + '">' + esc(folder) + '</small></div><span class="res-row-kind">' + esc(k) + '</span><span class="res-row-size">' + Math.round((o.size || 0) / 1024) + 'KB</span><span class="res-row-time">' + esc(fmtDateTime(o.uploaded)) + '</span><div class="res-row-actions"><button class="" data-res-fav="' + esc(o.key) + '" type="button">' + fav + '</button><button class="" data-res-copy="' + esc(o.url) + '" type="button">复制</button><button class="danger" data-res-del="' + esc(o.key) + '" type="button">删除</button></div></div>';
   }
-  function renderMedia() {
+  function renderMedia(keepChrome) {
     var kinds = { all: '全部', document: '文档库', image: '图片库', video: '视频库', audio: '音频库', file: '文件库' };
     var folders = libraryFolders();
     var q = String(state.libraryQuery || '').toLowerCase().split(/\s+/).filter(Boolean);
@@ -5200,11 +5514,13 @@
     $('#list-title').textContent = '资源库';
     $('#list-sub').textContent = '共 ' + pg.total + ' 个资源 · 第 ' + pg.page + '/' + pg.pages + ' 页';
     $('#crumb').textContent = '资源库';
+    if (!keepChrome) {
     var toolbar = '<div class="library-head"><div class="lib-search-row"><input id="lib-q" class="lib-search" placeholder="多关键词搜索资源…" value="' + esc(state.libraryQuery || '') + '"><button class="btn ghost" data-lib-more type="button">' + (state.libraryMoreOpen ? '收起更多' : '展开更多') + '</button><button class="btn primary" id="btn-lib-upload" type="button">上传</button><button class="btn ghost" id="btn-lib-ai" type="button">AI 搜</button>' + (state.libraryFolder ? '<button class="btn ghost" id="btn-lib-rename" type="button">重命名目录</button>' : '') + '</div>' +
       '<div class="lib-advanced"' + (state.libraryMoreOpen ? '' : ' hidden') + '><div class="lib-tabs">' + Object.keys(kinds).map(function (k) { return '<button class="lib-tab' + (state.libraryKind === k ? ' active' : '') + '" data-lib-kind="' + k + '" type="button">' + kinds[k] + '</button>'; }).join('') + '</div><div class="lib-folderbar"><button class="lib-folder-chip' + (!state.libraryFolder ? ' active' : '') + '" data-lib-folder="" type="button">全部</button>' + folders.map(function (f) { var depth = f.split('/').length - 1; return '<button class="lib-folder-chip' + (state.libraryFolder === f ? ' active' : '') + '" data-lib-folder="' + esc(f) + '" type="button" style="padding-left:' + (8 + depth * 9) + 'px">' + esc(f) + '</button>'; }).join('') + '<button class="lib-folder-chip add" id="btn-lib-folder" type="button">＋ 新目录</button></div></div></div>';
     var cols = [{ key: 'name', label: '资源名称', dir: 'asc' }, { key: 'kind', label: '类型' }, { key: 'folder', label: '目录' }, { key: 'size', label: '大小' }, { key: 'uploaded', label: '上传时间' }];
     var extra = $('#list-extra');
     if (extra) extra.innerHTML = toolbar + '<div class="listview-bar">' + sortHeaderHtml('media', cols, '<span></span><span></span>') + '<div class="listview-tools">' + viewToggleHtml('media') + '</div></div>' + sortChipsHtml('media');
+    }
     $('#doc-list').className = 'list-scroll view-' + getViewMode('media');
     if (!pg.total) $('#doc-list').innerHTML = '<div class="doc-empty"><b>这个分类还没有资源</b>点击上传，或切换分类/目录</div>';
     else $('#doc-list').innerHTML = pg.rows.map(mediaItemHtml).join('');
@@ -5383,6 +5699,16 @@
     downloadBlob(new Blob([stringifyDoc(fm, md)], { type: 'text/markdown;charset=utf-8' }), slugify(fm.title || state.current.title) + '.md');
   }
 
+  function ensureDialogRemovedOnClose(dlg) {
+    if (!dlg || dlg.__autoRemovedOnClose) return;
+    dlg.__autoRemovedOnClose = true;
+    dlg.addEventListener('cancel', function (e) {
+      if (e.defaultPrevented) return;
+      e.preventDefault();
+      try { dlg.close(); } catch (err) { if (dlg.parentNode) dlg.parentNode.removeChild(dlg); }
+    });
+    dlg.addEventListener('close', function () { if (dlg.parentNode) dlg.parentNode.removeChild(dlg); });
+  }
   // ---------- dialogs ----------
   function confirmAction(title, text) {
     return new Promise(function (resolve) {
@@ -5433,6 +5759,7 @@
       var ok = document.createElement('button'); ok.type = 'submit'; ok.className = 'btn primary'; ok.textContent = '确定';
       actions.appendChild(cancel); actions.appendChild(ok); form.appendChild(actions);
       dlg.appendChild(form); document.body.appendChild(dlg);
+      ensureDialogRemovedOnClose(dlg);
       var settled = false;
       function close(v) {
         if (settled) return;
@@ -5556,11 +5883,15 @@
         html = marked.parse(expandMediaTokens($('#md-input').value || ''), { gfm: true, breaks: false });
       }
       $('#preview-body').innerHTML = DOMPurify.sanitize(html);
+      // 预览里的代码框只保留只读外观和复制按钮，必须移除绑定到编辑器的失效控件与可编辑属性。
+      Array.prototype.forEach.call($('#preview-body').querySelectorAll('.tm-code-tools .tm-code-theme-btn, .tm-code-tools .tm-code-lang-btn, .tm-code-tools .tm-code-style-btn, .tm-code-tools .tm-code-more-btn, .tm-code-tools .tm-code-sel-btn, .tm-code-tools .tm-code-expand-btn'), function (b) { b.remove(); });
+      Array.prototype.forEach.call($('#preview-body').querySelectorAll('[contenteditable]'), function (el) { el.setAttribute('contenteditable', 'false'); });
     } catch (e) {
       toast('预览生成失败：' + ((e && e.message) || '内容解析异常'), 'fail');
       return;
     }
     $('#dlg-preview').showModal();
+    if (window.initCodeFrames) requestAnimationFrame(function () { try { window.initCodeFrames(); } catch (e) {} });
   }
   async function openHistory() {
     if (!state.current) return;
@@ -5663,7 +5994,9 @@
     }).join('');
     $('#dlg-check').showModal();
   }
+  var activeMenuCleanup = null;
   function showMenu(anchor, items) {
+    if (activeMenuCleanup) { try { activeMenuCleanup(false); } catch (e) {} }
     var old = $('.menu-pop'); if (old) old.remove();
     var el = document.createElement('div');
     el.className = 'menu-pop';
@@ -5671,7 +6004,7 @@
     el.setAttribute('aria-label', '操作菜单');
     el.innerHTML = items.map(function (it, i) {
       if (it.sep) return '<div class="menu-sep"></div>';
-      return '<button type="button" role="menuitem" data-mi="' + i + '" class="' + (it.danger ? 'danger' : '') + '">' + esc(it.label) + '</button>';
+      return '<button type="button" role="menuitem" tabindex="-1" data-mi="' + i + '" class="' + (it.danger ? 'danger' : '') + '">' + esc(it.label) + '</button>';
     }).join('');
     document.body.appendChild(el);
     var r = anchor.getBoundingClientRect();
@@ -5687,24 +6020,42 @@
     }
     place();
     requestAnimationFrame(place);
-    function close() {
+    function close(restoreFocus) {
       document.removeEventListener('click', onDocClick, true);
       document.removeEventListener('keydown', onKey, true);
-      window.removeEventListener('resize', close);
-      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('scroll', onScroll, true);
       if (el.isConnected) el.remove();
-      try { if (anchor && anchor.focus) anchor.focus({ preventScroll: true }); } catch (e) {}
+      if (activeMenuCleanup === close) activeMenuCleanup = null;
+      if (restoreFocus !== false) {
+        try { if (anchor && anchor.focus) anchor.focus({ preventScroll: true }); } catch (e) {}
+      }
     }
+    activeMenuCleanup = close;
     function onDocClick(e) { if (!el.contains(e.target) && e.target !== anchor) close(); }
-    function onKey(e) { if (e.key === 'Escape') { e.preventDefault(); close(); } }
+    function onScroll(e) { if (e.target === el || el.contains(e.target)) return; close(); }
+    function onResize() { close(); }
+    function menuItems() { return $$('[role="menuitem"]:not([disabled])', el); }
+    function onKey(e) {
+      if (e.key === 'Escape') { e.preventDefault(); close(); return; }
+      if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+      var list = menuItems(); if (!list.length) return;
+      var idx = list.indexOf(document.activeElement);
+      if (e.key === 'Home') idx = 0;
+      else if (e.key === 'End') idx = list.length - 1;
+      else if (e.key === 'ArrowDown') idx = (idx + 1) % list.length;
+      else idx = (idx <= 0 ? list.length - 1 : idx - 1);
+      e.preventDefault();
+      try { list[idx].focus({ preventScroll: true }); } catch (err) {}
+    }
     document.addEventListener('click', onDocClick, true);
     document.addEventListener('keydown', onKey, true);
-    window.addEventListener('resize', close);
-    window.addEventListener('scroll', close, true);
+    window.addEventListener('resize', onResize);
+    window.addEventListener('scroll', onScroll, true);
     el.addEventListener('click', function (e) {
       var b = e.target.closest('[data-mi]'); if (!b) return;
       var it = items[+b.getAttribute('data-mi')];
-      close();
+      close(false);
       if (it && it.action) it.action();
     });
     var firstItem = el.querySelector('[role="menuitem"]:not([disabled])');
@@ -5764,6 +6115,7 @@
     }
     // 已打开的编辑器需要同步主题明暗下的正文颜色/背景，避免切主题后深色正文落在浅色界面上不可读。
     if (state.current) { try { applyTypo(state.current.fm); } catch (e) {} }
+    refreshEditorThemeCss();
   }
   // 供右上角常驻主题快捷菜单复用同一套主题应用与持久化逻辑。
   window.StudioTheme = { apply: applyTheme, list: STUDIO_BLOG_THEMES.slice() };
@@ -5879,20 +6231,29 @@
   }
   async function toggleStar() {
     if (!state.current) return;
-    var fm = Object.assign({}, state.current.fm || {});
+    var oldFm = Object.assign({}, state.current.fm || {});
+    var fm = Object.assign({}, oldFm);
     if (fm.starred) delete fm.starred; else fm.starred = true;
     state.current.fm = fm;
     setDirty(true);
-    await saveDoc(false);
+    var ok = await saveDoc(false);
+    if (!ok && state.current) { state.current.fm = oldFm; setDirty(true); }
     renderList();
   }
-  function toggleFocus() {
-    var on = $('#app').classList.toggle('focus-mode');
-    if (on) toast('专注模式：拖到顶边可退出');
+  function toggleFocus(force) {
+    var app = $('#app');
+    var on = typeof force === 'boolean' ? force : !app.classList.contains('focus-mode');
+    app.classList.toggle('focus-mode', on);
+    try { document.body.classList.toggle('studio-focus-mode', on); } catch (e) {}
+    var exitBtn = $('#btn-focus-exit');
+    if (exitBtn) exitBtn.hidden = !on;
+    if (on) toast('专注模式：点左上角「退出专注」或按 Esc 退出'); else toast('已退出专注模式');
   }
   function printDoc() {
     openPreview();
-    setTimeout(function () { try { window.print(); } catch (e) {} }, 450);
+    var pv = $('#dlg-preview');
+    if (!pv || !pv.open) return;
+    setTimeout(function () { try { if (pv.open) window.print(); } catch (e) {} }, 450);
   }
   async function runAI() {
     var action = $('#ai-action').value;
@@ -6044,6 +6405,7 @@
   }
   function openFormatSheet() {
     if (!state.current) return;
+    state.formatSheetLastFocus = document.activeElement;
     mdRememberSelection(); rememberRichSelection();
     var fm = state.current.fm || {};
     var types = []; try { types = JSON.parse(localStorage.getItem('studio_block_types') || '[]'); } catch (e) {}
@@ -6051,14 +6413,21 @@
     types.forEach(function (t) { var o = document.createElement('option'); o.value = 'custom:' + t.cls; o.textContent = t.name; o.setAttribute('data-custom', '1'); $('#fmt-block').appendChild(o); });
     $('#fmt-code-theme').value = fm.code_theme || 'dark';
     $('#fmt-code-wrap').value = fm.code_wrap === 'wrap' ? 'wrap' : 'nowrap';
-    $('#fmt-color').value = fm.text_color || '#e7edf4';
+    $('#fmt-color').value = fm.text_color || (document.documentElement.getAttribute('data-theme') === 'light' ? '#20252b' : '#e7edf4');
     $('#fmt-bg').value = '#ffee00';
     $('#sheet-layer').hidden = false;
     document.body.style.overflow = 'hidden';
+    setTimeout(function () {
+      var sheet = $('#sheet-format'); if (!sheet) return;
+      try { sheet.focus({ preventScroll: true }); } catch (e) {}
+    }, 20);
   }
   function closeFormatSheet() {
-    $('#sheet-layer').hidden = true;
+    var layer = $('#sheet-layer'); if (!layer || layer.hidden) return;
+    layer.hidden = true;
     document.body.style.overflow = '';
+    var back = state.formatSheetLastFocus; state.formatSheetLastFocus = null;
+    if (back && back.focus && document.contains(back)) { try { back.focus({ preventScroll: true }); } catch (e) {} }
   }
   function applyTextStyle(kind, value) {
     if (state.mode === 'markdown' || !state.tinymce) {
@@ -6446,7 +6815,7 @@
         h.disabled = true;
         aiFetch('/private/repos/' + encodeURIComponent(rrn) + '/data')
           .then(function (r) { return r.json(); })
-          .then(function (d) { if (!d.ok) throw new Error(d.error || '读取失败'); var st = d.data && d.data.state; if (!st) throw new Error('仓库里没有聊天数据'); aiHistImportData({ type: 'studio-ai-history', dirs: st.dirs || [], categories: st.categories || [], sessions: st.sessions || [] }); toast('已从私有仓库恢复聊天数据'); })
+          .then(function (d) { if (!d.ok) throw new Error(d.error || '读取失败'); var st = d.data && d.data.state; if (!st) throw new Error('仓库里没有聊天数据'); aiHistImportData({ type: 'studio-ai-history', dirs: st.dirs || [], categories: st.categories || [], sessions: st.sessions || [] }); h.disabled = false; if (state.view === 'ai-config') renderAIConfigPage(); toast('已从私有仓库恢复聊天数据'); })
           .catch(function (err) { h.disabled = false; toast('恢复失败：' + (err.message || '未知错误'), 'fail'); });
       });
       return;
@@ -6599,7 +6968,16 @@
       var i = fav.indexOf(name); if (i >= 0) fav.splice(i, 1); else fav.push(name);
       safeStore('studio_fav_projects', JSON.stringify(fav));
       toast(i >= 0 ? '已取消收藏' : '已收藏项目');
-      renderProjects(state.view === 'projects-github' ? 'github' : state.view === 'projects-gitcode' ? 'gitcode' : state.view === 'projects-gitee' ? 'gitee' : 'all'); return;
+      rerenderProjects(); return;
+    }
+    var prm = e.target.closest('[data-project-remove]'); if (prm) {
+      e.preventDefault(); e.stopPropagation();
+      var removeUrl = prm.getAttribute('data-project-remove');
+      var allCustom = []; try { allCustom = JSON.parse(localStorage.getItem('studio_projects_custom') || '[]'); } catch (er) {}
+      allCustom = Array.isArray(allCustom) ? allCustom.filter(function (p) { return p && (safeExternalUrl(p.html_url) || p.html_url) !== removeUrl; }) : [];
+      safeStore('studio_projects_custom', JSON.stringify(allCustom));
+      state.projects = mergeProjects((state.projects || []).filter(function (p) { return (safeExternalUrl(p.html_url) || p.html_url) !== removeUrl || !p.custom; }));
+      rerenderProjects(); toast('已移除本机项目'); return;
     }
     var proj = e.target.closest('[data-project-url]'); if (proj) { openExternalUrl(proj.getAttribute('data-project-url')); return; }
     if (e.target.closest('[data-retry-media]')) { state.mediaLoaded = false; state.mediaLoadError = false; state.media = []; renderPage(state.view); return; }
@@ -6612,8 +6990,10 @@
           var safeUrl = safeExternalUrl(url);
           if (!safeUrl) { toast('项目链接必须是 http 或 https 地址', 'fail'); return; }
           var arr = []; try { arr = JSON.parse(localStorage.getItem('studio_projects_custom') || '[]'); } catch (er) {}
+          if (!Array.isArray(arr)) arr = [];
+          if (arr.some(function (p) { return p && (safeExternalUrl(p.html_url) || p.html_url) === safeUrl; })) { toast('这个项目链接已经添加过了', 'fail'); return; }
           arr.push({ name: n, full_name: n, html_url: safeUrl, language: '项目' }); safeStore('studio_projects_custom', JSON.stringify(arr));
-          state.projects = (state.projects || []).concat([{ name: n, full_name: n, html_url: safeUrl, language: '项目' }]); renderProjects('all');
+          state.projects = mergeProjects(state.projects || []); rerenderProjects(); toast('项目已添加到本机列表');
         });
       });
       return;
@@ -7118,6 +7498,15 @@
       if (id === 'ai-provider-model-search' && e.key === 'Enter') { e.preventDefault(); }
     });
     if ($('#btn-refresh')) $('#btn-refresh').addEventListener('click', function () { refreshNow(false); });
+    if ($('#btn-focus-exit')) $('#btn-focus-exit').addEventListener('click', function () { toggleFocus(false); });
+    document.addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('dialog[open]')) return;
+      var escTag = (e.target && e.target.tagName || '').toLowerCase();
+      if (/input|textarea|select/.test(escTag) || (e.target && e.target.isContentEditable)) return;
+      if ($('#app') && $('#app').classList.contains('focus-mode') && !document.querySelector('.menu-pop, .code-more-pop, .ai-pf-backdrop')) {
+        e.preventDefault(); toggleFocus(false);
+      }
+    });
     var scEl = document.querySelector('.sidebar-scroll'); if (scEl) scEl.addEventListener('scroll', updateSideScrollThumb);
     $('#article-dir-tree').addEventListener('click', function (e) {
       var t = e.target.closest('[data-toggle-folder]');
@@ -7233,7 +7622,7 @@
     $('#btn-move-sel').addEventListener('click', function () { if (state.selected.size) openMove(Array.from(state.selected)); });
     $('#btn-delete-sel').addEventListener('click', function () { if (state.selected.size) deleteDocs(Array.from(state.selected)); });
     $('#listPane').addEventListener('input', function (e) {
-      if (state.view === 'media' && e.target && e.target.id === 'lib-q') { state.libraryQuery = e.target.value; resetPage('media'); renderMedia(); var q = document.getElementById('lib-q'); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }
+      if (state.view === 'media' && e.target && e.target.id === 'lib-q') { state.libraryQuery = e.target.value; resetPage('media'); renderMedia(true); }
     });
     $('#listPane').addEventListener('click', function (e) {
       if (state.view !== 'media') return;
@@ -7249,7 +7638,7 @@
       if (e.target.closest('#btn-lib-clear')) { state.librarySelected.clear(); renderMedia(); return; }
     });
     $('#doc-list').addEventListener('input', function (e) {
-      if (e.target && e.target.id === 'lib-q') { state.libraryQuery = e.target.value; renderMedia(); var q = document.getElementById('lib-q'); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }
+      if (e.target && e.target.id === 'lib-q') { state.libraryQuery = e.target.value; resetPage('media'); renderMedia(true); }
     });
     $('#doc-list').addEventListener('change', function (e) {
       if (e.target && e.target.id === 'lib-folder') { state.libraryFolder = e.target.value; renderMedia(); }
@@ -7339,7 +7728,7 @@
         { label: '历史版本', action: openHistory },
         { label: state.current.draft ? '发布到博客' : '转为草稿', action: toggleDraft },
         { label: (state.current.fm && state.current.fm.starred) ? '取消收藏' : '收藏文章', action: toggleStar },
-        { label: '专注模式', action: toggleFocus },
+        { label: $('#app').classList.contains('focus-mode') ? '退出专注模式' : '专注模式', action: function () { toggleFocus(); } },
         { label: '打印 / 导出 PDF', action: printDoc },
         { label: '在站点打开', action: function () { window.open(articleUrl(state.current), '_blank', 'noopener'); } },
         { label: '复制文章链接', action: function () { copyText(articleUrl(state.current)); } },
@@ -7520,6 +7909,22 @@
     $('#sheet-close').addEventListener('click', closeFormatSheet);
     $('#btn-sheet-mode').addEventListener('click', function () { closeFormatSheet(); applyEditorMode(state.mode === 'markdown' ? 'wysiwyg' : 'markdown'); });
     $('#sheet-layer').addEventListener('click', function (e) { if (e.target === this) closeFormatSheet(); });
+    var fmtSheet = $('#sheet-format');
+    if (fmtSheet) fmtSheet.addEventListener('keydown', function (e) {
+      if (e.key !== 'Tab') return;
+      var nodes = $$('a[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])', fmtSheet).filter(function (el) { return !el.hidden && el.getClientRects().length > 0; });
+      if (!nodes.length) { e.preventDefault(); try { fmtSheet.focus(); } catch (err) {} return; }
+      var first = nodes[0], last = nodes[nodes.length - 1];
+      if (e.shiftKey && (document.activeElement === first || !fmtSheet.contains(document.activeElement))) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && (document.activeElement === last || !fmtSheet.contains(document.activeElement))) { e.preventDefault(); first.focus(); }
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('dialog[open]')) return;
+      var fl = $('#sheet-layer');
+      if (fl && !fl.hidden) { e.preventDefault(); closeFormatSheet(); return; }
+      var sl = $('#ed-sheet-layer');
+      if (sl && !sl.hidden) { e.preventDefault(); closeEdSheet(); }
+    });
     $('#fmt-color').addEventListener('change', function () { applyTextStyle('color', this.value); });
     $('#fmt-bg').addEventListener('change', function () { applyTextStyle('bg', this.value); });
     $('#fmt-size').addEventListener('change', function () { if (this.value) applyTextStyle('size', this.value); });
@@ -7640,7 +8045,16 @@
     });
     $('#form-settings').addEventListener('submit', async function (e) {
       e.preventDefault();
-      if (e.submitter && e.submitter.value === 'save') {
+      var form = this;
+      if (form.getAttribute('data-busy') === '1') return;
+      if (!e.submitter || e.submitter.value !== 'save') {
+        $('#dlg-settings').close();
+        return;
+      }
+      var settingBtns = form.querySelectorAll('button[type="submit"]');
+      form.setAttribute('data-busy', '1');
+      Array.prototype.forEach.call(settingBtns, function (b) { b.disabled = true; });
+      try {
         var gh = $('#set-gh-token').value.trim();
         if (gh) {
           if (!/^(gh[pousr]_[A-Za-z0-9_]{10,}|github_pat_[A-Za-z0-9_]{20,})$/.test(gh)) {
@@ -7659,15 +8073,24 @@
         }
         // 留空表示保持当前登录（不把 Token 写回页面/本地存储）；退出登录仍使用侧栏「退出」按钮。
         applyTheme($('#set-theme').value);
-        safeStore('studio_default_size', $('#set-default-size').value);
-        safeStore('studio_default_leading', $('#set-default-leading').value);
-        safeStore('studio_default_width', $('#set-default-width').value);
+        var ds = Number($('#set-default-size').value), dl = Number($('#set-default-leading').value), dw = Number($('#set-default-width').value);
+        if (!(ds >= 10 && ds <= 40) || !(dl >= 1.2 && dl <= 3) || !(dw >= 480 && dw <= 1400)) {
+          toast('默认排版范围：字号 10–40、行距 1.2–3、宽度 480–1400', 'fail');
+          return;
+        }
+        safeStore('studio_default_size', String(Math.round(ds)));
+        safeStore('studio_default_leading', String(Math.round(dl * 100) / 100));
+        safeStore('studio_default_width', String(Math.round(dw)));
+        if (state.current) { try { applyTypo(state.current.fm); } catch (e) {} }
         var bt = $('#set-blog-theme') ? $('#set-blog-theme').value : '';
         Promise.resolve(state.siteThemePromise || null).then(function () {
           if (bt && state.siteDefaultTheme && bt !== state.siteDefaultTheme) saveBlogDefaultTheme(bt);
         });
+        $('#dlg-settings').close();
+      } finally {
+        form.setAttribute('data-busy', '0');
+        Array.prototype.forEach.call(settingBtns, function (b) { b.disabled = false; });
       }
-      $('#dlg-settings').close();
     });
     $('#btn-preview-close').addEventListener('click', function () { $('#dlg-preview').close(); });
     $('#btn-history-close').addEventListener('click', function () { $('#dlg-history').close(); });
@@ -7692,18 +8115,22 @@
       var mod = e.metaKey || e.ctrlKey;
       var tag = (e.target && e.target.tagName || '').toLowerCase();
       var typing = /input|textarea|select/.test(tag) || (e.target && e.target.isContentEditable);
-      if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); saveDoc(false); }
+      if (mod && e.key.toLowerCase() === 's') {
+        if (state.current && $('#editorPane').offsetParent && !document.querySelector('dialog[open]')) { e.preventDefault(); saveDoc(false); }
+      }
       else if (mod && e.key.toLowerCase() === 'k') {
         if (state.current && $('#app').getAttribute('data-pane') === 'editor' && !document.querySelector('dialog[open]')) { e.preventDefault(); openLinkDialog(); }
         else { e.preventDefault(); $('#q').focus(); }
       }
-      else if (mod && e.shiftKey && e.key.toLowerCase() === 'p') { e.preventDefault(); openPreview(); }
+      else if (mod && e.shiftKey && e.key.toLowerCase() === 'p') {
+        if (state.current && $('#editorPane').offsetParent && !document.querySelector('dialog[open]')) { e.preventDefault(); openPreview(); }
+      }
       else if (e.key === 'Escape') {
         var sheet = $('#ed-sheet-layer');
         if (sheet && !sheet.hidden) { e.preventDefault(); closeEdSheet(); return; }
         if (document.querySelector('dialog[open]')) return; // 原生 dialog 自己处理 Esc
         if (typing) return; // 输入框/可编辑区内的 Esc 不改变全局布局状态
-        closeSidebar(); $('#app').classList.remove('focus-mode');
+        closeSidebar(); if ($('#app').classList.contains('focus-mode')) toggleFocus(false);
         if (document.body.classList.contains('chat-fullscreen')) toggleChatFullscreen(false);
       }
       else if (!mod && !typing && !document.querySelector('dialog[open]') && e.key.toLowerCase() === 'n') { e.preventDefault(); openNew(); }
@@ -7714,7 +8141,7 @@
   // ---------- page views: home / projects / management ----------
   function tagStats() {
     var map = {};
-    state.docs.forEach(function (d) { (d.tags || []).forEach(function (t) { map[t] = (map[t] || 0) + 1; }); });
+    state.docs.forEach(function (d) { if (d.draft) return; (d.tags || []).forEach(function (t) { map[t] = (map[t] || 0) + 1; }); });
     return Object.keys(map).sort(function (a, b) { return map[b] - map[a]; }).map(function (t) { return { name: t, count: map[t] }; });
   }
   var REFRESH_KEY = 'studio_refresh_config_v1';
@@ -7788,6 +8215,7 @@
   function refreshShouldSkip() {
     if (document.hidden) return true;
     if (document.querySelector('dialog[open]')) return true;
+    if (document.querySelector('.a-modal-back, .ai-pf-backdrop, .ed-sheet-layer:not([hidden]), .sheet-layer:not([hidden]), .code-more-pop, .code-dd-menu, .menu-pop')) return true;
     var a = document.activeElement;
     if (a && (a.matches && a.matches('input,textarea,select') || a.isContentEditable)) return true;
     if (state.view === 'ai-chat') {
@@ -7849,6 +8277,10 @@
   function refreshNow(auto) {
     if (!state.refresh || (!state.authenticated && state.view !== 'admin')) return;
     if (state.refresh.busy) return; // 防重入：上一次刷新还没结束
+    if (document.querySelector('dialog[open], .a-modal-back, .ai-pf-backdrop, .ed-sheet-layer:not([hidden]), .sheet-layer:not([hidden])')) {
+      if (!auto) toast('请先关闭当前弹窗或面板再刷新');
+      return;
+    }
     var editor = $('#editorPane');
     if (editor && !editor.hidden) { if (!auto) toast('编辑器打开时不执行后台刷新，避免丢失未保存内容'); return; }
     if (auto && refreshShouldSkip()) return;
@@ -7914,14 +8346,32 @@
       state.mediaLoadError = true; state.mediaPromise = null; cb && cb();
     });
   }
+  function readCustomProjects() {
+    try {
+      var arr = JSON.parse(localStorage.getItem('studio_projects_custom') || '[]');
+      if (!Array.isArray(arr)) return [];
+      return arr.map(function (p) {
+        if (!p || typeof p !== 'object') return null;
+        var name = String(p.name || p.full_name || '').trim(); var url = safeExternalUrl(p.html_url);
+        if (!name || !url) return null;
+        return { name: name, full_name: p.full_name || name, html_url: url, language: String(p.language || '项目'), description: String(p.description || ''), custom: true };
+      }).filter(Boolean);
+    } catch (e) { return []; }
+  }
+  function mergeProjects(list) {
+    var out = Array.isArray(list) ? list.map(function (p) { return Object.assign({}, p, { custom: false }); }) : [];
+    var seen = {}; out.forEach(function (p) { if (p && p.html_url) seen[safeExternalUrl(p.html_url) || p.html_url] = true; });
+    readCustomProjects().forEach(function (p) { if (!seen[p.html_url]) { seen[p.html_url] = true; out.push(p); } });
+    return out;
+  }
   function ensureProjects(cb) {
     if (state.projects) return;
     if (state.projectsPromise) { state.projectsPromise.then(function () { cb && cb(); }); return; }
     state.projectsPromise = getFile('_data/projects.json').then(function (f) {
-      try { state.projects = JSON.parse(f.text) || []; } catch (e) { state.projects = []; }
+      try { state.projects = mergeProjects(JSON.parse(f.text) || []); } catch (e) { state.projects = mergeProjects([]); }
       state.projectsLoadError = false; state.projectsPromise = null;
       cb && cb();
-    }).catch(function () { state.projects = []; state.projectsLoadError = true; state.projectsPromise = null; cb && cb(); });
+    }).catch(function () { state.projects = mergeProjects([]); state.projectsLoadError = true; state.projectsPromise = null; cb && cb(); });
   }
   function creationMap() {
     var map = {};
@@ -8021,20 +8471,25 @@
   function renderProjects(kind) {
     var pane = $('#pagePane');
     var map = { github: 'GitHub 项目', gitcode: 'GitCode 项目', gitee: 'Gitee 项目', all: '全部项目' };
+    var viewName = kind === 'all' ? 'projects' : 'projects-' + kind;
     var html = pageHead(map[kind] || '项目', '从 GitHub / GitCode / Gitee 汇总项目；可在本机收藏常用项目') +
-      '<div class="home-actions" style="margin-bottom:16px"><button class="btn primary" data-add-project type="button">＋ 添加项目</button><button class="btn ghost" data-page-view="home" type="button">返回首页</button></div>';
+      '<div class="home-actions home-actions-lead"><button class="btn primary" data-add-project type="button">＋ 添加项目</button><button class="btn ghost" data-page-view="home" type="button">返回首页</button></div>';
     if (kind === 'gitcode' || kind === 'gitee') {
       html += '<div class="home-card"><h2>' + (kind === 'gitcode' ? 'GitCode' : 'Gitee') + ' 项目</h2><div class="sub">尚未绑定 ' + (kind === 'gitcode' ? 'GitCode' : 'Gitee') + ' 账号；可以先在本机添加项目链接。</div><div class="home-empty">没有已同步项目</div></div>';
     } else {
-      var list = state.projects || [];
+      var list = mergeProjects(state.projects || []);
       var fav = []; try { fav = JSON.parse(localStorage.getItem('studio_fav_projects') || '[]'); } catch (e) {}
       html += '<div class="home-projects">' + (list.length ? list.map(function (p) {
         var name = p.full_name || p.name;
-        return '<div class="project-card" role="button" tabindex="0" data-project-url="' + esc(p.html_url || '') + '"><div class="pc-head"><b>' + esc(p.name || name) + '</b><button class="pc-star" data-project-fav="' + esc(name) + '" type="button">' + (fav.indexOf(name) >= 0 ? '★' : '☆') + '</button></div><p class="pc-desc">' + esc(p.description || '') + '</p><div class="pc-meta">★ ' + (p.stargazers_count || 0) + ' · ' + esc(p.language || '') + '</div></div>';
+        return '<div class="project-card" role="button" tabindex="0" data-project-url="' + esc(p.html_url || '') + '"><div class="pc-head"><b>' + esc(p.name || name) + '</b><span class="pc-actions"><button class="pc-star" data-project-fav="' + esc(name) + '" type="button" aria-label="收藏项目">' + (fav.indexOf(name) >= 0 ? '★' : '☆') + '</button>' + (p.custom ? '<button class="pc-star pc-remove" data-project-remove="' + esc(p.html_url || '') + '" type="button" title="移除本机添加的项目" aria-label="移除本机项目">×</button>' : '') + '</span></div><p class="pc-desc">' + esc(p.description || '') + '</p><div class="pc-meta">★ ' + (p.stargazers_count || 0) + ' · ' + esc(p.language || '') + '</div></div>';
       }).join('') : '<div class="home-empty">' + (state.projectsLoadError ? '项目加载失败 <button class="btn ghost" data-retry-projects type="button">重试</button>' : '项目加载中…') + '</div>') + '</div>';
     }
     pane.innerHTML = html;
-    ensureProjects(function () { if (state.view === kind) renderProjects(kind); });
+    ensureProjects(function () { if (state.view === viewName) renderProjects(kind); });
+  }
+  function rerenderProjects() {
+    var k = state.view === 'projects-github' ? 'github' : state.view === 'projects-gitcode' ? 'gitcode' : state.view === 'projects-gitee' ? 'gitee' : 'all';
+    renderProjects(k);
   }
   function renderCategoriesPage() {
     var tree = buildFolderTree();
@@ -8078,7 +8533,9 @@
     if (en) en.onchange = function () { state.refresh.enabled = !!en.checked; refreshSaveConfig(); refreshSchedule(); renderTimeTasksPage(); };
     if (def) def.onchange = function () { state.refresh.defaultSec = Number(def.value) || 30; refreshSaveConfig(); refreshSchedule(); renderTimeTasksPage(); toast('默认刷新周期已更新'); };
     if (ps) ps.onchange = function () {
-      if (ps.value === 'custom') { $('#tt-page-custom-row').hidden = false; var ci = $('#tt-page-custom'); if (ci) { ci.value = String(state.pageDefault); ci.focus(); } return; }
+      var customRow = $('#tt-page-custom-row');
+      if (ps.value === 'custom') { if (customRow) customRow.hidden = false; var ci = $('#tt-page-custom'); if (ci) { ci.value = String(state.pageDefault); ci.focus(); } return; }
+      if (customRow) customRow.hidden = true;
       state.pageDefault = Number(ps.value) || 10; try { safeStore('studio_page_size_default', String(state.pageDefault)); } catch (e) {}
       Object.keys(state.paging).forEach(function (k) { state.paging[k].size = state.pageDefault; state.paging[k].page = 1; });
       toast('默认每页条数已更新');
@@ -9078,6 +9535,7 @@
       '<textarea class="input chat-format-raw" readonly></textarea>' +
       '<div class="dlg-actions"><button class="btn ghost" data-chat-dlg-close type="button">关闭</button><button class="btn primary" data-chat-format-copy type="button">复制全文</button></div></div>';
     document.body.appendChild(dlg);
+      ensureDialogRemovedOnClose(dlg);
     var ta = dlg.querySelector('.chat-format-raw'); ta.value = m.content;
     dlg.querySelectorAll('[data-chat-dlg-close]').forEach(function (b) { b.onclick = function () { closeChatDialog(dlg); }; });
     dlg.querySelector('[data-chat-format-copy]').onclick = function () { copyText(m.content); };
@@ -9351,6 +9809,7 @@
         '<label>请输入「' + esc(phrase) + '」确认<input class="input" id="danger-phrase" autocomplete="off"></label>' +
         '<div class="dlg-actions"><button class="btn ghost" data-danger-cancel type="button">取消</button><button class="btn danger" data-danger-ok type="button" disabled>彻底删除</button></div></div>';
       document.body.appendChild(dlg);
+      ensureDialogRemovedOnClose(dlg);
       var input = dlg.querySelector('#danger-phrase'), ok = dlg.querySelector('[data-danger-ok]');
       function close(v) { try { dlg.close(); } catch (e) {} dlg.remove(); resolve(v); }
       input.addEventListener('input', function () { ok.disabled = input.value.trim() !== phrase; });
@@ -9545,6 +10004,7 @@
       }).join('') + '</div>' : '<div class="home-empty">当前会话还没有提问</div>') +
       '<div class="dlg-actions"><button class="btn ghost" data-chat-jump-latest type="button">回到最新</button><button class="btn primary" data-chat-dlg-close type="button">关闭</button></div></div>';
     document.body.appendChild(dlg);
+      ensureDialogRemovedOnClose(dlg);
     dlg.addEventListener('click', function (e) { if (e.target === dlg) closeChatDialog(dlg); });
     dlg.querySelectorAll('[data-chat-dlg-close]').forEach(function (b) { b.onclick = function () { closeChatDialog(dlg); }; });
     dlg.querySelectorAll('[data-chat-jump-mid]').forEach(function (b) {
@@ -9584,6 +10044,7 @@
       '<div class="ai-chat-dlg-sub" id="chat-search-meta">输入关键词或时间开始搜索</div>' +
       '<div class="ai-search-results" id="chat-search-results"></div></div>';
     document.body.appendChild(dlg);
+      ensureDialogRemovedOnClose(dlg);
     dlg.addEventListener('click', function (e) { if (e.target === dlg) closeChatDialog(dlg); });
     dlg.querySelectorAll('[data-chat-dlg-close]').forEach(function (b) { b.onclick = function () { closeChatDialog(dlg); }; });
     var input = dlg.querySelector('#chat-search-q'), mode = dlg.querySelector('#chat-search-mode'), dir = dlg.querySelector('#chat-search-dir'), fromEl = dlg.querySelector('#chat-search-from'), toEl = dlg.querySelector('#chat-search-to'), results = dlg.querySelector('#chat-search-results'), meta = dlg.querySelector('#chat-search-meta');
@@ -9633,6 +10094,7 @@
       }).join('') + '</div>' +
       '<div class="dlg-actions ai-code-panel-actions"><button class="btn ghost" data-code-pick-all type="button">全选</button><button class="btn ghost" data-code-copy-selected type="button">复制选中 <b id="ai-code-picked-count">0</b></button><button class="btn primary" data-code-copy-all type="button">复制全部</button></div></div>';
     document.body.appendChild(dlg);
+      ensureDialogRemovedOnClose(dlg);
     dlg.addEventListener('click', function (e) { if (e.target === dlg) closeChatDialog(dlg); });
     dlg.querySelectorAll('[data-chat-dlg-close]').forEach(function (b) { b.onclick = function () { closeChatDialog(dlg); }; });
     var picks = dlg.querySelectorAll('[data-code-pick]');
@@ -9668,6 +10130,7 @@
       '</div>' +
       '<div class="cs-list" id="cs-list"></div></div>';
     document.body.appendChild(dlg);
+      ensureDialogRemovedOnClose(dlg);
     dlg.addEventListener('click', function (e) { if (e.target === dlg) closeChatDialog(dlg); });
     dlg.querySelectorAll('[data-cs-close]').forEach(function (b) { b.onclick = function () { closeChatDialog(dlg); }; });
     var q = dlg.querySelector('#cs-q'), mode = dlg.querySelector('#cs-mode'), dir = dlg.querySelector('#cs-dir'), from = dlg.querySelector('#cs-from'), to = dlg.querySelector('#cs-to');
@@ -9762,6 +10225,7 @@
     dlg.className = 'dlg ai-fullscreen-dlg';
     dlg.innerHTML = '<div class="fullscreen-shell"><div class="fullscreen-head"><div class="fullscreen-title"><b>代码</b><small>' + esc(langEl ? langEl.textContent : '') + (linesEl ? ' · ' + esc(linesEl.textContent) : '') + '</small></div><div class="fullscreen-tools"><button class="btn ghost" data-fs-copy type="button">复制代码</button><button class="btn primary" data-fs-close type="button">退出全屏</button></div></div><div class="fullscreen-content"></div></div>';
     document.body.appendChild(dlg);
+      ensureDialogRemovedOnClose(dlg);
     var clone = block.cloneNode(true);
     clone.classList.add('fullscreen-codeblock');
     clone.querySelectorAll('[data-code-full]').forEach(function (b) { b.remove(); });
@@ -9780,6 +10244,7 @@
     var fmt = chatMsgFormat(m.content), st = chatMsgStats(m.content);
     dlg.innerHTML = '<div class="fullscreen-shell"><div class="fullscreen-head"><div class="fullscreen-title"><b>' + (m.role === 'user' ? '我的输入' : 'AI 回复') + '</b><small>' + esc(chatFormatDateTime(m.at)) + ' · ' + fmt + ' · ' + st.lines + ' 行 · ' + st.chars + ' 字符</small></div><div class="fullscreen-tools"><button class="btn ghost" data-fs-copy type="button">复制全文</button><button class="btn primary" data-fs-close type="button">退出全屏</button></div></div><div class="fullscreen-content fullscreen-msg-body"></div></div>';
     document.body.appendChild(dlg);
+      ensureDialogRemovedOnClose(dlg);
     var body = dlg.querySelector('.fullscreen-msg-body');
     body.innerHTML = chatQuoteInMsg(m) + chatContentHtml(m.content, m.id);
     highlightChatCodeBlocks(body);
@@ -10228,6 +10693,7 @@
       '<div class="hist-pick-hint" id="hist-pick-hint">输入名称搜索已有项，或直接保存新建</div>' +
       '<div class="dlg-actions"><button class="btn ghost" data-hist-pick-cancel type="button">取消</button><button class="btn primary" data-hist-pick-ok type="button">保存并应用</button></div></div>';
     document.body.appendChild(dlg);
+      ensureDialogRemovedOnClose(dlg);
     var input = dlg.querySelector('#hist-pick-input'), suggest = dlg.querySelector('#hist-pick-suggest'), hint = dlg.querySelector('#hist-pick-hint'), okBtn = dlg.querySelector('[data-hist-pick-ok]');
     var parentSel = dlg.querySelector('#hist-pick-parent');
     var pickedId = '', pickedLabel = '';
@@ -10314,6 +10780,7 @@
       '<div class="hist-pick-suggest" id="hist-create-suggest"></div>' +
       '<div class="dlg-actions"><button class="btn ghost" data-hist-create-cancel type="button">取消</button><button class="btn primary" data-hist-create-ok type="button">保存</button></div></div>';
     document.body.appendChild(dlg);
+      ensureDialogRemovedOnClose(dlg);
     function close() { try { dlg.close(); } catch (e) {} dlg.remove(); }
     function render() {
       var q = dlg.querySelector('#hist-create-input').value.trim().toLowerCase();
@@ -10347,6 +10814,7 @@
       '<div class="hist-pick-suggest" id="hist-cat-suggest"></div>' +
       '<div class="dlg-actions"><button class="btn ghost" data-hist-cat-cancel type="button">取消</button><button class="btn primary" data-hist-cat-ok type="button">保存</button></div></div>';
     document.body.appendChild(dlg);
+      ensureDialogRemovedOnClose(dlg);
     function close() { try { dlg.close(); } catch (e) {} dlg.remove(); }
     function render() {
       var q = dlg.querySelector('#hist-cat-input').value.trim().toLowerCase();
@@ -10420,6 +10888,7 @@
       '<div class="trash-preview-list">' + (msgs.length ? msgs.map(aiTrashMsgPreviewHtml).join('') : '<div class="home-empty">没有可预览的消息</div>') + '</div>' +
       '<div class="dlg-actions"><button class="btn ghost" data-trash-preview-close type="button">关闭</button><button class="btn primary" data-trash-preview-restore="' + esc(it.id) + '" type="button">恢复</button></div></div>';
     document.body.appendChild(dlg);
+      ensureDialogRemovedOnClose(dlg);
     function close() { try { dlg.close(); } catch (e) {} dlg.remove(); }
     dlg.querySelectorAll('[data-trash-preview-close]').forEach(function (b) { b.onclick = close; });
     dlg.addEventListener('cancel', function (e) { e.preventDefault(); close(); });
@@ -10604,6 +11073,7 @@
     state.chatControlsTimer = setInterval(function () { if (state.view === 'ai-chat') updateChatControls(); }, 5000);
     chatLoadBackupConfig();
     await loadAll();
+    if (state.docs.length) pruneAutosaves();
     applyMenuVisibility();
     // 初始化完成后仅当用户仍停留在首页时重绘首页；用户已切到 AI 配置/聊天时不能把视图重置回首页
     if (state.view === 'home') renderHome();

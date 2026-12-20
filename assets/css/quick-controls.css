@@ -131,18 +131,21 @@ html.mg-fx-static-image body.v2 .post-card {
 @media (min-width: 1025px) {
   .mg-qpop-all { display: none !important; }
   body.has-quickbar .v2-main .site-main { padding-top: 4.3rem; }
-  body.sidebar-collapsed .mg-quickbar { top: 66px; }
-  body.sidebar-collapsed.has-quickbar .v2-main .site-main { padding-top: 6.2rem; }
+  /* 设置控件始终留在菜单栏右上角；侧栏收起时由顶栏为它预留右侧空间，不能掉到菜单栏外。 */
+  body.sidebar-collapsed .mg-quickbar { top: 12px; right: 12px; }
+  body.sidebar-collapsed .v2-topbar { padding-right: 420px !important; }
+  body.sidebar-collapsed.has-quickbar .v2-main .site-main { padding-top: 4.3rem; }
 }
 @media (min-width: 721px) and (max-width: 1024px) {
-  .mg-quickbar { top: 64px; right: 8px; padding: 3px; gap: 1px; border-radius: 13px; }
+  .mg-quickbar { top: 10px; right: 8px; padding: 3px; gap: 1px; border-radius: 13px; }
+  body.has-quickbar .v2-topbar { padding-right: 156px !important; }
   .mg-qbtn { min-height: 28px; padding: 0 7px; gap: 4px; font-size: 11px; }
   .mg-qbtn .mg-qlbl { display: none; }
   .mg-qico { font-size: 14px; }
   .mg-qcaret { min-height: 28px; padding: 0 4px; }
   .mg-qpop { position: absolute; top: calc(100% + 8px); left: auto; right: 0; width: min(340px, calc(100vw - 16px)); max-height: min(70dvh, 560px); }
   .mg-qpop-all { display: none !important; }
-  body.has-quickbar .v2-main .site-main { padding-top: 5.4rem; }
+  body.has-quickbar .v2-main .site-main { padding-top: 4.3rem; }
 }
 @media (max-width: 720px) {
   .mg-quickbar { top: 8px; right: 8px; padding: 3px; gap: 0; border-radius: 12px; }

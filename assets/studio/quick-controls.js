@@ -35,6 +35,13 @@
   };
 
   function applyScale() {
+    var safe = 84;
+    try {
+      var rect = bar.getBoundingClientRect();
+      var rightGap = Math.max(0, window.innerWidth - rect.right);
+      safe = Math.ceil((rect.width + rightGap + (window.innerWidth <= 960 ? 6 : 8)) / (scale || 1));
+    } catch (e) { safe = scale !== 1 ? Math.ceil(84 / scale) : 84; }
+    root.style.setProperty('--studio-quick-safe', safe + 'px');
     if (app) {
       if (scale === 1) { app.style.removeProperty('zoom'); app.style.removeProperty('width'); app.style.removeProperty('height'); }
       else {
@@ -45,7 +52,7 @@
     }
     bar.querySelectorAll('[data-sq-scale]').forEach(function (b) { b.classList.toggle('active', Number(b.getAttribute('data-sq-scale')) === scale); });
   }
-  window.addEventListener('resize', function () { if (scale !== 1) applyScale(); });
+  window.addEventListener('resize', function () { applyScale(); });
   function applyEffects() {
     root.classList.toggle('studio-fx-ambient', effects.ambient);
     root.classList.toggle('studio-fx-no-ambient', !effects.ambient);

@@ -404,3 +404,35 @@ html:is([data-theme-id="lume"], [data-theme-id="lume-dark"]) .a-toast.fail { col
 @media (prefers-reduced-motion: reduce) {
   html:is([data-theme-id="lume"], [data-theme-id="lume-dark"]) :is(.a-btn, .a-icon, .a-quick) { transition: none !important; }
 }
+
+/* 手机端后台表单与弹窗控件字号 16px，避免 iOS 聚焦缩放 */
+@media (max-width: 960px) {
+  .studio-admin-content :is(.a-input, .a-select, .a-textarea),
+  .a-modal :is(.a-input, .a-select, .a-textarea, input, select, textarea),
+  .admin-nav-search input,
+  .studio-login-admin-form input {
+    font-size: 16px !important;
+  }
+  .a-modal :is(.a-input, .a-select, .a-textarea, input, select, textarea) { min-height: 42px; }
+}
+
+/* 主题对比度：危险提示跟随 --bg 取反色，避免深色主题下浅红底白字对比不足 */
+.a-toast.fail { color: var(--bg); }
+:root { --a-ok: var(--ok, #1f9d75); }
+.btn.primary.danger { color: var(--danger-ink, var(--bg)); }
+
+/* 手机端后台触控尺寸 */
+@media (max-width: 960px) {
+  .a-btn { min-height: 38px; padding: 8px 12px; font-size: 13px; }
+  .a-btn-sm { min-height: 34px; padding: 6px 10px; }
+  .a-icon { width: 40px; height: 40px; }
+  .a-topbar { padding: 10px 12px; }
+  .a-content { padding: 14px 12px 40px; }
+  .a-side { width: 232px; }
+  .a-modal { width: calc(100vw - 16px); max-height: calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+  .a-modal-head { padding: 12px 14px; }
+  .a-modal-body { padding: 14px; padding-bottom: calc(18px + env(safe-area-inset-bottom)); }
+  .a-modal-foot { padding: 12px 14px calc(12px + env(safe-area-inset-bottom)); }
+  .a-tabs button { min-height: 38px; font-size: 13px; }
+}
+:root { --a-line: var(--a-border); }

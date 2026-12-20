@@ -116,7 +116,7 @@ html[data-theme="dark"]:not([data-theme-id]) body { background: var(--bg); }
 .btn.ghost { background: transparent; }
 .btn.ghost:hover { background: var(--panel-2); }
 .btn.danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 40%, var(--line)); }
-.btn.primary.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+.btn.primary.danger { background: var(--danger); border-color: var(--danger); color: var(--danger-ink, var(--bg)); }
 .btn.use-btn { border-radius: 999px; }
 .icon-btn { border-radius: 10px; }
 .icon-btn:hover { background: var(--panel-2); border-color: var(--line); }
