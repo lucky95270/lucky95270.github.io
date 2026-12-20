@@ -8,7 +8,7 @@
   'use strict';
 
   var root = document.documentElement;
-  var THEMES = ['snow', 'ivory', 'cream', 'paper', 'aurora', 'sky', 'sakura', 'mint', 'sunset', 'forest', 'midnight', 'graphite', 'mono'];
+  var THEMES = ['snow', 'ivory', 'cream', 'paper', 'aurora', 'sky', 'sakura', 'mint', 'sunset', 'forest', 'midnight', 'graphite', 'lume', 'lume-dark', 'mono'];
   var LANGS = ['zh', 'en', 'ru', 'vi', 'es', 'pt', 'fr', 'de', 'ja', 'ko'];
   var FONTS = [15, 17, 19, 21];
   var PAGER_THEMES = ['auto', 'light', 'dark', 'accent'];

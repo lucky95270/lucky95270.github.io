@@ -556,7 +556,7 @@ export async function handleRead(request, env) {
 
 const PREF_THEMES = new Set([
   'snow', 'ivory', 'cream', 'paper', 'aurora', 'sky', 'sakura', 'mint', 'sunset',
-  'forest', 'midnight', 'graphite', 'mono',
+  'forest', 'midnight', 'graphite', 'lume', 'lume-dark', 'mono',
 ]);
 const PREF_LANGS = new Set(['zh', 'en', 'ru', 'vi', 'es', 'pt', 'fr', 'de', 'ja', 'ko']);
 const PREF_PAGER_THEMES = new Set(['auto', 'light', 'dark', 'accent']);

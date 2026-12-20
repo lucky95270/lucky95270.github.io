@@ -1,0 +1,986 @@
+/* 公开用户认证 API（Cloudflare Pages Functions + D1）
+ *
+ * 路由入口：functions/api/public-auth/[[path]].js 与 functions/api/public/auth/[[path]].js
+ * 端点：
+ *   POST /api/public/auth/register
+ *   POST /api/public/auth/login
+ *   POST /api/public/auth/forgot-password
+ *   POST /api/public/auth/reset-password
+ *   GET  /api/public/auth/me
+ *   POST /api/public/auth/logout
+ *   GET  /api/public/auth/config
+ *
+ * 安全要点：
+ *   - 注册、登录、找回与重置统一归属服务端默认租户，不接受客户端 tenant_id；
+ *   - 密码使用 PBKDF2-SHA256（100000 迭代 + 16 字节随机盐）存储；
+ *   - 注册/找回/登录对未知账号与错误凭据返回一致响应，并执行等长密码哈希以降低枚举风险；
+ *   - 公开会话与后台 mt_sessions 物理隔离，public_sessions / public_password_resets 只保存令牌哈希；通知队列仅在投递前暂存重置链接；
+ *   - 登录失败锁定 + IP/邮箱固定窗口限流，429 返回 Retry-After；
+ *   - 注册/找回支持可选 Cloudflare Turnstile；未配置时按环境显式降级或失败关闭；
+ *   - 找回密码可选 Resend 实际投递；未配置或投递失败时保留通知队列作为回退；
+ *   - 仅允许站点来源与本地调试来源，响应统一 no-store / nosniff / no-referrer。
+ */
+const ALLOWED_ORIGINS_DEFAULT = ['https://lucky95270.github.io', 'https://lucky95270-blog.pages.dev'];
+const DEFAULT_TENANT_ID = 'tenant_default';
+const DEFAULT_TENANT_SLUG = 'default';
+const DEFAULT_TENANT_NAME = '硅上微光';
+const DEFAULT_TENANT_CONTACT = 'lucky95270@users.noreply.github.com';
+const MAX_BODY_BYTES = 64 * 1024;
+const PBKDF2_ITERATIONS = 100000;
+const MIN_SALT_LENGTH = 16;
+const TURNSTILE_VERIFY_URL_DEFAULT = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
+const RESEND_API_BASE_DEFAULT = 'https://api.resend.com';
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+const EMAIL_RE = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+const COMMON_PASSWORDS = new Set([
+  '12345678', '123456789', '1234567890', 'password', 'password1', 'password12', 'password123',
+  'qwerty', 'qwerty12', 'qwerty123', 'qwertyuiop', 'abc12345', 'abcdefgh', 'letmein1', 'welcome1',
+  'admin123', 'iloveyou1', 'changeme', 'dragon123', 'football1', 'baseball1', 'sunshine1',
+  'monkey123', 'asdfghjkl', 'zxcvbnm123', '1q2w3e4r', '1qaz2wsx', 'passw0rd', 'p@ssw0rd'
+]);
+const PASSWORD_REQUIREMENTS = [
+  { code: 'length', label: '长度需为 8-128 个字符' },
+  { code: 'blank', label: '不能为空白字符' },
+  { code: 'character_mix', label: '至少包含大写字母、小写字母、数字、符号中的 3 类' },
+  { code: 'common', label: '不能是常见密码或连续/重复字符' },
+  { code: 'account_info', label: '不能包含邮箱前缀或昵称' }
+];
+const DUMMY_SALT = new Uint8Array([0x73, 0x69, 0x6c, 0x69, 0x63, 0x6f, 0x6e, 0x2d, 0x70, 0x75, 0x62, 0x6c, 0x69, 0x63, 0x2d, 0x31]);
+
+class HttpError extends Error {
+  constructor(status, code, extra = {}, headers = {}) {
+    super(code);
+    this.name = 'HttpError';
+    this.status = status;
+    this.code = code;
+    this.extra = extra || {};
+    this.headers = headers || {};
+  }
+}
+
+function fail(status, code, extra, headers) { throw new HttpError(status, code, extra, headers); }
+function now() { return Date.now(); }
+function uuid() { return crypto.randomUUID(); }
+function str(value, max = 500) { return String(value == null ? '' : value).trim().slice(0, max); }
+function envInt(env, key, fallback, min = 1, max = 1000000) {
+  const raw = env && env[key];
+  if (raw === undefined || raw === null || raw === '') return fallback;
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, Math.round(n)));
+}
+
+/* ---------------- HTTP / CORS ---------------- */
+function originOf(request) { return request.headers.get('Origin') || ''; }
+function configuredOrigins(env) {
+  const extra = String((env && env.PUBLIC_AUTH_ALLOWED_ORIGINS) || '').split(',').map((x) => x.trim()).filter(Boolean);
+  return [...new Set([...ALLOWED_ORIGINS_DEFAULT, ...extra])];
+}
+function isLocalOrigin(origin) { return /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(origin); }
+function requestOrigin(request) {
+  try { return new URL(request.url).origin; } catch (e) { return ''; }
+}
+function allowOrigin(request, env) {
+  const origin = originOf(request);
+  if (!origin) return '';
+  if (origin === requestOrigin(request) || configuredOrigins(env).includes(origin) || isLocalOrigin(origin)) return origin;
+  return '';
+}
+function isOriginAllowed(request, env) {
+  const origin = originOf(request);
+  return !origin || !!allowOrigin(request, env);
+}
+function corsHeaders(request, env, methods) {
+  const headers = {
+    Vary: 'Origin',
+    'Access-Control-Allow-Methods': methods + ', OPTIONS',
+    'Access-Control-Allow-Headers': 'Authorization, Content-Type, Accept',
+    'Access-Control-Expose-Headers': 'Retry-After, X-Public-Auth-Verification',
+    'Access-Control-Max-Age': '600',
+    'X-Content-Type-Options': 'nosniff'
+  };
+  const origin = allowOrigin(request, env);
+  if (origin) headers['Access-Control-Allow-Origin'] = origin;
+  return headers;
+}
+function respond(request, env, methods, body, status = 200, extra = {}) {
+  const headers = Object.assign({
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer'
+  }, corsHeaders(request, env, methods), extra);
+  return new Response(JSON.stringify(body), { status, headers });
+}
+function preflight(request, env, methods) {
+  if (!isOriginAllowed(request, env)) {
+    return new Response(null, { status: 403, headers: { Vary: 'Origin', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
+  }
+  return new Response(null, { status: 204, headers: Object.assign(corsHeaders(request, env, methods), { 'Cache-Control': 'no-store' }) });
+}
+function errorResponse(request, env, methods, err) {
+  const status = err instanceof HttpError ? err.status : 500;
+  const code = err instanceof HttpError ? err.code : 'internal_error';
+  if (!(err instanceof HttpError)) console.error('[public-auth]', err && err.stack ? err.stack : err);
+  const extra = Object.assign({ ok: false, error: code }, err instanceof HttpError ? (err.extra || {}) : {});
+  const headers = err instanceof HttpError ? (err.headers || {}) : {};
+  return respond(request, env, methods, extra, status, headers);
+}
+async function readJson(request) {
+  const text = await request.text();
+  if (encoder.encode(text).length > MAX_BODY_BYTES) fail(413, 'body_too_large');
+  let body;
+  try { body = text ? JSON.parse(text) : {}; } catch (e) { fail(400, 'invalid_json'); }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) fail(400, 'invalid_body');
+  return body;
+}
+function isUninitializedError(err) {
+  return /no such table|no such column|no such index/i.test(String((err && err.message) || ''));
+}
+
+/* ---------------- crypto / password / tokens ---------------- */
+async function sha256Hex(value) {
+  const digest = await crypto.subtle.digest('SHA-256', encoder.encode(String(value)));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+function b64urlEncode(bytes) {
+  let binary = '';
+  const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  for (let i = 0; i < arr.length; i += 1) binary += String.fromCharCode(arr[i]);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+function b64urlDecode(text) {
+  const value = String(text || '').replace(/-/g, '+').replace(/_/g, '/');
+  const padded = value + '='.repeat((4 - (value.length % 4)) % 4);
+  const binary = atob(padded);
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) out[i] = binary.charCodeAt(i);
+  return out;
+}
+function randomToken(bytes = 32) {
+  const arr = new Uint8Array(bytes);
+  crypto.getRandomValues(arr);
+  return b64urlEncode(arr);
+}
+async function derivePasswordBits(password, salt, iterations) {
+  const key = await crypto.subtle.importKey('raw', encoder.encode(String(password).slice(0, 512)), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations }, key, 256);
+  return new Uint8Array(bits);
+}
+function constantTimeEqual(a, b) {
+  if (!(a instanceof Uint8Array) || !(b instanceof Uint8Array) || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i += 1) diff |= a[i] ^ b[i];
+  return diff === 0;
+}
+async function hashPassword(password) {
+  const salt = new Uint8Array(16);
+  crypto.getRandomValues(salt);
+  const bits = await derivePasswordBits(password, salt, PBKDF2_ITERATIONS);
+  return `pbkdf2$${PBKDF2_ITERATIONS}$${b64urlEncode(salt)}$${b64urlEncode(bits)}`;
+}
+async function dummyPasswordWork(password) {
+  await derivePasswordBits(String(password || ''), DUMMY_SALT, PBKDF2_ITERATIONS);
+}
+async function verifyPassword(password, stored) {
+  const parts = String(stored || '').split('$');
+  if (parts.length !== 4 || parts[0] !== 'pbkdf2') {
+    await dummyPasswordWork(password);
+    return false;
+  }
+  const iterations = Math.max(1000, Math.min(300000, Number.parseInt(parts[1], 10) || PBKDF2_ITERATIONS));
+  let salt;
+  let expected;
+  try {
+    salt = b64urlDecode(parts[2]);
+    expected = b64urlDecode(parts[3]);
+  } catch (e) {
+    await dummyPasswordWork(password);
+    return false;
+  }
+  const actual = await derivePasswordBits(password, salt, iterations);
+  return constantTimeEqual(actual, expected);
+}
+function clientIp(request) {
+  const cf = request.headers.get('CF-Connecting-IP');
+  const forwarded = (request.headers.get('X-Forwarded-For') || '').split(',')[0].trim();
+  const real = request.headers.get('X-Real-IP');
+  return str(cf || forwarded || real || 'unknown', 128) || 'unknown';
+}
+function authSalt(env) {
+  const salt = String((env && (env.PUBLIC_AUTH_SALT || env.ADMIN_SALT || env.ANALYTICS_SALT)) || '');
+  if (salt.length < MIN_SALT_LENGTH) fail(503, 'public_auth_unconfigured');
+  return salt;
+}
+async function ipHash(request, env) {
+  return sha256Hex('public-auth:ip:v1:' + authSalt(env) + ':' + clientIp(request));
+}
+async function hashPublicSessionToken(token) { return sha256Hex('public-session:' + String(token)); }
+async function hashResetToken(token) { return sha256Hex('public-reset:' + String(token)); }
+
+/* ---------------- validation ---------------- */
+function normalizeEmail(value) {
+  const email = String(value == null ? '' : value).trim().toLowerCase();
+  if (!email || email.length > 254 || !EMAIL_RE.test(email)) return '';
+  const at = email.lastIndexOf('@');
+  const local = email.slice(0, at);
+  if (!local || local.length > 64 || local.startsWith('.') || local.endsWith('.') || local.includes('..')) return '';
+  return email;
+}
+function sanitizeNickname(value, email) {
+  const local = String(email || '').split('@')[0] || '用户';
+  const fallback = local.replace(/[^\p{L}\p{N}_-]+/gu, '').slice(0, 40) || '用户';
+  if (typeof value !== 'string' && value != null) return fallback;
+  const cleaned = String(value == null ? '' : value)
+    .replace(/[\u0000-\u001f\u007f\u200b-\u200f\ufeff]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned) return fallback;
+  return Array.from(cleaned).slice(0, 40).join('');
+}
+function hasSequentialRun(value) {
+  const sequences = ['0123456789', 'abcdefghijklmnopqrstuvwxyz'];
+  for (const seq of sequences) {
+    for (let i = 0; i <= seq.length - 6; i += 1) {
+      const chunk = seq.slice(i, i + 6);
+      const reversed = [...chunk].reverse().join('');
+      if (value.includes(chunk) || value.includes(reversed)) return true;
+    }
+  }
+  return false;
+}
+export function validatePassword(password, context = {}) {
+  const raw = String(password == null ? '' : password);
+  const length = Array.from(raw).length;
+  const failures = [];
+  if (length < 8 || length > 128) failures.push('length');
+  if (!raw || raw.trim().length === 0) failures.push('blank');
+  const classes = [
+    /[a-z]/.test(raw),
+    /[A-Z]/.test(raw),
+    /\d/.test(raw),
+    /[^A-Za-z0-9\s]/.test(raw)
+  ].filter(Boolean).length;
+  if (classes < 3) failures.push('character_mix');
+  const lower = raw.toLowerCase();
+  const compact = lower.replace(/[^a-z0-9]/g, '');
+  const repeated = /^(.)\1{7,}$/u.test(raw);
+  if (COMMON_PASSWORDS.has(lower) || COMMON_PASSWORDS.has(compact) || repeated || hasSequentialRun(compact)) failures.push('common');
+  const email = String(context.email || '').toLowerCase();
+  const local = email ? email.split('@')[0] : '';
+  const nickname = String(context.nickname || '').trim().toLowerCase();
+  if ((local.length >= 4 && lower.includes(local)) || (nickname.length >= 4 && lower.includes(nickname))) failures.push('account_info');
+  const uniqueFailures = [...new Set(failures)];
+  let score = 0;
+  if (length >= 8) score += 1;
+  if (length >= 12) score += 1;
+  if (classes >= 3) score += 1;
+  if (!uniqueFailures.includes('common') && !uniqueFailures.includes('account_info')) score += 1;
+  return {
+    ok: uniqueFailures.length === 0,
+    score,
+    failures: uniqueFailures,
+    requirements: PASSWORD_REQUIREMENTS.filter((item) => uniqueFailures.includes(item.code)).map((item) => item.label)
+  };
+}
+function weakPasswordError(result) {
+  return new HttpError(400, 'weak_password', {
+    failures: result.failures,
+    requirements: result.requirements,
+    score: result.score
+  });
+}
+function bearerToken(request) {
+  const auth = request.headers.get('Authorization') || '';
+  return auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+}
+
+/* ---------------- DB / rate limit ---------------- */
+async function all(db, sql, ...args) {
+  const res = await db.prepare(sql).bind(...args).all();
+  return res.results || [];
+}
+async function first(db, sql, ...args) {
+  return (await db.prepare(sql).bind(...args).first()) || null;
+}
+async function run(db, sql, ...args) {
+  return db.prepare(sql).bind(...args).run();
+}
+function changesOf(result) {
+  return Number((result && result.meta && result.meta.changes) || 0);
+}
+async function consumeRateLimit(db, bucket, limit, windowSec) {
+  const ts = now();
+  const windowStart = ts;
+  const expires = ts + windowSec * 1000;
+  await run(db, 'INSERT OR IGNORE INTO public_auth_rate_limits (bucket, count, window_start, expires_at, updated_at) VALUES (?,0,?,?,?)', bucket, windowStart, expires, ts);
+  await run(db, 'UPDATE public_auth_rate_limits SET count=0, window_start=?, expires_at=?, updated_at=? WHERE bucket=? AND expires_at<=?', windowStart, expires, ts, bucket, ts);
+  const updated = await run(db, 'UPDATE public_auth_rate_limits SET count=count+1, updated_at=? WHERE bucket=? AND count<?', ts, bucket, limit);
+  if (changesOf(updated) === 1) return { allowed: true, retryAfter: 0 };
+  const row = await first(db, 'SELECT expires_at FROM public_auth_rate_limits WHERE bucket=?', bucket);
+  const expiry = row ? Number(row.expires_at) : expires;
+  return { allowed: false, retryAfter: Math.max(1, Math.ceil((expiry - ts) / 1000)) };
+}
+async function rateBucket(env, scope, ...parts) {
+  return sha256Hex('public-auth:rate:v1:' + authSalt(env) + ':' + scope + ':' + parts.join(':'));
+}
+async function enforceRateLimit(db, env, scope, parts, limitKey, fallbackLimit, windowKey, fallbackWindow) {
+  const limit = envInt(env, limitKey, fallbackLimit, 1, 1000000);
+  const windowSec = envInt(env, windowKey, fallbackWindow, 1, 86400 * 30);
+  const bucket = await rateBucket(env, scope, ...parts);
+  const out = await consumeRateLimit(db, bucket, limit, windowSec);
+  if (!out.allowed) {
+    fail(429, 'too_many_attempts', { retryAfter: out.retryAfter }, { 'Retry-After': String(out.retryAfter) });
+  }
+  return out;
+}
+async function recordLoginFailure(db, bucket, maxFailures, lockMs) {
+  const ts = now();
+  const row = await first(db, 'SELECT * FROM mt_login_attempts WHERE bucket=?', bucket);
+  const lockExpired = row && row.locked_until && Number(row.locked_until) <= ts;
+  const failures = (!row || lockExpired) ? 1 : Number(row.failures || 0) + 1;
+  const lockedUntil = failures >= maxFailures ? ts + lockMs : null;
+  if (row) {
+    await run(db, 'UPDATE mt_login_attempts SET failures=?, locked_until=?, updated_at=? WHERE bucket=?', failures, lockedUntil, ts, bucket);
+  } else {
+    await run(db, 'INSERT INTO mt_login_attempts (bucket, failures, first_at, locked_until, updated_at) VALUES (?,?,?,?,?)', bucket, failures, ts, lockedUntil, ts);
+  }
+}
+async function clearLoginFailures(db, bucket) {
+  try { await run(db, 'DELETE FROM mt_login_attempts WHERE bucket=?', bucket); } catch (e) {}
+}
+
+/* ---------------- default tenant / users ---------------- */
+function tenantUsable(tenant) {
+  return !!tenant && !['suspended', 'trashed', 'destroyed'].includes(tenant.status);
+}
+function assertTenantUsable(tenant) {
+  if (!tenantUsable(tenant)) fail(503, 'service_unavailable', { message: '公开账号服务暂不可用' });
+}
+async function resolveDefaultTenant(db, env) {
+  const explicitId = str(env && env.PUBLIC_TENANT_ID, 100);
+  if (explicitId) {
+    const tenant = await first(db, 'SELECT * FROM mt_tenants WHERE id=?', explicitId);
+    if (!tenant) fail(503, 'default_tenant_unavailable');
+    return tenant;
+  }
+  const slug = str((env && env.PUBLIC_TENANT_SLUG) || DEFAULT_TENANT_SLUG, 100) || DEFAULT_TENANT_SLUG;
+  let tenant = await first(db, 'SELECT * FROM mt_tenants WHERE slug=?', slug);
+  if (!tenant && slug === DEFAULT_TENANT_SLUG) tenant = await first(db, 'SELECT * FROM mt_tenants WHERE id=?', DEFAULT_TENANT_ID);
+  if (!tenant && slug === DEFAULT_TENANT_SLUG) {
+    const ts = now();
+    await run(db, `INSERT OR IGNORE INTO mt_tenants (
+      id, name, slug, contact_name, contact_email, contact_phone, domain, plan_id, status,
+      trial_ends_at, expires_at, quotas_json, settings_json, cancel_at_period_end, created_by, created_at, updated_at
+    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      DEFAULT_TENANT_ID, DEFAULT_TENANT_NAME, DEFAULT_TENANT_SLUG, '', DEFAULT_TENANT_CONTACT, '', '', 'plan_free', 'active',
+      null, null, '{"users":100,"storageMb":1024,"articles":100,"apiCalls":10000,"domains":1}',
+      '{"publicRegistration":true,"defaultReaderRole":"tenant_reader"}', 0, 'public-auth', ts, ts);
+    tenant = await first(db, 'SELECT * FROM mt_tenants WHERE id=? OR slug=? ORDER BY CASE WHEN id=? THEN 0 ELSE 1 END LIMIT 1', DEFAULT_TENANT_ID, DEFAULT_TENANT_SLUG, DEFAULT_TENANT_ID);
+  }
+  if (!tenant) fail(503, 'default_tenant_unavailable');
+  return tenant;
+}
+async function ensureReaderRole(db, tenantId) {
+  let role = await first(db, "SELECT * FROM mt_roles WHERE scope='tenant' AND tenant_id=? AND role_key='tenant_reader' ORDER BY builtin DESC, created_at ASC LIMIT 1", tenantId);
+  if (!role) {
+    const id = uuid();
+    const ts = now();
+    try {
+      await run(db, "INSERT INTO mt_roles (id, scope, tenant_id, name, role_key, builtin, parent_id, status, description, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+        id, 'tenant', tenantId, '普通用户', 'tenant_reader', 1, '', 'active', '公开注册用户默认角色', ts, ts);
+    } catch (e) {
+      if (!/unique|constraint/i.test(String(e))) throw e;
+    }
+    role = await first(db, "SELECT * FROM mt_roles WHERE scope='tenant' AND tenant_id=? AND role_key='tenant_reader' ORDER BY builtin DESC, created_at ASC LIMIT 1", tenantId);
+  }
+  if (!role || role.status !== 'active') fail(503, 'reader_role_unavailable');
+  return role;
+}
+function serializePublicUser(user) {
+  return {
+    id: user.id,
+    tenantId: user.tenant_id,
+    nickname: user.nickname,
+    email: user.email,
+    roleId: user.role_id,
+    userType: user.user_type,
+    status: user.status,
+    mustChangePassword: !!user.must_change_password,
+    lastLoginAt: user.last_login_at || null,
+    createdAt: user.created_at
+  };
+}
+function serializeTenant(tenant) {
+  return { id: tenant.id, name: tenant.name, slug: tenant.slug, status: tenant.status };
+}
+function sessionTtlMs(env) { return envInt(env, 'PUBLIC_SESSION_TTL_HOURS', 168, 1, 720) * 3600 * 1000; }
+function resetTtlMs(env) { return envInt(env, 'PUBLIC_RESET_TTL_MINUTES', 30, 1, 1440) * 60 * 1000; }
+function resetLinkBase(env) {
+  const raw = str(env && (env.PUBLIC_RESET_LINK_BASE || env.PUBLIC_SITE_ORIGIN), 300) || 'https://lucky95270-blog.pages.dev';
+  try {
+    const url = new URL(raw);
+    const local = url.protocol === 'http:' && /^(localhost|127\.0\.0\.1)$/.test(url.hostname);
+    if (url.protocol !== 'https:' && !local) return 'https://lucky95270-blog.pages.dev';
+    return url.origin + url.pathname.replace(/\/+$/, '');
+  } catch (e) {
+    return 'https://lucky95270-blog.pages.dev';
+  }
+}
+async function writeAudit(db, { tenantId, userId, email, nickname, action, ipHashValue, after }) {
+  try {
+    await run(db, `INSERT INTO mt_audit_logs (
+      id, scope, tenant_id, actor_type, actor_id, actor_name, action, object_type, object_id, object_label,
+      reason, reason_code, before_json, after_json, ip_hash, created_at
+    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      uuid(), 'tenant', tenantId, 'public', userId || '', nickname || email || '', action, 'public_account', userId || '', email || '',
+      '', '', '', after ? JSON.stringify(after) : '', ipHashValue || '', now());
+  } catch (e) {
+    console.warn('[public-auth audit]', e && e.message ? e.message : e);
+  }
+}
+
+/* ---------------- public config / verification / email ---------------- */
+function safeHttpsUrl(raw, fallback) {
+  try {
+    const url = new URL(String(raw || ''));
+    const local = url.protocol === 'http:' && /^(localhost|127\.0\.0\.1)$/.test(url.hostname);
+    if (url.protocol !== 'https:' && !local) return fallback;
+    return url.toString();
+  } catch (e) {
+    return fallback;
+  }
+}
+function verificationConfig(env) {
+  const rawMode = str(env && env.PUBLIC_AUTH_VERIFICATION_MODE, 32).toLowerCase();
+  const mode = rawMode ? (['auto', 'required', 'off'].includes(rawMode) ? rawMode : 'required') : 'auto';
+  const secret = str(env && env.PUBLIC_AUTH_TURNSTILE_SECRET, 4096);
+  const siteKey = str(env && env.PUBLIC_AUTH_TURNSTILE_SITE_KEY, 256);
+  const configured = !!(secret && siteKey);
+  let state = 'degraded';
+  if (mode === 'off') state = 'disabled';
+  else if (configured) state = 'enforced';
+  else if (mode === 'required') state = 'misconfigured';
+  return {
+    provider: 'turnstile',
+    mode,
+    state,
+    configured,
+    enforced: state === 'enforced',
+    degraded: state === 'degraded',
+    misconfigured: state === 'misconfigured',
+    siteKey: state === 'disabled' ? '' : siteKey,
+    secret,
+    endpoints: ['register', 'forgot-password']
+  };
+}
+function publicVerificationConfig(env) {
+  const cfg = verificationConfig(env);
+  return {
+    provider: cfg.provider,
+    mode: cfg.mode,
+    state: cfg.state,
+    configured: cfg.configured,
+    enforced: cfg.enforced,
+    degraded: cfg.degraded,
+    misconfigured: cfg.misconfigured,
+    siteKey: cfg.siteKey,
+    endpoints: cfg.endpoints
+  };
+}
+function emailDeliveryConfig(env) {
+  const rawMode = str(env && env.PUBLIC_AUTH_EMAIL_PROVIDER, 32).toLowerCase();
+  const mode = rawMode ? (['auto', 'resend', 'none'].includes(rawMode) ? rawMode : 'resend') : 'auto';
+  const apiKey = str(env && env.PUBLIC_AUTH_RESEND_API_KEY, 4096);
+  const from = str(env && env.PUBLIC_AUTH_EMAIL_FROM, 320);
+  const configured = !!(apiKey && from);
+  let state = 'degraded';
+  if (mode === 'none') state = 'disabled';
+  else if (configured) state = 'enabled';
+  else if (mode === 'resend') state = 'misconfigured';
+  return {
+    mode,
+    provider: configured && mode !== 'none' ? 'resend' : 'none',
+    configured,
+    enabled: state === 'enabled',
+    state,
+    degraded: state === 'degraded',
+    misconfigured: state === 'misconfigured',
+    apiKey,
+    from
+  };
+}
+function publicEmailDeliveryConfig(env) {
+  const cfg = emailDeliveryConfig(env);
+  return {
+    provider: cfg.provider,
+    mode: cfg.mode,
+    state: cfg.state,
+    configured: cfg.configured,
+    enabled: cfg.enabled,
+    degraded: cfg.degraded,
+    misconfigured: cfg.misconfigured,
+    // 原始重置链接不再写入通知/队列表；未配置邮件服务时不能把链接“排队”等待后续投递。
+    queuedFallback: false
+  };
+}
+function publicConfig(env) {
+  return {
+    ok: true,
+    verification: publicVerificationConfig(env),
+    emailDelivery: publicEmailDeliveryConfig(env)
+  };
+}
+function verificationHeader(config) {
+  return { 'X-Public-Auth-Verification': config.state };
+}
+function requestVerificationToken(body) {
+  const raw = body && (body.turnstileToken || body.captchaToken || body.verificationToken || body['cf-turnstile-response']);
+  return typeof raw === 'string' ? raw.trim() : '';
+}
+async function verifyTurnstile(request, env, body, expectedAction) {
+  const cfg = verificationConfig(env);
+  if (cfg.state === 'disabled' || cfg.state === 'degraded') return cfg;
+  if (cfg.state === 'misconfigured') {
+    fail(503, 'verification_unconfigured', { message: '人机验证尚未配置完成，请稍后重试。' });
+  }
+  const token = requestVerificationToken(body);
+  if (!token) fail(400, 'verification_required', { message: '请完成人机验证后重试。' });
+  if (token.length > 4096) fail(400, 'verification_failed', { message: '人机验证未通过，请刷新后重试。' });
+
+  const url = safeHttpsUrl(env && env.PUBLIC_AUTH_TURNSTILE_VERIFY_URL, TURNSTILE_VERIFY_URL_DEFAULT);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), envInt(env, 'PUBLIC_AUTH_VERIFICATION_TIMEOUT_MS', 5000, 1000, 30000));
+  try {
+    const form = new URLSearchParams();
+    form.set('secret', cfg.secret);
+    form.set('response', token);
+    const ip = clientIp(request);
+    if (ip && ip !== 'unknown') form.set('remoteip', ip);
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+      body: form.toString(),
+      signal: controller.signal
+    });
+    let data = null;
+    try { data = await res.json(); } catch (e) {}
+    if (!res.ok || !data) {
+      console.warn('[public-auth turnstile]', res.ok ? 'invalid_response' : 'http_' + res.status);
+      fail(503, 'verification_unavailable', { message: '人机验证服务暂时不可用，请稍后重试。' });
+    }
+    if (data.success !== true) {
+      const codes = Array.isArray(data['error-codes']) ? data['error-codes'] : [];
+      const reason = codes.length ? String(codes[0]).replace(/[^a-z0-9_-]/gi, '').slice(0, 80) : 'rejected';
+      console.warn('[public-auth turnstile]', reason || 'rejected');
+      fail(400, 'verification_failed', { message: '人机验证未通过，请刷新后重试。' });
+    }
+    const actualAction = typeof data.action === 'string' ? data.action : '';
+    if (expectedAction && actualAction && actualAction !== expectedAction) {
+      console.warn('[public-auth turnstile]', 'action_mismatch');
+      fail(400, 'verification_failed', { message: '人机验证未通过，请刷新后重试。' });
+    }
+    return cfg;
+  } catch (err) {
+    if (err instanceof HttpError) throw err;
+    console.warn('[public-auth turnstile]', err && err.name === 'AbortError' ? 'timeout' : 'network_error');
+    fail(503, 'verification_unavailable', { message: '人机验证服务暂时不可用，请稍后重试。' });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function recordDelivery(db, { tenantId, userId, email, purpose, provider, status, errorCode }) {
+  try {
+    await run(db, `INSERT INTO public_auth_deliveries (
+      id, tenant_id, user_id, recipient_email, purpose, provider, status, error_code, created_at, completed_at
+    ) VALUES (?,?,?,?,?,?,?,?,?,?)`,
+      uuid(), tenantId, userId || '', email, purpose, provider || '', status, errorCode || '', now(), status === 'sent' ? now() : null);
+  } catch (e) {
+    console.warn('[public-auth delivery]', e && e.message ? e.message : e);
+  }
+}
+async function deliverResetEmail(env, { email, link, ttlMinutes }) {
+  const cfg = emailDeliveryConfig(env);
+  if (!cfg.enabled) {
+    return {
+      status: 'queued',
+      provider: 'none',
+      errorCode: cfg.state === 'misconfigured' ? 'provider_unconfigured' : (cfg.state === 'disabled' ? 'provider_disabled' : 'provider_not_configured')
+    };
+  }
+  const base = safeHttpsUrl(env && env.PUBLIC_AUTH_RESEND_API_BASE, RESEND_API_BASE_DEFAULT).replace(/\/+$/, '');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), envInt(env, 'PUBLIC_AUTH_EMAIL_TIMEOUT_MS', 5000, 1000, 30000));
+  try {
+    const payload = {
+      from: cfg.from,
+      to: [email],
+      subject: '重置「硅上微光」公开账号密码',
+      text: `你好，\n\n我们收到了重置公开账号密码的请求。请在 ${ttlMinutes} 分钟内打开以下链接完成重置：\n\n${link}\n\n如果这不是你本人的操作，请忽略本邮件。\n`
+    };
+    const replyTo = str(env && env.PUBLIC_AUTH_EMAIL_REPLY_TO, 320);
+    if (replyTo) payload.reply_to = replyTo;
+    const res = await fetch(base + '/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + cfg.apiKey,
+        'Content-Type': 'application/json',
+        Accept: 'application/json'
+      },
+      body: JSON.stringify(payload),
+      signal: controller.signal
+    });
+    if (!res.ok) {
+      console.warn('[public-auth email]', 'http_' + res.status);
+      return { status: 'failed', provider: 'resend', errorCode: 'http_' + res.status };
+    }
+    return { status: 'sent', provider: 'resend', errorCode: '' };
+  } catch (err) {
+    const code = err && err.name === 'AbortError' ? 'timeout' : 'network_error';
+    console.warn('[public-auth email]', code);
+    return { status: 'failed', provider: 'resend', errorCode: code };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/* ---------------- handlers ---------------- */
+const REGISTER_MESSAGE = '注册请求已受理；如该邮箱可用，请使用邮箱和密码登录。';
+const FORGOT_MESSAGE = '如果该邮箱已注册，重置请求已受理。';
+const INVALID_CREDENTIALS_MESSAGE = '邮箱或密码错误';
+
+async function handleRegister(request, env, db) {
+  const body = await readJson(request);
+  const rawEmail = str(body.email, 300);
+  if (!rawEmail) fail(400, 'email_required');
+  const email = normalizeEmail(rawEmail);
+  if (!email) fail(400, 'invalid_email');
+  const password = String(body.password == null ? '' : body.password).slice(0, 512);
+  if (!password) fail(400, 'password_required');
+  const nickname = sanitizeNickname(body.nickname, email);
+  const policy = validatePassword(password, { email, nickname });
+  if (!policy.ok) throw weakPasswordError(policy);
+
+  const ip = await ipHash(request, env);
+  await enforceRateLimit(db, env, 'register:ip', [ip], 'PUBLIC_AUTH_REGISTER_IP_LIMIT', 5, 'PUBLIC_AUTH_REGISTER_WINDOW_SEC', 3600);
+  const verification = await verifyTurnstile(request, env, body, 'public_register');
+  const tenant = await resolveDefaultTenant(db, env);
+  assertTenantUsable(tenant);
+  const role = await ensureReaderRole(db, tenant.id);
+  const passwordHash = await hashPassword(password);
+
+  const existing = await first(db, 'SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)=? AND deleted_at IS NULL', tenant.id, email);
+  if (!existing) {
+    const id = uuid();
+    const ts = now();
+    try {
+      await db.batch([
+        db.prepare(`INSERT INTO mt_tenant_users (
+          id, tenant_id, nickname, email, password_hash, role_id, user_type, status, must_change_password,
+          tags_json, level_id, growth_value, remark, invited_by, created_at, updated_at
+        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(id, tenant.id, nickname, email, passwordHash, role.id, 'reader', 'active', 0, '[]', '', 0, '', '', ts, ts),
+        db.prepare('INSERT OR IGNORE INTO mt_tenant_user_roles (user_id, role_id, created_at) VALUES (?,?,?)').bind(id, role.id, ts)
+      ]);
+      await writeAudit(db, { tenantId: tenant.id, userId: id, email, nickname, action: 'auth.public_register', ipHashValue: ip, after: { roleKey: 'tenant_reader' } });
+    } catch (e) {
+      if (!/unique|constraint/i.test(String(e))) throw e;
+    }
+  }
+  return respond(request, env, 'POST', { ok: true, message: REGISTER_MESSAGE }, 200, verificationHeader(verification));
+}
+
+async function handleLogin(request, env, db) {
+  const body = await readJson(request);
+  const rawEmail = str(body.email, 300);
+  const password = String(body.password == null ? '' : body.password).slice(0, 512);
+  if (!rawEmail || !password) fail(400, 'email_password_required');
+  const email = normalizeEmail(rawEmail);
+  if (!email) fail(400, 'invalid_email');
+
+  const ip = await ipHash(request, env);
+  await enforceRateLimit(db, env, 'login:ip', [ip], 'PUBLIC_AUTH_LOGIN_IP_LIMIT', 30, 'PUBLIC_AUTH_LOGIN_WINDOW_SEC', 900);
+  await enforceRateLimit(db, env, 'login:email', [await sha256Hex(email)], 'PUBLIC_AUTH_LOGIN_EMAIL_LIMIT', 20, 'PUBLIC_AUTH_LOGIN_WINDOW_SEC', 900);
+
+  const attemptBucket = 'pub-login:' + await sha256Hex('public-login:v1:' + ip + ':' + email);
+  const attempt = await first(db, 'SELECT * FROM mt_login_attempts WHERE bucket=?', attemptBucket);
+  if (attempt && attempt.locked_until && Number(attempt.locked_until) > now()) {
+    const retryAfter = Math.max(1, Math.ceil((Number(attempt.locked_until) - now()) / 1000));
+    fail(429, 'too_many_attempts', { retryAfter }, { 'Retry-After': String(retryAfter) });
+  }
+
+  const tenant = await resolveDefaultTenant(db, env);
+  assertTenantUsable(tenant);
+  const user = await first(db, 'SELECT * FROM mt_tenant_users WHERE tenant_id=? AND lower(email)=? AND deleted_at IS NULL', tenant.id, email);
+  let passwordOk = false;
+  if (user && user.password_hash) passwordOk = await verifyPassword(password, user.password_hash);
+  else await dummyPasswordWork(password);
+
+  if (!user || !passwordOk || user.status !== 'active') {
+    const maxFailures = envInt(env, 'PUBLIC_AUTH_LOGIN_FAIL_MAX', 5, 1, 100);
+    const lockSec = envInt(env, 'PUBLIC_AUTH_LOGIN_LOCK_SEC', 300, 1, 86400);
+    await recordLoginFailure(db, attemptBucket, maxFailures, lockSec * 1000);
+    fail(401, 'invalid_credentials', { message: INVALID_CREDENTIALS_MESSAGE });
+  }
+
+  await clearLoginFailures(db, attemptBucket);
+  const token = randomToken(32);
+  const tokenHash = await hashPublicSessionToken(token);
+  const ts = now();
+  const expiresAt = ts + sessionTtlMs(env);
+  await run(db, 'INSERT INTO public_sessions (token_hash, tenant_id, user_id, expires_at, created_at, last_seen_at, ip_hash, user_agent) VALUES (?,?,?,?,?,?,?,?)',
+    tokenHash, tenant.id, user.id, expiresAt, ts, ts, ip, str(request.headers.get('User-Agent'), 300));
+  await run(db, 'UPDATE mt_tenant_users SET last_login_at=?, last_active_at=?, updated_at=? WHERE id=? AND tenant_id=?', ts, ts, ts, user.id, tenant.id);
+  await writeAudit(db, { tenantId: tenant.id, userId: user.id, email: user.email, nickname: user.nickname, action: 'auth.public_login', ipHashValue: ip });
+  return respond(request, env, 'POST', {
+    ok: true,
+    token,
+    tokenType: 'Bearer',
+    expiresAt,
+    user: serializePublicUser(Object.assign({}, user, { last_login_at: ts, updated_at: ts })),
+    tenant: serializeTenant(tenant)
+  });
+}
+
+async function handleForgot(request, env, db, runtime) {
+  const body = await readJson(request);
+  const rawEmail = str(body.email, 300);
+  if (!rawEmail) fail(400, 'email_required');
+  const email = normalizeEmail(rawEmail);
+  if (!email) fail(400, 'invalid_email');
+
+  const ip = await ipHash(request, env);
+  await enforceRateLimit(db, env, 'forgot:ip', [ip], 'PUBLIC_AUTH_FORGOT_IP_LIMIT', 5, 'PUBLIC_AUTH_FORGOT_WINDOW_SEC', 900);
+  // 先完成人机验证，再消耗按邮箱的配额，避免无效验证码请求耗尽受害邮箱额度。
+  const verification = await verifyTurnstile(request, env, body, 'public_forgot');
+  const captureResetLink = runtime && typeof runtime.captureResetLink === 'function' ? runtime.captureResetLink : null;
+  const emailConfig = emailDeliveryConfig(env);
+  if (!captureResetLink && !emailConfig.enabled) {
+    fail(503, 'email_unavailable', { message: '邮件服务暂不可用，暂时无法发送重置密码邮件，请稍后重试。' });
+  }
+  const emailLimit = await consumeRateLimit(
+    db,
+    await rateBucket(env, 'forgot:email', email),
+    envInt(env, 'PUBLIC_AUTH_FORGOT_EMAIL_LIMIT', 3, 1, 1000),
+    envInt(env, 'PUBLIC_AUTH_FORGOT_EMAIL_WINDOW_SEC', 3600, 1, 86400 * 30)
+  );
+
+  const tenant = await resolveDefaultTenant(db, env);
+  if (!tenantUsable(tenant)) {
+    return respond(request, env, 'POST', { ok: true, message: FORGOT_MESSAGE }, 200, verificationHeader(verification));
+  }
+  const user = await first(db, "SELECT * FROM mt_tenant_users WHERE tenant_id=? AND lower(email)=? AND deleted_at IS NULL AND status='active'", tenant.id, email);
+  const rawToken = randomToken(32);
+  const tokenHash = await hashResetToken(rawToken);
+
+  if (user && emailLimit.allowed) {
+    const ts = now();
+    const ttlMinutes = envInt(env, 'PUBLIC_RESET_TTL_MINUTES', 30, 1, 1440);
+    const expiresAt = ts + resetTtlMs(env);
+    const id = uuid();
+    await run(db, 'UPDATE public_password_resets SET used_at=? WHERE tenant_id=? AND user_id=? AND used_at IS NULL', ts, tenant.id, user.id);
+    await run(db, 'INSERT INTO public_password_resets (id, tenant_id, user_id, token_hash, expires_at, created_at, requested_ip_hash) VALUES (?,?,?,?,?,?,?)',
+      id, tenant.id, user.id, tokenHash, expiresAt, ts, ip);
+    const link = resetLinkBase(env) + '/studio/?public_reset=' + encodeURIComponent(rawToken);
+    // 原始重置链接只在内存中交给邮件投递（或测试 runtime 钩子），绝不写入
+    // mt_notifications / public_auth_deliveries 等可被后台 API 读取的表。
+    const deliver = async () => {
+      let delivery;
+      if (captureResetLink) {
+        try {
+          await captureResetLink(link);
+          delivery = { status: 'sent', provider: 'runtime', errorCode: '' };
+        } catch (e) {
+          delivery = { status: 'failed', provider: 'runtime', errorCode: 'runtime_failed' };
+        }
+      } else {
+        delivery = await deliverResetEmail(env, { email, link, ttlMinutes });
+      }
+      await recordDelivery(db, {
+        tenantId: tenant.id,
+        userId: user.id,
+        email,
+        purpose: 'public_password_reset',
+        provider: delivery.provider,
+        status: delivery.status,
+        errorCode: delivery.errorCode
+      });
+    };
+    const deliveryTask = Promise.resolve().then(deliver).catch((e) => {
+      console.warn('[public-auth email]', e && e.name ? e.name : 'task_failed');
+    });
+    if (runtime && typeof runtime.waitUntil === 'function') runtime.waitUntil(deliveryTask);
+    else await deliveryTask;
+    await writeAudit(db, { tenantId: tenant.id, userId: user.id, email, nickname: user.nickname, action: 'auth.public_forgot_password', ipHashValue: ip });
+  }
+  return respond(request, env, 'POST', { ok: true, message: FORGOT_MESSAGE }, 200, verificationHeader(verification));
+}
+
+async function handleReset(request, env, db) {
+  const body = await readJson(request);
+  const rawToken = str(body.token, 500);
+  const password = String(body.password != null ? body.password : (body.newPassword != null ? body.newPassword : '')).slice(0, 512);
+  if (!rawToken) fail(400, 'token_required');
+  if (!password) fail(400, 'password_required');
+  const basePolicy = validatePassword(password);
+  if (!basePolicy.ok) throw weakPasswordError(basePolicy);
+
+  const ip = await ipHash(request, env);
+  await enforceRateLimit(db, env, 'reset:ip', [ip], 'PUBLIC_AUTH_RESET_IP_LIMIT', 10, 'PUBLIC_AUTH_RESET_WINDOW_SEC', 900);
+
+  const tokenHash = await hashResetToken(rawToken);
+  const ts = now();
+  const row = await first(db, `SELECT r.*, u.email, u.nickname, u.status AS user_status, u.deleted_at,
+      t.status AS tenant_status
+    FROM public_password_resets r
+    JOIN mt_tenant_users u ON u.id=r.user_id AND u.tenant_id=r.tenant_id
+    JOIN mt_tenants t ON t.id=r.tenant_id
+    WHERE r.token_hash=? AND r.used_at IS NULL AND r.expires_at>?`, tokenHash, ts);
+  if (!row) fail(400, 'invalid_or_expired_token', { message: '重置链接无效或已过期' });
+  if (row.user_status !== 'active' || row.deleted_at || ['suspended', 'trashed', 'destroyed'].includes(row.tenant_status)) {
+    fail(400, 'invalid_or_expired_token', { message: '重置链接无效或已过期' });
+  }
+  const policy = validatePassword(password, { email: row.email, nickname: row.nickname });
+  if (!policy.ok) throw weakPasswordError(policy);
+
+  const passwordHash = await hashPassword(password);
+  // 令牌消费、改密与撤销会话必须同批原子完成：条件更新保证并发重放最多成功一次，
+  // 任一步失败时整批回滚，不会出现“令牌已废但密码未改”的中间态。
+  const resetResults = await db.batch([
+    db.prepare('UPDATE public_password_resets SET used_at=? WHERE id=? AND used_at IS NULL AND expires_at>?').bind(ts, row.id, ts),
+    db.prepare('UPDATE mt_tenant_users SET password_hash=?, must_change_password=0, updated_at=? WHERE id=? AND tenant_id=? AND EXISTS (SELECT 1 FROM public_password_resets WHERE id=? AND used_at=?)').bind(passwordHash, ts, row.user_id, row.tenant_id, row.id, ts),
+    db.prepare('UPDATE public_sessions SET revoked_at=? WHERE tenant_id=? AND user_id=? AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM public_password_resets WHERE id=? AND used_at=?)').bind(ts, row.tenant_id, row.user_id, row.id, ts),
+    db.prepare("UPDATE mt_sessions SET revoked_at=? WHERE user_type='tenant' AND user_id=? AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM public_password_resets WHERE id=? AND used_at=?)").bind(ts, row.user_id, row.id, ts)
+  ]);
+  if (changesOf(resetResults && resetResults[0]) !== 1) fail(400, 'invalid_or_expired_token', { message: '重置链接无效或已过期' });
+  await writeAudit(db, { tenantId: row.tenant_id, userId: row.user_id, email: row.email, nickname: row.nickname, action: 'auth.public_reset_password', ipHashValue: ip });
+  return respond(request, env, 'POST', { ok: true, message: '密码已重置，请使用新密码登录。' });
+}
+
+async function loadPublicSession(db, request) {
+  const token = bearerToken(request);
+  if (!token) return null;
+  const tokenHash = await hashPublicSessionToken(token);
+  const row = await first(db, `SELECT s.token_hash, s.tenant_id, s.user_id, s.expires_at, s.revoked_at, s.last_seen_at,
+      u.nickname, u.email, u.role_id, u.user_type, u.status AS user_status, u.must_change_password,
+      u.last_login_at, u.created_at AS user_created_at, u.deleted_at,
+      t.name AS tenant_name, t.slug AS tenant_slug, t.status AS tenant_status
+    FROM public_sessions s
+    JOIN mt_tenant_users u ON u.id=s.user_id AND u.tenant_id=s.tenant_id
+    JOIN mt_tenants t ON t.id=s.tenant_id
+    WHERE s.token_hash=?`, tokenHash);
+  if (!row || row.revoked_at || Number(row.expires_at) <= now() || row.user_status !== 'active' || row.deleted_at) return null;
+  if (['suspended', 'trashed', 'destroyed'].includes(row.tenant_status)) return null;
+  if (!row.last_seen_at || now() - Number(row.last_seen_at) > 5 * 60 * 1000) {
+    try {
+      await run(db, 'UPDATE public_sessions SET last_seen_at=? WHERE token_hash=?', now(), tokenHash);
+      await run(db, 'UPDATE mt_tenant_users SET last_active_at=?, updated_at=? WHERE id=? AND tenant_id=?', now(), now(), row.user_id, row.tenant_id);
+    } catch (e) {}
+  }
+  return row;
+}
+
+async function handleMe(request, env, db) {
+  const row = await loadPublicSession(db, request);
+  if (!row) fail(401, 'unauthorized');
+  return respond(request, env, 'GET', {
+    ok: true,
+    user: {
+      id: row.user_id,
+      tenantId: row.tenant_id,
+      nickname: row.nickname,
+      email: row.email,
+      roleId: row.role_id,
+      userType: row.user_type,
+      status: row.user_status,
+      mustChangePassword: !!row.must_change_password,
+      lastLoginAt: row.last_login_at || null,
+      createdAt: row.user_created_at
+    },
+    tenant: { id: row.tenant_id, name: row.tenant_name, slug: row.tenant_slug, status: row.tenant_status },
+    session: { expiresAt: row.expires_at }
+  });
+}
+
+async function handleLogout(request, env, db) {
+  const token = bearerToken(request);
+  if (token) {
+    const tokenHash = await hashPublicSessionToken(token);
+    await run(db, 'UPDATE public_sessions SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL', now(), tokenHash);
+  }
+  return respond(request, env, 'POST', { ok: true });
+}
+
+/* ---------------- router ---------------- */
+function actionFromPath(pathname) {
+  return String(pathname || '')
+    .replace(/^\/api\/(?:public-auth|public\/auth)(?:\/|$)/, '')
+    .replace(/^\/+|\/+$/g, '');
+}
+const METHOD_BY_ACTION = {
+  register: 'POST',
+  login: 'POST',
+  'forgot-password': 'POST',
+  'reset-password': 'POST',
+  me: 'GET',
+  logout: 'POST',
+  config: 'GET'
+};
+
+export async function handlePublicAuth(request, env, runtime) {
+  const methods = 'GET, POST';
+  if (request.method === 'OPTIONS') return preflight(request, env, methods);
+  if (!isOriginAllowed(request, env)) return errorResponse(request, env, methods, new HttpError(403, 'forbidden_origin'));
+  try {
+    const action = actionFromPath(new URL(request.url).pathname);
+    if (action === 'health') {
+      if (request.method !== 'GET') fail(405, 'method_not_allowed', {}, { Allow: 'GET, OPTIONS' });
+      return respond(request, env, 'GET', { ok: true, service: 'public-auth' });
+    }
+    if (!action) {
+      if (request.method !== 'GET') fail(405, 'method_not_allowed', {}, { Allow: 'GET, OPTIONS' });
+      return respond(request, env, 'GET', {
+        ok: true,
+        service: 'public-auth',
+        endpoints: {
+          register: 'POST /api/public/auth/register',
+          login: 'POST /api/public/auth/login',
+          forgotPassword: 'POST /api/public/auth/forgot-password',
+          resetPassword: 'POST /api/public/auth/reset-password',
+          me: 'GET /api/public/auth/me',
+          logout: 'POST /api/public/auth/logout',
+          config: 'GET /api/public/auth/config'
+        }
+      });
+    }
+    const expected = METHOD_BY_ACTION[action];
+    if (!expected) fail(404, 'not_found');
+    if (request.method !== expected) fail(405, 'method_not_allowed', {}, { Allow: expected + ', OPTIONS' });
+    if (action === 'config') return respond(request, env, 'GET', publicConfig(env));
+
+    const db = env && env.ANALYTICS_DB;
+    if (!db) fail(503, 'database_unavailable');
+    if (action === 'register') return await handleRegister(request, env, db);
+    if (action === 'login') return await handleLogin(request, env, db);
+    if (action === 'forgot-password') return await handleForgot(request, env, db, runtime);
+    if (action === 'reset-password') return await handleReset(request, env, db);
+    if (action === 'me') return await handleMe(request, env, db);
+    if (action === 'logout') return await handleLogout(request, env, db);
+    fail(404, 'not_found');
+  } catch (err) {
+    if (err instanceof HttpError) return errorResponse(request, env, methods, err);
+    if (isUninitializedError(err)) return errorResponse(request, env, methods, new HttpError(503, 'public_auth_not_initialized'));
+    return errorResponse(request, env, methods, err);
+  }
+}
+
+export {
+  hashPassword,
+  verifyPassword,
+  normalizeEmail,
+  serializePublicUser,
+  DEFAULT_TENANT_ID,
+  DEFAULT_TENANT_SLUG,
+  PASSWORD_REQUIREMENTS
+};

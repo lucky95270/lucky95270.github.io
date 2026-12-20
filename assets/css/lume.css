@@ -1,0 +1,426 @@
+/* ============================================================
+   Lume 玻璃主题（浅色 / 深色）
+   参考 Lume theme.css / app.css：浅色页面 #f5f5f7、强调色 #0a84ff、
+   玻璃面 rgba(255,255,255,.42)、18–22px 模糊、saturate 1.1、细白边。
+   本文件在 v7.css 之后加载，同时承载主题切换防抖、侧栏/移动端与目录修复。
+   ============================================================ */
+
+/* ---------- Lume 浅色玻璃 ---------- */
+html[data-theme="lume"]:not([data-theme-id]),
+html[data-theme="lume"] {
+  color-scheme: light;
+  --lume-bg: #f5f5f7;
+  --lume-ink: #1d1d1f;
+  --lume-muted: #6e6e73;
+  --lume-faint: #86868b;
+  --lume-accent: #0a84ff;
+  --lume-accent-strong: #0071e3;
+  --lume-accent-2: #5ac8fa;
+  --lume-accent-3: #64d2ff;
+  --lume-selected: #e5f1ff;
+  --lume-glass: rgba(255, 255, 255, 0.42);
+  --lume-glass-strong: rgba(255, 255, 255, 0.66);
+  --lume-paper: rgba(255, 255, 255, 0.52);
+  --lume-line: rgba(255, 255, 255, 0.72);
+  --lume-line-soft: rgba(60, 60, 67, 0.13);
+  --lume-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.78);
+  --lume-shadow: 0 18px 48px rgba(28, 47, 73, 0.12);
+  --lume-blur: 20px;
+  --lume-sat: 1.1;
+
+  --bg: var(--lume-bg);
+  --bg-soft: #e9e9ee;
+  --text: var(--lume-ink);
+  --muted: var(--lume-muted);
+  --faint: var(--lume-faint);
+  --border: var(--lume-line-soft);
+  --card: var(--lume-glass);
+  --card-solid: var(--lume-glass-strong);
+  --accent: var(--lume-accent);
+  --accent-2: var(--lume-accent-2);
+  --accent-3: var(--lume-accent-3);
+  --accent-soft: rgba(10, 132, 255, 0.12);
+  --shadow: var(--lume-shadow);
+  --code-bg: #1d1d1f;
+  --blob-1: #cfe4ff;
+  --blob-2: #d8ecff;
+  --blob-3: #e8e4ff;
+}
+
+/* ---------- Lume 深色玻璃 ---------- */
+html[data-theme="lume-dark"]:not([data-theme-id]),
+html[data-theme="lume-dark"] {
+  color-scheme: dark;
+  --lume-bg: #101114;
+  --lume-ink: #f5f5f7;
+  --lume-muted: #a1a1a6;
+  --lume-faint: #7c7c82;
+  --lume-accent: #0a84ff;
+  --lume-accent-strong: #409cff;
+  --lume-accent-2: #64d2ff;
+  --lume-accent-3: #5e5ce6;
+  --lume-selected: rgba(10, 132, 255, 0.24);
+  --lume-glass: rgba(28, 28, 30, 0.46);
+  --lume-glass-strong: rgba(36, 36, 40, 0.72);
+  --lume-paper: rgba(28, 28, 30, 0.54);
+  --lume-line: rgba(255, 255, 255, 0.16);
+  --lume-line-soft: rgba(255, 255, 255, 0.10);
+  --lume-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.11);
+  --lume-shadow: 0 20px 56px rgba(0, 0, 0, 0.46);
+  --lume-blur: 20px;
+  --lume-sat: 1.1;
+
+  --bg: var(--lume-bg);
+  --bg-soft: #1c1c1e;
+  --text: var(--lume-ink);
+  --muted: var(--lume-muted);
+  --faint: var(--lume-faint);
+  --border: var(--lume-line-soft);
+  --card: var(--lume-glass);
+  --card-solid: var(--lume-glass-strong);
+  --accent: var(--lume-accent);
+  --accent-2: var(--lume-accent-2);
+  --accent-3: var(--lume-accent-3);
+  --accent-soft: rgba(10, 132, 255, 0.18);
+  --shadow: var(--lume-shadow);
+  --code-bg: #1c1c1e;
+  --blob-1: #0d3a67;
+  --blob-2: #182b5c;
+  --blob-3: #392354;
+}
+
+/* ---------- Lume 页面底色与装饰 ---------- */
+html:is([data-theme="lume"], [data-theme="lume-dark"]) {
+  background: var(--bg);
+  scrollbar-color: color-mix(in srgb, var(--accent) 42%, transparent) transparent;
+}
+html:is([data-theme="lume"], [data-theme="lume-dark"]) body,
+html:is([data-theme="lume"], [data-theme="lume-dark"]) body.v2 {
+  background:
+    radial-gradient(1100px 760px at 6% -8%, color-mix(in srgb, var(--accent) 13%, transparent), transparent 62%),
+    radial-gradient(960px 700px at 96% 8%, color-mix(in srgb, var(--accent-2) 12%, transparent), transparent 60%),
+    radial-gradient(860px 680px at 62% 104%, color-mix(in srgb, var(--accent-3) 10%, transparent), transparent 64%),
+    var(--bg);
+  background-attachment: fixed;
+  color: var(--text);
+}
+html[data-theme="lume"] body.v2 .bg-layer .blob { opacity: 0.38; }
+html[data-theme="lume-dark"] body.v2 .bg-layer .blob { opacity: 0.3; }
+html:is([data-theme="lume"], [data-theme="lume-dark"]) body.v2 .bg-layer .bg-grid { opacity: 0.24; }
+
+/* ---------- Lume 玻璃材质：侧栏 / 顶栏 / 卡片 / 浮层 ---------- */
+html:is([data-theme="lume"], [data-theme="lume-dark"]) body.v2 .v2-sidebar {
+  background: var(--lume-glass);
+  border-right: 1px solid var(--lume-line);
+  box-shadow: 10px 0 38px color-mix(in srgb, #000 8%, transparent), var(--lume-highlight);
+  -webkit-backdrop-filter: blur(22px) saturate(var(--lume-sat));
+  backdrop-filter: blur(22px) saturate(var(--lume-sat));
+}
+html:is([data-theme="lume"], [data-theme="lume-dark"]) body.v2 .v2-topbar {
+  background: var(--lume-glass);
+  border-bottom: 1px solid var(--lume-line);
+  box-shadow: 0 10px 30px color-mix(in srgb, #000 7%, transparent), var(--lume-highlight);
+  -webkit-backdrop-filter: blur(22px) saturate(var(--lume-sat));
+  backdrop-filter: blur(22px) saturate(var(--lume-sat));
+}
+html:is([data-theme="lume"], [data-theme="lume-dark"]) body.v2 :is(
+  .post-card,
+  .project-card,
+  .home-kpi,
+  .home-panel,
+  .home-intro,
+  .v2-about-card,
+  .page,
+  .v3-featured,
+  .archive-day,
+  .category-block,
+  .post-stats,
+  .related-card,
+  .toc-card,
+  .v3-author,
+  .post-nav-item
+),
+html:is([data-theme="lume"], [data-theme="lume-dark"]) body.v2 .post-list.view-list .post-card {
+  border: 1px solid var(--lume-line);
+  background: var(--lume-glass);
+  box-shadow: var(--lume-shadow), var(--lume-highlight);
+  -webkit-backdrop-filter: blur(var(--lume-blur)) saturate(var(--lume-sat));
+  backdrop-filter: blur(var(--lume-blur)) saturate(var(--lume-sat));
+}
+html:is([data-theme="lume"], [data-theme="lume-dark"]) body.v2 :is(.post-card, .project-card, .home-kpi, .home-panel):hover {
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--lume-line));
+  box-shadow: 0 22px 56px color-mix(in srgb, #000 14%, transparent), var(--lume-highlight);
+}
+html:is([data-theme="lume"], [data-theme="lume-dark"]) body.v2 :is(.v2-sidebar-close, .v2-collapse, .v2-side-refresh, .v2-menu-btn, .v2-search-trigger, .back-top, .toc-fab) {
+  border: 1px solid var(--lume-line);
+  background: var(--lume-glass-strong);
+  color: var(--text);
+  box-shadow: 0 8px 24px color-mix(in srgb, #000 9%, transparent), var(--lume-highlight);
+  -webkit-backdrop-filter: blur(18px) saturate(var(--lume-sat));
+  backdrop-filter: blur(18px) saturate(var(--lume-sat));
+}
+html:is([data-theme="lume"], [data-theme="lume-dark"]) body.v2 .v2-menu-btn,
+html:is([data-theme="lume"], [data-theme="lume-dark"]) body.v2 .v2-menu-btn span { color: var(--accent); }
+html:is([data-theme="lume"], [data-theme="lume-dark"]) body.v2 .v2-menu-btn span { background: var(--accent); }
+html:is([data-theme="lume"], [data-theme="lume-dark"]) body.v2 .v2-search-trigger:hover,
+html:is([data-theme="lume"], [data-theme="lume-dark"]) body.v2 :is(.v2-collapse, .v2-side-refresh, .v2-sidebar-close):hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--lume-glass-strong));
+}
+html:is([data-theme="lume"], [data-theme="lume-dark"]) body.v2 .v2-nav-link {
+  border-radius: 999px;
+  color: var(--muted);
+}
+html:is([data-theme="lume"], [data-theme="lume-dark"]) body.v2 .v2-nav-link:hover {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  color: var(--text);
+}
+html:is([data-theme="lume"], [data-theme="lume-dark"]) body.v2 .v2-nav-link.active {
+  background: var(--lume-selected);
+  color: var(--accent);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 24%, transparent);
+}
+html:is([data-theme="lume"], [data-theme="lume-dark"]) body.v2 .v2-ctrl:hover,
+html:is([data-theme="lume"], [data-theme="lume-dark"]) body.v2 .v2-cat:hover,
+html:is([data-theme="lume"], [data-theme="lume-dark"]) body.v2 .menu-item:hover,
+html:is([data-theme="lume"], [data-theme="lume-dark"]) body.v2 .search-result:hover,
+html:is([data-theme="lume"], [data-theme="lume-dark"]) body.v2 .search-result.active {
+  background: var(--lume-selected);
+  color: var(--text);
+}
+html:is([data-theme="lume"], [data-theme="lume-dark"]) body.v2 .menu,
+html:is([data-theme="lume"], [data-theme="lume-dark"]) body.v2 .submenu,
+html:is([data-theme="lume"], [data-theme="lume-dark"]) body.v2 .search-panel {
+  border: 1px solid var(--lume-line);
+  background: var(--lume-glass-strong);
+  box-shadow: 0 24px 64px color-mix(in srgb, #000 18%, transparent), var(--lume-highlight);
+  -webkit-backdrop-filter: blur(22px) saturate(var(--lume-sat));
+  backdrop-filter: blur(22px) saturate(var(--lume-sat));
+}
+html:is([data-theme="lume"], [data-theme="lume-dark"]) body.v2 .mg-pager-dock {
+  background: var(--lume-glass-strong);
+  border-top: 1px solid var(--lume-line);
+  box-shadow: 0 -12px 40px color-mix(in srgb, #000 12%, transparent), var(--lume-highlight);
+  -webkit-backdrop-filter: blur(22px) saturate(var(--lume-sat));
+  backdrop-filter: blur(22px) saturate(var(--lume-sat));
+}
+html:is([data-theme="lume"], [data-theme="lume-dark"]) body.v2 .post:not(.tech-article):not([style*="--post-bg"]):not([style*="--post-color"]) .post-content {
+  border: 1px solid var(--lume-line);
+  border-radius: 22px;
+  background: var(--lume-paper);
+  box-shadow: var(--lume-shadow), var(--lume-highlight);
+  padding: clamp(1.05rem, 2.8vw, 2rem);
+  -webkit-backdrop-filter: blur(var(--lume-blur)) saturate(var(--lume-sat));
+  backdrop-filter: blur(var(--lume-blur)) saturate(var(--lume-sat));
+}
+html:is([data-theme="lume"], [data-theme="lume-dark"]) body.v2 .site-footer {
+  border-top: 1px solid var(--lume-line);
+  background: var(--lume-glass);
+  -webkit-backdrop-filter: blur(18px) saturate(var(--lume-sat));
+  backdrop-filter: blur(18px) saturate(var(--lume-sat));
+}
+html:is([data-theme="lume"], [data-theme="lume-dark"]) body.v2 .btn {
+  border: 1px solid var(--lume-line);
+  background: var(--lume-glass-strong);
+  color: var(--text);
+  box-shadow: 0 6px 18px color-mix(in srgb, #000 8%, transparent), var(--lume-highlight);
+}
+html:is([data-theme="lume"], [data-theme="lume-dark"]) body.v2 .btn:hover {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--lume-glass-strong));
+  color: var(--text);
+}
+html:is([data-theme="lume"], [data-theme="lume-dark"]) body.v2 .btn-primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+  box-shadow: 0 10px 26px color-mix(in srgb, var(--accent) 32%, transparent);
+}
+html:is([data-theme="lume"], [data-theme="lume-dark"]) body.v2 .btn-primary:hover {
+  border-color: var(--lume-accent-strong);
+  background: var(--lume-accent-strong);
+  color: #fff;
+}
+html:is([data-theme="lume"], [data-theme="lume-dark"]) body.v2 .chip {
+  border: 1px solid var(--lume-line);
+  background: var(--lume-glass);
+  color: var(--muted);
+}
+html:is([data-theme="lume"], [data-theme="lume-dark"]) body.v2 .chip:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+html:is([data-theme="lume"], [data-theme="lume-dark"]) body.v2 .chip-ghost { background: transparent; }
+html:is([data-theme="lume"], [data-theme="lume-dark"]) body.v2 .post-card a,
+html:is([data-theme="lume"], [data-theme="lume-dark"]) body.v2 .project-card a,
+html:is([data-theme="lume"], [data-theme="lume-dark"]) body.v2 .v2-site-name a { color: inherit; }
+html:is([data-theme="lume"], [data-theme="lume-dark"]) body.v2 .post-card-link:hover { color: var(--accent); }
+html[data-theme="lume-dark"] body.v2 .v2-topbar-search,
+html[data-theme="lume-dark"] body.v2 .v2-topbar-brand { color: var(--text); }
+html:is([data-theme="lume"], [data-theme="lume-dark"]) body.v2 .toc-card { border-radius: 16px; }
+html:is([data-theme="lume"], [data-theme="lume-dark"]) body.v2 .toc-title { color: var(--faint); }
+html:is([data-theme="lume"], [data-theme="lume-dark"]) body.v2 .toc a { color: var(--muted); }
+html:is([data-theme="lume"], [data-theme="lume-dark"]) body.v2 .toc a:hover { color: var(--accent); }
+html:is([data-theme="lume"], [data-theme="lume-dark"]) body.v2 .toc a.active {
+  color: var(--accent);
+  background: var(--lume-selected);
+}
+html:is([data-theme="lume"], [data-theme="lume-dark"]) body.v2 .toc-percentage { color: var(--accent); }
+html:is([data-theme="lume"], [data-theme="lume-dark"]) body.v2 .theme-item.active,
+html:is([data-theme="lume"], [data-theme="lume-dark"]) body.v2 .theme-item .check { color: var(--accent); }
+html:is([data-theme="lume"], [data-theme="lume-dark"]) body.v2 .theme-default-block { border-top-color: var(--lume-line); }
+
+/* 主题色板 */
+.swatch-lume { background: linear-gradient(135deg, #f5f5f7 0 46%, #ffffff 46% 62%, #0a84ff 62% 100%); border-color: rgba(10, 132, 255, 0.38); }
+.swatch-lume-dark { background: linear-gradient(135deg, #101114 0 46%, #2c2c2e 46% 62%, #0a84ff 62% 100%); border-color: rgba(255, 255, 255, 0.22); }
+
+/* ---------- 主题切换防闪烁：切换瞬间禁用过渡，避免背景/卡片闪动 ---------- */
+html.mg-theme-switching,
+html.mg-theme-switching *,
+html.mg-theme-switching *::before,
+html.mg-theme-switching *::after {
+  transition: none !important;
+}
+html.mg-theme-switching { scroll-behavior: auto !important; }
+
+/* 页面入场动画仅淡入，不留 transform，避免 fixed 定位的移动端目录/浮层相对主内容偏移 */
+@keyframes lumePageIn { from { opacity: 0; } to { opacity: 1; } }
+body.v2 .site-main { animation-name: lumePageIn; }
+
+/* ---------- 阅读目录：容器内滚动，激活项居中 ---------- */
+html { scroll-padding-top: 96px; }
+.post-content h2,
+.post-content h3 { scroll-margin-top: 96px; }
+.post-aside { top: 88px; max-height: calc(100vh - 112px); }
+.toc-card:first-child { display: flex; flex-direction: column; min-height: 0; }
+.toc {
+  display: grid;
+  gap: 0.2rem;
+  min-height: 0;
+  max-height: clamp(190px, 52vh, 480px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-behavior: auto;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--faint) 52%, transparent) transparent;
+  padding-right: 4px;
+  font-size: 0.86rem;
+  align-content: start;
+}
+.toc::-webkit-scrollbar { width: 6px; }
+.toc::-webkit-scrollbar-track { background: transparent; }
+.toc::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--faint) 45%, transparent); border-radius: 999px; }
+.toc a,
+.toc .toc-link {
+  display: block;
+  padding: 0.3rem 0.55rem;
+  border-radius: 8px;
+  line-height: 1.45;
+  color: var(--muted);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  transition: background 180ms ease, color 180ms ease;
+}
+.toc a:hover { background: var(--accent-soft); color: var(--accent); opacity: 1; }
+.toc a.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+  opacity: 1;
+}
+.toc .toc-h3 { padding-left: 1.35rem; font-size: 0.81rem; }
+.toc-box > summary { cursor: pointer; }
+.toc-list,
+.toc-sublist { list-style: none; margin: 0; padding: 0; }
+
+/* ---------- 侧栏与移动端布局改进 ---------- */
+body.v2 .v2-sidebar { scrollbar-gutter: stable; }
+@media (max-width: 1024px) {
+  body.v2 .v2-sidebar {
+    width: min(86vw, 320px);
+    max-width: calc(100vw - 44px);
+    overflow-y: auto;
+    scrollbar-gutter: auto;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  body.v2 .v2-sidebar-inner {
+    padding-top: calc(1.15rem + env(safe-area-inset-top, 0px));
+    padding-bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px));
+  }
+  body.sidebar-open { overflow: hidden; }
+  body.v2 .v2-topbar {
+    min-height: 56px;
+    padding-top: calc(0.55rem + env(safe-area-inset-top, 0px));
+    padding-bottom: 0.55rem;
+    padding-left: max(0.7rem, env(safe-area-inset-left, 0px));
+    padding-right: max(0.7rem, env(safe-area-inset-right, 0px));
+  }
+  body.v2 .v2-overlay.show {
+    background: rgba(10, 12, 18, 0.36);
+    -webkit-backdrop-filter: blur(8px) saturate(1.05);
+    backdrop-filter: blur(8px) saturate(1.05);
+  }
+  .post-aside { max-height: none; }
+  .toc { max-height: min(46vh, 420px); }
+}
+@media (max-width: 760px) {
+  body.v2 .toc-fab {
+    right: max(0.9rem, env(safe-area-inset-right, 0px));
+    bottom: calc(4.65rem + env(safe-area-inset-bottom, 0px));
+    min-height: 40px;
+    padding: 0.5rem 0.9rem;
+    -webkit-backdrop-filter: blur(18px) saturate(1.1);
+    backdrop-filter: blur(18px) saturate(1.1);
+  }
+  body.v2 .post-aside.mobile-open {
+    display: block;
+    position: fixed;
+    left: max(0.75rem, env(safe-area-inset-left, 0px));
+    right: max(0.75rem, env(safe-area-inset-right, 0px));
+    top: calc(64px + env(safe-area-inset-top, 0px));
+    z-index: 150;
+    max-height: calc(100dvh - 88px - env(safe-area-inset-top, 0px));
+    overflow: auto;
+    padding: 0.75rem;
+    background: var(--card-solid);
+    border: 1px solid var(--lume-line, var(--border));
+    border-radius: 18px;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.26);
+    -webkit-backdrop-filter: blur(22px) saturate(1.15);
+    backdrop-filter: blur(22px) saturate(1.15);
+  }
+  body.v2 .post-aside.mobile-open .toc-card:first-child { box-shadow: none; border: 0; padding: 0; background: transparent; }
+  body.v2 .post-aside.mobile-open .toc { max-height: calc(100dvh - 170px); }
+}
+@media (max-width: 480px) {
+  body.v2 .v2-main .site-main { padding-left: 0.8rem; padding-right: 0.8rem; }
+  body.v2 .post-title { font-size: clamp(1.45rem, 7.2vw, 1.9rem); line-height: 1.3; }
+  body.v2 .post:not(.tech-article):not([style*="--post-bg"]):not([style*="--post-color"]) .post-content { padding: 0.95rem 0.9rem; border-radius: 16px; }
+  body.v2 .post-card-body { padding-left: 0.8rem; padding-right: 0.8rem; }
+  body.v2 .v2-topbar-search { max-width: 5.4em; }
+}
+@media (max-width: 360px) {
+  body.v2 .v2-topbar { gap: 0.28rem; padding-left: 0.5rem; padding-right: 0.5rem; }
+  body.v2 .v2-topbar-search { max-width: 4.4em; }
+}
+
+/* 打印时 Lume 玻璃恢复纯白，避免背景/边框丢失 */
+@media print {
+  html:is([data-theme="lume"], [data-theme="lume-dark"]) body,
+  html:is([data-theme="lume"], [data-theme="lume-dark"]) body.v2 { background: #fff !important; color: #000 !important; }
+  html:is([data-theme="lume"], [data-theme="lume-dark"]) body.v2 [class*="card"],
+  html:is([data-theme="lume"], [data-theme="lume-dark"]) body.v2 .post-content {
+    background: #fff !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toc { scroll-behavior: auto; }
+  html:is([data-theme="lume"], [data-theme="lume-dark"]) *,
+  html:is([data-theme="lume"], [data-theme="lume-dark"]) *::before,
+  html:is([data-theme="lume"], [data-theme="lume-dark"]) *::after { transition-duration: 0.001ms !important; }
+}

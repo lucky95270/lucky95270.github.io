@@ -395,6 +395,10 @@ async function handleAuth(request, env, db, seg, method) {
     }
     const u = await first(db, 'SELECT * FROM mt_tenant_users WHERE lower(email)=? AND deleted_at IS NULL', email);
     if (!u) { await loginLimitFail(db, limiterKey); fail(401, 'invalid_credentials'); }
+    // 公开注册的读者账号只用于读者端，不具备后台管理会话；即使角色配置被误改也不允许从后台登录。
+    if (u.user_type === 'reader') { await loginLimitFail(db, limiterKey); fail(401, 'invalid_credentials'); }
+    const loginRole = await first(db, 'SELECT role_key FROM mt_roles WHERE id=? AND scope=?', u.role_id || '', 'tenant');
+    if (loginRole && loginRole.role_key === 'tenant_reader') { await loginLimitFail(db, limiterKey); fail(401, 'invalid_credentials'); }
     if (u.status !== 'active' && u.status !== 'pending') {
       if (u.status === 'banned') fail(403, 'account_banned');
       if (u.status === 'disabled') fail(403, 'account_disabled');
@@ -455,12 +459,11 @@ async function handleAuth(request, env, db, seg, method) {
     const u = p ? null : await first(db, 'SELECT * FROM mt_tenant_users WHERE lower(email)=? AND deleted_at IS NULL', email);
     const userType = p ? 'platform' : 'tenant'; const userId = p ? p.id : u && u.id;
     if (userId) {
-      const raw = randomToken(24); const hash = await sha256Hex('reset:' + raw);
-      const id = uuid(); const ts = now();
-      await run(db, 'INSERT INTO mt_password_resets (id, scope, user_id, token_hash, expires_at, created_at) VALUES (?,?,?,?,?,?)', id, userType, userId, hash, ts + 30 * 60 * 1000, ts);
-      await queueNotification(db, { scope: userType === 'platform' ? 'platform' : 'tenant', tenantId: u ? u.tenant_id : '', userId, email, channel: 'email', type: 'password_reset', title: '密码重置链接', body: '重置链接 30 分钟内有效：/studio/?admin_reset=' + raw, link: '/studio/?admin_reset=' + raw });
+      // 不再把原始重置令牌写入通知表或任何后台可读接口。
+      // 管理员密码需由平台管理员在「平台管理员」中重置；邮件投递接入前此处只记录请求。
+      await queueNotification(db, { scope: userType === 'platform' ? 'platform' : 'tenant', tenantId: u ? u.tenant_id : '', userId, email, channel: 'email', type: 'password_reset', title: '密码重置请求', body: '已受理管理员密码重置请求，请联系平台管理员重置密码。', link: '' });
     }
-    return respond(request, 'POST', { ok: true, message: '如果该邮箱存在，重置链接已进入通知队列' });
+    return respond(request, 'POST', { ok: true, message: '如果该邮箱存在，重置请求已受理' });
   }
 
   if (action === 'reset-password' && method === 'POST') {
@@ -1654,9 +1657,14 @@ async function handleOverview(request, env, db, seg, method, url, auth) {
 
 async function handleNotifications(request, env, db, seg, method, url, auth) {
   requireAuth(db, request, env); const scope = auth.effectiveScope === 'platform' && !auth.supportMode ? 'platform' : 'tenant'; const tid = scope === 'tenant' ? auth.tenantId : '';
+  requirePerm(auth, scope === 'platform' ? 'platform.ops.view' : 'tenant.users.view');
   if (!seg.length && method === 'GET') {
     const rows = await all(db, 'SELECT * FROM mt_notifications WHERE scope=? AND tenant_id=? AND (user_id=? OR recipient_email=?) ORDER BY created_at DESC LIMIT 100', scope, tid, auth.userId, (auth.user && auth.user.email) || '');
-    return respond(request, 'GET', { ok: true, notifications: rows.map((n) => ({ id: n.id, channel: n.channel, type: n.type, title: n.title, body: n.body, link: n.link, status: n.status, createdAt: n.created_at, readAt: n.read_at })) });
+    return respond(request, 'GET', { ok: true, notifications: rows.map((n) => {
+      // 历史数据中可能残留含重置令牌的链接；通知接口永不回传原始令牌。
+      const hasResetToken = /(?:admin_reset|public_reset)=/.test(String(n.link || '') + ' ' + String(n.body || ''));
+      return { id: n.id, channel: n.channel, type: n.type, title: n.title, body: hasResetToken ? '重置链接已隐藏' : n.body, link: hasResetToken ? '' : n.link, status: n.status, createdAt: n.created_at, readAt: n.read_at };
+    }) });
   }
   if (seg[0] === 'read-all' && method === 'POST') {
     await run(db, 'UPDATE mt_notifications SET status=?, read_at=? WHERE scope=? AND tenant_id=? AND (user_id=? OR recipient_email=?) AND status=?', 'read', now(), scope, tid, auth.userId, (auth.user && auth.user.email) || '', 'unread');

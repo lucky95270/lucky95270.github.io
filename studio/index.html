@@ -15,8 +15,8 @@ layout: null
       try {
         var t = localStorage.getItem('studio_theme_v2');
         var root = document.documentElement;
-        var dark = { midnight: 1, graphite: 1 };
-        var blogIds = { snow: 1, ivory: 1, cream: 1, paper: 1, aurora: 1, sky: 1, sakura: 1, mint: 1, sunset: 1, forest: 1, midnight: 1, graphite: 1, mono: 1 };
+        var dark = { midnight: 1, graphite: 1, 'lume-dark': 1 };
+        var blogIds = { snow: 1, ivory: 1, cream: 1, paper: 1, aurora: 1, sky: 1, sakura: 1, mint: 1, sunset: 1, forest: 1, midnight: 1, graphite: 1, lume: 1, 'lume-dark': 1, mono: 1 };
         if (t === 'dark' || t === 'light') {
           root.setAttribute('data-theme', t);
           root.removeAttribute('data-theme-id');
@@ -50,6 +50,7 @@ layout: null
   <link rel="stylesheet" href="{{ '/assets/studio/themes.css' | relative_url }}?v={{ site.time | date: '%s' }}">
   <link rel="stylesheet" href="{{ '/assets/studio/admin.css' | relative_url }}?v={{ site.time | date: '%s' }}">
   <link rel="stylesheet" href="{{ '/assets/studio/dawn.css' | relative_url }}?v={{ site.time | date: '%s' }}">
+  <link rel="stylesheet" href="{{ '/assets/studio/public-auth.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 </head>
 <body>
 <div id="app" class="app" data-state="loading" data-view="home" data-page="1">
@@ -445,8 +446,13 @@ layout: null
         <div class="login-admin-links"><a href="{{ '/studio/' | relative_url }}#admin-forgot">忘记密码</a><span>租户用户请使用邀请链接</span></div>
       </form>
     </details>
+    <div class="public-auth-entry" id="login-public-entry">
+      <div><b>读者账号</b><small>公开注册 · 找回密码</small></div>
+      <button class="public-auth-entry-btn" id="btn-public-auth-open" type="button">登录 / 注册</button>
+    </div>
   </div>
   <div class="login-admin-public" id="studio-admin-public" hidden></div>
+  <div class="login-public-auth" id="studio-public-auth" hidden></div>
 </div>
 
 <!-- Dialogs -->
@@ -555,13 +561,15 @@ layout: null
       <optgroup label="博客主题">
         <option value="snow">纯白</option><option value="ivory">象牙白</option><option value="cream">米白</option><option value="paper">暖纸</option>
         <option value="aurora">极光</option><option value="sky">天空</option><option value="sakura">樱花</option><option value="mint">薄荷</option><option value="sunset">日落</option><option value="forest">森林</option>
-        <option value="midnight">午夜</option><option value="graphite">石墨</option><option value="mono">极简</option>
+        <option value="midnight">午夜</option><option value="graphite">石墨</option>
+        <option value="lume">Lume 玻璃</option><option value="lume-dark">Lume 深色玻璃</option><option value="mono">极简</option>
       </optgroup>
     </select></label>
     <label>博客默认主题<select id="set-blog-theme" class="select">
       <option value="snow">纯白</option><option value="ivory">象牙白</option><option value="cream">米白</option><option value="paper">暖纸</option>
       <option value="aurora">极光</option><option value="sky">天空</option><option value="sakura">樱花</option><option value="mint">薄荷</option><option value="sunset">日落</option><option value="forest">森林</option>
-      <option value="midnight">午夜</option><option value="graphite">石墨</option><option value="mono">极简</option>
+      <option value="midnight">午夜</option><option value="graphite">石墨</option>
+      <option value="lume">Lume 玻璃</option><option value="lume-dark">Lume 深色玻璃</option><option value="mono">极简</option>
     </select></label>
     <p class="hint">博客默认主题保存后会提交 _data/site_theme.yml，部署后新访客默认使用；已手动切换过主题的本机仍优先使用手动选择。</p>
     <div class="grid3">
@@ -796,6 +804,7 @@ layout: null
 <script src="{{ '/assets/studio/vendor/prism/prism-line-numbers.min.js' | relative_url }}"></script>
 <script src="{{ '/assets/studio/admin.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>
 <script src="{{ '/assets/studio/app.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>
+<script src="{{ '/assets/studio/public-auth.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>
 <div id="ui-tip" class="ui-tip" hidden></div>
 </body>
 </html>

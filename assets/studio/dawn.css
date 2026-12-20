@@ -419,3 +419,145 @@ html[data-theme-id] body {
 @media (max-width: 700px) {
   .ai-model-popover { left: 10px !important; right: 10px !important; width: auto !important; top: auto !important; bottom: 10px !important; }
 }
+
+/* ============================================================
+   Lume 玻璃主题（后台 Studio）：与前台 lume / lume-dark 同源
+   浅色：#f5f5f7 底 + #0a84ff 强调；玻璃面 rgba(255,255,255,.42)；
+   深色：#101114 底 + rgba(28,28,30,.46)；blur 20-22px saturate 1.1。
+   ============================================================ */
+html[data-theme-id="lume"] {
+  --bg: #f5f5f7;
+  --panel: rgba(255, 255, 255, .64);
+  --panel-2: rgba(255, 255, 255, .46);
+  --panel-3: rgba(255, 255, 255, .82);
+  --line: rgba(60, 60, 67, .16);
+  --line-soft: rgba(60, 60, 67, .08);
+  --text: #1d1d1f;
+  --muted: #5c5c63;
+  --faint: #6e6e73;
+  --accent: #0a84ff;
+  --accent-2: #5ac8fa;
+  --accent-ink: #ffffff;
+  --violet: #5e5ce6;
+  --danger: #d70015;
+  --warn: #9a5b00;
+  --shadow: 0 18px 48px rgba(28, 47, 73, .14);
+  --lume-glass: rgba(255, 255, 255, .5);
+  --lume-glass-strong: rgba(255, 255, 255, .74);
+  --lume-line: rgba(255, 255, 255, .78);
+  --lume-highlight: inset 0 1px 0 rgba(255, 255, 255, .82);
+  --th-sidebar-bg: rgba(255, 255, 255, .58);
+  --th-topbar-bg: rgba(255, 255, 255, .54);
+  --th-card-bg: rgba(255, 255, 255, .54);
+  --th-card-hover-bg: rgba(255, 255, 255, .78);
+  --th-active-bg: rgba(10, 132, 255, .12);
+  --th-primary-bg: linear-gradient(135deg, #0a84ff, #0071e3);
+  --th-primary-shadow: 0 8px 22px rgba(10, 132, 255, .28);
+  --th-brand-bg: linear-gradient(135deg, #0a84ff, #64d2ff);
+  --th-body-bg:
+    radial-gradient(1100px 760px at 6% -8%, rgba(10, 132, 255, .14), transparent 62%),
+    radial-gradient(960px 700px at 96% 8%, rgba(90, 200, 250, .16), transparent 60%),
+    radial-gradient(860px 680px at 62% 104%, rgba(94, 92, 230, .10), transparent 64%),
+    #f5f5f7;
+}
+html[data-theme-id="lume-dark"] {
+  --bg: #101114;
+  --panel: rgba(28, 28, 30, .64);
+  --panel-2: rgba(36, 36, 40, .5);
+  --panel-3: rgba(44, 44, 48, .86);
+  --line: rgba(255, 255, 255, .14);
+  --line-soft: rgba(255, 255, 255, .08);
+  --text: #f5f5f7;
+  --muted: #b0b0b6;
+  --faint: #8e8e93;
+  --accent: #0a84ff;
+  --accent-2: #64d2ff;
+  --accent-ink: #ffffff;
+  --violet: #5e5ce6;
+  --danger: #ff6961;
+  --warn: #ffd60a;
+  --shadow: 0 20px 56px rgba(0, 0, 0, .46);
+  --lume-glass: rgba(28, 28, 30, .5);
+  --lume-glass-strong: rgba(36, 36, 40, .76);
+  --lume-line: rgba(255, 255, 255, .16);
+  --lume-highlight: inset 0 1px 0 rgba(255, 255, 255, .1);
+  --th-sidebar-bg: rgba(28, 28, 30, .62);
+  --th-topbar-bg: rgba(22, 22, 25, .58);
+  --th-card-bg: rgba(28, 28, 30, .54);
+  --th-card-hover-bg: rgba(40, 40, 44, .72);
+  --th-active-bg: rgba(10, 132, 255, .2);
+  --th-primary-bg: linear-gradient(135deg, #0a84ff, #0071e3);
+  --th-primary-shadow: 0 8px 24px rgba(10, 132, 255, .24);
+  --th-brand-bg: linear-gradient(135deg, #0a84ff, #64d2ff);
+  --th-body-bg:
+    radial-gradient(1100px 760px at 6% -8%, rgba(10, 132, 255, .18), transparent 62%),
+    radial-gradient(960px 700px at 96% 8%, rgba(100, 210, 255, .12), transparent 60%),
+    radial-gradient(860px 680px at 62% 104%, rgba(94, 92, 230, .14), transparent 64%),
+    #101114;
+}
+html:is([data-theme-id="lume"], [data-theme-id="lume-dark"]) body {
+  background: var(--th-body-bg) !important;
+  background-attachment: fixed !important;
+}
+html:is([data-theme-id="lume"], [data-theme-id="lume-dark"]) .main,
+html:is([data-theme-id="lume"], [data-theme-id="lume-dark"]) .list-pane,
+html:is([data-theme-id="lume"], [data-theme-id="lume-dark"]) .editor-pane,
+html:is([data-theme-id="lume"], [data-theme-id="lume-dark"]) .page-pane {
+  background: transparent;
+}
+html:is([data-theme-id="lume"], [data-theme-id="lume-dark"]) .sidebar {
+  background: var(--th-sidebar-bg) !important;
+  border-right: 1px solid var(--lume-line);
+  box-shadow: 10px 0 38px rgba(0, 0, 0, .07), var(--lume-highlight);
+  -webkit-backdrop-filter: blur(22px) saturate(1.1);
+  backdrop-filter: blur(22px) saturate(1.1);
+}
+html:is([data-theme-id="lume"], [data-theme-id="lume-dark"]) .topbar {
+  background: var(--th-topbar-bg) !important;
+  border-bottom: 1px solid var(--lume-line);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .06), var(--lume-highlight);
+  -webkit-backdrop-filter: blur(22px) saturate(1.1);
+  backdrop-filter: blur(22px) saturate(1.1);
+}
+html:is([data-theme-id="lume"], [data-theme-id="lume-dark"]) :is(
+  .doc-card, .resource-card, .home-card, .home-kpi, .home-panel, .home-intro,
+  .login-card, .dlg, .sheet, .ed-sheet, .menu-pop, .toast, .popover,
+  .admin-kpi, .admin-card, .a-card, .a-panel, .tt-card
+) {
+  border-color: var(--lume-line);
+  background: var(--lume-glass);
+  box-shadow: var(--shadow), var(--lume-highlight);
+  -webkit-backdrop-filter: blur(20px) saturate(1.1);
+  backdrop-filter: blur(20px) saturate(1.1);
+}
+html:is([data-theme-id="lume"], [data-theme-id="lume-dark"]) .doc-card.active {
+  background: var(--lume-glass-strong);
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--lume-line));
+}
+html:is([data-theme-id="lume"], [data-theme-id="lume-dark"]) :is(.doc-card, .resource-card, .home-card, .admin-card, .a-card):hover {
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--lume-line));
+  background: var(--th-card-hover-bg);
+}
+html:is([data-theme-id="lume"], [data-theme-id="lume-dark"]) :is(.btn.ghost, .icon-btn, .nav-item, .folder-item) {
+  transition: background .18s ease, color .18s ease, border-color .18s ease, transform .18s ease;
+}
+html:is([data-theme-id="lume"], [data-theme-id="lume-dark"]) :is(.btn.ghost:hover, .icon-btn:hover, .nav-item:hover, .folder-item:hover) {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 30%, var(--line));
+}
+html:is([data-theme-id="lume"], [data-theme-id="lume-dark"]) :is(.input, select, textarea) {
+  border-color: color-mix(in srgb, var(--lume-line) 70%, var(--line));
+  background-color: color-mix(in srgb, var(--panel-2) 82%, transparent);
+}
+html:is([data-theme-id="lume"], [data-theme-id="lume-dark"]) :is(.input, select, textarea):focus {
+  outline-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
+}
+html:is([data-theme-id="lume"], [data-theme-id="lume-dark"]) .brand-mark {
+  background: var(--th-brand-bg) !important;
+  color: #fff !important;
+  box-shadow: 0 8px 20px rgba(10, 132, 255, .28);
+}
+@media (prefers-reduced-motion: reduce) {
+  html:is([data-theme-id="lume"], [data-theme-id="lume-dark"]) * { transition: none !important; }
+}

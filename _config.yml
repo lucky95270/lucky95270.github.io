@@ -81,6 +81,8 @@ themes:
   - { id: forest,    name: 森林,   group: 浅色系 }
   - { id: midnight,  name: 午夜,   group: 深色系 }
   - { id: graphite,  name: 石墨,   group: 深色系 }
+  - { id: lume,      name: Lume 玻璃, group: 玻璃系 }
+  - { id: lume-dark, name: Lume 深色玻璃, group: 玻璃系 }
   - { id: mono,      name: 极简,   group: 极简 }
 default_theme: ivory
 

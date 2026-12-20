@@ -1,6 +1,105 @@
 /* 文章页代码框：复制；信息边框保持；主题切换在文章页只读。 */
 (function () {
   'use strict';
+  /* 文章页只读复现 Studio 代码框外观；不修改正文、元数据或任何文章信息。 */
+  var CODE_FONTS = {
+    mono: 'ui-monospace, "Roboto Mono", "Noto Sans Mono", "SFMono-Regular", Menlo, Consolas, monospace',
+    sans: 'ui-sans-serif, system-ui, -apple-system, "Noto Sans SC", sans-serif',
+    serif: 'Georgia, "Noto Serif SC", serif',
+    dengxian: '"DengXian", "DengXian Light", "Microsoft YaHei", sans-serif',
+    'dengxian-light': '"DengXian Light", "DengXian", "Microsoft YaHei", sans-serif',
+    simsun: '"SimSun", "Songti SC", "STSong", serif',
+    fangsong: '"FangSong", "STFangsong", "FangSong_GB2312", serif',
+    fzfangsong: '"FZFangSong-Z02S", "方正仿宋_GB2312", "FangSong", "STFangsong", serif',
+    simhei: '"SimHei", "Heiti SC", "STHeiti", sans-serif',
+    yahei: '"Microsoft YaHei", "微软雅黑", "Noto Sans SC", sans-serif',
+    kaiti: '"KaiTi", "Kaiti SC", "STKaiti", serif',
+    'huawei-kaiti': '"Huawei Kaiti", "华为楷体", "KaiTi", "Kaiti SC", serif'
+  };
+  var STYLE_KEYS = {
+    color: 'color', background: 'background', backgroundColor: 'background-color',
+    fontFamily: 'font-family', fontSize: 'font-size', fontWeight: 'font-weight',
+    fontStyle: 'font-style', textDecorationLine: 'text-decoration-line',
+    textDecorationStyle: 'text-decoration-style', textDecorationColor: 'text-decoration-color',
+    textDecoration: 'text-decoration', textShadow: 'text-shadow', border: 'border',
+    borderRadius: 'border-radius', padding: 'padding',
+    webkitTextFillColor: '-webkit-text-fill-color', backgroundClip: 'background-clip',
+    webkitBackgroundClip: '-webkit-background-clip'
+  };
+  function codeFontCss(id) {
+    return CODE_FONTS[String(id || 'mono').trim()] || CODE_FONTS.mono;
+  }
+  function normalizeCodeSize(raw) {
+    var s = String(raw || '14').trim();
+    return /^[0-9.]+$/.test(s) ? s + 'px' : s;
+  }
+  function applyDisplayStyles(frame) {
+    var font = frame.getAttribute('data-code-font') || 'mono';
+    frame.style.setProperty('--tm-code-font', codeFontCss(font));
+    frame.style.setProperty('--tm-code-size', normalizeCodeSize(frame.getAttribute('data-code-size')));
+    frame.style.setProperty('--tm-code-head-font', codeFontCss(frame.getAttribute('data-code-head-font') || font));
+    frame.style.setProperty('--tm-code-head-size', frame.getAttribute('data-code-head-size') || '10.5px');
+    [['data-code-head-color', '--tm-code-head-color'],
+     ['data-code-head-bg', '--tm-code-head-bg'],
+     ['data-code-head-border', '--tm-code-head-border-custom'],
+     ['data-code-color', '--tm-code-text'],
+     ['data-code-bg', '--tm-code-bg']].forEach(function (pair) {
+      var v = frame.getAttribute(pair[0]);
+      if (v) frame.style.setProperty(pair[1], v);
+      else frame.style.removeProperty(pair[1]);
+    });
+  }
+  function applyInlineStyles(frame) {
+    var body = frame.querySelector('pre.tm-code-body');
+    if (!body || frame.getAttribute('data-cf-styled') === '1' || body.querySelector('.tm-code-fmt')) return;
+    var entries = [];
+    try { entries = JSON.parse(frame.getAttribute('data-code-styles') || '[]'); } catch (e) {}
+    if (!Array.isArray(entries)) return;
+    entries = entries.filter(function (x) { return x && x.style && Array.isArray(x.ranges) && x.ranges.length; });
+    if (!entries.length) return;
+    var pos = 0;
+    textNodes(body).forEach(function (node) {
+      var text = node.nodeValue, start = pos, end = pos + text.length;
+      pos = end;
+      var boundaries = [0, text.length];
+      entries.forEach(function (e) {
+        e.ranges.forEach(function (r) {
+          if (!r || !isFinite(r.start) || !isFinite(r.end)) return;
+          var a = Math.max(start, r.start) - start, b = Math.min(end, r.end) - start;
+          if (a > 0 && a < text.length) boundaries.push(a);
+          if (b > 0 && b < text.length) boundaries.push(b);
+        });
+      });
+      boundaries = boundaries.filter(function (v, i, a) { return a.indexOf(v) === i; }).sort(function (a, b) { return a - b; });
+      if (boundaries.length <= 2 && !entries.some(function (e) { return e.ranges.some(function (r) { return r && r.start <= start && r.end >= end; }); })) return;
+      var frag = document.createDocumentFragment();
+      for (var i = 0; i < boundaries.length - 1; i++) {
+        var a2 = start + boundaries[i], b2 = start + boundaries[i + 1];
+        if (b2 <= a2) continue;
+        var merged = {};
+        entries.forEach(function (e) {
+          e.ranges.forEach(function (r) {
+            if (r && r.start <= a2 && r.end >= b2) {
+              for (var k in e.style) if (Object.prototype.hasOwnProperty.call(e.style, k) && STYLE_KEYS[k]) merged[k] = e.style[k];
+            }
+          });
+        });
+        var t = text.slice(boundaries[i], boundaries[i + 1]);
+        if (!Object.keys(merged).length) frag.appendChild(document.createTextNode(t));
+        else {
+          var sp = document.createElement('span');
+          sp.className = 'tm-code-fmt';
+          Object.keys(merged).forEach(function (k) {
+            try { sp.style.setProperty(STYLE_KEYS[k], merged[k]); } catch (e) {}
+          });
+          sp.textContent = t;
+          frag.appendChild(sp);
+        }
+      }
+      node.parentNode.replaceChild(frag, node);
+    });
+    frame.setAttribute('data-cf-styled', '1');
+  }
   function copyText(text, btn) {
     var done = function () { if (btn) { var old = btn.textContent; btn.textContent = '已复制'; btn.classList.add('is-copied'); setTimeout(function(){ btn.textContent = old || '复制'; btn.classList.remove('is-copied'); }, 1400); } };
     if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -23,6 +122,10 @@
     }
     return { body: body, gutter: gutter };
   }
+  function syncGutterScroll(gutter, body) {
+    var inner = gutter.querySelector('.tm-code-ln-inner');
+    if (inner) inner.style.transform = 'translateY(' + (-(body.scrollTop || 0)) + 'px)';
+  }
   function textNodes(root) {
     var out = [], w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null, false), n;
     while ((n = w.nextNode())) out.push(n); return out;
@@ -42,7 +145,12 @@
   function renderLineNumbers(frame) {
     var parts = ensureLineGutter(frame); if (!parts) return;
     var gutter = parts.gutter, body = parts.body;
-    if (frame.getAttribute('data-code-line-numbers') === '0') { gutter.hidden = true; frame.classList.remove('has-line-numbers'); return; }
+    if (frame.getAttribute('data-code-line-numbers') === '0') {
+      gutter.hidden = true; frame.classList.remove('has-line-numbers');
+      frame.style.setProperty('--tm-code-gutter-w', '0px');
+      body.style.removeProperty('padding-left');
+      return;
+    }
     gutter.hidden = false; frame.classList.add('has-line-numbers');
     var text = (body.innerText != null ? body.innerText : body.textContent || '').replace(/\u00a0/g, ' ');
     var lines = text ? text.split('\n') : [''];
@@ -50,8 +158,17 @@
     var bodyRect = body.getBoundingClientRect();
     var cs = getComputedStyle(body);
     var lh = parseFloat(cs.lineHeight) || 22;
-    gutter.style.width = Math.max(2, String(lines.length).length) + 'ch';
+    // 行号栏为 border-box：宽度须包含左右 padding（15px）并留余量，否则两位/三位数行号会被裁切。
+    var numCh = Math.max(2, String(lines.length).length);
+    gutter.style.boxSizing = 'border-box';
+    gutter.style.minWidth = '0';
+    gutter.style.maxWidth = 'none';
+    gutter.style.width = 'calc(' + numCh + 'ch + 18px)';
     gutter.innerHTML = '';
+    var inner = document.createElement('div');
+    inner.className = 'tm-code-ln-inner';
+    inner.style.cssText = 'position:absolute;left:0;top:0;width:100%;';
+    gutter.appendChild(inner);
     var prev = 0;
     lines.forEach(function (ln, i) {
       var top = prev, marker = null;
@@ -61,25 +178,36 @@
           marker = document.createElement('span');
           marker.style.cssText = 'display:inline-block;width:0;height:0;overflow:hidden;vertical-align:top;';
           mr.insertNode(marker);
-          top = marker.getBoundingClientRect().top - bodyRect.top;
+          // 使用滚动内容坐标：折叠代码框滚动后重新测量时也要保持行号与正文行对齐。
+          top = marker.getBoundingClientRect().top - bodyRect.top + (body.scrollTop || 0);
           marker.parentNode.removeChild(marker);
         }
       } catch (e) { if (marker && marker.parentNode) marker.parentNode.removeChild(marker); top = i ? prev : 0; }
       if (!isFinite(top) || top < 0) top = i ? prev : 0;
       prev = top + lh;
-      var n = document.createElement('span'); n.className = 'tm-code-ln'; n.textContent = String(i + 1); n.style.top = top + 'px'; gutter.appendChild(n);
+      var n = document.createElement('span'); n.className = 'tm-code-ln'; n.textContent = String(i + 1); n.style.top = top + 'px'; inner.appendChild(n);
     });
-    gutter.style.height = Math.max(body.offsetHeight, lines.length * lh) + 'px';
+    // 折叠长代码时 body 自身纵向滚动；行号层只覆盖可视高度，并随 scrollTop 平移。
+    var visibleHeight = body.scrollHeight > body.clientHeight + 1 ? body.clientHeight : body.offsetHeight;
+    gutter.style.height = Math.max(visibleHeight, body.clientHeight) + 'px';
     gutter.style.top = body.offsetTop + 'px';
-    frame.style.setProperty('--tm-code-gutter-w', Math.max(2, String(lines.length).length) + 'ch');
-    body.style.paddingLeft = 'calc(16px + ' + gutter.offsetWidth + 'px)';
+    syncGutterScroll(gutter, body);
+    var gutterWidth = Math.ceil(gutter.getBoundingClientRect().width) || (numCh * 8 + 18);
+    frame.style.setProperty('--tm-code-gutter-w', gutterWidth + 'px');
+    body.style.removeProperty('padding-left');
   }
   function init(frame) {
     if (frame.dataset.copyReady) return;
     frame.dataset.copyReady = '1';
+    applyDisplayStyles(frame);
+    applyInlineStyles(frame);
     renderLineNumbers(frame);
     var btn = frame.querySelector('.tm-code-copy-btn');
     var body = frame.querySelector('.tm-code-body');
+    var gutter = frame.querySelector('.tm-code-gutter');
+    if (body && gutter) {
+      body.addEventListener('scroll', function () { syncGutterScroll(gutter, body); }, { passive: true });
+    }
     if (!btn || !body) return;
     if (frame.getAttribute('data-code-collapsed') === '1' && !frame.querySelector('.tm-code-expand-btn')) {
       var tools = frame.querySelector('.tm-code-tools');
