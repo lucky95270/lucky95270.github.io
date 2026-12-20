@@ -448,3 +448,84 @@ input::selection, textarea::selection { background: var(--text, #111); color: va
   .post .post-content th,
   .post .post-content td { min-width: 5.5rem; }
 }
+
+
+/* ============================================================
+   移动端顶栏网格：避免 Dawn 侧栏宽度/大字号下顶栏挤压到溢出
+   ============================================================ */
+@media (max-width: 1024px) {
+  .v2-topbar {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 0.42rem;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    padding: 0.55rem 0.7rem;
+    box-sizing: border-box;
+    overflow: visible;
+  }
+  .v2-menu-btn,
+  body.sidebar-collapsed .v2-menu-btn {
+    width: 38px;
+    height: 38px;
+    min-width: 0;
+    flex: none;
+  }
+  .v2-topbar-brand {
+    min-width: 0;
+    flex: 1 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: left;
+    font-size: clamp(0.98rem, 4.4vw, 1.12rem);
+  }
+  .v2-topbar-search {
+    min-height: 34px;
+    max-width: 6.2em;
+    padding: 0.28rem 0.5rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.74rem;
+  }
+  .v2-topbar-refresh {
+    width: 34px;
+    height: 34px;
+    min-width: 0;
+    padding: 0;
+    flex: none;
+  }
+}
+@media (max-width: 360px) {
+  .v2-topbar { gap: 0.3rem; padding-left: 0.5rem; padding-right: 0.5rem; }
+  .v2-topbar-search { max-width: 4.6em; font-size: 0.68rem; }
+  .v2-menu-btn, body.sidebar-collapsed .v2-menu-btn { width: 34px; height: 34px; }
+  .v2-topbar-brand { font-size: 0.95rem; }
+}
+
+
+/* Dawn 层 body.v2 .v2-main 的优先级高于 main.css 的移动端规则，补齐移动端复位 */
+@media (max-width: 1024px) {
+  body.v2 .v2-main { margin-left: 0; width: 100%; max-width: 100%; min-width: 0; }
+  body.v2.sidebar-collapsed .v2-main { margin-left: 0; }
+  .v2-main { width: 100%; min-width: 0; }
+  .v2-shell { width: 100%; min-width: 0; }
+}
+
+
+/* 桌面手动折叠侧栏：主区域与切页长栏同步回到全宽（覆盖 Dawn 的 278px 偏移） */
+@media (min-width: 1025px) {
+  body.v2.sidebar-collapsed .v2-main,
+  body.v2.sidebar-collapsed .v2-main .site-main { margin-left: 0; width: 100%; max-width: 100%; }
+  body.v2.sidebar-collapsed .v2-shell { width: 100%; }
+  body.v2.sidebar-collapsed .v2-topbar { display: flex; }
+  body.v2.sidebar-collapsed .v2-sidebar { transform: translateX(-100%); }
+}
+/* 桌面展开侧栏：切页底栏左侧与 Dawn 侧栏实际宽度对齐（通过 CSS 变量） */
+@media (min-width: 1025px) {
+  .mg-pager-dock:not(.is-collapsed) { left: 278px; }
+  body.sidebar-collapsed .mg-pager-dock:not(.is-collapsed) { left: 0; }
+}
