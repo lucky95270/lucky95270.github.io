@@ -1429,7 +1429,7 @@
         h7: { block: 'p', classes: 'tm-h7' },
         customheading: { block: 'p', classes: 'tm-custom-heading' }
       },
-      extended_valid_elements: 'figure[class|style|data-*],figcaption[class],div[class|style|data-*|contenteditable],pre[class|style|data-*|contenteditable],code[class|style],span[class|style|title],video[class|style|src|poster|controls|autoplay|muted|loop|playsinline],audio[class|style|src|controls|autoplay|muted|loop]',
+      extended_valid_elements: 'figure[class|style|data-*],figcaption[class],div[class|style|data-*|contenteditable],pre[class|style|data-*|contenteditable],code[class|style],span[class|style|title],video[class|style|src|poster|controls|autoplay|muted|loop|playsinline],audio[class|style|src|controls|autoplay|muted|loop],svg[class|viewBox|viewbox|role|aria-label|width|height|xmlns],g[class],line[x1|y1|x2|y2],polyline[points|fill|stroke|stroke-width|stroke-linecap|stroke-linejoin],polygon[points|fill|fill-opacity],circle[cx|cy|r|fill],text[x|y|text-anchor|class|fill|font-size],title',
       height: editorHostHeight(),
       min_height: 300,
       initialValue: markdownToHtml(md),
@@ -1504,6 +1504,8 @@
           if (img) { openImagePanel(img); return; }
           var media = ed.dom.getParent(t, 'figure.tm-ed-media');
           if (media) { openMediaPanel(media); return; }
+          var chart = ed.dom.getParent(t, 'figure.tm-ed-chart');
+          if (chart) { openChartBuilder(chart); return; }
           if (t && t.nodeName === 'IMG') { state.replaceImg = t; openMediaPicker('replace'); }
         });
       }
@@ -4923,32 +4925,124 @@
       setDirty(true); closeEdSheet(); toast('批注已插入');
     });
   }
-  function openChartBuilder() {
-    var html = '<div class="field-row"><label>标题</label><input type="text" id="chart-title" value="趋势示意图"></div>' +
-      '<div class="field-row"><label>类型</label><select id="chart-type"><option value="line">折线图</option><option value="bar">柱状图</option></select></div>' +
-      '<div class="field-row"><label>标签</label><input type="text" id="chart-labels" value="2020, 2022, 2024, 2026"></div>' +
-      '<div class="field-row"><label>数值</label><input type="text" id="chart-values" value="20, 45, 70, 92"></div>' +
-      '<p class="hint">数值用逗号分隔；插入后可点图表修改。</p><div class="panel-actions"><button class="btn primary" id="chart-insert" type="button">插入动态图表</button></div>';
-    openEdSheet('动态图表', html);
+  function chartSafeColor(v, fallback) {
+    var c = normalizeColor(v, fallback || '#0ea5a4');
+    return c || fallback || '#0ea5a4';
+  }
+  function chartSeriesRowsHtml(series) {
+    return series.map(function (s, i) {
+      var color = chartSafeColor(s.color, ['#0ea5a4', '#f59e0b', '#8b5cf6', '#ef4444', '#2563eb'][i % 5]);
+      return '<div class="chart-series-row" data-chart-series-row>' +
+        '<input type="text" class="chart-series-name" value="' + esc(s.name || '系列 ' + (i + 1)) + '" placeholder="系列名称" aria-label="系列名称">' +
+        '<input type="color" class="chart-series-color" value="' + color + '" aria-label="系列颜色">' +
+        '<input type="text" class="chart-series-values" value="' + esc((s.values || []).join(', ')) + '" placeholder="数值用逗号分隔" aria-label="系列数值">' +
+        '<button type="button" class="eq-btn" data-chart-series-remove title="删除该系列" aria-label="删除该系列">×</button>' +
+        '</div>';
+    }).join('');
+  }
+  function readChartSeries() {
+    return Array.prototype.map.call(document.querySelectorAll('#chart-series-list [data-chart-series-row]'), function (row, i) {
+      return {
+        name: String((row.querySelector('.chart-series-name') || {}).value || ('系列 ' + (i + 1))).trim() || ('系列 ' + (i + 1)),
+        color: chartSafeColor((row.querySelector('.chart-series-color') || {}).value, '#0ea5a4'),
+        values: String((row.querySelector('.chart-series-values') || {}).value || '').split(',').map(function (s) { return Number(String(s).trim()); }).filter(function (n) { return Number.isFinite(n); })
+      };
+    });
+  }
+  function openChartBuilder(existingFig) {
+    var oldData = {};
+    var wasEditing = !!existingFig;
+    if (existingFig) {
+      try { oldData = JSON.parse(existingFig.getAttribute('data-chart') || '{}') || {}; } catch (e) { oldData = {}; }
+    }
+    var defaultSeries = (Array.isArray(oldData.series) && oldData.series.length) ? oldData.series : [{ name: '系列 1', color: '#0ea5a4', values: [20, 45, 70, 92] }];
+    var inferredType = oldData.type || (existingFig && existingFig.querySelector('.tm-chart-bars.is-line, .tm-chart-svg') ? 'line' : 'bar');
+    if (inferredType === 'bar' && existingFig && existingFig.querySelector('.tm-chart-bars.is-line')) inferredType = 'line';
+    var labels = Array.isArray(oldData.labels) && oldData.labels.length ? oldData.labels : ['2020', '2022', '2024', '2026'];
+    var type = ['line', 'bar', 'area'].indexOf(inferredType) >= 0 ? inferredType : 'bar';
+    var html = '<div class="field-row"><label>标题</label><input type="text" id="chart-title" value="' + esc(oldData.title || '趋势示意图') + '"></div>' +
+      '<div class="field-row"><label>类型</label><select id="chart-type"><option value="bar"' + (type === 'bar' ? ' selected' : '') + '>柱状图</option><option value="line"' + (type === 'line' ? ' selected' : '') + '>折线图</option><option value="area"' + (type === 'area' ? ' selected' : '') + '>面积图</option></select></div>' +
+      '<div class="field-row"><label>标签</label><input type="text" id="chart-labels" value="' + esc(labels.join(', ')) + '" placeholder="用逗号分隔"></div>' +
+      '<div class="field-row chart-series-head"><label>数据系列</label><button class="btn ghost" id="chart-add-series" type="button">＋ 添加系列</button></div>' +
+      '<div id="chart-series-list">' + chartSeriesRowsHtml(defaultSeries) + '</div>' +
+      '<p class="hint">每个系列的数值数量必须与标签数量一致；支持多系列、自定义颜色、折线/面积/柱状图。' + (wasEditing ? '点击图表即可修改。' : '') + '</p>' +
+      '<div class="panel-actions"><button class="btn primary" id="chart-insert" type="button">' + (wasEditing ? '更新图表' : '插入动态图表') + '</button></div>';
+    openEdSheet(wasEditing ? '编辑动态图表' : '动态图表', html);
+    var colors = ['#0ea5a4', '#f59e0b', '#8b5cf6', '#ef4444', '#2563eb'];
+    var list = $('#chart-series-list');
+    if ($('#chart-add-series')) $('#chart-add-series').addEventListener('click', function () {
+      var row = document.createElement('div');
+      row.innerHTML = chartSeriesRowsHtml([{ name: '系列 ' + (list.children.length + 1), color: colors[list.children.length % colors.length], values: [] }]);
+      list.appendChild(row.firstElementChild);
+      var nameInput = list.lastElementChild && list.lastElementChild.querySelector('.chart-series-name'); if (nameInput) { nameInput.focus(); nameInput.select(); }
+    });
+    list.addEventListener('click', function (e) {
+      var rm = e.target.closest('[data-chart-series-remove]'); if (!rm) return;
+      if (list.children.length <= 1) { toast('至少保留一个数据系列', 'fail'); return; }
+      var row = rm.closest('[data-chart-series-row]'); if (row) row.remove();
+    });
     $('#chart-insert').addEventListener('click', function () {
-      var labels = $('#chart-labels').value.split(',').map(function (s) { return s.trim(); }).filter(Boolean);
-      var vals = $('#chart-values').value.split(',').map(function (s) { return Number(String(s).trim()); }).filter(function (n) { return !isNaN(n); });
-      if (!labels.length || labels.length !== vals.length) { toast('标签和数值数量需要一致', 'fail'); return; }
-      var data = { title: $('#chart-title').value, labels: labels, series: [{ name: '示意指数', color: '#0ea5a4', values: vals }] };
-      var chart = '<figure class="tm-ed-chart" data-chart="' + esc(JSON.stringify(data)) + '">' + richChartHtml(data, $('#chart-type').value) + '<figcaption>' + esc(data.title) + '</figcaption></figure><p><br></p>';
+      var labelsNow = $('#chart-labels').value.split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+      if (!labelsNow.length) { toast('请填写标签', 'fail'); return; }
+      var series = readChartSeries();
+      if (!series.length) { toast('至少需要一个数据系列', 'fail'); return; }
+      if (series.some(function (s) { return s.values.length !== labelsNow.length; })) { toast('每个系列的数值数量必须与标签数量一致', 'fail'); return; }
+      var data = { type: $('#chart-type').value, title: $('#chart-title').value.trim() || '趋势示意图', labels: labelsNow, series: series };
+      var chartHtml = richChartHtml(data, data.type) + '<figcaption>' + esc(data.title) + '</figcaption>';
+      if (wasEditing && existingFig) {
+        existingFig.setAttribute('data-chart', JSON.stringify(data));
+        existingFig.setAttribute('data-tm', 'chart');
+        existingFig.innerHTML = chartHtml;
+        try { if (state.tinymce) { state.tinymce.undoManager.add(); state.tinymce.nodeChanged(); } } catch (e) {}
+        setDirty(true);
+        closeEdSheet(); toast('图表已更新');
+        return;
+      }
+      var chart = '<figure class="tm-ed-chart" data-tm="chart" data-chart="' + esc(JSON.stringify(data)) + '">' + chartHtml + '</figure><p><br></p>';
       if (state.tinymce) { restoreRichSelection(); ensureBlockInsertionPoint(); state.tinymce.insertContent(chart); setDirty(true); }
+      else { insertMarkdownAtCursor('\n\n' + chart + '\n\n'); }
       closeEdSheet(); toast('图表已插入');
     });
   }
   function richChartHtml(data, type) {
-    var vals = data.series[0].values || [];
-    var max = Math.max.apply(null, vals.concat([1]));
-    var bars = vals.map(function (v, i) {
-      var h = Math.max(4, Math.round(v / max * 100));
-      var color = data.series[0].color || '#0ea5a4';
-      return '<div class="tm-chart-col"><div class="tm-chart-value">' + v + '</div><div class="tm-chart-bar" style="height:' + h + '%;background:' + color + ';animation-delay:' + (i * 70) + 'ms"></div><div class="tm-chart-label">' + esc(data.labels[i] || '') + '</div></div>';
+    var labels = (Array.isArray(data.labels) ? data.labels : []).map(function (x) { return String(x); });
+    var series = (Array.isArray(data.series) ? data.series : []).filter(function (s) { return s && Array.isArray(s.values); }).map(function (s, i) {
+      return { name: String(s.name || ('系列 ' + (i + 1))), color: chartSafeColor(s.color, ['#0ea5a4', '#f59e0b', '#8b5cf6', '#ef4444', '#2563eb'][i % 5]), values: s.values.map(function (v) { return Number(v) || 0; }) };
+    });
+    if (!series.length) series = [{ name: '系列 1', color: '#0ea5a4', values: labels.map(function () { return 0; }) }];
+    var safeType = type === 'line' || type === 'area' ? type : 'bar';
+    var allVals = [];
+    series.forEach(function (s) { allVals = allVals.concat(s.values); });
+    var max = Math.max.apply(null, allVals.concat([1])); var min = Math.min.apply(null, allVals.concat([0]));
+    var keys = series.length > 1 ? '<div class="tm-chart-keys">' + series.map(function (s) { return '<span><i style="background:' + s.color + '"></i>' + esc(s.name) + '</span>'; }).join('') + '</div>' : '';
+    if (safeType === 'bar') {
+      var groups = labels.map(function (label, i) {
+        var bars = series.map(function (s) {
+          var v = Number(s.values[i] || 0);
+          var pct = max > 0 ? Math.max(2, Math.round(v / max * 100)) : 2;
+          return '<div class="tm-chart-bar" title="' + esc(s.name + ': ' + v) + '" style="height:' + pct + '%;background:' + s.color + '"></div>';
+        }).join('');
+        return '<div class="tm-chart-col"><div class="tm-chart-group-bars">' + bars + '</div><div class="tm-chart-label">' + esc(label) + '</div></div>';
+      }).join('');
+      return keys + '<div class="tm-chart-bars is-bar" role="img" aria-label="' + esc(data.title || '柱状图') + '">' + groups + '</div>';
+    }
+    var W = 640, H = 220, pL = 42, pR = 14, pT = 18, pB = 34;
+    var n = Math.max(labels.length, 1), range = (max - min) || 1;
+    function cx(i) { return pL + (n <= 1 ? (W - pL - pR) / 2 : (i * (W - pL - pR) / (n - 1))); }
+    function cy(v) { return pT + (1 - (v - min) / range) * (H - pT - pB); }
+    var grid = [min, (min + max) / 2, max].map(function (v) {
+      var y = cy(v).toFixed(1);
+      return '<g class="tm-chart-grid"><line x1="' + pL + '" y1="' + y + '" x2="' + (W - pR) + '" y2="' + y + '"></line><text x="' + (pL - 6) + '" y="' + (Number(y) + 3) + '" text-anchor="end">' + Number(v).toFixed(0) + '</text></g>';
     }).join('');
-    return '<div class="tm-chart-bars ' + (type === 'line' ? 'is-line' : 'is-bar') + '">' + bars + '</div>';
+    var xLabels = labels.map(function (l, i) { return '<text class="tm-chart-axis-label" x="' + cx(i).toFixed(1) + '" y="' + (H - 10) + '" text-anchor="middle">' + esc(l.slice(0, 12)) + '</text>'; }).join('');
+    var plots = series.map(function (s) {
+      var pts = s.values.map(function (v, i) { return [cx(i), cy(Number(v) || 0)]; });
+      var poly = pts.map(function (p) { return p[0].toFixed(1) + ',' + p[1].toFixed(1); }).join(' ');
+      var area = safeType === 'area' ? '<polygon points="' + cx(0).toFixed(1) + ',' + cy(min).toFixed(1) + ' ' + poly + ' ' + cx(n - 1).toFixed(1) + ',' + cy(min).toFixed(1) + '" fill="' + s.color + '" fill-opacity=".18"></polygon>' : '';
+      var dots = pts.map(function (p, i) { return '<circle cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="3.2" fill="' + s.color + '"><title>' + esc(s.name + ' · ' + (labels[i] || '') + ': ' + (s.values[i] || 0)) + '</title></circle>'; }).join('');
+      return area + '<polyline points="' + poly + '" fill="none" stroke="' + s.color + '" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"></polyline>' + dots;
+    }).join('');
+    return keys + '<svg class="tm-chart-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(data.title || '图表') + '">' + grid + xLabels + plots + '</svg>';
   }
   function applyRichFormat(name) {
     if (!state.tinymce) return;
