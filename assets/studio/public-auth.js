@@ -52,6 +52,35 @@
     network_error: '网络异常，请检查连接后重试。'
   };
 
+  var STORAGE_ERROR_TEXT = {
+    storage_unconfigured: '私有文章存储尚未配置完成（storage_unconfigured），暂时无法读取或保存文章；账号资料与其它功能仍可正常使用。',
+    unauthorized: '登录已过期，请重新登录后再管理文章。',
+    csrf_required: '请求校验已失效，请刷新页面后重试。',
+    csrf_invalid: '请求校验失败，请刷新页面后重试。',
+    forbidden_origin: '当前页面来源不被允许访问文章存储。',
+    storage_repo_not_private: '私人文章仓库配置不安全，已拒绝访问。',
+    storage_not_found: '文章不存在，可能已被删除。',
+    storage_not_directory: '目标不是文章目录。',
+    storage_conflict: '文章已存在或版本已变化，请刷新列表后重试。',
+    storage_rate_limited: '文章存储请求过于频繁，请稍后重试。',
+    storage_auth_failed: '文章存储服务鉴权失败，请联系站长检查配置。',
+    storage_forbidden: '文章存储服务拒绝访问，请联系站长检查配置。',
+    storage_unavailable: '文章存储服务暂时不可用，请稍后重试。',
+    storage_invalid_response: '文章存储服务返回了异常数据，请稍后重试。',
+    invalid_path: '文章文件名或路径不合法，请检查后重试。',
+    invalid_content: '文章内容格式不正确，请检查后重试。',
+    invalid_encoding: '文章内容编码格式不正确。',
+    invalid_base64: '文章内容编码格式不正确。',
+    invalid_json: '提交的文章数据格式不正确。',
+    invalid_body: '提交的文章数据格式不正确。',
+    body_too_large: '文章内容过大，请精简后重试。',
+    unsupported_media_type: '请求格式不受支持。',
+    database_unavailable: '文章存储服务暂时不可用，请稍后重试。',
+    public_auth_unconfigured: '公开账号服务尚未配置完成，暂时无法保存文章。',
+    public_auth_not_initialized: '公开账号数据表尚未初始化。',
+    network_error: '网络异常，请检查连接后重试。'
+  };
+
   function byId(id) { return document.getElementById(id); }
   function staticCard() { return document.querySelector('#login-layer > .login-card'); }
   function panel() { return byId('studio-public-auth'); }
@@ -139,6 +168,118 @@
       throw error;
     }
     return data || {};
+  }
+
+  async function storageRequest(path, options) {
+    options = options || {};
+    var headers = { Accept: 'application/json' };
+    if (options.csrf) headers['X-CSRF-Token'] = options.csrf;
+    if (options.body !== undefined) headers['Content-Type'] = 'application/json';
+    var response;
+    try {
+      response = await fetch(API_BASE + '/api/public/storage' + path, {
+        method: options.method || 'GET',
+        headers: headers,
+        body: options.body === undefined ? undefined : JSON.stringify(options.body),
+        credentials: 'include',
+        cache: 'no-store'
+      });
+    } catch (e) {
+      var networkError = new Error('network_error');
+      networkError.code = 'network_error';
+      throw networkError;
+    }
+    var data = null;
+    try { data = await response.json(); } catch (e) {}
+    if (!response.ok) {
+      var error = new Error((data && data.error) || 'request_failed');
+      error.code = (data && data.error) || 'request_failed';
+      error.status = response.status;
+      error.data = data || {};
+      error.retryAfter = Number(response.headers.get('Retry-After') || (data && data.retryAfter) || 0);
+      throw error;
+    }
+    return data || {};
+  }
+
+  function storageErrorMessage(error) {
+    if (!error) return '文章存储操作失败，请稍后重试。';
+    if (error.code === 'storage_rate_limited') {
+      var retry = Number((error.data && error.data.retryAfter) || error.retryAfter || 0);
+      if (retry > 0) return '文章存储请求过于频繁，请在 ' + retry + ' 秒后重试。';
+    }
+    if (error.code && STORAGE_ERROR_TEXT[error.code]) return STORAGE_ERROR_TEXT[error.code];
+    if (error.status === 503) return '文章存储服务暂时不可用，请稍后重试。';
+    if (error.data && typeof error.data.message === 'string' && /[\u4e00-\u9fff]/.test(error.data.message)) {
+      return error.data.message;
+    }
+    return '文章存储操作失败，请稍后重试。';
+  }
+
+  async function ensureStorageCsrf() {
+    if (state.csrf) return state.csrf;
+    try { await api('/me'); } catch (e) {}
+    return state.csrf;
+  }
+
+  function normalizeArticleSlug(value) {
+    var slug = String(value == null ? '' : value).trim().toLowerCase();
+    if (/\.md$/.test(slug)) slug = slug.slice(0, -3);
+    try { slug = slug.normalize('NFKD').replace(/[\u0300-\u036f]/g, ''); } catch (e) {}
+    slug = slug.replace(/[^a-z0-9_-]+/g, '-').replace(/-+/g, '-').replace(/^[-_]+|[-_]+$/g, '');
+    return slug.slice(0, 80).replace(/[-_]+$/g, '');
+  }
+
+  function safeArticleSlug(value, title) {
+    var slug = normalizeArticleSlug(value) || normalizeArticleSlug(title);
+    if (!slug) slug = 'article-' + Date.now().toString(36);
+    return slug;
+  }
+
+  function articlePath(slug) {
+    return 'articles/' + slug + '.md';
+  }
+
+  function parseArticleMarkdown(content, fallbackTitle) {
+    var text = String(content == null ? '' : content).replace(/\r\n/g, '\n');
+    var lines = text.split('\n');
+    var title = String(fallbackTitle || '');
+    var body = text;
+    if (lines.length && /^#\s+/.test(lines[0])) {
+      title = lines[0].replace(/^#\s+/, '').trim() || title;
+      body = lines.slice(1).join('\n').replace(/^\n+/, '');
+    }
+    return { title: title, body: body.replace(/\s+$/, '') };
+  }
+
+  function buildArticleMarkdown(title, body) {
+    var heading = String(title == null ? '' : title).trim();
+    var text = String(body == null ? '' : body).replace(/^\n+/, '').replace(/\s+$/, '');
+    return (heading ? '# ' + heading + '\n\n' : '') + text + '\n';
+  }
+
+  function formatBytes(value) {
+    var size = Number(value);
+    if (!Number.isFinite(size) || size < 0) return '';
+    if (size < 1024) return size + ' B';
+    if (size < 1024 * 1024) return (size / 1024).toFixed(1) + ' KB';
+    return (size / (1024 * 1024)).toFixed(1) + ' MB';
+  }
+
+  function downloadMarkdown(filename, content) {
+    var name = String(filename || 'article.md').replace(/[\\/:*?"<>|]+/g, '-');
+    if (!/\.md$/i.test(name)) name += '.md';
+    var blob = new Blob([String(content == null ? '' : content)], { type: 'text/markdown;charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var link = document.createElement('a');
+    link.href = url;
+    link.download = name;
+    link.rel = 'noopener';
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(function () { try { URL.revokeObjectURL(url); } catch (e) {} }, 1000);
   }
 
   function ensureRemoteConfig() {
@@ -388,6 +529,7 @@
     if (root) {
       root.hidden = true;
       root.innerHTML = '';
+      if (root.classList) root.classList.remove('pa-wide');
     }
     if (restoreCard && card) card.hidden = false;
     if (clearUrl !== false) clearPublicUrl();
@@ -421,6 +563,7 @@
     var root = panel();
     if (!root) return;
     clearTurnstileWidgets();
+    if (root.classList) root.classList.remove('pa-wide');
     var body = tabs('login') +
       (notice ? '<div class="pa-notice" role="status">' + esc(notice) + '</div>' : '') +
       '<form id="pa-login-form" class="pa-form" novalidate>' +
@@ -462,6 +605,7 @@
     var root = panel();
     if (!root) return;
     clearTurnstileWidgets();
+    if (root.classList) root.classList.remove('pa-wide');
     var body = tabs('register') +
       (notice ? '<div class="pa-notice" role="status">' + esc(notice) + '</div>' : '') +
       '<form id="pa-register-form" class="pa-form" novalidate>' +
@@ -529,6 +673,7 @@
     var root = panel();
     if (!root) return;
     clearTurnstileWidgets();
+    if (root.classList) root.classList.remove('pa-wide');
     var body = success
       ? '<div class="pa-success" role="status">' + esc(notice || '如果该邮箱已注册，重置请求已受理。') + '</div>' +
         '<button class="btn primary block pa-submit" type="button" data-pa-go="login">返回登录</button>'
@@ -581,6 +726,7 @@
     var root = panel();
     if (!root) return;
     clearTurnstileWidgets();
+    if (root.classList) root.classList.remove('pa-wide');
     if (!state.resetToken) {
       root.innerHTML = panelShell('重置密码', '缺少有效的重置令牌。',
         '<div class="pa-error" role="alert">重置链接不完整或已失效，请重新申请。</div>' +
@@ -629,10 +775,305 @@
     });
   }
 
+  function articleWorkspaceMarkup() {
+    return '<section class="pa-workspace" data-pa-storage aria-label="私有文章工作区">' +
+      '<div class="pa-workspace-head">' +
+        '<div><h4>私有文章工作区</h4><p>文章保存在你的私有目录 articles/ 下，仅当前登录账号可见。</p></div>' +
+        '<button class="btn ghost pa-mini-btn" type="button" data-pa-article-new>新建文章</button>' +
+      '</div>' +
+      '<div class="pa-banner" data-pa-storage-banner hidden role="status"></div>' +
+      '<div class="pa-workspace-grid">' +
+        '<div class="pa-article-list-panel">' +
+          '<div class="pa-panel-label"><span>我的文章</span><button class="pa-text-link" type="button" data-pa-article-refresh>刷新</button></div>' +
+          '<div class="pa-article-list" data-pa-article-list><div class="pa-loading">正在读取文章列表…</div></div>' +
+        '</div>' +
+        '<div class="pa-editor-panel">' +
+          '<div class="pa-panel-label"><span data-pa-editor-label>新建文章</span><span class="pa-editor-mode" data-pa-editor-mode>新文件</span></div>' +
+          '<form class="pa-form pa-article-form" data-pa-article-form novalidate>' +
+            '<label class="pa-field"><span>标题</span><input name="title" type="text" maxlength="120" autocomplete="off" placeholder="文章标题"></label>' +
+            '<label class="pa-field"><span>文件名（slug）</span><input name="slug" type="text" maxlength="80" autocomplete="off" spellcheck="false" placeholder="例如 my-first-post"><small class="pa-hint">保存到 articles/&lt;slug&gt;.md，仅支持小写字母、数字、连字符和下划线。</small></label>' +
+            '<label class="pa-field"><span>正文（Markdown）</span><textarea name="body" rows="10" placeholder="在这里撰写 Markdown 正文…"></textarea></label>' +
+            '<div class="pa-error" data-pa-article-error hidden role="alert"></div>' +
+            '<div class="pa-success" data-pa-article-success hidden role="status"></div>' +
+            '<div class="pa-editor-actions">' +
+              '<button class="btn primary" type="submit" data-pa-article-save>保存文章</button>' +
+              '<button class="btn ghost" type="button" data-pa-article-download>导出 .md</button>' +
+              '<button class="btn ghost" type="button" data-pa-article-clear>清空编辑</button>' +
+            '</div>' +
+          '</form>' +
+        '</div>' +
+      '</div>' +
+    '</section>';
+  }
+
+  function initArticleWorkspace() {
+    var root = panel();
+    if (!root) return;
+    var workspace = root.querySelector('[data-pa-storage]');
+    if (!workspace) return;
+    var form = workspace.querySelector('[data-pa-article-form]');
+    var list = workspace.querySelector('[data-pa-article-list]');
+    var banner = workspace.querySelector('[data-pa-storage-banner]');
+    var errorBox = workspace.querySelector('[data-pa-article-error]');
+    var successBox = workspace.querySelector('[data-pa-article-success]');
+    var editorLabel = workspace.querySelector('[data-pa-editor-label]');
+    var editorMode = workspace.querySelector('[data-pa-editor-mode]');
+    var newButton = workspace.querySelector('[data-pa-article-new]');
+    var refreshButton = workspace.querySelector('[data-pa-article-refresh]');
+    var titleInput = form && form.elements.title;
+    var slugInput = form && form.elements.slug;
+    var bodyInput = form && form.elements.body;
+    if (!form || !list || !banner || !titleInput || !slugInput || !bodyInput) return;
+
+    var articles = [];
+    var current = null;
+    var slugTouched = false;
+    var storageUnavailable = false;
+
+    function setBanner(message, kind) {
+      banner.hidden = !message;
+      banner.textContent = message || '';
+      banner.className = 'pa-banner' + (kind ? ' pa-banner-' + kind : '');
+    }
+    function setArticleError(message) {
+      errorBox.hidden = !message;
+      errorBox.textContent = message || '';
+    }
+    function setArticleSuccess(message) {
+      successBox.hidden = !message;
+      successBox.textContent = message || '';
+    }
+    function setWorkspaceDisabled(disabled) {
+      workspace.querySelectorAll('button, input, textarea').forEach(function (node) {
+        node.disabled = !!disabled;
+      });
+    }
+    function showStorageUnavailable() {
+      storageUnavailable = true;
+      setBanner(STORAGE_ERROR_TEXT.storage_unconfigured, 'warn');
+      setWorkspaceDisabled(true);
+      list.innerHTML = '<div class="pa-empty">私有文章存储尚未配置，暂时无法加载文章。</div>';
+    }
+    function entryPath(entry) {
+      return entry.path || ('articles/' + (entry.name || '').replace(/^articles\//, ''));
+    }
+    function findEntry(path) {
+      for (var i = 0; i < articles.length; i += 1) {
+        if (entryPath(articles[i]) === path) return articles[i];
+      }
+      return null;
+    }
+    function markActive() {
+      list.querySelectorAll('[data-pa-article-row]').forEach(function (row) {
+        row.classList.toggle('active', !!(current && row.getAttribute('data-path') === current.path));
+      });
+    }
+    function renderArticleList() {
+      if (!articles.length) {
+        list.innerHTML = '<div class="pa-empty">还没有文章，写一篇 Markdown 保存到私有目录吧。</div>';
+        return;
+      }
+      list.innerHTML = articles.map(function (entry) {
+        var path = entryPath(entry);
+        var name = entry.name || path.split('/').pop();
+        var stem = String(name).replace(/\.md$/i, '');
+        var sizeLabel = formatBytes(entry.size);
+        return '<div class="pa-article-row" data-pa-article-row data-path="' + esc(path) + '">' +
+          '<div class="pa-article-meta"><b>' + esc(stem) + '</b><small>' + esc(name) + (sizeLabel ? ' · ' + esc(sizeLabel) : '') + '</small></div>' +
+          '<div class="pa-article-actions">' +
+            '<button class="pa-row-btn" type="button" data-pa-article-edit>编辑</button>' +
+            '<button class="pa-row-btn" type="button" data-pa-article-export>导出</button>' +
+            '<button class="pa-row-btn pa-row-danger" type="button" data-pa-article-delete>删除</button>' +
+          '</div>' +
+        '</div>';
+      }).join('');
+      markActive();
+    }
+    function resetEditor() {
+      current = null;
+      form.reset();
+      titleInput.value = '';
+      slugInput.value = '';
+      slugInput.readOnly = false;
+      bodyInput.value = '';
+      slugTouched = false;
+      editorLabel.textContent = '新建文章';
+      editorMode.textContent = '新文件';
+      setArticleError('');
+      markActive();
+    }
+    async function loadArticles() {
+      if (storageUnavailable) return;
+      setBanner('', '');
+      try {
+        var data = await storageRequest('/list?path=articles');
+        articles = (Array.isArray(data.entries) ? data.entries : []).filter(function (entry) {
+          return entry && entry.type !== 'dir' && /\.md$/i.test(entry.name || entry.path || '');
+        }).sort(function (a, b) {
+          return String(a.name || '').localeCompare(String(b.name || ''), 'zh-CN');
+        });
+        renderArticleList();
+      } catch (error) {
+        if (error && error.code === 'storage_unconfigured') { showStorageUnavailable(); return; }
+        articles = [];
+        list.innerHTML = '<div class="pa-empty">文章列表加载失败，请稍后重试。</div>';
+        setBanner(storageErrorMessage(error), 'error');
+      }
+    }
+    async function openArticle(entry) {
+      setArticleError('');
+      setArticleSuccess('');
+      try {
+        var path = entryPath(entry);
+        var data = await storageRequest('/file?path=' + encodeURIComponent(path));
+        var name = entry.name || path.split('/').pop();
+        var stem = String(name).replace(/\.md$/i, '');
+        var parsed = parseArticleMarkdown(data.content, stem);
+        current = { path: data.path || path, name: name, sha: data.sha || '' };
+        titleInput.value = parsed.title;
+        slugInput.value = stem;
+        slugInput.readOnly = true;
+        bodyInput.value = parsed.body;
+        slugTouched = true;
+        editorLabel.textContent = '编辑文章';
+        editorMode.textContent = current.path;
+        markActive();
+        titleInput.focus();
+      } catch (error) {
+        if (error && error.code === 'storage_unconfigured') { showStorageUnavailable(); return; }
+        setArticleError(storageErrorMessage(error));
+      }
+    }
+    async function saveArticle(event) {
+      event.preventDefault();
+      if (isBusy(form)) return;
+      setArticleError('');
+      setArticleSuccess('');
+      var title = String(titleInput.value || '').trim();
+      var body = String(bodyInput.value || '');
+      if (!title) { setArticleError('请输入文章标题。'); titleInput.focus(); return; }
+      var slug = safeArticleSlug(slugInput.value, title);
+      if (!/^[a-z0-9][a-z0-9_-]{0,79}$/.test(slug)) {
+        setArticleError('文章文件名不合法，请仅使用小写字母、数字、连字符和下划线，且以字母或数字开头。');
+        slugInput.focus();
+        return;
+      }
+      slugInput.value = slug;
+      var path = current ? current.path : articlePath(slug);
+      var payload = { content: buildArticleMarkdown(title, body), encoding: 'text' };
+      if (current) {
+        if (current.sha) payload.sha = current.sha;
+      } else {
+        payload.createOnly = true;
+      }
+      setBusy(form, true);
+      try {
+        var csrf = await ensureStorageCsrf();
+        if (!csrf) { setArticleError('请求校验信息缺失，请刷新账号会话后重试。'); return; }
+        var result = await storageRequest('/file?path=' + encodeURIComponent(path), {
+          method: 'PUT',
+          csrf: csrf,
+          body: payload
+        });
+        current = { path: result.path || path, name: (result.path || path).split('/').pop(), sha: result.sha || '' };
+        slugInput.value = String(current.name || slug).replace(/\.md$/i, '');
+        slugInput.readOnly = true;
+        slugTouched = true;
+        editorLabel.textContent = '编辑文章';
+        editorMode.textContent = current.path;
+        setArticleSuccess(result.created ? '文章已创建并保存。' : '文章已保存。');
+        await loadArticles();
+        markActive();
+      } catch (error) {
+        if (error && error.code === 'storage_unconfigured') { showStorageUnavailable(); return; }
+        setArticleError(storageErrorMessage(error));
+      } finally {
+        if (storageUnavailable) form.setAttribute('data-busy', '0');
+        else setBusy(form, false);
+      }
+    }
+    async function deleteArticle(entry) {
+      setArticleError('');
+      setArticleSuccess('');
+      var name = entry.name || entryPath(entry).split('/').pop();
+      if (!window.confirm('确定要删除文章「' + name + '」吗？此操作不可撤销。')) return;
+      if (!window.confirm('请再次确认删除「' + name + '」。删除后文件将从私有存储中移除。')) return;
+      try {
+        var csrf = await ensureStorageCsrf();
+        if (!csrf) { setArticleError('请求校验信息缺失，请刷新账号会话后重试。'); return; }
+        await storageRequest('/file?path=' + encodeURIComponent(entryPath(entry)), { method: 'DELETE', csrf: csrf });
+        if (current && current.path === entryPath(entry)) resetEditor();
+        setArticleSuccess('文章已删除。');
+        await loadArticles();
+      } catch (error) {
+        if (error && error.code === 'storage_unconfigured') { showStorageUnavailable(); return; }
+        setArticleError(storageErrorMessage(error));
+      }
+    }
+    async function exportArticle(entry, button) {
+      setArticleError('');
+      setArticleSuccess('');
+      if (button) button.disabled = true;
+      try {
+        var data = await storageRequest('/file?path=' + encodeURIComponent(entryPath(entry)));
+        downloadMarkdown(entry.name || entryPath(entry).split('/').pop(), data.content || '');
+        setArticleSuccess('已导出 Markdown 文件。');
+      } catch (error) {
+        if (error && error.code === 'storage_unconfigured') { showStorageUnavailable(); return; }
+        setArticleError(storageErrorMessage(error));
+      } finally {
+        if (button && !storageUnavailable) button.disabled = false;
+      }
+    }
+
+    form.addEventListener('submit', saveArticle);
+    titleInput.addEventListener('input', function () {
+      if (current || slugTouched) return;
+      slugInput.value = normalizeArticleSlug(titleInput.value);
+    });
+    slugInput.addEventListener('input', function () { slugTouched = true; });
+    slugInput.addEventListener('blur', function () {
+      if (slugInput.value) slugInput.value = normalizeArticleSlug(slugInput.value);
+    });
+    workspace.querySelector('[data-pa-article-clear]').addEventListener('click', function () {
+      resetEditor();
+      setArticleSuccess('');
+      titleInput.focus();
+    });
+    workspace.querySelector('[data-pa-article-download]').addEventListener('click', function () {
+      var title = String(titleInput.value || '').trim();
+      var slug = normalizeArticleSlug(slugInput.value) || normalizeArticleSlug(title) || 'article';
+      downloadMarkdown(slug + '.md', buildArticleMarkdown(title, bodyInput.value));
+      setArticleError('');
+      setArticleSuccess('已导出当前编辑的 Markdown 文件。');
+    });
+    if (newButton) newButton.addEventListener('click', function () {
+      resetEditor();
+      setArticleSuccess('');
+      titleInput.focus();
+    });
+    if (refreshButton) refreshButton.addEventListener('click', function () { loadArticles(); });
+    list.addEventListener('click', function (event) {
+      var button = event.target && event.target.closest ? event.target.closest('button') : null;
+      if (!button) return;
+      var row = button.closest('[data-pa-article-row]');
+      if (!row) return;
+      var entry = findEntry(row.getAttribute('data-path'));
+      if (!entry) return;
+      if (button.hasAttribute('data-pa-article-edit')) openArticle(entry);
+      else if (button.hasAttribute('data-pa-article-export')) exportArticle(entry, button);
+      else if (button.hasAttribute('data-pa-article-delete')) deleteArticle(entry);
+    });
+
+    resetEditor();
+    loadArticles();
+  }
+
   function renderAccount(notice) {
     var root = panel();
     if (!root) return;
     clearTurnstileWidgets();
+    if (root.classList) root.classList.add('pa-wide');
     var user = state.user || {};
     var tenant = state.tenant || {};
     var displayName = user.nickname || user.username || String(user.email || '').split('@')[0] || '公开用户';
@@ -655,9 +1096,11 @@
           '<button class="btn ghost pa-danger" type="button" data-pa-logout>退出登录</button>' +
         '</div>' +
         '<p class="pa-note">公开账号会话仅用于读者账号，不会获得 GitHub 仓库或后台管理权限。</p>' +
-      '</div>';
+      '</div>' +
+      articleWorkspaceMarkup();
     root.innerHTML = panelShell('我的公开账号', '登录状态由 HttpOnly Cookie 保存，页面脚本无法读取会话令牌。', body);
     bindCloseButton();
+    initArticleWorkspace();
   }
 
   async function showAccount(notice, unauthorizedMessage) {
@@ -757,8 +1200,8 @@
   function isBusy(form) { return form.getAttribute('data-busy') === '1'; }
   function setBusy(form, busy) {
     form.setAttribute('data-busy', busy ? '1' : '0');
-    form.querySelectorAll('button, input').forEach(function (node) {
-      if (node.tagName === 'BUTTON' || node.tagName === 'INPUT') node.disabled = !!busy;
+    form.querySelectorAll('button, input, textarea').forEach(function (node) {
+      if (node.tagName === 'BUTTON' || node.tagName === 'INPUT' || node.tagName === 'TEXTAREA') node.disabled = !!busy;
     });
   }
   function bindPasswordHint(form) {

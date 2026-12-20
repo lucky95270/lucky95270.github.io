@@ -283,7 +283,34 @@ X-CSRF-Token: <会话绑定的 CSRF 校验值>
 | `503` | `public_auth_not_initialized` | 公开账号相关 D1 表尚未迁移 |
 | `500` | `internal_error` | 未预期内部错误（不返回堆栈） |
 
-## 8. 本地验证
+## 8. Studio 账号面板「私有文章工作区」
+
+`assets/studio/public-auth.js` / `assets/studio/public-auth.css` 在已登录公开账号的「我的账号」视图内接入本 API，账号资料、刷新会话、切换账号与退出登录保持原有行为，不依赖也不修改 GitHub 写作登录或后台管理登录。
+
+### 8.1 功能
+
+- 进入「我的账号」后自动请求 `GET /api/public/storage/list?path=articles`，列出 `articles/` 下的 `.md` 文章（文件名、大小与相对路径），支持手动刷新。
+- **新建文章**：填写标题、文件名（slug）与 Markdown 正文，保存时写入 `articles/<slug>.md`。slug 自动由标题生成并实时规范化，用户可手动修改；仅允许小写字母、数字、连字符和下划线，以字母或数字开头，最长 80 字符，不含路径分隔符或 `..`。保存内容为 `# <标题>\n\n<正文>\n`，新文件携带 `createOnly: true` 避免误覆盖同名文章。
+- **编辑文章**：点击列表中的「编辑」读取 `GET /api/public/storage/file?path=articles/<slug>.md`，解析首行 `# 标题` 与正文回填表单；保存时使用原路径并携带读取到的 `sha`，版本冲突返回中文提示，不静默覆盖他人修改。编辑时文件名只读，避免隐式重命名。
+- **删除文章**：点击「删除」后必须完成二次确认（连续通过两次中文确认框），任一取消都不会发送删除请求；确认后调用 `DELETE /api/public/storage/file?path=articles/<slug>.md`。删除当前正在编辑的文章会同步清空编辑器。
+- **下载导出**：列表每篇文章的「导出」会读取文件内容并由浏览器生成 `.md` Blob 下载；编辑器中的「导出 .md」直接导出当前标题与正文，不写入服务器临时文件。
+- 所有写/删请求都使用 `state.csrf` 作为 `X-CSRF-Token`，并统一设置 `credentials: 'include'`；CSRF 缺失时先通过既有 `/api/public/auth/me` 响应头刷新，不伪造也不从客户端读取会话令牌。
+- 所有错误均转换为中文提示，区分存储未配置、登录过期、CSRF 失效、版本冲突、文件不存在、内容过大与网络异常等。`503 storage_unconfigured` 时在文章工作区显示明确的“尚未配置”提示并禁用文章控件，账号资料、刷新会话、切换账号与退出登录仍可正常使用。
+- 请求体只包含 `content` / `encoding` / `sha` / `createOnly`，不发送 `tenantId`、`userId` 或任何 token 字段；前端不写入 Cookie、localStorage 或 sessionStorage，也不在 URL 中保存文章内容或令牌。
+- 样式复用 Lume / Dawn 面板的 CSS 变量与玻璃卡片风格；账号视图宽度在桌面扩展至 720px，文章列表与编辑器并排，窄屏（≤640px）自动改为上下堆叠，≤520px 时操作按钮换行并可触控操作。
+
+### 8.2 交互契约
+
+| 操作 | 请求 | 关键请求头/凭据 |
+| --- | --- | --- |
+| 列出文章 | `GET /api/public/storage/list?path=articles` | `credentials: 'include'` |
+| 读取文章 | `GET /api/public/storage/file?path=articles%2F<slug>.md` | `credentials: 'include'` |
+| 新建文章 | `PUT /api/public/storage/file?path=articles%2F<slug>.md` | `X-CSRF-Token: state.csrf`，`credentials: 'include'`，body 含 `createOnly: true` |
+| 保存编辑 | `PUT /api/public/storage/file?path=articles%2F<slug>.md` | `X-CSRF-Token: state.csrf`，`credentials: 'include'`，body 含 `sha` |
+| 删除文章 | `DELETE /api/public/storage/file?path=articles%2F<slug>.md` | `X-CSRF-Token: state.csrf`，`credentials: 'include'` |
+| 导出文章 | `GET /api/public/storage/file?path=articles%2F<slug>.md` 后客户端 Blob 下载 | `credentials: 'include'` |
+
+## 9. 本地验证
 
 ```bash
 node tools/test-public-storage.mjs
@@ -298,7 +325,8 @@ node tools/test-public-storage.mjs
 - 文本与 base64 二进制文件增删改查、目录列表相对路径、覆盖冲突、非法 base64/JSON/媒体类型、413 大小限制；
 - 路径穿越 `../`、绝对路径、反斜杠、空段、隐藏文件、URL 编码穿越与超长路径拒绝；
 - 同租户不同用户、跨租户隔离，以及客户端伪造 `tenantId` / `userId` 被忽略；
-- 未配置存储（`503 storage_unconfigured`）、缺库/缺盐、公开仓库失败关闭、Token 不进入 URL/响应。
+- 未配置存储（`503 storage_unconfigured`）、缺库/缺盐、公开仓库失败关闭、Token 不进入 URL/响应；
+- Studio 账号面板静态断言：调用 `/api/public/storage`、携带 `X-CSRF-Token` 与 `credentials: 'include'` 使用 `state.csrf`、引用 `articles/` 与删除/导出交互、清理未配置提示，且不出现本地/会话存储写入。
 
 既有回归可一并运行：
 

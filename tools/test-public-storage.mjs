@@ -550,6 +550,45 @@ await test('未配置存储、缺失数据库/盐与公开仓库失败关闭', a
   assert(!JSON.stringify(publicRepo.data).includes(STORAGE_TOKEN), 'error response must not leak token');
 });
 
+await test('Studio 账号面板静态断言：storage 端点、CSRF、无 token 存储', () => {
+  const source = readFileSync(path.join(ROOT, 'assets/studio/public-auth.js'), 'utf8');
+  const css = readFileSync(path.join(ROOT, 'assets/studio/public-auth.css'), 'utf8');
+  const doc = readFileSync(path.join(ROOT, 'docs/user-storage-api.md'), 'utf8');
+
+  assert(source.includes("'/api/public/storage'"), 'panel calls private storage endpoint');
+  assert(source.includes('credentials: \'include\''), 'panel sends cookie credentials');
+  assert(source.includes("'X-CSRF-Token'"), 'panel sends CSRF header');
+  assert(source.includes('state.csrf'), 'panel uses in-memory session CSRF');
+  assert(source.includes('ensureStorageCsrf'), 'panel refreshes CSRF from /me when needed');
+  assert(source.includes("'/list?path=articles'"), 'panel lists articles directory');
+  assert(source.includes('articles/'), 'panel targets articles/ directory');
+  assert(source.includes("method: 'PUT'"), 'panel writes markdown with PUT');
+  assert(source.includes("method: 'DELETE'"), 'panel deletes articles');
+  assert(source.includes('window.confirm('), 'panel asks confirmation before delete');
+  const confirmCalls = (source.match(/window\.confirm\(/g) || []).length;
+  assert(confirmCalls >= 2, 'delete requires two confirmations');
+  assert(source.includes('downloadMarkdown'), 'panel supports .md export');
+  assert(source.includes('new Blob('), 'export uses browser blob download');
+  assert(source.includes('storage_unconfigured'), 'panel handles unconfigured storage');
+  assert(source.includes('文章存储尚未配置'), 'unconfigured message is explicit Chinese');
+  assert(!source.includes('localStorage'), 'panel must not write localStorage');
+  assert(!source.includes('sessionStorage'), 'panel must not write sessionStorage');
+  assert(!source.includes('tenantId:'), 'panel must not send client tenantId');
+  assert(!source.includes('userId:'), 'panel must not send client userId');
+  const payloadStart = source.indexOf('var payload = { content:');
+  const payloadEnd = source.indexOf('setBusy(form, true);', payloadStart);
+  const payloadSource = payloadStart >= 0 && payloadEnd > payloadStart ? source.slice(payloadStart, payloadEnd) : '';
+  assert(payloadSource.length > 0, 'storage write payload found');
+  assert(!/token|tenantId|userId/i.test(payloadSource), 'storage payload sends no token/tenant/user fields');
+  assert(!source.includes('Authorization'), 'panel never builds an Authorization header');
+  assert(css.includes('#studio-public-auth.pa-wide'), 'account panel has wide desktop layout');
+  assert(css.includes('.pa-workspace-grid'), 'article workspace styles exist');
+  assert(css.includes('@media (max-width: 640px)'), 'article workspace has narrow-screen stacking');
+  assert(css.includes('@media (max-width: 520px)'), 'article workspace has mobile controls');
+  assert(doc.includes('## 8. Studio 账号面板'), 'docs include Studio workspace section');
+  assert(doc.includes('state.csrf') && doc.includes('二次确认'), 'docs describe CSRF and double-confirm delete contract');
+});
+
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} public-storage: ${pass} passed, ${fail} failed`);
 if (fail) {
   for (const item of failures) console.error('\n[' + item.name + ']\n' + (item.error.stack || item.error));
