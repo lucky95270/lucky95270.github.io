@@ -17,6 +17,7 @@
 
 - 三级权限：**菜单 → 按钮 → 接口**。`mt_menus.permission_key` 关联菜单权限；`mt_permissions` 目录记录按钮/接口唯一标识、HTTP 方法、API 路径、是否高风险；后端所有写接口独立 `requirePerm`，前端只做按钮显隐与置灰提示，不承担安全。
 - 权限目录在 `functions/api/admin/_catalog.js`。后端 `hasPerm` 支持 `*`（内置超级管理员/租户管理员），角色权限支持继承（`parent_id`）与 `data_scope`（`self/group/category/tenant/platform`）；`mt_temp_grants` 支持临时角色或单权限、到期自动失效。
+- `GET /auth/me` 会下发当前账号有权（含 `module.*` 通配）的 `permissionCatalog` / `permissionList` 供前端提前判断；`assets/studio/admin.js` 按 `routeMeta/canRoute` 拦截无权路由，并按权限隐藏/禁用租户、套餐、角色、管理员、用户、标签、黑名单、实名/申诉、临时授权、菜单、公告、审计导出、订阅和设置页的操作按钮；前端判断只是体验优化，服务端 `requirePerm` 仍逐接口强制校验。
 - 权限三要素：后端检查功能权限 + 租户数据范围（`tenant_id` 行级过滤，跨租户返回 403/404）+ 状态条件（文章状态机、租户状态、用户状态、角色内置锁定等）。
 - 角色：
   - 平台内置：超级管理员、系统管理员、运营管理员、财务管理员、风控管理员、客服管理员（可建自定义角色；超级管理员不可删除/降级/禁用，最后一个超级管理员保护）。
