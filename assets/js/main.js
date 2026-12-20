@@ -523,7 +523,21 @@
   function initReadingFullscreen() {
     var btn = document.querySelector('[data-reading-fullscreen]');
     var exitBtn = document.querySelector('[data-reading-fullscreen-exit]');
+    var article = document.querySelector('[data-reading-target]');
+    var zoomIn = document.querySelector('[data-reading-zoom-in]');
+    var zoomOut = document.querySelector('[data-reading-zoom-out]');
     if (!btn && !exitBtn) return;
+    var baseSize = 16, zoom = 1;
+    if (article) {
+      var parsed = parseFloat(article.style.getPropertyValue('--post-size'));
+      if (isFinite(parsed) && parsed >= 10 && parsed <= 40) baseSize = parsed;
+    }
+    function applyZoom() {
+      if (!article) return;
+      article.style.setProperty('--post-size', (baseSize * zoom).toFixed(1) + 'px');
+      if (zoomOut) zoomOut.disabled = zoom <= 0.86;
+      if (zoomIn) zoomIn.disabled = zoom >= 1.59;
+    }
     function setFullscreen(on) {
       on = !!on;
       document.body.classList.toggle('post-fullscreen', on);
@@ -532,15 +546,19 @@
         btn.textContent = on ? '退出全屏' : '全屏阅读';
       }
       if (exitBtn) exitBtn.setAttribute('aria-hidden', String(!on));
+      if (!on) { zoom = 1; applyZoom(); }
     }
     if (btn) btn.addEventListener('click', function () { setFullscreen(!document.body.classList.contains('post-fullscreen')); });
     if (exitBtn) exitBtn.addEventListener('click', function () { setFullscreen(false); });
+    if (zoomIn) zoomIn.addEventListener('click', function () { zoom = Math.min(1.6, Math.round((zoom + 0.1) * 10) / 10); applyZoom(); });
+    if (zoomOut) zoomOut.addEventListener('click', function () { zoom = Math.max(0.9, Math.round((zoom - 0.1) * 10) / 10); applyZoom(); });
     document.addEventListener('keydown', function (e) {
       if (e.key !== 'Escape' || !document.body.classList.contains('post-fullscreen')) return;
       if (document.querySelector('.lightbox.show, .mg-qpop:not([hidden]), .mg-qpop:not([hidden])')) return;
       setFullscreen(false);
     });
     setFullscreen(false);
+    applyZoom();
   }
 
   function initLightbox() {

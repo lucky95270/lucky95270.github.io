@@ -168,17 +168,27 @@ html.mg-theme-switching .mg-quickbar * { transition: none !important; }
 /* ============================================================
    沉浸式全屏阅读：保留主题快捷设置，隐藏导航与侧栏干扰
    ============================================================ */
-.reading-fs-exit {
+.reading-fs-tools {
   display: none; position: fixed; left: max(12px, env(safe-area-inset-left, 0px));
   top: max(12px, env(safe-area-inset-top, 0px)); z-index: 190;
-  align-items: center; min-height: 38px; padding: 8px 14px;
+  align-items: center; gap: 4px; padding: 3px;
   border: 1px solid color-mix(in srgb, var(--border, rgba(0,0,0,.14)) 80%, transparent);
   border-radius: 999px; background: color-mix(in srgb, var(--card-solid, var(--bg, #fff)) 90%, transparent);
-  color: var(--text, #1d1d1f); font: inherit; font-size: 12px; font-weight: 650;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, .16); cursor: pointer;
+  color: var(--text, #1d1d1f); box-shadow: 0 8px 24px rgba(0, 0, 0, .16);
   -webkit-backdrop-filter: blur(16px) saturate(1.1); backdrop-filter: blur(16px) saturate(1.1);
 }
-body.post-fullscreen .reading-fs-exit { display: inline-flex; }
+body.post-fullscreen .reading-fs-tools { display: inline-flex; }
+.reading-fs-tools button {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 34px;
+  padding: 5px 10px; border: 0; border-radius: 999px; background: transparent;
+  color: var(--text, #1d1d1f); font: inherit; font-size: 12px; font-weight: 650;
+  cursor: pointer; white-space: nowrap;
+}
+.reading-fs-tools button:hover, .reading-fs-tools button:focus-visible {
+  background: color-mix(in srgb, var(--accent, #0a84ff) 14%, transparent);
+  color: var(--accent, #0a84ff); outline: none;
+}
+.reading-fs-tools .reading-fs-exit { background: color-mix(in srgb, var(--accent, #0a84ff) 12%, transparent); color: var(--accent, #0a84ff); }
 .reading-fs-btn { white-space: nowrap; }
 body.post-fullscreen { overflow-y: auto !important; }
 body.post-fullscreen .v2-sidebar,

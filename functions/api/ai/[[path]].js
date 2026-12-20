@@ -73,7 +73,13 @@ export async function onRequest(context) {
   };
   const ct = request.headers.get('Content-Type');
   if (ct) headers['Content-Type'] = ct;
-  const init = { method: request.method, headers, redirect: 'follow', signal: request.signal };
+  // 上游迟迟不返回响应头时必须有界，避免页面请求永久挂起占用连接。
+  const controller = new AbortController();
+  const timer = setTimeout(function () { controller.abort(); }, 300000);
+  const onClientAbort = function () { controller.abort(); };
+  try { request.signal.addEventListener('abort', onClientAbort, { once: true }); } catch (e) {}
+  if (request.signal && request.signal.aborted) controller.abort();
+  const init = { method: request.method, headers, redirect: 'follow', signal: controller.signal };
   if (!['GET', 'HEAD'].includes(request.method)) init.body = request.body;
   try {
     const upstream = await fetch(target, init);
@@ -87,6 +93,11 @@ export async function onRequest(context) {
     }
     return new Response(upstream.body, { status: upstream.status, headers: out });
   } catch (e) {
+    if (request.signal && request.signal.aborted) return jsonError(request, env, 499, 'request_aborted');
+    if (controller.signal.aborted) return jsonError(request, env, 504, 'ai_upstream_timeout');
     return jsonError(request, env, 502, 'ai_upstream_failed');
+  } finally {
+    clearTimeout(timer);
+    try { request.signal.removeEventListener('abort', onClientAbort); } catch (e2) {}
   }
 }

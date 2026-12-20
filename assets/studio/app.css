@@ -2739,3 +2739,9 @@ dialog::backdrop { background: var(--overlay-scrim); }
 :where(.app, .login-layer, .a-modal, .dlg, .sheet, .ed-sheet, .menu-pop, .sq-pop) select { color-scheme: inherit; }
 :where(.app, .login-layer, .a-modal, .dlg, .sheet, .ed-sheet, .menu-pop, .sq-pop) select option { background-color: var(--panel, #11161d); color: var(--text, #e7edf4); }
 :where(.app, .a-modal, .dlg, .sheet, .ed-sheet) select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent); outline: none; }
+
+/* AI 聊天全屏时顶栏隐藏，聊天工具栏需为右上角常驻设置栏预留安全区 */
+body.chat-fullscreen .ai-chat-bar { padding-right: calc(var(--studio-quick-safe, 84px) + 8px) !important; }
+@media (max-width: 960px) {
+  body.chat-fullscreen .ai-chat-bar { padding-right: calc(var(--studio-quick-safe, 54px) + 8px) !important; }
+}

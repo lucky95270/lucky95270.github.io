@@ -83,7 +83,11 @@ layout: default
   </div>
 
   <button class="toc-fab" type="button" data-toc-fab aria-label="打开目录">☰ 目录</button>
-  <button class="reading-fs-exit" type="button" data-reading-fullscreen-exit aria-label="退出全屏阅读">退出全屏阅读</button>
+  <div class="reading-fs-tools" role="group" aria-label="全屏阅读工具">
+    <button type="button" data-reading-zoom-out aria-label="缩小阅读字号" title="缩小阅读字号">A−</button>
+    <button type="button" data-reading-zoom-in aria-label="放大阅读字号" title="放大阅读字号">A＋</button>
+    <button class="reading-fs-exit" type="button" data-reading-fullscreen-exit aria-label="退出全屏阅读">退出全屏阅读</button>
+  </div>
 
   {% include post-stats.html %}
 

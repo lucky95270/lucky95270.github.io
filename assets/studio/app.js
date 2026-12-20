@@ -1496,6 +1496,7 @@
           var mod = e.metaKey || e.ctrlKey;
           if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); e.stopPropagation(); openLinkDialog(); }
           else if (mod && e.shiftKey && e.key.toLowerCase() === 'p') { e.preventDefault(); openPreview(); }
+          else if (mod && e.shiftKey && e.key.toLowerCase() === 'f') { e.preventDefault(); e.stopPropagation(); openFindBar(); }
         });
         ed.on('click', function (e) {
           var t = e.target;
@@ -7925,6 +7926,7 @@
         else if (mod && e.key.toLowerCase() === 'i') { e.preventDefault(); quickAction('italic'); }
         else if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); e.stopPropagation(); openLinkDialog(); }
         else if (mod && e.shiftKey && e.key.toLowerCase() === 'p') { e.preventDefault(); toggleMdPreview(); }
+        else if (mod && e.shiftKey && e.key.toLowerCase() === 'f') { e.preventDefault(); e.stopPropagation(); openFindBar(); }
         else if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { if (mdContinueLine()) e.preventDefault(); }
         else if (e.key === 'Tab' && !e.isComposing) {
           e.preventDefault();
@@ -8177,10 +8179,15 @@
       else if (mod && e.shiftKey && e.key.toLowerCase() === 'p') {
         if (state.current && $('#editorPane').offsetParent && !document.querySelector('dialog[open]')) { e.preventDefault(); openPreview(); }
       }
+      else if (mod && e.shiftKey && e.key.toLowerCase() === 'f') {
+        if (state.current && $('#editorPane').offsetParent && !document.querySelector('dialog[open]')) { e.preventDefault(); openFindBar(); }
+      }
       else if (e.key === 'Escape') {
         var sheet = $('#ed-sheet-layer');
         if (sheet && !sheet.hidden) { e.preventDefault(); closeEdSheet(); return; }
         if (document.querySelector('dialog[open]')) return; // 原生 dialog 自己处理 Esc
+        var findBar = $('#md-findbar');
+        if (findBar && !findBar.hidden) { e.preventDefault(); closeFindBar(); return; }
         if (typing) return; // 输入框/可编辑区内的 Esc 不改变全局布局状态
         closeSidebar(); if ($('#app').classList.contains('focus-mode')) toggleFocus(false);
         if (document.body.classList.contains('chat-fullscreen')) toggleChatFullscreen(false);
