@@ -328,6 +328,7 @@ async function consumeTicket(db, payload) {
   await run(db, 'INSERT OR IGNORE INTO studio_oauth_tickets (ticket_hash, expires_at, consumed_at, created_at) VALUES (?,?,?,?)', ticketHash, Number(payload.exp), null, ts);
   const claimed = await run(db, 'UPDATE studio_oauth_tickets SET consumed_at=? WHERE ticket_hash=? AND consumed_at IS NULL AND expires_at>?', ts, ticketHash, ts);
   if (changesOf(claimed) !== 1) fail(409, 'ticket_replayed');
+  return ts;
 }
 
 function validateTicketPayload(payload, request, env) {
@@ -360,8 +361,16 @@ async function handleExchange(request, env, db) {
   const secret = requireSecret(env);
   const payload = await decryptStudioTicket(ticket, secret);
   validateTicketPayload(payload, request, env);
-  await consumeTicket(db, payload);
-  const user = await fetchGithubUser(payload.token);
+  const consumedAt = await consumeTicket(db, payload);
+  let user;
+  try { user = await fetchGithubUser(payload.token); }
+  catch (e) {
+    // GitHub 临时故障（502）时回滚本次票据消费，允许用户重试；重放请求仍然在消费阶段被拒绝。
+    if (e && e.status === 502) {
+      try { await run(db, 'UPDATE studio_oauth_tickets SET consumed_at=NULL WHERE ticket_hash=? AND consumed_at=?', await hashTicketId(payload.jti), consumedAt); } catch (rollbackError) {}
+    }
+    throw e;
+  }
   await revokeSessionByToken(db, sessionCookieToken(request));
   const session = await issueStudioSession(db, request, env, payload.token, user);
   return respond(request, env, {

@@ -171,6 +171,7 @@ export function validateRecordFields(cfg, body) {
     if (f.type === 'number' || f.type === 'datetime') { v = v === '' || v === undefined || v === null ? '' : String(v); if (f.type === 'number' && v !== '') { const n = Number(v); if (!Number.isFinite(n)) throw new Error('invalid_number:' + f.key); } }
     else if (f.type === 'textarea' || f.type === 'text' || f.type === 'select') v = v == null ? '' : String(v).slice(0, 20000);
     else v = v == null ? '' : String(v);
+    if (f.type === 'select' && Array.isArray(f.options) && String(v).trim() !== '' && !f.options.map(String).includes(String(v))) throw new Error('invalid_option:' + f.key);
     if (f.required && f.key !== 'status' && String(v).trim() === '') missing.push(f.key);
     out[f.key] = v;
   }

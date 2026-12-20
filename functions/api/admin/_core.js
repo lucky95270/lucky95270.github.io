@@ -5,6 +5,7 @@
 import { PERMISSIONS, MENUS, PLATFORM_ROLE_TEMPLATES, TENANT_ROLE_TEMPLATES, expandPermissionPatterns } from './_catalog.js';
 import { RECORD_RESOURCES, resourceConfig, validateRecordFields } from './_resources.js';
 import { loadStudioSession } from '../studio/_core.js';
+import { validatePassword } from '../public-auth/_core.js';
 
 const ALLOWED_ORIGINS = ['https://lucky95270.github.io', 'https://lucky95270-blog.pages.dev'];
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -24,7 +25,12 @@ function safeJson(text, fallback) { try { const v = JSON.parse(text); return v =
 function str(v, max = 500) { return String(v == null ? '' : v).trim().slice(0, max); }
 function int(v, def = 0) { const n = Number(v); return Number.isFinite(n) ? Math.round(n) : def; }
 function bool(v) { return v === true || v === 'true' || v === 1 || v === '1'; }
-function csvCell(v) { const s = String(v == null ? '' : v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }
+function csvCell(v) {
+  let s = String(v == null ? '' : v);
+  // 防止 Excel/WPS 将 = + - @ 开头的内容当作公式执行（CSV 公式注入）。
+  if (/^[=+\-@\t\r]/.test(s.replace(/^\s+/, ''))) s = "'" + s;
+  return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
 function csv(rows, headers) { return [headers.join(',')].concat(rows.map((r) => headers.map((h) => csvCell(r[h])).join(','))).join('\n'); }
 
 /* ---------------- HTTP / CORS ---------------- */
@@ -108,6 +114,20 @@ function requireTenant(auth) { if (!auth || !auth.tenantId) fail(403, 'tenant_re
 function hasPerm(auth, key) { return !!(auth && auth.permissions && (auth.permissions['*'] || auth.permissions[key])); }
 function requirePerm(auth, key) { if (!hasPerm(auth, key)) fail(403, 'permission_denied', { permission: key }); }
 function requireReason(body, code = 'reason_required') { const r = str(body && body.reason, 500); if (!r) fail(400, code); return r; }
+const ADMIN_EMAIL_RE = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+function validAdminEmail(v) {
+  const email = str(v, 200).toLowerCase();
+  if (!email || email.length > 254 || !ADMIN_EMAIL_RE.test(email)) return '';
+  return email;
+}
+function normalizeTags(v) {
+  const arr = Array.isArray(v) ? v : String(v == null ? '' : v).split(',');
+  return Array.from(new Set(arr.map((x) => str(x, 80)).filter(Boolean))).slice(0, 100);
+}
+function assertPasswordPolicy(password) {
+  const r = validatePassword(String(password == null ? '' : password), {});
+  if (!r.ok) fail(400, 'weak_password', { failures: r.failures, requirements: r.requirements, message: '密码强度不足：' + (r.requirements || []).join('；') });
+}
 
 /* ---------------- seed ---------------- */
 let seedCache = null;
@@ -158,7 +178,20 @@ export async function audit(db, auth, action, objectType, objectId, label, reaso
   const ts = now(); const id = uuid();
   const scope = extra.scope || (auth && auth.effectiveScope) || (auth && auth.userType === 'platform' ? 'platform' : 'tenant');
   const tenantId = extra.tenantId != null ? extra.tenantId : (auth && auth.tenantId ? auth.tenantId : '');
-  const beforeJson = before === undefined ? '' : JSON.stringify(before); const afterJson = after === undefined ? '' : JSON.stringify(after);
+  // 审计日志也不能明文保存密码/令牌/密钥等敏感字段；统一递归脱敏并限制单条体积。
+  function sanitize(v, depth = 0) {
+    if (depth > 6) return '[truncated]';
+    if (Array.isArray(v)) return v.slice(0, 100).map((x) => sanitize(x, depth + 1));
+    if (v && typeof v === 'object') {
+      const out = {};
+      for (const k of Object.keys(v)) { out[k] = /pass(word)?|token|secret|api[_-]?key|private|cookie|authorization|credential/i.test(k) ? '[redacted]' : sanitize(v[k], depth + 1); }
+      return out;
+    }
+    if (typeof v === 'string' && v.length > 2000) return v.slice(0, 2000) + '…';
+    return v;
+  }
+  const bounded = (v) => { if (v === undefined) return ''; let s = ''; try { s = JSON.stringify(sanitize(v)); } catch (e) { s = JSON.stringify(String(v)); } return s.length > 12000 ? JSON.stringify({ truncated: true, preview: s.slice(0, 11000) }) : s; };
+  const beforeJson = bounded(before); const afterJson = bounded(after);
   await run(db, 'INSERT INTO mt_audit_logs (id, scope, tenant_id, actor_type, actor_id, actor_name, action, object_type, object_id, object_label, reason, reason_code, before_json, after_json, ip_hash, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
     id, scope, tenantId, auth ? (auth.userType || '') : 'system', auth ? (auth.userId || '') : 'system', auth ? (auth.user && (auth.user.name || auth.user.nickname) || '') : 'system', action, objectType || '', objectId || '', label || '', reason || '', (extra.reasonCode || ''), beforeJson, afterJson, extra.ipHash || '', ts);
   return id;
@@ -302,9 +335,11 @@ async function createTenantRoles(db, tenantId) {
 }
 async function createTenant(db, input, actor, request, env) {
   const name = str(input.name, 80); if (!name) fail(400, 'name_required');
-  const slug = str(input.slug, 60) || name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || ('tenant-' + randomToken(4).toLowerCase());
+  let slug = str(input.slug, 60).toLowerCase() || name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || ('tenant-' + randomToken(4).toLowerCase());
+  if (!/^[a-z0-9][a-z0-9-]{1,59}$/.test(slug)) fail(400, 'invalid_slug');
   const domain = str(input.domain, 200).toLowerCase();
-  const contactEmail = str(input.contactEmail, 200).toLowerCase();
+  if (domain && !/^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(domain)) fail(400, 'invalid_domain');
+  const contactEmail = validAdminEmail(input.contactEmail);
   if (!contactEmail) fail(400, 'contact_email_required');
   if (domain && await first(db, 'SELECT id FROM mt_tenants WHERE lower(domain)=?', domain)) fail(409, 'domain_exists');
   if (await first(db, 'SELECT id FROM mt_tenants WHERE slug=?', slug)) fail(409, 'slug_exists');
@@ -322,8 +357,10 @@ async function createTenant(db, input, actor, request, env) {
   await run(db, 'INSERT INTO mt_tenants (id, name, slug, contact_name, contact_email, contact_phone, domain, plan_id, status, trial_ends_at, expires_at, quotas_json, settings_json, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
     tenantId, name, slug, str(input.contactName, 80), contactEmail, str(input.contactPhone, 40), domain, plan.id, isTrial ? 'trial' : 'active', trialEnds, expiresAt, JSON.stringify(quotas), '{}', actor ? actor.userId : '', ts, ts);
   const roles = await createTenantRoles(db, tenantId);
-  const adminEmail = str(input.adminEmail, 200).toLowerCase() || contactEmail;
+  const adminEmail = input.adminEmail ? validAdminEmail(input.adminEmail) : contactEmail;
+  if (!adminEmail) fail(400, 'invalid_email');
   const password = str(input.adminPassword, 200) || strongPassword();
+  if (input.adminPassword) assertPasswordPolicy(password);
   const adminName = str(input.adminName, 80) || (str(input.contactName, 80) || name + ' 管理员');
   const userId = uuid();
   await run(db, 'INSERT INTO mt_tenant_users (id, tenant_id, nickname, email, password_hash, role_id, user_type, status, must_change_password, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
@@ -390,8 +427,8 @@ async function handleAuth(request, env, db, seg, method) {
     await loginLimitCheck(db, limiterKey);
     const p = await first(db, 'SELECT * FROM mt_platform_users WHERE lower(email)=?', email);
     if (p) {
-      if (p.status !== 'active') fail(403, 'account_disabled');
       if (!(await verifyPassword(password, p.password_hash))) { await loginLimitFail(db, limiterKey); fail(401, 'invalid_credentials'); }
+      if (p.status !== 'active') fail(403, 'account_disabled');
       await loginLimitClear(db, limiterKey);
       const token = await issueSession(db, { userType: 'platform', userId: p.id, request, env });
       await run(db, 'UPDATE mt_platform_users SET last_login_at=? WHERE id=?', now(), p.id);
@@ -404,6 +441,7 @@ async function handleAuth(request, env, db, seg, method) {
     if (u.user_type === 'reader') { await loginLimitFail(db, limiterKey); fail(401, 'invalid_credentials'); }
     const loginRole = await first(db, 'SELECT role_key FROM mt_roles WHERE id=? AND scope=?', u.role_id || '', 'tenant');
     if (loginRole && loginRole.role_key === 'tenant_reader') { await loginLimitFail(db, limiterKey); fail(401, 'invalid_credentials'); }
+    if (!(await verifyPassword(password, u.password_hash))) { await loginLimitFail(db, limiterKey); fail(401, 'invalid_credentials'); }
     if (u.status !== 'active' && u.status !== 'pending') {
       if (u.status === 'banned') fail(403, 'account_banned');
       if (u.status === 'disabled') fail(403, 'account_disabled');
@@ -412,7 +450,6 @@ async function handleAuth(request, env, db, seg, method) {
     const t = await first(db, 'SELECT * FROM mt_tenants WHERE id=?', u.tenant_id);
     if (!t || t.status === 'trashed' || t.status === 'destroyed') fail(403, 'tenant_unavailable');
     if (t.status === 'suspended') fail(403, 'tenant_suspended');
-    if (!(await verifyPassword(password, u.password_hash))) { await loginLimitFail(db, limiterKey); fail(401, 'invalid_credentials'); }
     await loginLimitClear(db, limiterKey);
     const token = await issueSession(db, { userType: 'tenant', userId: u.id, tenantId: t.id, request, env });
     await run(db, 'UPDATE mt_tenant_users SET last_login_at=?, last_active_at=? WHERE id=?', now(), now(), u.id);
@@ -424,20 +461,27 @@ async function handleAuth(request, env, db, seg, method) {
     const body = await readJson(request);
     const ghToken = str(body.token, 500); if (!ghToken) fail(400, 'token_required');
     let gh;
+    const ghController = new AbortController();
+    const ghTimer = setTimeout(() => ghController.abort(), 15000);
     try {
-      const r = await fetch('https://api.github.com/user', { headers: { Authorization: 'Bearer ' + ghToken, 'User-Agent': 'lucky95270-admin', Accept: 'application/vnd.github+json' } });
+      const r = await fetch('https://api.github.com/user', { headers: { Authorization: 'Bearer ' + ghToken, 'User-Agent': 'lucky95270-admin', Accept: 'application/vnd.github+json' }, signal: ghController.signal });
       if (!r.ok) fail(401, 'github_token_invalid');
       gh = await r.json();
-    } catch (e) { if (e instanceof HttpError) throw e; fail(502, 'github_unavailable'); }
+    } catch (e) {
+      if (e instanceof HttpError) throw e;
+      if (e && e.name === 'AbortError') fail(504, 'github_timeout');
+      fail(502, 'github_unavailable');
+    } finally { clearTimeout(ghTimer); }
     const owner = env.GITHUB_OWNER || 'lucky95270';
     if (!gh || gh.login !== owner) fail(403, 'github_owner_only');
     const email = str(gh.email || (owner + '@users.noreply.github.com'), 200).toLowerCase();
     let p = await first(db, 'SELECT * FROM mt_platform_users WHERE lower(email)=?', email);
     if (!p) {
       const role = await first(db, "SELECT id FROM mt_roles WHERE scope='platform' AND role_key='super_admin' LIMIT 1");
+      if (!role) fail(503, 'super_admin_role_missing');
       const id = uuid(); const ts = now();
       await run(db, 'INSERT INTO mt_platform_users (id, name, email, phone, password_hash, role_id, status, must_change_password, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
-        id, str(gh.name || owner, 80), email, '', '', role ? role.id : '', 'active', 0, 'github_owner', ts, ts);
+        id, str(gh.name || owner, 80), email, '', '', role.id, 'active', 0, 'github_owner', ts, ts);
       p = await first(db, 'SELECT * FROM mt_platform_users WHERE id=?', id);
     }
     if (p.status !== 'active') fail(403, 'account_disabled');
@@ -465,9 +509,10 @@ async function handleAuth(request, env, db, seg, method) {
     let p = await first(db, 'SELECT * FROM mt_platform_users WHERE lower(email)=?', email);
     if (!p) {
       const role = await first(db, "SELECT id FROM mt_roles WHERE scope='platform' AND role_key='super_admin' LIMIT 1");
+      if (!role) fail(503, 'super_admin_role_missing');
       const id = uuid(); const ts = now();
       await run(db, 'INSERT INTO mt_platform_users (id, name, email, phone, password_hash, role_id, status, must_change_password, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
-        id, str(gh.name || owner, 80), email, '', '', role ? role.id : '', 'active', 0, 'github_session', ts, ts);
+        id, str(gh.name || owner, 80), email, '', '', role.id, 'active', 0, 'github_session', ts, ts);
       p = await first(db, 'SELECT * FROM mt_platform_users WHERE id=?', id);
     }
     if (p.status !== 'active') fail(403, 'account_disabled');
@@ -508,11 +553,16 @@ async function handleAuth(request, env, db, seg, method) {
     const hash = await sha256Hex('reset:' + raw);
     const row = await first(db, 'SELECT * FROM mt_password_resets WHERE token_hash=? AND used_at IS NULL AND expires_at > ?', hash, now());
     if (!row) fail(400, 'invalid_or_expired_token');
+    assertPasswordPolicy(password);
     const newHash = await hashPassword(password); const ts = now();
-    if (row.scope === 'platform') await run(db, 'UPDATE mt_platform_users SET password_hash=?, must_change_password=0, updated_at=? WHERE id=?', newHash, ts, row.user_id);
-    else await run(db, 'UPDATE mt_tenant_users SET password_hash=?, must_change_password=0, updated_at=? WHERE id=?', newHash, ts, row.user_id);
-    await run(db, 'UPDATE mt_password_resets SET used_at=? WHERE id=?', ts, row.id);
-    await revokeSessions(db, row.scope, row.user_id);
+    // 令牌消费、改密与撤销会话同批原子完成，保证一次性令牌不可重放。
+    const rs = await db.batch([
+      db.prepare('UPDATE mt_password_resets SET used_at=? WHERE id=? AND used_at IS NULL AND expires_at>?').bind(ts, row.id, ts),
+      db.prepare('UPDATE mt_platform_users SET password_hash=?, must_change_password=0, updated_at=? WHERE id=? AND EXISTS (SELECT 1 FROM mt_password_resets WHERE id=? AND used_at=?)').bind(newHash, ts, row.user_id, row.id, ts),
+      db.prepare('UPDATE mt_tenant_users SET password_hash=?, must_change_password=0, updated_at=? WHERE id=? AND EXISTS (SELECT 1 FROM mt_password_resets WHERE id=? AND used_at=?)').bind(newHash, ts, row.user_id, row.id, ts),
+      db.prepare('UPDATE mt_sessions SET revoked_at=? WHERE user_type=? AND user_id=? AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM mt_password_resets WHERE id=? AND used_at=?)').bind(ts, row.scope, row.user_id, row.id, ts)
+    ]);
+    if (!rs || !rs[0] || !rs[0].meta || Number(rs[0].meta.changes) !== 1) fail(400, 'invalid_or_expired_token');
     return respond(request, 'POST', { ok: true });
   }
 
@@ -520,13 +570,17 @@ async function handleAuth(request, env, db, seg, method) {
     const body = await readJson(request);
     const raw = str(body.token, 400); const password = str(body.password, 300); const nickname = str(body.nickname, 80);
     if (!raw || password.length < 8) fail(400, 'invalid_invite_request');
+    assertPasswordPolicy(password);
     const hash = await sha256Hex('invite:' + raw);
     const inv = await first(db, 'SELECT * FROM mt_invites WHERE token_hash=? AND status=? AND expires_at > ?', hash, 'pending', now());
     if (!inv) fail(400, 'invalid_or_expired_invite');
     const tenant = await first(db, 'SELECT * FROM mt_tenants WHERE id=?', inv.tenant_id);
     if (!tenant || ['trashed', 'destroyed', 'suspended'].includes(tenant.status)) fail(403, 'tenant_unavailable');
+    const claimedTs = now();
+    const claimed = await run(db, 'UPDATE mt_invites SET status=?, accepted_at=? WHERE id=? AND status=? AND expires_at>?', 'accepted', claimedTs, inv.id, 'pending', claimedTs);
+    if (!claimed || !claimed.meta || Number(claimed.meta.changes) !== 1) fail(400, 'invalid_or_expired_invite');
     let u = await first(db, 'SELECT * FROM mt_tenant_users WHERE tenant_id=? AND lower(email)=?', inv.tenant_id, inv.email.toLowerCase());
-    const ts = now(); const ph = await hashPassword(password);
+    const ts = claimedTs; const ph = await hashPassword(password);
     if (!u) {
       const id = uuid();
       await run(db, 'INSERT INTO mt_tenant_users (id, tenant_id, nickname, email, password_hash, role_id, user_type, status, must_change_password, invited_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
@@ -537,7 +591,6 @@ async function handleAuth(request, env, db, seg, method) {
       u = await first(db, 'SELECT * FROM mt_tenant_users WHERE id=?', u.id);
     }
     if (inv.role_id) await run(db, 'INSERT OR IGNORE INTO mt_tenant_user_roles (user_id, role_id, created_at) VALUES (?,?,?)', u.id, inv.role_id, ts);
-    await run(db, 'UPDATE mt_invites SET status=?, accepted_at=? WHERE id=?', 'accepted', ts, inv.id);
     const token = await issueSession(db, { userType: 'tenant', userId: u.id, tenantId: inv.tenant_id, request, env });
     await audit(db, { userType: 'tenant', userId: u.id, user: u, tenantId: inv.tenant_id, tenant, effectiveScope: 'tenant' }, 'auth.accept_invite', 'tenant_user', u.id, u.nickname, '', null, null, { ipHash: await ipHash(request, env), tenantId: inv.tenant_id });
     return respond(request, 'POST', { ok: true, token, userType: 'tenant' });
@@ -568,6 +621,8 @@ async function handleAuth(request, env, db, seg, method) {
     const body = await readJson(request);
     const oldP = str(body.oldPassword, 300); const newP = str(body.newPassword, 300);
     if (newP.length < 8) fail(400, 'password_too_short');
+    assertPasswordPolicy(newP);
+    if (newP === oldP) fail(400, 'password_reuse', { message: '新密码不能与当前密码相同' });
     if (auth.userType === 'platform') {
       if (!(await verifyPassword(oldP, auth.user.password_hash))) fail(401, 'old_password_invalid');
       await run(db, 'UPDATE mt_platform_users SET password_hash=?, must_change_password=0, updated_at=? WHERE id=?', await hashPassword(newP), now(), auth.userId);
@@ -575,6 +630,8 @@ async function handleAuth(request, env, db, seg, method) {
       if (!(await verifyPassword(oldP, auth.user.password_hash))) fail(401, 'old_password_invalid');
       await run(db, 'UPDATE mt_tenant_users SET password_hash=?, must_change_password=0, updated_at=? WHERE id=?', await hashPassword(newP), now(), auth.userId);
     }
+    // 修改密码后撤销其它会话，仅保留当前会话；避免旧会话继续有效。
+    await run(db, 'UPDATE mt_sessions SET revoked_at=? WHERE user_type=? AND user_id=? AND token_hash<>? AND revoked_at IS NULL', now(), auth.userType, auth.userId, auth.tokenHash || '');
     await audit(db, auth, 'auth.change_password', auth.userType + '_user', auth.userId, auth.user.name || auth.user.nickname, '', null, null);
     return respond(request, 'POST', { ok: true });
   }
@@ -660,8 +717,10 @@ async function handlePlatformTenants(request, env, db, seg, method, url) {
     const body = await readJson(request); const before = serializeTenant(tenant);
     const name = body.name !== undefined ? str(body.name, 80) : tenant.name; if (!name) fail(400, 'name_required');
     const domain = body.domain !== undefined ? str(body.domain, 200).toLowerCase() : tenant.domain;
+    if (body.domain !== undefined && domain && !/^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(domain)) fail(400, 'invalid_domain');
     if (domain && domain !== tenant.domain && await first(db, 'SELECT id FROM mt_tenants WHERE lower(domain)=? AND id<>?', domain, id)) fail(409, 'domain_exists');
     const contactEmail = body.contactEmail !== undefined ? str(body.contactEmail, 200).toLowerCase() : tenant.contact_email;
+    if (body.contactEmail !== undefined && contactEmail && !validAdminEmail(contactEmail)) fail(400, 'invalid_email');
     await run(db, 'UPDATE mt_tenants SET name=?, contact_name=?, contact_email=?, contact_phone=?, domain=?, updated_at=? WHERE id=?', name, body.contactName !== undefined ? str(body.contactName, 80) : tenant.contact_name, contactEmail, body.contactPhone !== undefined ? str(body.contactPhone, 40) : tenant.contact_phone, domain, now(), id);
     const after = await first(db, 'SELECT * FROM mt_tenants WHERE id=?', id);
     await audit(db, auth, 'tenant.edit', 'tenant', id, name, str(body.reason, 300), before, serializeTenant(after), { ipHash: await ipHash(request, env) });
@@ -699,15 +758,17 @@ async function handlePlatformTenants(request, env, db, seg, method, url) {
       if (!auth.isSuper) fail(403, 'super_admin_required');
       requirePerm(auth, 'platform.tenants.destroy');
       if (str(body.confirmName, 100) !== tenant.name) fail(400, 'confirm_name_mismatch');
-      await run(db, 'DELETE FROM mt_tenant_user_roles WHERE user_id IN (SELECT id FROM mt_tenant_users WHERE tenant_id=?)', id);
-      for (const table of ['mt_temp_grants', 'mt_invites', 'mt_user_tag_links', 'mt_user_tags', 'mt_levels', 'mt_blacklists', 'mt_realname_requests', 'mt_appeals', 'mt_tenant_menus', 'mt_records', 'mt_notifications', 'mt_support_grants', 'mt_announcements', 'mt_settings']) {
-        await run(db, 'DELETE FROM ' + table + ' WHERE tenant_id=?', id);
+      // 所有关联数据在同一个 D1 batch 中清理，避免中途失败留下半销毁租户。
+      const destroyStmts = [db.prepare('DELETE FROM mt_tenant_user_roles WHERE user_id IN (SELECT id FROM mt_tenant_users WHERE tenant_id=?)').bind(id)];
+      for (const table of ['mt_temp_grants', 'mt_invites', 'mt_user_tag_links', 'mt_user_tags', 'mt_levels', 'mt_blacklists', 'mt_realname_requests', 'mt_appeals', 'mt_tenant_menus', 'mt_records', 'mt_notifications', 'mt_support_grants', 'mt_announcements', 'mt_settings', 'public_sessions', 'public_password_resets', 'public_auth_deliveries', 'public_account_names']) {
+        destroyStmts.push(db.prepare('DELETE FROM ' + table + ' WHERE tenant_id=?').bind(id));
       }
-      await run(db, 'DELETE FROM mt_sessions WHERE user_type=? AND user_id IN (SELECT id FROM mt_tenant_users WHERE tenant_id=?)', 'tenant', id);
-      await run(db, 'DELETE FROM mt_role_permissions WHERE role_id IN (SELECT id FROM mt_roles WHERE tenant_id=?)', id);
-      await run(db, 'DELETE FROM mt_tenant_users WHERE tenant_id=?', id);
-      await run(db, 'DELETE FROM mt_roles WHERE tenant_id=?', id);
-      await run(db, 'DELETE FROM mt_tenants WHERE id=?', id);
+      destroyStmts.push(db.prepare('DELETE FROM mt_sessions WHERE user_type=? AND user_id IN (SELECT id FROM mt_tenant_users WHERE tenant_id=?)').bind('tenant', id));
+      destroyStmts.push(db.prepare('DELETE FROM mt_role_permissions WHERE role_id IN (SELECT id FROM mt_roles WHERE tenant_id=?)').bind(id));
+      destroyStmts.push(db.prepare('DELETE FROM mt_tenant_users WHERE tenant_id=?').bind(id));
+      destroyStmts.push(db.prepare('DELETE FROM mt_roles WHERE tenant_id=?').bind(id));
+      destroyStmts.push(db.prepare('DELETE FROM mt_tenants WHERE id=?').bind(id));
+      await db.batch(destroyStmts);
       await audit(db, auth, 'tenant.destroy', 'tenant', id, tenant.name, reason, { id: tenant.id, name: tenant.name }, null, { ipHash: ip, tenantId: id });
       return respond(request, 'POST', { ok: true, destroyed: true });
     }
@@ -716,9 +777,10 @@ async function handlePlatformTenants(request, env, db, seg, method, url) {
       const plan = body.planId ? await first(db, 'SELECT * FROM mt_plans WHERE id=?', body.planId) : await first(db, 'SELECT * FROM mt_plans WHERE id=?', tenant.plan_id);
       if (!plan || plan.status !== 'active') fail(400, 'plan_unavailable');
       const months = Math.max(1, Math.min(120, int(body.months, 1)));
-      const base = Math.max(now(), Number(tenant.expires_at) || 0);
-      const expires = base + months * 30 * 86400000;
-      await run(db, 'UPDATE mt_tenants SET plan_id=?, status=?, expires_at=?, quotas_json=?, updated_at=? WHERE id=?', plan.id, 'active', expires, JSON.stringify(safeJson(plan.quotas_json, {})), now(), id);
+      const addMs = months * 30 * 86400000;
+      await run(db, 'UPDATE mt_tenants SET plan_id=?, status=?, expires_at=MAX(?, COALESCE(expires_at,0))+?, quotas_json=?, updated_at=? WHERE id=?', plan.id, 'active', now(), addMs, JSON.stringify(safeJson(plan.quotas_json, {})), now(), id);
+      const renewed = await first(db, 'SELECT expires_at FROM mt_tenants WHERE id=?', id);
+      const expires = Number(renewed && renewed.expires_at) || (Math.max(now(), Number(tenant.expires_at) || 0) + addMs);
       await audit(db, auth, 'tenant.' + action, 'tenant', id, tenant.name, reason, { planId: tenant.plan_id, expiresAt: tenant.expires_at }, { planId: plan.id, expiresAt: expires }, { ipHash: ip });
       await queueNotification(db, { scope: 'platform', tenantId: id, email: tenant.contact_email, channel: 'email', type: 'tenant_renew', title: '套餐已更新', body: tenant.name + ' 套餐变更为 ' + plan.name + '，到期时间：' + new Date(expires).toISOString() });
       return respond(request, 'POST', { ok: true, planId: plan.id, expiresAt: expires });
@@ -771,10 +833,12 @@ async function handlePlatformPlans(request, env, db, seg, method, url, auth) {
       requirePerm(auth, 'platform.plans.create');
       const body = await readJson(request); const name = str(body.name, 80); if (!name) fail(400, 'name_required');
       const id = body.id ? str(body.id, 80) : 'plan_' + randomToken(5).toLowerCase();
+      if (body.id && !/^[a-z0-9][a-z0-9_-]{1,79}$/.test(id)) fail(400, 'invalid_plan_id');
       if (await first(db, 'SELECT id FROM mt_plans WHERE id=?', id)) fail(409, 'plan_exists');
       const ts = now();
+      const planStatus = ['active', 'inactive'].includes(body.status) ? body.status : 'active';
       await run(db, 'INSERT INTO mt_plans (id, name, version_key, description, price_month_cents, price_year_cents, features_json, quotas_json, benefits_json, trial_days, is_default_trial, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-        id, name, str(body.versionKey, 40), str(body.description, 500), Math.max(0, int(body.priceMonthCents, 0)), Math.max(0, int(body.priceYearCents, 0)), JSON.stringify(Array.isArray(body.features) ? body.features : safeJson(body.features, [])), JSON.stringify(body.quotas && typeof body.quotas === 'object' ? body.quotas : {}), JSON.stringify(Array.isArray(body.benefits) ? body.benefits : []), Math.max(0, int(body.trialDays, 3)), bool(body.isDefaultTrial) ? 1 : 0, str(body.status, 20) || 'active', ts, ts);
+        id, name, str(body.versionKey, 40), str(body.description, 500), Math.max(0, int(body.priceMonthCents, 0)), Math.max(0, int(body.priceYearCents, 0)), JSON.stringify(Array.isArray(body.features) ? body.features : safeJson(body.features, [])), JSON.stringify(body.quotas && typeof body.quotas === 'object' && !Array.isArray(body.quotas) ? body.quotas : {}), JSON.stringify(Array.isArray(body.benefits) ? body.benefits : []), Math.max(0, int(body.trialDays, 3)), bool(body.isDefaultTrial) ? 1 : 0, planStatus, ts, ts);
       if (bool(body.isDefaultTrial)) await run(db, 'UPDATE mt_plans SET is_default_trial=0 WHERE id<>?', id);
       await audit(db, auth, 'plan.create', 'plan', id, name, str(body.reason, 300), null, { id, name }, { ipHash: await ipHash(request, env) });
       return respond(request, 'POST', { ok: true, plan: serializePlan(await first(db, 'SELECT * FROM mt_plans WHERE id=?', id)) });
@@ -835,9 +899,11 @@ async function handlePlatformAdmins(request, env, db, seg, method, url, auth) {
       requirePerm(auth, 'platform.admins.create');
       const body = await readJson(request); const email = str(body.email, 200).toLowerCase(); const name = str(body.name, 80);
       if (!email || !name) fail(400, 'name_email_required');
+      if (!validAdminEmail(email)) fail(400, 'invalid_email');
       if (await first(db, 'SELECT id FROM mt_platform_users WHERE lower(email)=?', email)) fail(409, 'email_exists');
       const role = await first(db, 'SELECT * FROM mt_roles WHERE id=? AND scope=?', str(body.roleId, 80), 'platform'); if (!role) fail(400, 'role_invalid');
       const pwd = str(body.password, 200) || strongPassword(); const id = uuid(); const ts = now();
+      if (body.password) assertPasswordPolicy(pwd);
       await run(db, 'INSERT INTO mt_platform_users (id, name, email, phone, password_hash, role_id, status, must_change_password, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)', id, name, email, str(body.phone, 40), await hashPassword(pwd), role.id, 'active', 1, auth.userId, ts, ts);
       await audit(db, auth, 'platform_admin.create', 'platform_user', id, name, str(body.reason, 300), null, { email, roleId: role.id }, { ipHash: await ipHash(request, env) });
       await queueNotification(db, { scope: 'platform', userId: id, email, channel: 'email', type: 'admin_created', title: '平台管理员账号已创建', body: '初始密码已生成，请首次登录后修改' });
@@ -969,6 +1035,7 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
     }
     if (method === 'POST') {
       requirePerm(auth, 'tenant.roles.members');
+      if (role.builtin && role.role_key === 'tenant_admin') fail(409, 'builtin_admin_role_locked');
       const body = await readJson(request); const uid = str(body.userId, 80); const action = str(body.action, 20) || 'add';
       const u = await first(db, 'SELECT * FROM mt_tenant_users WHERE id=? AND tenant_id=? AND deleted_at IS NULL', uid, role.tenant_id); if (!u) fail(400, 'user_invalid');
       if (action === 'remove') await run(db, 'DELETE FROM mt_tenant_user_roles WHERE user_id=? AND role_id=?', uid, id);
@@ -1064,10 +1131,13 @@ async function handleTenantMenus(request, env, db, method, url, auth) {
     requirePerm(auth, 'tenant.menus.manage');
     const body = await readJson(request); const items = Array.isArray(body.items) ? body.items : [{ menuKey: body.menuKey, visible: body.visible }];
     if (!items.length) fail(400, 'menus_required');
+    const normalized = [];
     for (const it of items) {
       const key = str(it.menuKey, 80); const menu = await first(db, 'SELECT * FROM mt_menus WHERE scope=? AND menu_key=?', 'tenant', key); if (!menu) fail(400, 'menu_invalid');
-      await run(db, 'INSERT INTO mt_tenant_menus (tenant_id, menu_key, visible) VALUES (?,?,?) ON CONFLICT(tenant_id, menu_key) DO UPDATE SET visible=excluded.visible', auth.tenantId, key, bool(it.visible) ? 1 : 0);
+      normalized.push({ key, visible: bool(it.visible) ? 1 : 0 });
     }
+    const stmts = normalized.map((it) => db.prepare('INSERT INTO mt_tenant_menus (tenant_id, menu_key, visible) VALUES (?,?,?) ON CONFLICT(tenant_id, menu_key) DO UPDATE SET visible=excluded.visible').bind(auth.tenantId, it.key, it.visible));
+    if (stmts.length) await db.batch(stmts);
     await audit(db, auth, 'tenant.menus.update', 'menu', '', '租户菜单可见性', str(body.reason, 300), null, { items: items.map((i) => ({ menuKey: i.menuKey, visible: !!i.visible })) }, { ipHash: await ipHash(request, env) });
     return respond(request, 'PATCH', { ok: true });
   }
@@ -1086,7 +1156,7 @@ async function handleAnnouncements(request, env, db, seg, method, url, auth, sco
       requirePerm(auth, 'platform.announcements.publish');
       const body = await readJson(request); const title = str(body.title, 160); if (!title) fail(400, 'title_required');
       const id = uuid(); const ts = now();
-      await run(db, 'INSERT INTO mt_announcements (id, scope, tenant_id, title, content, target_type, target_ids_json, status, starts_at, ends_at, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)', id, scope || 'platform', '', title, str(body.content, 10000), str(body.targetType, 20) || 'all', JSON.stringify(Array.isArray(body.targetIds) ? body.targetIds : []), ['draft', 'active', 'expired', 'archived'].includes(body.status) ? body.status : 'draft', int(body.startsAt, 0) || null, int(body.endsAt, 0) || null, auth.userId, ts, ts);
+      await run(db, 'INSERT INTO mt_announcements (id, scope, tenant_id, title, content, target_type, target_ids_json, status, starts_at, ends_at, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)', id, scope === 'platform' ? 'platform' : 'platform', '', title, str(body.content, 10000), str(body.targetType, 20) || 'all', JSON.stringify(Array.isArray(body.targetIds) ? body.targetIds.map((x) => str(x, 80)).slice(0, 200) : []), ['draft', 'active', 'expired', 'archived'].includes(body.status) ? body.status : 'draft', int(body.startsAt, 0) || null, int(body.endsAt, 0) || null, auth.userId, ts, ts);
       await audit(db, auth, 'announcement.create', 'announcement', id, title, str(body.reason, 300), null, { title }, { ipHash: await ipHash(request, env) });
       return respond(request, 'POST', { ok: true, id });
     }
@@ -1095,15 +1165,23 @@ async function handleAnnouncements(request, env, db, seg, method, url, auth, sco
   const id = seg[0]; const row = await first(db, 'SELECT * FROM mt_announcements WHERE id=?', id); if (!row) fail(404, 'announcement_not_found');
   if (seg[1] === 'publish' && method === 'POST') {
     requirePerm(auth, 'platform.announcements.publish');
-    const body = await readJson(request); const status = body.status || 'active';
-    await run(db, 'UPDATE mt_announcements SET status=?, starts_at=COALESCE(?, starts_at), ends_at=COALESCE(?, ends_at), updated_at=? WHERE id=?', status, int(body.startsAt, 0) || null, int(body.endsAt, 0) || null, now(), id);
+    const body = await readJson(request); const status = ['draft', 'active', 'expired', 'archived'].includes(body.status) ? body.status : 'active';
+    const startsAt = int(body.startsAt, 0) || null, endsAt = int(body.endsAt, 0) || null;
+    if (startsAt && endsAt && endsAt < startsAt) fail(400, 'invalid_time_range');
+    await run(db, 'UPDATE mt_announcements SET status=?, starts_at=COALESCE(?, starts_at), ends_at=COALESCE(?, ends_at), updated_at=? WHERE id=?', status, startsAt, endsAt, now(), id);
     await audit(db, auth, 'announcement.publish', 'announcement', id, row.title, requireReason(body), { status: row.status }, { status }, { ipHash: await ipHash(request, env) });
     return respond(request, 'POST', { ok: true, status });
   }
   if (method === 'PATCH') {
     requirePerm(auth, 'platform.announcements.publish');
     const body = await readJson(request);
-    await run(db, 'UPDATE mt_announcements SET title=?, content=?, target_type=?, target_ids_json=?, status=?, starts_at=?, ends_at=?, updated_at=? WHERE id=?', body.title !== undefined ? str(body.title, 160) : row.title, body.content !== undefined ? str(body.content, 10000) : row.content, body.targetType !== undefined ? str(body.targetType, 20) : row.target_type, body.targetIds !== undefined ? JSON.stringify(body.targetIds) : row.target_ids_json, body.status !== undefined ? body.status : row.status, body.startsAt !== undefined ? (int(body.startsAt, 0) || null) : row.starts_at, body.endsAt !== undefined ? (int(body.endsAt, 0) || null) : row.ends_at, now(), id);
+    const nextTitle = body.title !== undefined ? str(body.title, 160) : row.title;
+    if (!nextTitle) fail(400, 'title_required');
+    const nextStatus = body.status !== undefined ? (['draft', 'active', 'expired', 'archived'].includes(body.status) ? body.status : row.status) : row.status;
+    const nextStarts = body.startsAt !== undefined ? (int(body.startsAt, 0) || null) : row.starts_at;
+    const nextEnds = body.endsAt !== undefined ? (int(body.endsAt, 0) || null) : row.ends_at;
+    if (nextStarts && nextEnds && nextEnds < nextStarts) fail(400, 'invalid_time_range');
+    await run(db, 'UPDATE mt_announcements SET title=?, content=?, target_type=?, target_ids_json=?, status=?, starts_at=?, ends_at=?, updated_at=? WHERE id=?', nextTitle, body.content !== undefined ? str(body.content, 10000) : row.content, body.targetType !== undefined ? str(body.targetType, 20) : row.target_type, body.targetIds !== undefined ? JSON.stringify(Array.isArray(body.targetIds) ? body.targetIds.map((x) => str(x, 80)).slice(0, 200) : []) : row.target_ids_json, nextStatus, nextStarts, nextEnds, now(), id);
     await audit(db, auth, 'announcement.edit', 'announcement', id, row.title, str(body.reason, 300), { title: row.title }, body, { ipHash: await ipHash(request, env) });
     return respond(request, 'PATCH', { ok: true });
   }
@@ -1152,11 +1230,19 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
     for (const id of ids) {
       const u = await first(db, 'SELECT * FROM mt_tenant_users WHERE id=? AND tenant_id=? AND deleted_at IS NULL', id, tenantId); if (!u) { errors.push({ id, error: 'not_found' }); continue; }
       try {
-        if (action === 'disable') { await run(db, 'UPDATE mt_tenant_users SET status=?, updated_at=? WHERE id=?', 'disabled', ts, id); await revokeSessions(db, 'tenant', id); }
+        if (action === 'disable') {
+          if (id === auth.userId) throw new Error('cannot_disable_self');
+          const tr = await first(db, "SELECT role_key FROM mt_roles WHERE id=? AND scope='tenant' AND tenant_id=?", u.role_id, tenantId);
+          if (tr && tr.role_key === 'tenant_admin') {
+            const activeAdmins = await all(db, "SELECT u.id FROM mt_tenant_users u JOIN mt_roles r ON r.id=u.role_id WHERE u.tenant_id=? AND u.status='active' AND u.deleted_at IS NULL AND r.scope='tenant' AND r.tenant_id=? AND r.role_key='tenant_admin'", tenantId, tenantId);
+            if (activeAdmins.length <= 1) throw new Error('cannot_disable_last_admin');
+          }
+          await run(db, 'UPDATE mt_tenant_users SET status=?, updated_at=? WHERE id=?', 'disabled', ts, id); await revokeSessions(db, 'tenant', id);
+        }
         else if (action === 'enable') await run(db, 'UPDATE mt_tenant_users SET status=?, updated_at=? WHERE id=?', 'active', ts, id);
         else if (action === 'mute') { const days = [1, 7, 30, 0].includes(int(body.durationDays, 7)) ? int(body.durationDays, 7) : 7; await run(db, 'UPDATE mt_tenant_users SET muted_until=?, mute_reason=?, updated_at=? WHERE id=?', days === 0 ? null : ts + days * 86400000, reason, ts, id); }
-        else if (action === 'assign_role') { const role = await tenantRoleById(db, tenantId, body.roleId); if (!role) throw new Error('role_invalid'); await run(db, 'UPDATE mt_tenant_users SET role_id=?, updated_at=? WHERE id=?', role.id, ts, id); await run(db, 'INSERT OR IGNORE INTO mt_tenant_user_roles (user_id, role_id, created_at) VALUES (?,?,?)', id, role.id, ts); }
-        else if (action === 'tag') { const tags = Array.isArray(body.tags) ? body.tags : []; const cur = safeJson(u.tags_json, []); const next = Array.from(new Set(cur.concat(tags))); await run(db, 'UPDATE mt_tenant_users SET tags_json=?, updated_at=? WHERE id=?', JSON.stringify(next), ts, id); await syncUserTags(db, tenantId, id, next); }
+        else if (action === 'assign_role') { const role = await tenantRoleById(db, tenantId, body.roleId); if (!role) throw new Error('role_invalid'); if (u.role_id && u.role_id !== role.id) await run(db, 'DELETE FROM mt_tenant_user_roles WHERE user_id=? AND role_id=?', id, u.role_id); await run(db, 'UPDATE mt_tenant_users SET role_id=?, updated_at=? WHERE id=?', role.id, ts, id); await run(db, 'INSERT OR IGNORE INTO mt_tenant_user_roles (user_id, role_id, created_at) VALUES (?,?,?)', id, role.id, ts); }
+        else if (action === 'tag') { const tags = normalizeTags(body.tags); const cur = normalizeTags(safeJson(u.tags_json, [])); const next = normalizeTags(cur.concat(tags)); await run(db, 'UPDATE mt_tenant_users SET tags_json=?, updated_at=? WHERE id=?', JSON.stringify(next), ts, id); await syncUserTags(db, tenantId, id, next); }
         else throw new Error('unknown_action');
         changed++;
       } catch (e) { errors.push({ id, error: e.message }); }
@@ -1183,10 +1269,12 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
     }
     if (method === 'POST') {
       requirePerm(auth, 'tenant.users.create'); const body = await readJson(request); const email = str(body.email, 200).toLowerCase(); const nickname = str(body.nickname, 80); if (!email || !nickname) fail(400, 'email_nickname_required');
+      if (!validAdminEmail(email)) fail(400, 'invalid_email');
       if (await first(db, 'SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)=?', tenantId, email)) fail(409, 'email_exists');
       let role = body.roleId ? await tenantRoleById(db, tenantId, body.roleId) : await defaultReaderRole(db, tenantId); if (!role) fail(400, 'role_required');
       const pwd = str(body.password, 200) || strongPassword(); const id = uuid(); const ts = now();
-      const tags = Array.isArray(body.tags) ? body.tags : [];
+      if (body.password) assertPasswordPolicy(pwd);
+      const tags = normalizeTags(body.tags);
       await run(db, 'INSERT INTO mt_tenant_users (id, tenant_id, nickname, email, password_hash, role_id, user_type, status, must_change_password, tags_json, level_id, growth_value, remark, invited_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', id, tenantId, nickname, email, await hashPassword(pwd), role.id, str(body.userType, 20) || 'reader', 'active', 1, JSON.stringify(tags), str(body.levelId, 80), Math.max(0, int(body.growthValue, 0)), str(body.remark, 500), auth.userId, ts, ts);
       await run(db, 'INSERT OR IGNORE INTO mt_tenant_user_roles (user_id, role_id, created_at) VALUES (?,?,?)', id, role.id, ts); await syncUserTags(db, tenantId, id, tags);
       await audit(db, auth, 'user.create', 'tenant_user', id, nickname, str(body.reason, 300), null, { email, roleId: role.id }, { ipHash: await ipHash(request, env) });
@@ -1241,16 +1329,33 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
   }
   if (!seg[1] && method === 'PATCH') {
     requirePerm(auth, 'tenant.users.edit'); const body = await readJson(request);
-    const email = body.email !== undefined ? str(body.email, 200).toLowerCase() : row.email; if (email !== row.email && await first(db, 'SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)=? AND id<>?', tenantId, email, id)) fail(409, 'email_exists');
-    let roleId = row.role_id; if (body.roleId !== undefined && body.roleId !== row.role_id) { const role = await tenantRoleById(db, tenantId, body.roleId); if (!role) fail(400, 'role_invalid'); roleId = role.id; }
-    const tags = body.tags !== undefined ? (Array.isArray(body.tags) ? body.tags : String(body.tags).split(',').map((x) => x.trim()).filter(Boolean)) : safeJson(row.tags_json, []);
+    const email = body.email !== undefined ? str(body.email, 200).toLowerCase() : row.email;
+    if (body.email !== undefined && !validAdminEmail(email)) fail(400, 'invalid_email');
+    if (email !== row.email && await first(db, 'SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)=? AND id<>?', tenantId, email, id)) fail(409, 'email_exists');
+    let roleId = row.role_id;
+    if (body.roleId !== undefined && body.roleId !== row.role_id) {
+      if (id === auth.userId) fail(400, 'cannot_change_own_role');
+      const role = await tenantRoleById(db, tenantId, body.roleId); if (!role) fail(400, 'role_invalid');
+      const oldRole = await first(db, 'SELECT role_key FROM mt_roles WHERE id=? AND scope=?', row.role_id || '', 'tenant');
+      if (oldRole && oldRole.role_key === 'tenant_admin' && role.role_key !== 'tenant_admin' && row.status === 'active' && !row.deleted_at) {
+        const count = await first(db, "SELECT COUNT(*) AS c FROM mt_tenant_users u JOIN mt_roles r ON r.id=u.role_id WHERE u.tenant_id=? AND u.status='active' AND u.deleted_at IS NULL AND r.scope='tenant' AND r.tenant_id=? AND r.role_key='tenant_admin'", tenantId, tenantId);
+        if (Number(count && count.c || 0) <= 1) fail(400, 'cannot_demote_last_admin');
+      }
+      roleId = role.id;
+    }
+    const tags = body.tags !== undefined ? normalizeTags(body.tags) : safeJson(row.tags_json, []);
     await run(db, 'UPDATE mt_tenant_users SET nickname=?, email=?, role_id=?, user_type=?, level_id=?, growth_value=?, remark=?, tags_json=?, updated_at=? WHERE id=?', body.nickname !== undefined ? str(body.nickname, 80) : row.nickname, email, roleId, body.userType !== undefined ? str(body.userType, 20) : row.user_type, body.levelId !== undefined ? str(body.levelId, 80) : row.level_id, body.growthValue !== undefined ? Math.max(0, int(body.growthValue, row.growth_value)) : row.growth_value, body.remark !== undefined ? str(body.remark, 500) : row.remark, JSON.stringify(tags), now(), id);
     if (body.roleId !== undefined && roleId !== row.role_id) {
       await run(db, 'DELETE FROM mt_tenant_user_roles WHERE user_id=? AND role_id=?', id, row.role_id);
       await run(db, 'INSERT OR IGNORE INTO mt_tenant_user_roles (user_id, role_id, created_at) VALUES (?,?,?)', id, roleId, now());
     }
     if (body.tags !== undefined) await syncUserTags(db, tenantId, id, tags);
-    if (body.password) { await run(db, 'UPDATE mt_tenant_users SET password_hash=?, must_change_password=1, updated_at=? WHERE id=?', await hashPassword(str(body.password, 200)), now(), id); await revokeSessions(db, 'tenant', id); }
+    if (body.password) {
+      requirePerm(auth, 'tenant.users.reset_password');
+      assertPasswordPolicy(str(body.password, 200));
+      await run(db, 'UPDATE mt_tenant_users SET password_hash=?, must_change_password=1, updated_at=? WHERE id=?', await hashPassword(str(body.password, 200)), now(), id);
+      await revokeSessions(db, 'tenant', id);
+    }
     await audit(db, auth, 'user.edit', 'tenant_user', id, body.nickname !== undefined ? str(body.nickname, 80) : row.nickname, str(body.reason, 300), { nickname: row.nickname, email: row.email, roleId: row.role_id, tags: safeJson(row.tags_json, []) }, { email, roleId, tags }, { ipHash: await ipHash(request, env) });
     return respond(request, 'PATCH', { ok: true, user: serializeTenantUser(await first(db, 'SELECT u.*, r.name AS role_name FROM mt_tenant_users u LEFT JOIN mt_roles r ON r.id=u.role_id WHERE u.id=?', id)) });
   }
@@ -1279,8 +1384,9 @@ async function handleTenantInvites(request, env, db, seg, method, url, auth) {
     let role = roleId ? await tenantRoleById(db, tenantId, roleId) : await defaultReaderRole(db, tenantId); if (!role) fail(400, 'role_required');
     const out = []; const ts = now();
     for (const rawEmail of emails.slice(0, 100)) {
-      const email = str(rawEmail, 200).toLowerCase(); if (!email) continue;
+      const email = validAdminEmail(rawEmail); if (!email) { out.push({ email: str(rawEmail, 200), error: 'invalid_email' }); continue; }
       if (await first(db, 'SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)=? AND deleted_at IS NULL', tenantId, email)) { out.push({ email, error: 'email_exists' }); continue; }
+      if (out.some((x) => x.email === email)) { out.push({ email, error: 'duplicate_email' }); continue; }
       const raw = randomToken(24); const hash = await sha256Hex('invite:' + raw); const id = uuid();
       await run(db, 'INSERT INTO mt_invites (id, tenant_id, email, role_id, token_hash, status, invited_by, expires_at, created_at) VALUES (?,?,?,?,?,?,?,?,?)', id, tenantId, email, role.id, hash, 'pending', auth.userId, ts + 72 * 3600 * 1000, ts);
       await queueNotification(db, { scope: 'tenant', tenantId, email, channel: 'email', type: 'invite', title: '租户邀请', body: '您被邀请加入，链接 72 小时内有效：/studio/?admin_invite=' + raw, link: '/studio/?admin_invite=' + raw });
@@ -1570,8 +1676,11 @@ async function handleTenantSubscription(request, env, db, seg, method, url, auth
     const plan = body.planId ? await first(db, 'SELECT * FROM mt_plans WHERE id=?', body.planId) : await first(db, 'SELECT * FROM mt_plans WHERE id=?', tenant.plan_id);
     if (!plan || plan.status !== 'active') fail(400, 'plan_unavailable');
     const months = Math.max(1, Math.min(120, int(body.months, 1)));
-    const base = Math.max(ts, Number(tenant.expires_at) || 0); const expires = base + months * 30 * 86400000;
-    await run(db, 'UPDATE mt_tenants SET plan_id=?, status=?, expires_at=?, quotas_json=?, cancel_at_period_end=0, updated_at=? WHERE id=?', plan.id, 'active', expires, JSON.stringify(safeJson(plan.quotas_json, {})), ts, tenantId);
+    const addMs = months * 30 * 86400000;
+    // 单条 SQL 内基于最新到期时间累加，避免并发续费导致丢失更新。
+    await run(db, 'UPDATE mt_tenants SET plan_id=?, status=?, expires_at=MAX(?, COALESCE(expires_at,0))+?, quotas_json=?, cancel_at_period_end=0, updated_at=? WHERE id=?', plan.id, 'active', ts, addMs, JSON.stringify(safeJson(plan.quotas_json, {})), ts, tenantId);
+    const updatedTenant = await first(db, 'SELECT expires_at FROM mt_tenants WHERE id=?', tenantId);
+    const expires = Number(updatedTenant && updatedTenant.expires_at) || (Math.max(ts, Number(tenant.expires_at) || 0) + addMs);
     const id = uuid(); const name = (action === 'upgrade' ? '升级套餐：' : '续费：') + plan.name;
     await run(db, 'INSERT INTO mt_records (id, scope, tenant_id, resource, name, status, data_json, created_by, updated_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)', id, 'tenant', tenantId, 'subscription', name, 'active', JSON.stringify({ type: action, planId: plan.id, planName: plan.name, months, expiresAt: expires, note: '后台套餐变更（支付渠道未配置时不走线上支付）' }), auth.userId, auth.userId, ts, ts);
     await audit(db, auth, 'subscription.' + action, 'tenant', tenantId, name, reason, { planId: tenant.plan_id, expiresAt: tenant.expires_at }, { planId: plan.id, expiresAt: expires }, { ipHash: await ipHash(request, env) });
@@ -1612,6 +1721,7 @@ async function handleSettings(request, env, db, seg, method, url, auth) {
   requireAuth(db, request, env);
   if (!seg.length && method === 'GET') {
     const scope = url.searchParams.get('scope') || (auth.effectiveScope === 'platform' ? 'platform' : 'tenant');
+    if (!['platform', 'tenant'].includes(scope)) fail(400, 'scope_invalid');
     if (scope === 'platform') { requirePlatform(auth); requirePerm(auth, 'platform.security.view'); }
     else { requireTenant(auth); }
     const key = str(url.searchParams.get('key'), 80);
@@ -1620,12 +1730,18 @@ async function handleSettings(request, env, db, seg, method, url, auth) {
     return respond(request, 'GET', { ok: true, scope, settings: out });
   }
   if (method === 'PUT') {
-    const body = await readJson(request); const scope = body.scope || (auth.effectiveScope === 'platform' ? 'platform' : 'tenant'); const key = str(body.key, 80); if (!key) fail(400, 'key_required');
+    const body = await readJson(request);
+    const requestedScope = body.scope ? str(body.scope, 20) : (auth.effectiveScope === 'platform' ? 'platform' : 'tenant');
+    if (!['platform', 'tenant'].includes(requestedScope)) fail(400, 'scope_invalid');
+    const scope = requestedScope; const key = str(body.key, 80); if (!key) fail(400, 'key_required');
     if (scope === 'platform') { requirePlatform(auth); requirePerm(auth, 'platform.security.manage'); } else { requireTenant(auth); if (!settingPermission(auth, 'tenant', key, 'manage')) fail(403, 'permission_denied'); }
-    const value = body.value && typeof body.value === 'object' ? body.value : {};
+    const value = body.value && typeof body.value === 'object' && !Array.isArray(body.value) ? body.value : {};
+    let valueJson = '';
+    try { valueJson = JSON.stringify(value); } catch (e) { fail(400, 'value_invalid'); }
+    if (valueJson.length > 100000) fail(413, 'value_too_large');
     const before = await first(db, 'SELECT * FROM mt_settings WHERE scope=? AND tenant_id=? AND key=?', scope, scope === 'tenant' ? auth.tenantId : '', key);
     const ts = now();
-    await run(db, 'INSERT INTO mt_settings (scope, tenant_id, key, value_json, updated_by, updated_at) VALUES (?,?,?,?,?,?) ON CONFLICT(scope, tenant_id, key) DO UPDATE SET value_json=excluded.value_json, updated_by=excluded.updated_by, updated_at=excluded.updated_at', scope, scope === 'tenant' ? auth.tenantId : '', key, JSON.stringify(value), auth.userId, ts);
+    await run(db, 'INSERT INTO mt_settings (scope, tenant_id, key, value_json, updated_by, updated_at) VALUES (?,?,?,?,?,?) ON CONFLICT(scope, tenant_id, key) DO UPDATE SET value_json=excluded.value_json, updated_by=excluded.updated_by, updated_at=excluded.updated_at', scope, scope === 'tenant' ? auth.tenantId : '', key, valueJson, auth.userId, ts);
     await audit(db, auth, 'settings.update.' + key, 'settings', key, key, str(body.reason, 300), before ? safeJson(before.value_json, {}) : null, value, { ipHash: await ipHash(request, env) });
     return respond(request, 'PUT', { ok: true, settings: { [key]: { value, updatedAt: ts } } });
   }
@@ -1638,7 +1754,9 @@ async function handleAudit(request, env, db, seg, method, url, auth) {
   if (auth.effectiveScope === 'platform' && !auth.supportMode) { requirePlatform(auth); requirePerm(auth, exportMode ? 'platform.audit.export' : 'platform.audit.view'); }
   else { requireTenant(auth); requirePerm(auth, exportMode ? 'tenant.audit.export' : 'tenant.audit.view'); }
   if (method !== 'GET') fail(405, 'method_not_allowed');
-  const { page, pageSize, offset } = pageParams(url, exportMode ? 100 : 30); const where = []; const args = [];
+  let { page, pageSize, offset } = pageParams(url, exportMode ? 100 : 30);
+  if (exportMode) { page = 1; pageSize = 10000; offset = 0; }
+  const where = []; const args = [];
   if (!(auth.effectiveScope === 'platform' && !auth.supportMode)) { where.push('tenant_id=?'); args.push(auth.tenantId); }
   else {
     const scope = str(url.searchParams.get('scope'), 20); if (scope === 'platform' || scope === 'tenant') { where.push('scope=?'); args.push(scope); }
@@ -1649,6 +1767,7 @@ async function handleAudit(request, env, db, seg, method, url, auth) {
   const to = int(url.searchParams.get('to'), 0); if (to) { where.push('created_at<=?'); args.push(to); }
   const whereSql = where.length ? 'WHERE ' + where.join(' AND ') : '';
   const total = Number((await first(db, 'SELECT COUNT(*) AS c FROM mt_audit_logs ' + whereSql, ...args))?.c || 0);
+  if (exportMode && total > 10000) fail(413, 'export_too_large', { total, limit: 10000 });
   const rows = await all(db, 'SELECT * FROM mt_audit_logs ' + whereSql + ' ORDER BY created_at DESC LIMIT ? OFFSET ?', ...args, pageSize, offset);
   const logs = rows.map((l) => ({ id: l.id, scope: l.scope, tenantId: l.tenant_id, actorType: l.actor_type, actorId: l.actor_id, actorName: l.actor_name, action: l.action, objectType: l.object_type, objectId: l.object_id, objectLabel: l.object_label, reason: l.reason, reasonCode: l.reason_code, before: safeJson(l.before_json, null), after: safeJson(l.after_json, null), createdAt: l.created_at }));
   if (exportMode) {
@@ -1697,7 +1816,7 @@ async function handleNotifications(request, env, db, seg, method, url, auth) {
     const rows = await all(db, 'SELECT * FROM mt_notifications WHERE scope=? AND tenant_id=? AND (user_id=? OR recipient_email=?) ORDER BY created_at DESC LIMIT 100', scope, tid, auth.userId, (auth.user && auth.user.email) || '');
     return respond(request, 'GET', { ok: true, notifications: rows.map((n) => {
       // 历史数据中可能残留含重置令牌的链接；通知接口永不回传原始令牌。
-      const hasResetToken = /(?:admin_reset|public_reset)=/.test(String(n.link || '') + ' ' + String(n.body || ''));
+      const hasResetToken = /(?:admin_invite|admin_reset|public_reset)=/.test(String(n.link || '') + ' ' + String(n.body || ''));
       return { id: n.id, channel: n.channel, type: n.type, title: n.title, body: hasResetToken ? '重置链接已隐藏' : n.body, link: hasResetToken ? '' : n.link, status: n.status, createdAt: n.created_at, readAt: n.read_at };
     }) });
   }

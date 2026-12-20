@@ -107,7 +107,7 @@ await test('菜单可见性与租户角色内置保护', async () => {
   tenantAdminToken = tenant.data.token;
   const blocked = await call('GET', '/roles?scope=tenant', undefined, tenantAdminToken);
   assert(blocked.status === 403 && blocked.data.error === 'password_change_required', 'must-change should block admin APIs');
-  const changed = await call('POST', '/auth/change-password', { oldPassword: 'TenantPass123!', newPassword: 'TenantPass123!' }, tenantAdminToken);
+  const changed = await call('POST', '/auth/change-password', { oldPassword: 'TenantPass123!', newPassword: 'TenantPass456!' }, tenantAdminToken);
   assert(changed.status === 200, 'initial password change failed ' + JSON.stringify(changed.data));
   const roles = await call('GET', '/roles?scope=tenant', undefined, tenantAdminToken);
   assert(roles.status === 200, 'tenant roles');
@@ -188,7 +188,7 @@ await test('角色成员管理与租户隔离', async () => {
 await test('平台租户停用/启用/移入回收站/恢复/导出/支持模式', async () => {
   const suspend = await call('POST', '/platform/tenants/' + tenantId + '/actions', { action: 'suspend', reason: '测试停用' }, ownerToken);
   assert(suspend.status === 200 && suspend.data.status === 'suspended', 'suspend');
-  const login = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass123!' });
+  const login = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
   assert(login.status === 403 && login.data.error === 'tenant_suspended', 'suspended login blocked');
   const enable = await call('POST', '/platform/tenants/' + tenantId + '/actions', { action: 'enable', reason: '测试启用' }, ownerToken);
   assert(enable.status === 200, 'enable');

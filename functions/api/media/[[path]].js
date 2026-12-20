@@ -1,21 +1,42 @@
 // Cloudflare Pages Function: 媒体 Worker 透明代理
 // 浏览器只访问 pages.dev，由边缘节点转发到 R2 媒体 Worker。
+import { loadStudioSession } from '../studio/_core.js';
+
 const ALLOWED_ORIGINS = ['https://lucky95270.github.io', 'https://lucky95270-blog.pages.dev'];
+const ALLOWED_METHODS = ['GET', 'HEAD', 'POST', 'DELETE'];
 
 function cors(request) {
   const origin = request.headers.get('Origin') || '';
-  return {
-    'Access-Control-Allow-Origin': ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0],
+  const headers = {
     'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization, Accept',
     'Access-Control-Max-Age': '86400',
     Vary: 'Origin',
   };
+  if (ALLOWED_ORIGINS.includes(origin)) headers['Access-Control-Allow-Origin'] = origin;
+  return headers;
 }
 
 export async function onRequest(context) {
-  const { request, params } = context;
+  const { request, params, env } = context;
+  const origin = request.headers.get('Origin') || '';
+  if (origin && !ALLOWED_ORIGINS.includes(origin)) {
+    return new Response(JSON.stringify({ ok: false, error: 'forbidden_origin' }), { status: 403, headers: { 'Content-Type': 'application/json', Vary: 'Origin' } });
+  }
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(request) });
+  if (!ALLOWED_METHODS.includes(request.method)) {
+    return new Response(JSON.stringify({ ok: false, error: 'method_not_allowed' }), { status: 405, headers: { 'Content-Type': 'application/json', ...cors(request) } });
+  }
+  // 媒体代理不再对匿名请求注入上传令牌：读取列表、上传与删除都必须是已登录的 Studio 会话。
+  const db = env && env.ANALYTICS_DB;
+  if (!db) {
+    return new Response(JSON.stringify({ ok: false, error: 'media_unconfigured' }), { status: 503, headers: { 'Content-Type': 'application/json', ...cors(request) } });
+  }
+  let session = null;
+  try { session = await loadStudioSession(db, request, env); } catch (e) { session = null; }
+  if (!session) {
+    return new Response(JSON.stringify({ ok: false, error: 'studio_session_required' }), { status: 401, headers: { 'Content-Type': 'application/json', ...cors(request) } });
+  }
   const segs = params.path;
   const rest = '/' + (Array.isArray(segs) ? segs.join('/') : String(segs || ''));
   const url = new URL(request.url);
@@ -23,7 +44,7 @@ export async function onRequest(context) {
   const headers = { 'User-Agent': 'blog-studio-pages' };
   // 媒体 Worker 的上传令牌只保存在 Pages 服务端环境变量 MEDIA_UPLOAD_TOKEN（Secret），
   // 浏览器永远不需要持有或发送上传令牌。旧的浏览器令牌请求头会被丢弃。
-  const serverToken = context.env && context.env.MEDIA_UPLOAD_TOKEN;
+  const serverToken = env && env.MEDIA_UPLOAD_TOKEN;
   if (!serverToken) {
     return new Response(JSON.stringify({ ok: false, error: 'media_unconfigured' }), {
       status: 503,
@@ -42,7 +63,8 @@ export async function onRequest(context) {
     out.set('Cache-Control', 'no-store');
     return new Response(upstream.body, { status: upstream.status, headers: out });
   } catch (e) {
-    return new Response(JSON.stringify({ ok: false, error: 'media upstream failed: ' + e.message }), {
+    try { console.error('[media-proxy] upstream failed', e); } catch (err) {}
+    return new Response(JSON.stringify({ ok: false, error: 'media_upstream_failed' }), {
       status: 502,
       headers: { 'Content-Type': 'application/json', ...cors(request) },
     });

@@ -49,7 +49,9 @@
     csrf_required: '请求校验已失效，请刷新后重试。',
     csrf_invalid: '请求校验失败，请刷新后重试。',
     unsupported_media_type: '请求格式不受支持。',
-    network_error: '网络异常，请检查连接后重试。'
+    network_error: '网络异常，请检查连接后重试。',
+    request_timeout: '请求超时，请检查网络后重试。',
+    invalid_response: '服务器返回了无法识别的响应，请稍后重试。'
   };
 
   var STORAGE_ERROR_TEXT = {
@@ -78,7 +80,9 @@
     database_unavailable: '文章存储服务暂时不可用，请稍后重试。',
     public_auth_unconfigured: '公开账号服务尚未配置完成，暂时无法保存文章。',
     public_auth_not_initialized: '公开账号数据表尚未初始化。',
-    network_error: '网络异常，请检查连接后重试。'
+    network_error: '网络异常，请检查连接后重试。',
+    request_timeout: '请求超时，请检查网络后重试。',
+    invalid_response: '文章存储服务返回了无法识别的响应，请稍后重试。'
   };
 
   function byId(id) { return document.getElementById(id); }
@@ -135,6 +139,8 @@
   }
 
   async function api(path, options) {
+    var controller = new AbortController();
+    var timer = setTimeout(function () { controller.abort(); }, 20000);
     options = options || {};
     var headers = { Accept: 'application/json' };
     if (options.csrf) headers['X-CSRF-Token'] = options.csrf;
@@ -146,13 +152,14 @@
         headers: headers,
         body: options.body === undefined ? undefined : JSON.stringify(options.body),
         credentials: 'include',
-        cache: 'no-store'
+        cache: 'no-store',
+        signal: controller.signal
       });
     } catch (e) {
-      var networkError = new Error('network_error');
-      networkError.code = 'network_error';
+      var networkError = new Error(e && e.name === 'AbortError' ? 'request_timeout' : 'network_error');
+      networkError.code = e && e.name === 'AbortError' ? 'request_timeout' : 'network_error';
       throw networkError;
-    }
+    } finally { clearTimeout(timer); }
     try {
       var csrf = response.headers.get('X-CSRF-Token') || '';
       if (csrf) state.csrf = csrf;
@@ -167,10 +174,16 @@
       error.retryAfter = Number(response.headers.get('Retry-After') || (data && data.retryAfter) || 0);
       throw error;
     }
-    return data || {};
+    if (!data || typeof data !== 'object') {
+      var bad = new Error('invalid_response'); bad.code = 'invalid_response';
+      throw bad;
+    }
+    return data;
   }
 
   async function storageRequest(path, options) {
+    var controller = new AbortController();
+    var timer = setTimeout(function () { controller.abort(); }, 20000);
     options = options || {};
     var headers = { Accept: 'application/json' };
     if (options.csrf) headers['X-CSRF-Token'] = options.csrf;
@@ -182,13 +195,14 @@
         headers: headers,
         body: options.body === undefined ? undefined : JSON.stringify(options.body),
         credentials: 'include',
-        cache: 'no-store'
+        cache: 'no-store',
+        signal: controller.signal
       });
     } catch (e) {
-      var networkError = new Error('network_error');
-      networkError.code = 'network_error';
+      var networkError = new Error(e && e.name === 'AbortError' ? 'request_timeout' : 'network_error');
+      networkError.code = e && e.name === 'AbortError' ? 'request_timeout' : 'network_error';
       throw networkError;
-    }
+    } finally { clearTimeout(timer); }
     var data = null;
     try { data = await response.json(); } catch (e) {}
     if (!response.ok) {
@@ -199,7 +213,11 @@
       error.retryAfter = Number(response.headers.get('Retry-After') || (data && data.retryAfter) || 0);
       throw error;
     }
-    return data || {};
+    if (!data || typeof data !== 'object') {
+      var bad = new Error('invalid_response'); bad.code = 'invalid_response';
+      throw bad;
+    }
+    return data;
   }
 
   function storageErrorMessage(error) {
@@ -482,6 +500,7 @@
     var adminPub = byId('studio-admin-public');
     var root = panel();
     if (!layer || !root) return;
+    if (!state.publicOpen) state.panelReturnFocus = document.activeElement;
     setInternalChange(true);
     layer.hidden = false;
     if (card) card.hidden = true;
@@ -497,11 +516,13 @@
       state.resetToken = options.token || '';
       replacePublicUrl('login');
       renderReset();
+      focusPanel();
       return;
     }
     if (mode === 'account') {
       replacePublicUrl('account');
       await showAccount();
+      focusPanel();
       return;
     }
     if (mode === 'login') {
@@ -509,15 +530,26 @@
       if (state.signedIn) {
         replacePublicUrl('account');
         await showAccount();
+        focusPanel();
         return;
       }
       replacePublicUrl('login');
       renderLogin(options.notice || '');
+      focusPanel();
       return;
     }
     if (mode !== 'forgot' && mode !== 'register' && mode !== 'login') mode = 'login';
     replacePublicUrl(mode);
     renderMode(mode, options.notice || '');
+    focusPanel();
+  }
+
+  function focusPanel() {
+    setTimeout(function () {
+      var root = panel(); if (!root || root.hidden) return;
+      var target = root.querySelector('input:not([type="hidden"]):not([disabled]),select:not([disabled]),textarea:not([disabled]),button:not([disabled])');
+      if (target) { try { target.focus({ preventScroll: true }); } catch (e) {} }
+    }, 30);
   }
 
   function hidePanel(restoreCard, clearUrl) {
@@ -533,10 +565,12 @@
     }
     if (restoreCard && card) card.hidden = false;
     if (clearUrl !== false) clearPublicUrl();
+    var back = state.panelReturnFocus; state.panelReturnFocus = null;
+    if (back && back.focus && document.contains(back)) { try { back.focus({ preventScroll: true }); } catch (e) {} }
   }
 
   function panelShell(title, subtitle, body) {
-    return '<div class="login-card public-auth-card" aria-label="公开读者账号">' +
+    return '<div class="login-card public-auth-card" role="dialog" aria-modal="true" aria-label="公开读者账号">' +
       '<div class="pa-head"><div class="login-brand"><span class="brand-mark">微</span><b>读者账号</b></div>' +
       '<button class="pa-close" type="button" data-pa-close aria-label="返回 Studio 登录">返回</button></div>' +
       '<h2 class="pa-title">' + esc(title) + '</h2>' +
@@ -829,6 +863,21 @@
     var current = null;
     var slugTouched = false;
     var storageUnavailable = false;
+    var savingArticle = false;
+    var baseline = { title: '', body: '' };
+    function draftDirty() {
+      return String(titleInput.value || '') !== baseline.title || String(bodyInput.value || '') !== baseline.body;
+    }
+    function confirmDiscardDraft() {
+      return !draftDirty() || window.confirm('当前文章有未保存的修改，确定放弃这些修改吗？');
+    }
+    window.__paWorkspaceDirty = draftDirty;
+    if (!window.__paDirtyBeforeUnloadBound) {
+      window.__paDirtyBeforeUnloadBound = true;
+      window.addEventListener('beforeunload', function (e) {
+        if (window.__paWorkspaceDirty && window.__paWorkspaceDirty()) { e.preventDefault(); e.returnValue = ''; }
+      });
+    }
 
     function setBanner(message, kind) {
       banner.hidden = !message;
@@ -896,6 +945,7 @@
       slugInput.value = '';
       slugInput.readOnly = false;
       bodyInput.value = '';
+      baseline = { title: '', body: '' };
       slugTouched = false;
       editorLabel.textContent = '新建文章';
       editorMode.textContent = '新文件';
@@ -921,6 +971,8 @@
       }
     }
     async function openArticle(entry) {
+      if (savingArticle) return;
+      if (!confirmDiscardDraft()) return;
       setArticleError('');
       setArticleSuccess('');
       try {
@@ -934,6 +986,7 @@
         slugInput.value = stem;
         slugInput.readOnly = true;
         bodyInput.value = parsed.body;
+        baseline = { title: titleInput.value, body: bodyInput.value };
         slugTouched = true;
         editorLabel.textContent = '编辑文章';
         editorMode.textContent = current.path;
@@ -946,7 +999,7 @@
     }
     async function saveArticle(event) {
       event.preventDefault();
-      if (isBusy(form)) return;
+      if (isBusy(form) || savingArticle) return;
       setArticleError('');
       setArticleSuccess('');
       var title = String(titleInput.value || '').trim();
@@ -967,6 +1020,7 @@
         payload.createOnly = true;
       }
       setBusy(form, true);
+      savingArticle = true;
       try {
         var csrf = await ensureStorageCsrf();
         if (!csrf) { setArticleError('请求校验信息缺失，请刷新账号会话后重试。'); return; }
@@ -981,6 +1035,7 @@
         slugTouched = true;
         editorLabel.textContent = '编辑文章';
         editorMode.textContent = current.path;
+        baseline = { title: titleInput.value, body: bodyInput.value };
         setArticleSuccess(result.created ? '文章已创建并保存。' : '文章已保存。');
         await loadArticles();
         markActive();
@@ -988,11 +1043,13 @@
         if (error && error.code === 'storage_unconfigured') { showStorageUnavailable(); return; }
         setArticleError(storageErrorMessage(error));
       } finally {
+        savingArticle = false;
         if (storageUnavailable) form.setAttribute('data-busy', '0');
         else setBusy(form, false);
       }
     }
     async function deleteArticle(entry) {
+      if (savingArticle) return;
       setArticleError('');
       setArticleSuccess('');
       var name = entry.name || entryPath(entry).split('/').pop();
@@ -1036,6 +1093,8 @@
       if (slugInput.value) slugInput.value = normalizeArticleSlug(slugInput.value);
     });
     workspace.querySelector('[data-pa-article-clear]').addEventListener('click', function () {
+      if (savingArticle) return;
+      if (!confirmDiscardDraft()) return;
       resetEditor();
       setArticleSuccess('');
       titleInput.focus();
@@ -1048,12 +1107,15 @@
       setArticleSuccess('已导出当前编辑的 Markdown 文件。');
     });
     if (newButton) newButton.addEventListener('click', function () {
+      if (savingArticle) return;
+      if (!confirmDiscardDraft()) return;
       resetEditor();
       setArticleSuccess('');
       titleInput.focus();
     });
-    if (refreshButton) refreshButton.addEventListener('click', function () { loadArticles(); });
+    if (refreshButton) refreshButton.addEventListener('click', function () { if (savingArticle) return; loadArticles(); });
     list.addEventListener('click', function (event) {
+      if (savingArticle) return;
       var button = event.target && event.target.closest ? event.target.closest('button') : null;
       if (!button) return;
       var row = button.closest('[data-pa-article-row]');
@@ -1163,6 +1225,7 @@
     root.querySelectorAll('[data-pa-close]').forEach(function (button) {
       button.addEventListener('click', function (event) {
         event.preventDefault();
+        if (window.__paWorkspaceDirty && window.__paWorkspaceDirty() && !window.confirm('当前文章有未保存的修改，确定关闭并放弃这些修改吗？')) return;
         hidePanel(true, true);
       });
     });
@@ -1235,6 +1298,25 @@
   function boot() {
     ensureEntry();
     observeLoginLayer();
+    var panelRoot = panel();
+    if (panelRoot) {
+      panelRoot.addEventListener('keydown', function (event) {
+        if (panelRoot.hidden || !state.publicOpen) return;
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          var closeBtn = panelRoot.querySelector('[data-pa-close]');
+          if (closeBtn) closeBtn.click();
+          else hidePanel(true, true);
+          return;
+        }
+        if (event.key !== 'Tab') return;
+        var nodes = Array.prototype.slice.call(panelRoot.querySelectorAll('a[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])')).filter(function (el) { return !el.hidden && el.getClientRects().length > 0; });
+        if (!nodes.length) return;
+        var first = nodes[0], last = nodes[nodes.length - 1];
+        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+      });
+    }
     updateEntryLabel();
     var entry = byId('btn-public-auth-open');
     if (entry) {

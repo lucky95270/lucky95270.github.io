@@ -157,6 +157,32 @@
       return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
     });
   }
+  function safeExternalUrl(u) {
+    try {
+      var url = new URL(String(u || ''), location.href);
+      return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : '';
+    } catch (e) { return ''; }
+  }
+  function openExternalUrl(u) {
+    var safe = safeExternalUrl(u);
+    if (!safe) { toast('链接地址不安全或无效，已阻止打开', 'fail'); return false; }
+    window.open(safe, '_blank', 'noopener,noreferrer');
+    return true;
+  }
+  async function fetchWithTimeout(url, opts, ms) {
+    var controller = new AbortController();
+    var timer = setTimeout(function () { controller.abort(); }, ms || 30000);
+    try {
+      return await fetch(url, Object.assign({}, opts || {}, { signal: controller.signal }));
+    } catch (e) {
+      if (e && e.name === 'AbortError') throw Object.assign(new Error('请求超时，请检查网络后重试'), { code: 'request_timeout' });
+      throw e;
+    } finally { clearTimeout(timer); }
+  }
+  function localArray(key) {
+    try { var a = JSON.parse(localStorage.getItem(key) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; }
+  }
+  function safeStore(key, value) { try { localStorage.setItem(key, value); return true; } catch (e) { return false; } }
   function b64encode(text) {
     var bytes = new TextEncoder().encode(text), bin = '';
     for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
@@ -171,31 +197,36 @@
     return String(text || '').trim().toLowerCase()
       .replace(/[\s_]+/g, '-').replace(/[^\w\u4e00-\u9fa5-]+/g, '').replace(/-+/g, '-').replace(/^-|-$/g, '') || 'untitled';
   }
-  function today() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function today() { return shanghaiText(new Date()).slice(0, 10); }
   function pad2(n) { return (Number(n) < 10 ? '0' : '') + Number(n); }
   function dateTimeText(d) { return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds()); }
+  // 文章 front matter 固定使用站点时区 Asia/Shanghai（UTC+8），避免海外浏览器把日期写到前一天或写入错误偏移。
+  function shanghaiText(d) {
+    var x = new Date(d.getTime() + 8 * 3600 * 1000);
+    return x.getUTCFullYear() + '-' + pad2(x.getUTCMonth() + 1) + '-' + pad2(x.getUTCDate()) + ' ' + pad2(x.getUTCHours()) + ':' + pad2(x.getUTCMinutes()) + ':' + pad2(x.getUTCSeconds());
+  }
   // 统一的可读时间：24 小时制、年-月-日 时:分:秒。文章 / 代码框 / 列表 / 历史记录都走这里。
   function fmtDateTime(v) {
     if (v == null || v === '') return '';
-    if (v instanceof Date) return isNaN(v.getTime()) ? '' : dateTimeText(v);
-    if (typeof v === 'number') { var dn = new Date(v); return isNaN(dn.getTime()) ? '' : dateTimeText(dn); }
+    if (v instanceof Date) return isNaN(v.getTime()) ? '' : shanghaiText(v);
+    if (typeof v === 'number') { var dn = new Date(v); return isNaN(dn.getTime()) ? '' : shanghaiText(dn); }
     var s = String(v).trim();
     if (!s) return '';
     var m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?/);
     if (m && !/[zZ]$/.test(s)) return m[1] + '-' + m[2] + '-' + m[3] + ' ' + (m[4] || '00') + ':' + (m[5] || '00') + ':' + (m[6] || '00');
     var d = new Date(s);
-    if (!isNaN(d.getTime())) return dateTimeText(d);
+    if (!isNaN(d.getTime())) return shanghaiText(d);
     return s;
   }
-  function nowStamp() { var d = new Date(); return dateTimeText(d) + ' +0800'; }
+  function nowStamp() { return shanghaiText(new Date()) + ' +0800'; }
   function fmtDate(v) {
     if (!v) return '';
-    if (v instanceof Date) return v.toISOString().slice(0, 10);
+    if (v instanceof Date) return isNaN(v.getTime()) ? '' : shanghaiText(v).slice(0, 10);
     var m = String(v).match(/\d{4}-\d{2}-\d{2}/);
     return m ? m[0] : '';
   }
   var PAGE_SIZES = [10, 20, 50, 100, 200];
-  function saveViewModes() { try { localStorage.setItem('studio_view_modes_v1', JSON.stringify(state.viewModes || {})); } catch (e) {} }
+  function saveViewModes() { try { safeStore('studio_view_modes_v1', JSON.stringify(state.viewModes || {})); } catch (e) {} }
   function getViewMode(scope) { return (state.viewModes && state.viewModes[scope]) || 'list'; }
   function setViewMode(scope, mode) {
     state.viewModes[scope] = mode === 'card' ? 'card' : 'list';
@@ -209,7 +240,11 @@
     return '<div class="view-toggle" role="group" aria-label="显示方式"><button class="view-toggle-btn' + (mode === 'list' ? ' active' : '') + '" data-view-mode="list" data-view-scope="' + scope + '" type="button" title="列表显示">☰ 列表</button><button class="view-toggle-btn' + (mode === 'card' ? ' active' : '') + '" data-view-mode="card" data-view-scope="' + scope + '" type="button" title="卡片显示">▦ 卡片</button></div>';
   }
   function pagerState(scope) {
-    if (!state.paging[scope]) state.paging[scope] = { page: 1, size: Number(localStorage.getItem('studio_page_size_default') || 10) || 10 };
+    if (!state.paging[scope]) {
+      var savedSize = 10;
+      try { savedSize = Number(localStorage.getItem('studio_page_size_default') || 10) || 10; } catch (e) {}
+      state.paging[scope] = { page: 1, size: Math.max(1, Math.min(500, savedSize)) };
+    }
     return state.paging[scope];
   }
   function pageSlice(scope, arr) {
@@ -248,7 +283,7 @@
   function setPageSize(scope, size) {
     var n = Math.max(1, Math.min(500, Number(size) || 10));
     pagerState(scope).size = n; pagerState(scope).page = 1;
-    if (n !== state.pageDefault) { state.pageDefault = n; try { localStorage.setItem('studio_page_size_default', String(n)); } catch (e) {} }
+    if (n !== state.pageDefault) { state.pageDefault = n; try { safeStore('studio_page_size_default', String(n)); } catch (e) {} }
     if (scope === 'doc') { renderList(); var db = $('#doc-list'); if (db) db.scrollTop = 0; }
     else if (scope === 'media') { renderMedia(); var mb = $('#doc-list'); if (mb) mb.scrollTop = 0; }
     else if (scope === 'hist') aiHistRefresh();
@@ -377,7 +412,7 @@
     if (opts.body && typeof opts.body !== 'string') { headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(opts.body); }
     var url = /^\/user/.test(path) ? PROXY + path : API + path;
     if (method === 'GET') url = noCacheUrl(url);
-    var res = await fetch(url, Object.assign({}, opts, { headers: headers, cache: 'no-store', credentials: 'include' }));
+    var res = await fetchWithTimeout(url, Object.assign({}, opts, { headers: headers, cache: 'no-store', credentials: 'include' }), 30000);
     if (res.status === 401) { clearLocalSession(); throw new Error('登录已失效'); }
     if (!res.ok) {
       var msg = '';
@@ -423,12 +458,19 @@
   // ---------- doc parsing ----------
   function parseDoc(text, path) {
     var m = String(text || '').match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
-    var fm = {}, body = text || '';
+    var fm = {}, body = text || '', yamlError = '', rawFront = '';
     if (m) {
-      try { fm = jsyaml.load(m[1]) || {}; } catch (e) { fm = {}; }
+      rawFront = m[1];
+      try {
+        fm = jsyaml.load(m[1]) || {};
+        if (!fm || typeof fm !== 'object' || Array.isArray(fm)) throw new Error('front matter 必须是键值对象');
+      } catch (e) {
+        fm = {};
+        yamlError = String((e && e.message) || e || 'YAML 解析失败');
+      }
       body = String(text).slice(m[0].length);
     }
-    return { fm: fm, body: body };
+    return { fm: fm, body: body, yamlError: yamlError, rawFront: rawFront };
   }
   function stringifyDoc(fm, body) {
     var y = '';
@@ -445,6 +487,7 @@
     var body = parsed.body;
     return {
       path: path, sha: sha, fm: fm, body: body, draft: draft, folder: folder,
+      fmError: parsed.yamlError || '',
       title: String(fm.title || parts[parts.length - 1].replace(/^\d{4}-\d{2}-\d{2}-/, '').replace(/\.md$/, '') || '无标题'),
       date: fmtDateTime(fm.date) || fmtDateTime(new Date()),
       categories: Array.isArray(fm.categories) ? fm.categories : (fm.categories ? [fm.categories] : []),
@@ -479,7 +522,7 @@
       headers['Content-Type'] = headers['Content-Type'] || 'application/json';
       init.body = typeof opts.body === 'string' ? opts.body : JSON.stringify(opts.body);
     }
-    return fetch(SESSION_API + path, init);
+    return fetchWithTimeout(SESSION_API + path, init, 20000);
   }
   async function sessionJson(path, opts) {
     var res = await sessionRequest(path, opts);
@@ -627,7 +670,7 @@
     state.folders = Object.keys(set).map(function (id) { return { id: id, name: set[id] }; });
   }
   async function loadAll() {
-    if (state.loading) return;
+    if (state.loading) { state.reloadQueued = true; return; }
     state.loading = true;
     $('#list-sub').textContent = '正在读取仓库…';
     try {
@@ -636,17 +679,29 @@
       var paths = (tree.tree || []).map(function (x) { return x.path; })
         .filter(function (p) { return /\.(md|markdown)$/i.test(p) && /^(_posts|_drafts)\//.test(p); });
       var docs = new Array(paths.length);
+      var readFailures = [];
       var cursor = 0;
       var workers = Math.min(8, Math.max(1, paths.length));
       await Promise.all(Array.from({ length: workers }, async function () {
         while (cursor < paths.length) {
           var idx = cursor++;
           var p = paths[idx];
-          try { var f = await getFile(p); docs[idx] = docFromFile(p, f.text, f.sha); } catch (e) { docs[idx] = null; }
+          var ok = false;
+          for (var attempt = 0; attempt < 2 && !ok; attempt++) {
+            try { var f = await getFile(p); docs[idx] = docFromFile(p, f.text, f.sha); ok = true; }
+            catch (e) { if (attempt === 1) { docs[idx] = null; readFailures.push(p); } }
+          }
         }
       }));
       docs = docs.filter(Boolean);
       state.docs = docs;
+      // 远端删除/移动了当前打开的文章时，关闭陈旧编辑器，避免继续编辑后把已删除文件重新写回。
+      if (state.current && !docs.some(function (d) { return d.path === state.current.path; })) {
+        clearTimeout(autosaveTimer);
+        state.current = null; state.dirty = false;
+        $('#editorPane').hidden = true; $('#landing').hidden = false; setPane('list');
+        toast('当前文章已在远端被移动或删除，已关闭编辑器', 'fail');
+      }
       var ids = {};
       state.folders.forEach(function (f) { ids[f.id] = 1; });
       docs.forEach(function (d) { if (d.folder && !ids[d.folder]) { ids[d.folder] = 1; state.folders.push({ id: d.folder, name: d.folder }); } });
@@ -656,10 +711,15 @@
         if (isPageView(state.view)) renderPage(state.view); else renderList();
       }
       renderLandingRecent();
+      if (readFailures.length) toast('有 ' + readFailures.length + ' 篇文章读取失败（已重试），列表可能不完整：' + readFailures.slice(0, 2).join('、'), 'fail');
+      if (tree.truncated) toast('仓库文件数量超过 GitHub 树接口上限，文件列表被截断，未列出的文章不会被删除', 'fail');
     } catch (e) {
       toast('加载失败：' + e.message, 'fail');
       $('#list-sub').textContent = '加载失败';
-    } finally { state.loading = false; }
+    } finally {
+      state.loading = false;
+      if (state.reloadQueued) { state.reloadQueued = false; setTimeout(function () { loadAll(); }, 0); }
+    }
   }
 
   // ---------- page views ----------
@@ -1024,7 +1084,7 @@
   }
   function openSidebar() {
     $('#sidebar').classList.add('open'); $('#scrim').classList.add('show'); setTimeout(updateSideScrollThumb, 30);
-    localStorage.setItem(LS.sidebar, 'open');
+    safeStore(LS.sidebar, 'open');
     syncSidebarA11y();
     ensureActiveNavVisible();
     var first = $('#side-nav .nav-item.active') || $('#side-nav button, #side-nav a');
@@ -1049,6 +1109,24 @@
       leading: parseFloat(fm.line_height) || 1.9,
       width: parseInt(fm.content_width, 10) || 760
     };
+  }
+  function normalizeColor(value, fallback) {
+    var s = String(value || '').trim(); if (!s) return fallback;
+    if (/^#[0-9a-f]{6}$/i.test(s)) return s.toLowerCase();
+    if (/^#[0-9a-f]{3}$/i.test(s)) return ('#' + s[1] + s[1] + s[2] + s[2] + s[3] + s[3]).toLowerCase();
+    try {
+      var ctx = document.createElement('canvas').getContext('2d');
+      ctx.fillStyle = '#000000'; ctx.fillStyle = s;
+      var out = String(ctx.fillStyle || '').toLowerCase();
+      if (/^#[0-9a-f]{6}$/.test(out)) return out;
+    } catch (e) {}
+    return fallback;
+  }
+  function themeColorDefaults() {
+    var rootCs = getComputedStyle(document.documentElement), bodyCs = getComputedStyle(document.body);
+    var text = normalizeColor(rootCs.getPropertyValue('--text'), normalizeColor(bodyCs.color, '#e7edf4'));
+    var bg = normalizeColor(rootCs.getPropertyValue('--panel'), normalizeColor(rootCs.getPropertyValue('--bg'), normalizeColor(bodyCs.backgroundColor, '#0b0f14')));
+    return { text: text, bg: bg };
   }
   function applyTypo(fm) {
     var t = typoOf(fm);
@@ -1187,10 +1265,11 @@
   }
   function renderMdPreview() {
     var md = expandMediaTokens($('#md-input').value || '');
-    try { $('#md-preview').innerHTML = DOMPurify.sanitize(marked.parse(md, { gfm: true, breaks: false }), { ADD_ATTR: ['target'] }); } catch (e) {}
+    try { $('#md-preview').innerHTML = DOMPurify.sanitize(marked.parse(md, { gfm: true, breaks: false }), { ADD_ATTR: ['target'] }); }
+    catch (e) { $('#md-preview').innerHTML = '<p class="hint">预览生成失败：' + esc((e && e.message) || 'Markdown 解析异常') + '</p>'; }
     $('#md-preview').style.fontFamily = ($('#ty-font') && $('#ty-font').value === 'sans') ? 'var(--font)' : 'var(--serif)';
   }
-  function fallbackToMarkdown(md) {
+  function fallbackToMarkdown(md, keepDirty) {
     state.tinymce = null;
     state.tinymceLoading = false;
     state.mode = 'markdown';
@@ -1204,7 +1283,7 @@
     var box = $('#md-editor'); if (box) box.classList.toggle('preview-off', !state.mdPreview);
     renderMediaStrip();
     renderMdPreview();
-    setDirty(false);
+    setDirty(!!keepDirty && !!state.dirty);
     syncEditorQuickbar();
     toast('富文本编辑器不可用，已切换为 Markdown 模式', 'fail');
   }
@@ -1224,7 +1303,7 @@
     s.onerror = function () { state._tinyLoading = false; fallbackToMarkdown($('#md-input').value || ''); };
     document.head.appendChild(s);
   }
-  function initRich(md) {
+  function initRich(md, keepDirty) {
     var wrap = $('#rich-wrap');
     wrap.hidden = false;
     $('#md-editor').hidden = true;
@@ -1237,12 +1316,24 @@
       return;
     }
     if (state.tinymceLoading) return;
-    if (!window.tinymce) { $('#editor-loading').hidden = false; ensureTinyMCE(function () { initRich(md); }); return; }
+    if (!window.tinymce) {
+      $('#editor-loading').hidden = false;
+      ensureTinyMCE(function () {
+        // 异步加载期间可能已切换文档或切回 Markdown：必须采用当前内容与当前模式，不能使用旧快照。
+        if (state.mode !== 'wysiwyg' || !state.current) {
+          state.tinymceLoading = false;
+          $('#editor-loading').hidden = true;
+          return;
+        }
+        initRich(expandMediaTokens($('#md-input').value || ''), keepDirty);
+      });
+      return;
+    }
     state.tinymceLoading = true;
     $('#editor-loading').hidden = false;
     clearTimeout(window.__editorFallbackTimer);
     window.__editorFallbackTimer = setTimeout(function () {
-      if (!state.tinymce && state.tinymceLoading) fallbackToMarkdown(md);
+      if (!state.tinymce && state.tinymceLoading && state.mode === 'wysiwyg' && state.current) fallbackToMarkdown(expandMediaTokens($('#md-input').value || ''), keepDirty);
     }, 12000);
     if (!document.getElementById('rich-input')) wrap.innerHTML = '<textarea id="rich-input"></textarea>';
     state.initializing = true;
@@ -1277,24 +1368,6 @@
       plugins: 'autolink lists table code image link autoresize wordcount fullscreen advlist',
       toolbar: 'undo redo | blocks | bold italic strikethrough | forecolor backcolor | fontsize | bullist numlist | table image link | alignleft aligncenter alignright | removeformat | fullscreen',
       block_formats: '正文=p; 标题 2=h2; 标题 3=h3; 标题 4=h4',
-      setup: function (editor) {
-        editor.on('BeforeExecCommand', function (e) {
-          if (e.command !== 'InsertNewline' && e.command !== 'InsertParagraph') return;
-          var body = editor.dom.getParent(editor.selection.getNode(), 'pre.tm-code-body');
-          if (!body) return;
-          e.preventDefault();
-          try {
-            var doc = editor.getDoc(), s = doc.getSelection(), r = s && s.rangeCount ? s.getRangeAt(0) : editor.selection.getRng();
-            var node = doc.createTextNode('\n');
-            r.deleteContents(); r.insertNode(node);
-            r.setStartAfter(node); r.collapse(true);
-            s.removeAllRanges(); s.addRange(r);
-            editor.selection.setRng(r);
-            var frame = editor.dom.getParent(body, '.tm-code-frame');
-            if (frame) { markCodeModified(frame); setDirty(true); setTimeout(function () { updateCodeGutter(frame); updateCodeCaretLine(frame); }, 0); }
-          } catch (err) {}
-        });
-      },
       font_size_formats: '12px 14px 16px 18px 20px 24px 28px 32px',
       automatic_uploads: true,
       paste_data_images: true,
@@ -1313,7 +1386,7 @@
         applyTypo(state.current ? state.current.fm : {});
         bindCodeFrameEvents(ed);
         decorateCodeFrames();
-        setDirty(false);
+        setDirty(!!keepDirty && !!state.dirty);
         updateWordCount();
         renderOutline();
         syncEditorQuickbar();
@@ -1325,6 +1398,23 @@
         } catch (e) {}
       },
       setup: function (ed) {
+        // 在代码框内按回车必须插入换行而不是拆分/退出代码框。
+        ed.on('BeforeExecCommand', function (e) {
+          if (e.command !== 'InsertNewline' && e.command !== 'InsertParagraph') return;
+          var body = ed.dom.getParent(ed.selection.getNode(), 'pre.tm-code-body');
+          if (!body) return;
+          e.preventDefault();
+          try {
+            var doc = ed.getDoc(), s = doc.getSelection(), r = s && s.rangeCount ? s.getRangeAt(0) : ed.selection.getRng();
+            var node = doc.createTextNode('\n');
+            r.deleteContents(); r.insertNode(node);
+            r.setStartAfter(node); r.collapse(true);
+            s.removeAllRanges(); s.addRange(r);
+            ed.selection.setRng(r);
+            var frame = ed.dom.getParent(body, '.tm-code-frame');
+            if (frame) { markCodeModified(frame); setDirty(true); setTimeout(function () { updateCodeGutter(frame); updateCodeCaretLine(frame); }, 0); }
+          } catch (err) {}
+        });
         ed.on('input change undo redo', onEditorChange);
         ed.on('NodeChange', function () { syncEditorQuickbar(); });
         ed.on('keydown', function (e) {
@@ -1359,7 +1449,7 @@
     var wasDirty = state.dirty;
     state.autoMarkdown = false;
     state.mode = mode === 'markdown' ? 'markdown' : 'wysiwyg';
-    localStorage.setItem(LS.mode, state.mode);
+    safeStore(LS.mode, state.mode);
     $$('#mode-switch button').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-mode') === state.mode); });
     if (state.mode === 'markdown') {
       state.mdShowHtml = false;
@@ -1376,7 +1466,7 @@
       renderOutline();
       setTimeout(function () { mdFocus(); mdRememberSelection(); }, 30);
     } else {
-      initRich(expandMediaTokens($('#md-input').value));
+      initRich(expandMediaTokens($('#md-input').value), wasDirty);
     }
     syncEditorQuickbar();
     setDirty(wasDirty);
@@ -1587,16 +1677,25 @@
   function replaceAll() {
     var needle = $('#md-find-input').value, repl = $('#md-replace-input').value;
     if (!needle) { $('#md-find-input').focus(); return; }
+    var escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    var rx = new RegExp(escaped, 'gi');
     if (state.mode === 'wysiwyg' && state.tinymce) {
       var data = richTextMap(); if (!data) return;
       var count = 0;
-      data.map.forEach(function (m) { var v = m.node.nodeValue; if (!v || v.indexOf(needle) < 0) return; var c = v.split(needle).length - 1; m.node.nodeValue = v.split(needle).join(repl); count += c; });
-      setDirty(true); refreshCodeMeta(); toast(count ? '已替换 ' + count + ' 处' : '没有找到：' + needle, count ? 'ok' : 'fail'); return;
+      data.map.forEach(function (m) {
+        var v = m.node.nodeValue; if (!v) return;
+        var c = (v.match(rx) || []).length;
+        if (!c) return;
+        m.node.nodeValue = v.replace(rx, function () { return repl; });
+        count += c;
+      });
+      setDirty(true); updateWordCount(); refreshCodeMeta(); scheduleOutline();
+      toast(count ? '已替换 ' + count + ' 处' : '没有找到：' + needle, count ? 'ok' : 'fail'); return;
     }
     var ta = mdEl(); if (!ta) return;
-    var count2 = ta.value.split(needle).length - 1;
+    var count2 = (ta.value.match(rx) || []).length;
     if (!count2) { toast('没有找到：' + needle, 'fail'); return; }
-    var next = ta.value.split(needle).join(repl);
+    var next = ta.value.replace(rx, function () { return repl; });
     mdReplaceRange(0, ta.value.length, next, 0, 0);
     toast('已替换 ' + count2 + ' 处');
   }
@@ -1927,6 +2026,12 @@
     var url = $('#link-url').value.trim();
     if (!url) { toast('请填写链接地址', 'fail'); return; }
     if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(url) && url.charAt(0) !== '/' && url.charAt(0) !== '#' && url.charAt(0) !== '.') url = 'https://' + url;
+    // 只允许安全协议或站内相对地址，禁止 javascript:/data:/vbscript: 等危险链接写入文章。
+    var schemeMatch = url.match(/^([a-zA-Z][a-zA-Z0-9+.-]*):/);
+    if (schemeMatch && ['http', 'https', 'mailto', 'tel'].indexOf(schemeMatch[1].toLowerCase()) < 0) {
+      toast('不支持该链接协议，请使用 http/https/mailto/tel 或站内链接', 'fail');
+      return;
+    }
     if (!text) text = url;
     if (state.mode !== 'markdown' && state.tinymce) {
       state.tinymce.focus();
@@ -1936,7 +2041,9 @@
     } else {
       var start = state.linkMdRange ? state.linkMdRange.start : mdEl().selectionStart;
       var end = state.linkMdRange ? state.linkMdRange.end : mdEl().selectionEnd;
-      var md = '[' + text + '](' + url + ')';
+      var safeText = text.replace(/([\\\[\]])/g, '\\$1');
+      var safeUrl = url.replace(/\)/g, '%29').replace(/\s/g, '%20');
+      var md = '[' + safeText + '](' + safeUrl + ')';
       mdReplaceRange(start, end, md, start + md.length, start + md.length);
     }
     $('#dlg-link').close();
@@ -2473,9 +2580,21 @@
     var old = document.getElementById('ed-sheet-body');
     if (old) { var fresh = old.cloneNode(false); old.parentNode.replaceChild(fresh, old); fresh.innerHTML = html; }
     else { $('#ed-sheet-body').innerHTML = html; }
-    $('#ed-sheet-layer').hidden = false;
+    var layer = $('#ed-sheet-layer');
+    state.sheetLastFocus = document.activeElement;
+    layer.hidden = false;
+    setTimeout(function () {
+      var target = layer.querySelector('input:not([type="hidden"]),select,textarea,button') || $('#ed-sheet-close');
+      if (target) { try { target.focus({ preventScroll: true }); } catch (e) {} }
+    }, 20);
   }
-  function closeEdSheet() { $('#ed-sheet-layer').hidden = true; }
+  function closeEdSheet() {
+    var layer = $('#ed-sheet-layer');
+    if (!layer || layer.hidden) return;
+    layer.hidden = true;
+    var back = state.sheetLastFocus; state.sheetLastFocus = null;
+    if (back && back.focus && document.contains(back)) { try { back.focus({ preventScroll: true }); } catch (e) {} }
+  }
   var codeHighlightTimer = null, codeComposing = false, codeDeleteWarning = null, codeDeleteWarningTimer = null;
   function clearCodeFrameSelection() { if (state.selectedCodeFrame) { try { state.selectedCodeFrame.classList.remove('is-selected'); } catch (e) {} } state.selectedCodeFrame = null; try { clearCodeDeleteWarning(); } catch (e) {} }
   function codeLangLabel(id) { if (id === 'auto') return '自动识别'; for (var i=0;i<CODE_LANGS.length;i++) if (CODE_LANGS[i][0]===id) return CODE_LANGS[i][1]; return id || '自动识别'; }
@@ -2508,7 +2627,7 @@
     CODE_LANGS.forEach(function (x) { if (!seen[x[0]]) ordered.push(x[0]); });
     return ordered;
   }
-  function saveCodeLangOrder(arr) { try { localStorage.setItem('studio_code_lang_order', JSON.stringify(arr)); } catch (e) {} }
+  function saveCodeLangOrder(arr) { try { safeStore('studio_code_lang_order', JSON.stringify(arr)); } catch (e) {} }
   function codeFrames() { return state.tinymce ? state.tinymce.dom.select('.tm-code-frame') : []; }
   function codeBody(frame) {
     if (!frame) return null;
@@ -2634,7 +2753,7 @@
   }
   function setCodePickerMode(mode) {
     mode = mode === 'sheet' ? 'sheet' : 'select';
-    try { localStorage.setItem('studio_code_picker_mode', mode); } catch (e) {}
+    try { safeStore('studio_code_picker_mode', mode); } catch (e) {}
     codeFrames().forEach(function (f) {
       f.setAttribute('data-code-picker-mode', mode);
       renderCodeFrame(f);
@@ -3055,7 +3174,7 @@
     if (!id || id === 'auto') return;
     var a = getRecentCodeLangs().filter(function (x) { return x !== id; });
     a.unshift(id); a = a.slice(0, 6);
-    try { localStorage.setItem('studio_code_recent_langs', JSON.stringify(a)); } catch (e) {}
+    try { safeStore('studio_code_recent_langs', JSON.stringify(a)); } catch (e) {}
   }
   function openCodeLangPicker(frame) {
     if (!frame) return;
@@ -3341,7 +3460,7 @@
       defaultThemeSel.addEventListener('change', function () {
         var v = this.value;
         if (!CODE_THEMES.some(function (t) { return t[0] === v; })) v = 'paper';
-        try { localStorage.setItem('studio_code_default_theme', v); } catch (e) {}
+        try { safeStore('studio_code_default_theme', v); } catch (e) {}
         toast('新建代码框默认主题：' + codeThemeLabel(v));
       });
     }
@@ -3920,7 +4039,7 @@
       defaultThemeSel.addEventListener('change', function () {
         var v = this.value;
         if (!CODE_THEMES.some(function (t) { return t[0] === v; })) v = 'paper';
-        try { localStorage.setItem('studio_code_default_theme', v); } catch (e) {}
+        try { safeStore('studio_code_default_theme', v); } catch (e) {}
         toast('新建代码框默认主题：' + codeThemeLabel(v));
       });
     }
@@ -4093,7 +4212,7 @@
     try { return JSON.parse(localStorage.getItem('studio_code_defaults') || '{}') || {}; } catch (e) { return {}; }
   }
   function saveCodeDefaults(attrs) {
-    try { localStorage.setItem('studio_code_defaults', JSON.stringify(attrs || {})); } catch (e) {}
+    try { safeStore('studio_code_defaults', JSON.stringify(attrs || {})); } catch (e) {}
   }
   function codeFieldsFromFrame(frame) {
     var rows = parseCodeMeta(frame);
@@ -4583,11 +4702,19 @@
 
   function scheduleOutline() { clearTimeout(outlineTimer); outlineTimer = setTimeout(renderOutline, 350); }
   function autosave(md) {
-    if (!state.current) return;
-    try { localStorage.setItem('studio_auto_' + state.current.path, JSON.stringify({ body: md, title: $('#ed-title').value, at: Date.now() })); } catch (e) {}
+    if (!state.current) return false;
+    try {
+      localStorage.setItem('studio_auto_' + state.current.path, JSON.stringify({ body: md, title: $('#ed-title').value, at: Date.now() }));
+      return true;
+    } catch (e) { return false; }
   }
   function clearAutosave(path) { try { localStorage.removeItem('studio_auto_' + path); } catch (e) {} }
-  function hasAutosave(path) { try { var v = JSON.parse(localStorage.getItem('studio_auto_' + path) || 'null'); return v && v.body ? v : null; } catch (e) { return null; } }
+  function hasAutosave(path) {
+    try {
+      var v = JSON.parse(localStorage.getItem('studio_auto_' + path) || 'null');
+      return v && (typeof v.body === 'string' || typeof v.title === 'string') ? v : null;
+    } catch (e) { return null; }
+  }
   function renderOutline() {
     var md = serializeEditor();
     var items = [];
@@ -4636,6 +4763,7 @@
     renderMediaStrip();
     state.initializing = true;
     if (state.mode === 'markdown') {
+      $('#editor-loading').hidden = true;
       $('#rich-wrap').hidden = true;
       $('#md-editor').hidden = false;
       var mdBox = $('#md-editor'); if (mdBox) mdBox.classList.toggle('preview-off', !state.mdPreview);
@@ -4668,13 +4796,21 @@
   async function openDoc(path) {
     var doc = state.docs.filter(function (d) { return d.path === path; })[0];
     if (!doc) return;
+    clearTimeout(autosaveTimer);
+    var historyDlg = $('#dlg-history'); if (historyDlg && historyDlg.open) historyDlg.close();
     state.returnView = isPageView(state.view) ? state.view : null;
-    if (state.current && state.current.path === path && state.tinymce) return;
+    if (state.current && state.current.path === path) return;
     if (state.current && state.current.path !== path && state.dirty) {
       // 切换文档时只写本机恢复点，绝不静默提交到 GitHub。
-      try { autosave(serializeEditor()); } catch (e) {}
+      var savedDraft = false;
+      try { savedDraft = autosave(serializeEditor()); } catch (e) { savedDraft = false; }
+      if (!savedDraft) {
+        var discard = await confirmAction('本机恢复点保存失败', '当前浏览器无法保存本机恢复点（可能存储空间不足或已禁用）。继续切换将丢失未保存修改，是否仍要切换？');
+        if (!discard) return;
+      }
     }
     state.current = doc;
+    setDirty(false);
     // 大文章（数百个代码块/表格）不默认进富文本，避免 TinyMCE 卡死；自动使用 Markdown 深度编辑模式，
     // 用户仍可手动切到富文本，关闭该文章后恢复原来的模式偏好。
     var largeDoc = String(doc.body || '').length > 15000;
@@ -4704,27 +4840,36 @@
     $('#btn-back-top').classList.add('show');
     $('#btn-scroll-down').classList.add('show');
     initEditor(doc);
+    if (doc.fmError) toast('文档 front matter 解析失败：已阻止保存以避免覆盖原元数据，请先修复 YAML 格式', 'fail');
     if (largeDoc && state.autoMarkdown) toast('文章较大，已自动切换到 Markdown 模式以保持流畅');
     autosizeTitle();
     syncEditorQuickbar();
     renderList();
     var auto = hasAutosave(doc.path);
-    if (auto && auto.body && auto.body !== doc.body) {
+    if (auto && ((typeof auto.body === 'string' && auto.body !== doc.body) || (String(auto.title || '') !== String(doc.title || '')))) {
       $('#chip-restore') && ($('#chip-restore').hidden = false);
-    }
+    } else { $('#chip-restore') && ($('#chip-restore').hidden = true); }
   }
   async function closeEditor() {
+    clearTimeout(autosaveTimer);
     if (state.dirty) {
-      try { autosave(serializeEditor()); } catch (e) {}
+      var savedClose = false;
+      try { savedClose = autosave(serializeEditor()); } catch (e) { savedClose = false; }
+      if (!savedClose) {
+        var discardClose = await confirmAction('本机恢复点保存失败', '当前浏览器无法保存本机恢复点，关闭编辑器将丢失未保存修改。是否仍要关闭？');
+        if (!discardClose) return;
+      }
       setDirty(true);
       toast('未保存内容已存入本机恢复点；需要提交请点保存', 'fail');
     }
     state.current = null;
+    setDirty(false);
     $('#editorPane').hidden = true;
     $('#btn-back-top').classList.remove('show');
     $('#btn-scroll-down').classList.remove('show');
     if (state.returnView) { var rv = state.returnView; state.returnView = null; setView(rv); return; }
     $('#landing').hidden = false;
+    try { renderLandingRecent(); } catch (e) {}
     setPane('list');
     renderList();
   }
@@ -4747,6 +4892,11 @@
     if (!state.current || state.saving) return false;
     if (publish && state.current.draft) return publishDoc();
     var doc = state.current;
+    if (doc.fmError) {
+      toast('文档 front matter 解析失败，已阻止保存以避免覆盖原元数据，请先修复 YAML 格式', 'fail');
+      var errEl = $('#save-state'); if (errEl) { errEl.className = 'save-state dirty'; errEl.textContent = '格式错误'; }
+      return false;
+    }
     state.saving = true;
     var el = $('#save-state'); el.className = 'save-state saving'; el.textContent = '保存中…';
     try {
@@ -4763,7 +4913,13 @@
       if (state.current === doc) {
         state.baseline = md;
         clearAutosave(doc.path);
-        setDirty(false);
+        // 保存请求期间用户可能继续编辑；只有当前编辑器内容仍与已保存快照一致时才清除 dirty。
+        var currentMd = '';
+        try { currentMd = serializeEditor(); } catch (e) { currentMd = ''; }
+        var currentTitle = ($('#ed-title').value || '').trim() || '无标题文档';
+        var stillSame = currentMd === md && currentTitle === fm.title;
+        setDirty(!stillSame);
+        if (!stillSame) { try { autosave(currentMd); } catch (e) {} }
         renderList();
       }
       if (publish) toast('已保存并发布'); else toast('已保存');
@@ -4790,14 +4946,16 @@
       while (state.docs.some(function (d) { return d.path === target; })) { target = target.replace(/(-\d+)?\.md$/, '-' + (++n) + '.md'); }
       var content = stringifyDoc(fm, md);
       await commitAtomic([{ path: target, content: content }], [doc.path], 'studio: 发布《' + fm.title + '》');
+      clearAutosave(doc.path);
+      state.dirty = false;
       toast('已发布');
       var f = await getFile(target);
       var fresh = docFromFile(target, f.text, f.sha);
       state.docs = state.docs.filter(function (d) { return d.path !== doc.path; });
       state.docs.push(fresh);
-      openDoc(target);
+      await openDoc(target);
       renderList();
-      loadAll();
+      await loadAll();
       return true;
     } catch (e) {
       toast('发布失败：' + e.message, 'fail');
@@ -4824,7 +4982,7 @@
     state.docs.push(fresh);
     if (opts.mode) {
       state.mode = opts.mode === 'markdown' ? 'markdown' : 'wysiwyg';
-      try { localStorage.setItem(LS.mode, state.mode); } catch (e) {}
+      try { safeStore(LS.mode, state.mode); } catch (e) {}
     }
     renderSidebar();
     renderList();
@@ -4847,6 +5005,7 @@
   async function moveDocs(paths, folder) {
     if (!paths.length) return;
     var adds = [], deletes = [];
+    var movedCurrentFrom = '', movedCurrentTo = '';
     for (var i = 0; i < paths.length; i++) {
       var doc = state.docs.filter(function (x) { return x.path === paths[i]; })[0];
       if (!doc) continue;
@@ -4855,16 +5014,31 @@
       if (target === doc.path) continue;
       var k = 1;
       while (state.docs.some(function (d) { return d.path === target; })) { target = target.replace(/(-\d+)?\.md$/, '-' + (++k) + '.md'); }
-      adds.push({ path: target, content: stringifyDoc(doc.fm, doc.body) });
+      var content = stringifyDoc(doc.fm, doc.body);
+      if (state.current === doc) {
+        content = stringifyDoc(collectFm(), serializeEditor());
+        movedCurrentFrom = doc.path; movedCurrentTo = target;
+      }
+      adds.push({ path: target, content: content });
       deletes.push(doc.path);
     }
     if (!adds.length) { toast('位置没有变化'); return; }
-    await commitAtomic(adds, deletes, 'studio: 移动 ' + adds.length + ' 篇文章');
+    try { await commitAtomic(adds, deletes, 'studio: 移动 ' + adds.length + ' 篇文章'); }
+    catch (e) { toast('移动失败：' + ((e && e.message) || '未知错误'), 'fail'); return false; }
     toast('已移动 ' + adds.length + ' 篇');
+    if (movedCurrentFrom) {
+      try { localStorage.removeItem('studio_auto_' + movedCurrentFrom); } catch (e) {}
+      state.current = null; state.dirty = false; state.baseline = '';
+      $('#editorPane').hidden = true; $('#landing').hidden = false;
+      setPane('list');
+    }
     await loadAll();
+    if (movedCurrentTo) await openDoc(movedCurrentTo);
+    return true;
   }
   async function deleteDocs(paths) {
     if (!paths.length) return;
+    if (state.saving) { toast('正在保存，请稍候再删除文档', 'fail'); return; }
     var ok = await confirmAction('删除文档', '将删除 ' + paths.length + ' 篇文章，操作会提交到 GitHub，是否继续？');
     if (!ok) return;
     var adds = []; // atomic delete only
@@ -4878,7 +5052,11 @@
       }
       toast('已删除');
       state.selected.clear(); state.selecting = false;
-      if (state.current && paths.indexOf(state.current.path) >= 0) { state.current = null; $('#editorPane').hidden = true; $('#landing').hidden = false; }
+      paths.forEach(function (p) { clearAutosave(p); });
+      if (state.current && paths.indexOf(state.current.path) >= 0) {
+        state.current = null; state.dirty = false; state.baseline = ''; setDirty(false);
+        $('#editorPane').hidden = true; $('#landing').hidden = false; setPane('list');
+      }
       await loadAll();
     } catch (e) { toast('删除失败：' + e.message, 'fail'); }
   }
@@ -4979,7 +5157,7 @@
     var folder = resourceFolder(o.key);
     var checked = state.librarySelected.has(o.key) ? ' checked' : '';
     var preview = k === 'image' ? '<img src="' + esc(o.url) + '" loading="lazy" alt="" onerror="this.style.display=\'none\';this.parentNode.classList.add(\'no-preview\')">' : '<div class="res-icon">' + (k === 'video' ? '▶' : k === 'audio' ? '♪' : k === 'document' ? '▤' : '▧') + '</div>';
-    var fav = JSON.parse(localStorage.getItem('studio_fav_resources') || '[]').indexOf(o.key) >= 0 ? '★' : '☆';
+    var fav = localArray('studio_fav_resources').indexOf(o.key) >= 0 ? '★' : '☆';
     if (getViewMode('media') === 'card') {
       return '<div class="resource-card" data-page-row data-res-key="' + esc(o.key) + '" data-res-url="' + esc(o.url) + '" data-res-kind="' + k + '" title="' + esc(name + ' · ' + folder + ' · ' + k + ' · ' + Math.round((o.size || 0) / 1024) + 'KB') + '"><label class="res-check"><input type="checkbox" data-lib-check="' + esc(o.key) + '"' + checked + '></label>' + preview + '<div class="res-name" title="' + esc(name) + '">' + esc(name) + '</div><div class="res-meta truncate" title="' + esc(folder + ' · ' + k + ' · ' + Math.round((o.size || 0) / 1024) + 'KB') + '">' + esc(folder) + ' · ' + esc(k) + ' · ' + Math.round((o.size || 0) / 1024) + 'KB</div><div class="res-actions"><button class="" data-res-fav="' + esc(o.key) + '" type="button">' + fav + '</button><button class="" data-res-copy="' + esc(o.url) + '" type="button">复制</button><button class="danger" data-res-del="' + esc(o.key) + '" type="button">删除</button></div></div>';
     }
@@ -5016,14 +5194,16 @@
   async function resourceUpload(files) {
     if (!files || !files.length) return;
     var done = 0;
+    var failed = [];
     for (var i = 0; i < files.length; i++) {
       try {
         var kindHint = files[i].type.indexOf('video/') === 0 ? 'video' : files[i].type.indexOf('audio/') === 0 ? 'audio' : files[i].type.indexOf('image/') === 0 ? 'image' : 'file';
         await uploadBlob(files[i], files[i].name, { folder: state.libraryFolder || '', kind: kindHint, raw: true });
         done++;
-      } catch (e) { console.warn(e); }
+      } catch (e) { failed.push(files[i].name + '：' + ((e && e.message) || '上传失败')); }
     }
-    toast('已上传 ' + done + ' 个资源');
+    if (failed.length) toast('已上传 ' + done + ' 个，失败 ' + failed.length + ' 个（' + failed[0] + '）', 'fail');
+    else toast('已上传 ' + done + ' 个资源');
     loadMedia();
   }
   function openResourceMove() {
@@ -5045,7 +5225,7 @@
     var arr = []; try { arr = JSON.parse(localStorage.getItem('studio_library_folders') || '[]'); } catch (e) {}
     arr = arr.filter(function (f) { return f !== state.libraryFolder; });
     if (arr.indexOf(nn) < 0) arr.push(nn);
-    localStorage.setItem('studio_library_folders', JSON.stringify(arr));
+    safeStore('studio_library_folders', JSON.stringify(arr));
     state.libraryFolder = nn;
     if (keys.length) await moveResources(keys, nn);
     else { toast('目录已重命名'); renderMedia(); }
@@ -5059,10 +5239,20 @@
   async function deleteResources(keys) {
     var ok = await confirmAction('删除资源', '确定删除 ' + keys.length + ' 个资源？');
     if (!ok) return;
+    var failed = [];
     for (var i = 0; i < keys.length; i++) {
-      await fetch(MEDIA + '/object?key=' + encodeURIComponent(keys[i]), { method: 'DELETE', headers: mediaAuthHeaders() });
+      try {
+        var res = await fetch(MEDIA + '/object?key=' + encodeURIComponent(keys[i]), { method: 'DELETE', headers: mediaAuthHeaders() });
+        if (!res.ok) failed.push(keys[i]);
+      } catch (e) { failed.push(keys[i]); }
     }
-    state.librarySelected.clear(); toast('已删除'); loadMedia();
+    if (failed.length) {
+      state.librarySelected = new Set(failed);
+      toast('删除失败 ' + failed.length + ' 个（已跳过成功项）', 'fail');
+    } else {
+      state.librarySelected.clear(); toast('已删除 ' + keys.length + ' 个资源');
+    }
+    loadMedia();
   }
   async function deleteMedia(key) {
     var ok = await confirmAction('删除图片', '确定删除 ' + key + '？该操作不可恢复。');
@@ -5094,6 +5284,9 @@
     var folder = (state.folder && state.folder !== 'all') ? state.folder : 'root';
     var draft = state.view === 'drafts';
     var ok = 0;
+    var failedCount = 0;
+    var usedPaths = {};
+    state.docs.forEach(function (d) { usedPaths[d.path] = 1; });
     toast('准备导入 ' + files.length + ' 个文件…');
     for (var i = 0; i < files.length; i++) {
       var file = files[i];
@@ -5105,12 +5298,16 @@
         var title = String(fm.title || file.name.replace(/\.(md|markdown)$/i, '').replace(/^\d{4}-\d{2}-\d{2}-/, '') || '导入文档');
         var date = fmtDate(fm.date) || today();
         var relPath = file.__path || '';
-        var targetFolder = relPath ? relPath.split('/').slice(0, -1).join('/') : folder;
+        var targetFolder = relPath ? relPath.split('/').slice(0, -1)
+          .filter(function (seg) { return seg && seg !== '.' && seg !== '..' && !/[\\:]/.test(seg); })
+          .map(function (seg) { return seg.replace(/[^\w\u4e00-\u9fa5-]+/g, '-').replace(/^-+|-+$/g, ''); })
+          .filter(Boolean).join('/') : folder;
         if (targetFolder === 'root') targetFolder = '';
         var dir = draft ? '_drafts/' : ('_posts/' + (targetFolder ? targetFolder + '/' : ''));
         var path = dir + date + '-' + slugify(title) + '.md';
         var n = 1;
-        while (state.docs.some(function (d) { return d.path === path; })) { path = dir + date + '-' + slugify(title) + '-' + (++n) + '.md'; }
+        while (usedPaths[path]) { path = dir + date + '-' + slugify(title) + '-' + (++n) + '.md'; }
+        usedPaths[path] = 1;
         if (!fm.layout) fm.layout = 'post';
         if (!fm.date) fm.date = nowStamp();
         if (!fm.categories || !fm.categories.length) fm.categories = ['notes'];
@@ -5118,10 +5315,11 @@
         if (fm.toc === undefined) fm.toc = true;
         await putFile(path, stringifyDoc(fm, parsed.body), null, 'studio: 导入《' + title + '》');
         ok++;
-      } catch (e) { console.warn('import failed', file.name, e); }
+      } catch (e) { failedCount++; console.warn('import failed', file.name, e); }
     }
     await loadAll();
-    toast('已导入 ' + ok + ' 个 Markdown 文件');
+    if (failedCount) toast('已导入 ' + ok + ' 个 Markdown 文件，失败 ' + failedCount + ' 个', 'fail');
+    else toast('已导入 ' + ok + ' 个 Markdown 文件');
   }
   function downloadBlob(blob, name) {
     var a = document.createElement('a');
@@ -5136,7 +5334,11 @@
     var zip = new JSZip();
     docs.forEach(function (d) {
       var rel = d.path.replace(/^_posts\//, '').replace(/^_drafts\//, 'drafts/');
-      zip.file(rel, stringifyDoc(d.fm || {}, d.body || ''));
+      var fm = d.fm || {}, body = d.body || '';
+      if (state.current && state.current.path === d.path) {
+        try { fm = collectFm(); body = serializeEditor(); } catch (e) {}
+      }
+      zip.file(rel, stringifyDoc(fm, body));
     });
     var blob = await zip.generateAsync({ type: 'blob' });
     downloadBlob(blob, filename || 'blog-markdown.zip');
@@ -5145,7 +5347,8 @@
   function downloadCurrent() {
     if (!state.current) return;
     var md = serializeEditor();
-    downloadBlob(new Blob([stringifyDoc(collectFm(), md)], { type: 'text/markdown;charset=utf-8' }), slugify(state.current.title) + '.md');
+    var fm = collectFm();
+    downloadBlob(new Blob([stringifyDoc(fm, md)], { type: 'text/markdown;charset=utf-8' }), slugify(fm.title || state.current.title) + '.md');
   }
 
   // ---------- dialogs ----------
@@ -5155,14 +5358,29 @@
       $('#confirm-text').textContent = text;
       var dlg = $('#dlg-confirm');
       var f = $('#form-confirm');
+      var settled = false;
+      function cleanup() {
+        f.removeEventListener('submit', done);
+        dlg.removeEventListener('cancel', onCancel);
+        dlg.removeEventListener('close', onClose);
+      }
+      function finish(value) {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        try { if (dlg.open) dlg.close(); } catch (e) {}
+        resolve(value);
+      }
       function done(e) {
         e.preventDefault();
         var action = e.submitter ? e.submitter.value : 'cancel';
-        dlg.close();
-        f.removeEventListener('submit', done);
-        resolve(action === 'ok');
+        finish(action === 'ok');
       }
+      function onCancel(e) { e.preventDefault(); finish(false); }
+      function onClose() { if (!settled) { settled = true; cleanup(); resolve(false); } }
       f.addEventListener('submit', done);
+      dlg.addEventListener('cancel', onCancel);
+      dlg.addEventListener('close', onClose);
       dlg.showModal();
     });
   }
@@ -5211,10 +5429,11 @@
     $('#ty-size').value = t.size;
     $('#ty-leading').value = t.leading;
     $('#ty-width').value = t.width;
-    $('#ty-color').value = fm.text_color || '#e7edf4';
+    var colorDefs = themeColorDefaults();
+    $('#ty-color').value = normalizeColor(fm.text_color, colorDefs.text);
     $('#ty-title-size').value = fm.title_size || 32;
-    $('#ty-title-color').value = fm.title_color || '#e7edf4';
-    $('#ty-bg').value = fm.bg_color || '#0b0f14';
+    $('#ty-title-color').value = normalizeColor(fm.title_color, colorDefs.text);
+    $('#ty-bg').value = normalizeColor(fm.bg_color, colorDefs.bg);
     $('#dlg-meta').showModal();
   }
   function applyMetaForm() {
@@ -5224,7 +5443,8 @@
     state.current.title = fm.title; $('#ed-title').value = fm.title; autosizeTitle();
     var mdInput = $('#meta-date').value || today();
     var oldDate = String(fm.date || '');
-    fm.date = oldDate.indexOf(mdInput) === 0 ? oldDate : mdInput + ' 09:00:00 +0800';
+    var oldTime = (oldDate.match(/\b(\d{2}:\d{2}:\d{2})\b/) || [])[1] || '09:00:00';
+    fm.date = oldDate.indexOf(mdInput) === 0 ? oldDate : mdInput + ' ' + oldTime + ' +0800';
     fm.categories = splitList($('#meta-categories').value);
     fm.tags = splitList($('#meta-tags').value);
     fm.description = $('#meta-description').value.trim() || undefined;
@@ -5238,10 +5458,11 @@
     fm.line_height = parseFloat($('#ty-leading').value) || undefined;
     fm.content_width = parseInt($('#ty-width').value, 10) || undefined;
     var tc = $('#ty-color').value, bc = $('#ty-bg').value, tsz = parseInt($('#ty-title-size').value, 10), tcl = $('#ty-title-color').value;
-    fm.text_color = tc && tc.toLowerCase() !== '#e7edf4' ? tc : undefined;
-    fm.bg_color = bc && bc.toLowerCase() !== '#0b0f14' ? bc : undefined;
+    var metaDefaults = themeColorDefaults();
+    fm.text_color = tc && tc.toLowerCase() !== metaDefaults.text ? tc : undefined;
+    fm.bg_color = bc && bc.toLowerCase() !== metaDefaults.bg ? bc : undefined;
     fm.title_size = tsz && tsz !== 32 ? tsz : undefined;
-    fm.title_color = tcl && tcl.toLowerCase() !== '#e7edf4' ? tcl : undefined;
+    fm.title_color = tcl && tcl.toLowerCase() !== metaDefaults.text ? tcl : undefined;
     ['description', 'image', 'featured', 'series', 'font', 'font_size', 'line_height', 'content_width', 'text_color', 'bg_color', 'title_size', 'title_color'].forEach(function (k) { if (fm[k] === undefined) delete fm[k]; });
     state.current.fm = fm;
     state.current.categories = fm.categories;
@@ -5262,33 +5483,50 @@
     try { if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur(); } catch (e) {}
     $('#preview-title').textContent = $('#ed-title').value || state.current.title;
     var html = '';
-    if (state.tinymce && state.mode !== 'markdown') {
-      html = state.tinymce.getContent();
-    } else {
-      html = marked.parse(expandMediaTokens($('#md-input').value || state.current.body), { gfm: true, breaks: false });
+    try {
+      if (state.tinymce && state.mode !== 'markdown') {
+        html = state.tinymce.getContent();
+      } else {
+        // 以编辑器当前内容为准（包括空文档），不能回退到打开时的旧正文，否则预览会显示过期内容。
+        html = marked.parse(expandMediaTokens($('#md-input').value || ''), { gfm: true, breaks: false });
+      }
+      $('#preview-body').innerHTML = DOMPurify.sanitize(html);
+    } catch (e) {
+      toast('预览生成失败：' + ((e && e.message) || '内容解析异常'), 'fail');
+      return;
     }
-    $('#preview-body').innerHTML = DOMPurify.sanitize(html);
     $('#dlg-preview').showModal();
   }
   async function openHistory() {
     if (!state.current) return;
+    var historyPath = state.current.path;
     $('#history-list').innerHTML = '<div class="hint">加载中…</div>';
     $('#dlg-history').showModal();
     try {
-      var commits = await listCommits(state.current.path);
+      var commits = await listCommits(historyPath);
+      if (!state.current || state.current.path !== historyPath) return;
       if (!commits.length) { $('#history-list').innerHTML = '<div class="hint">暂无历史版本</div>'; return; }
       $('#history-list').innerHTML = commits.map(function (c) {
         return '<button class="history-item" data-sha="' + esc(c.sha) + '" type="button"><span class="hmsg">' + esc(c.commit.message.split('\n')[0]) + '</span><time>' + fmtDateTime(c.commit.author.date) + '</time></button>';
       }).join('');
-    } catch (e) { $('#history-list').innerHTML = '<div class="hint">读取失败：' + esc(e.message) + '</div>'; }
+    } catch (e) { if (state.current && state.current.path === historyPath) $('#history-list').innerHTML = '<div class="hint">读取失败：' + esc(e.message) + '</div>'; }
   }
   async function restoreVersion(sha) {
     if (!state.current) return;
+    var restorePath = state.current.path;
+    if (state.dirty) {
+      var okRestore = await confirmAction('恢复历史版本', '当前有未保存修改。恢复历史版本会覆盖编辑器内容（当前修改会先存入本机恢复点），是否继续？');
+      if (!okRestore) return;
+      try { autosave(serializeEditor()); } catch (e) {}
+    }
     try {
-      var f = await getFile(state.current.path, sha);
-      var parsed = parseDoc(f.text, state.current.path);
-      state.current.fm = parsed.fm || {};
-      $('#ed-title').value = String(state.current.fm.title || state.current.title); autosizeTitle();
+      var f = await getFile(restorePath, sha);
+      if (!state.current || state.current.path !== restorePath) return;
+      var parsed = parseDoc(f.text, restorePath);
+      if (parsed.yamlError) { toast('该历史版本 front matter 解析失败，已取消恢复：' + parsed.yamlError, 'fail'); return; }
+      var fresh = docFromFile(state.current.path, f.text, state.current.sha);
+      Object.assign(state.current, fresh);
+      $('#ed-title').value = String(state.current.title || ''); autosizeTitle();
       setEditorMarkdown(parsed.body || '');
       applyTypo(state.current.fm);
       setDirty(true);
@@ -5301,7 +5539,7 @@
     if (!sel) return;
     state.siteDefaultTheme = null;
     sel.value = 'ivory';
-    getFile('_data/site_theme.yml').then(function (f) {
+    state.siteThemePromise = getFile('_data/site_theme.yml').then(function (f) {
       var d = {};
       try { d = jsyaml.load(f.text) || {}; } catch (e) {}
       var id = d.default_theme || 'ivory';
@@ -5411,7 +5649,7 @@
     if (theme === 'dark' || theme === 'light') base = theme;
     else if (meta) base = meta.base;
     else { theme = 'light'; base = 'light'; meta = null; }
-    try { localStorage.setItem(LS.theme, theme); } catch (e) {}
+    try { safeStore(LS.theme, theme); } catch (e) {}
     var root = document.documentElement;
     root.setAttribute('data-theme', base);
     if (meta) root.setAttribute('data-theme-id', meta.id);
@@ -5436,6 +5674,8 @@
       for (var i = 0; i < sel.options.length; i++) { if (sel.options[i].value === theme) { has = true; break; } }
       if (has) sel.value = theme;
     }
+    // 已打开的编辑器需要同步主题明暗下的正文颜色/背景，避免切主题后深色正文落在浅色界面上不可读。
+    if (state.current) { try { applyTypo(state.current.fm); } catch (e) {} }
   }
   // 供右上角常驻主题快捷菜单复用同一套主题应用与持久化逻辑。
   window.StudioTheme = { apply: applyTheme, list: STUDIO_BLOG_THEMES.slice() };
@@ -5523,21 +5763,31 @@
   }
   async function toggleDraft() {
     if (!state.current) return;
+    if (state.saving) { toast('正在保存，请稍候再切换草稿状态', 'fail'); return; }
     var doc = state.current;
     var base = doc.path.split('/').pop();
-    var target = doc.draft ? ('_posts/' + (doc.folder === 'root' ? '' : doc.folder + '/') + base) : ('_drafts/' + base);
+    var dir = doc.draft ? ('_posts/' + (doc.folder === 'root' ? '' : doc.folder + '/')) : '_drafts/';
+    var target = dir + base;
+    var n = 1;
+    while (state.docs.some(function (d) { return d.path === target && d !== doc; })) {
+      target = target.replace(/(-\d+)?\.md$/, '-' + (++n) + '.md');
+    }
     var content = stringifyDoc(collectFm(), serializeEditor());
+    state.saving = true;
     try {
       await commitAtomic([{ path: target, content: content }], [doc.path], doc.draft ? 'studio: 发布《' + doc.title + '》' : 'studio: 转为草稿《' + doc.title + '》');
+      clearAutosave(doc.path);
+      state.dirty = false;
       var f = await getFile(target);
       var fresh = docFromFile(target, f.text, f.sha);
       state.docs = state.docs.filter(function (d) { return d.path !== doc.path; });
       state.docs.push(fresh);
-      openDoc(target);
+      await openDoc(target);
       renderList();
-      loadAll();
+      await loadAll();
       toast(doc.draft ? '已发布' : '已转为草稿');
     } catch (e) { toast('操作失败：' + e.message, 'fail'); }
+    finally { state.saving = false; }
   }
   async function toggleStar() {
     if (!state.current) return;
@@ -5690,7 +5940,7 @@
     cls = cls.replace(/[^a-zA-Z0-9_-]/g, '-');
     var types = []; try { types = JSON.parse(localStorage.getItem('studio_block_types') || '[]'); } catch (e) {}
     types.push({ name: name, cls: cls });
-    localStorage.setItem('studio_block_types', JSON.stringify(types));
+    safeStore('studio_block_types', JSON.stringify(types));
     var opt = document.createElement('option'); opt.value = 'custom:' + cls; opt.textContent = name;
     $('#fmt-block').appendChild(opt); $('#fmt-block').value = opt.value;
     toast('已添加块类型，应用后用 CSS 类 ' + cls + ' 美化');
@@ -5889,6 +6139,7 @@
 
   async function duplicateDoc() {
     if (!state.current) return;
+    if (state.saving) { toast('正在保存，请稍候再创建副本', 'fail'); return; }
     var doc = state.current;
     var base = doc.path.split('/').pop().replace(/\.md$/, '') + '-copy.md';
     var dir = (doc.draft ? '_drafts/' : ('_posts/' + (doc.folder === 'root' ? '' : doc.folder + '/')));
@@ -5896,14 +6147,24 @@
     var n = 1;
     while (state.docs.some(function (d) { return d.path === target; })) { target = dir + base.replace(/\.md$/, '-' + (++n) + '.md'); }
     try {
+      state.saving = true;
       var md = serializeEditor();
       var fm = collectFm();
       fm.title = (fm.title || doc.title) + '（副本）';
-      await putFile(target, stringifyDoc(fm, md), null, 'studio: 创建副本《' + fm.title + '》');
+      var res = await putFile(target, stringifyDoc(fm, md), null, 'studio: 创建副本《' + fm.title + '》');
       toast('副本已创建');
       await loadAll();
-      openDoc(target);
+      var copyDoc = state.docs.filter(function (d) { return d.path === target; })[0];
+      if (!copyDoc) {
+        // 并发 loadAll 时可能尚未包含新文件，直接读取目标文件后补入，确保副本能立即打开。
+        var ff = await getFile(target);
+        copyDoc = docFromFile(target, ff.text, ff.sha || res.content.sha);
+        state.docs.push(copyDoc);
+      }
+      await openDoc(target);
+      renderSidebar(); renderList();
     } catch (e) { toast('创建副本失败：' + e.message, 'fail'); }
+    finally { state.saving = false; }
   }
 
   function folderSlug(name) {
@@ -5937,7 +6198,7 @@
     if (state.folderMode === 'resource') {
       var arr = []; try { arr = JSON.parse(localStorage.getItem('studio_library_folders') || '[]'); } catch (e) {}
       if (arr.indexOf(path) < 0) arr.push(path);
-      localStorage.setItem('studio_library_folders', JSON.stringify(arr));
+      safeStore('studio_library_folders', JSON.stringify(arr));
       state.libraryFolder = path;
       $('#dlg-folder').close();
       setView('media');
@@ -5961,8 +6222,13 @@
       state.tag = '';
       $('#dlg-folder').close();
       closeSidebar();
-      if (selected.length) await moveDocs(selected, path); else { renderSidebar(); renderList(); }
-      toast('目录已创建并打开：' + name);
+      if (selected.length) {
+        var movedOk = await moveDocs(selected, path);
+        if (movedOk) toast('目录已创建并打开：' + name);
+      } else {
+        renderSidebar(); renderList();
+        toast('目录已创建并打开：' + name);
+      }
     } catch (e) { toast('创建目录失败：' + e.message, 'fail'); }
   }
   function rerenderScope(scope) {
@@ -6046,7 +6312,7 @@
     if (e.target.closest('[data-refresh-now]') || e.target.closest('[data-tt-refresh-now]')) { refreshNow(false); return; }
     if (e.target.closest('[data-tt-add]')) { var ti = $('#tt-new'); var tv = Number(ti && ti.value); if (!(tv >= 1 && tv <= 86400)) { toast('周期需在 1–86400 秒之间', 'fail'); return; } if ((state.refresh.intervals || []).indexOf(tv) < 0) state.refresh.intervals.push(tv); state.refresh.intervals.sort(function (a, b) { return a - b; }); refreshSaveConfig(); refreshSchedule(); renderTimeTasksPage(); toast('已添加周期'); return; }
     if ((h = e.target.closest('[data-tt-remove]'))) { var rv = Number(h.getAttribute('data-tt-remove')); if ((state.refresh.intervals || []).length <= 1) { toast('至少保留一个周期', 'fail'); return; } state.refresh.intervals = state.refresh.intervals.filter(function (x) { return Number(x) !== rv; }); if (Number(state.refresh.defaultSec) === rv) state.refresh.defaultSec = state.refresh.intervals[0]; refreshSaveConfig(); refreshSchedule(); renderTimeTasksPage(); return; }
-    if (e.target.closest('[data-tt-page-save]')) { var pi = $('#tt-page-custom'); var pv = Number(pi && pi.value); if (!(pv >= 1 && pv <= 500)) { toast('每页条数需在 1–500 之间', 'fail'); return; } state.pageDefault = pv; try { localStorage.setItem('studio_page_size_default', String(pv)); } catch (err) {} Object.keys(state.paging).forEach(function (k) { state.paging[k].size = pv; state.paging[k].page = 1; }); renderTimeTasksPage(); toast('默认每页条数已保存'); return; }
+    if (e.target.closest('[data-tt-page-save]')) { var pi = $('#tt-page-custom'); var pv = Number(pi && pi.value); if (!(pv >= 1 && pv <= 500)) { toast('每页条数需在 1–500 之间', 'fail'); return; } state.pageDefault = pv; try { safeStore('studio_page_size_default', String(pv)); } catch (err) {} Object.keys(state.paging).forEach(function (k) { state.paging[k].size = pv; state.paging[k].page = 1; }); renderTimeTasksPage(); toast('默认每页条数已保存'); return; }
     if (e.target.closest('[data-private-new]')) {
       var pn = ($('#private-new-name') || {}).value || '', pd = ($('#private-new-desc') || {}).value || '';
       if (!/^[A-Za-z0-9._-]{1,90}$/.test(pn.trim())) { toast('仓库名只能包含字母、数字、点、横线和下划线', 'fail'); return; }
@@ -6181,16 +6447,16 @@
     var dl = e.target.closest('[data-ai-delete]'); if (dl) { deleteAIModel(dl.getAttribute('data-ai-delete')); return; }
     var pv = e.target.closest('[data-page-view]'); if (pv) { setView(pv.getAttribute('data-page-view')); return; }
     var ad = e.target.closest('[data-admin-route]'); if (ad) { openAdminRoute(ad.getAttribute('data-admin-route')); return; }
-    var ct = e.target.closest('[data-chart-type]'); if (ct) { state.chartType = ct.getAttribute('data-chart-type'); localStorage.setItem('studio_chart_type', state.chartType); renderHome(); return; }
+    var ct = e.target.closest('[data-chart-type]'); if (ct) { state.chartType = ct.getAttribute('data-chart-type'); safeStore('studio_chart_type', state.chartType); renderHome(); return; }
     var ft = e.target.closest('[data-fav-tab]'); if (ft) { state.favTab = ft.getAttribute('data-fav-tab'); renderFavoritesPage(); return; }
     var rf = e.target.closest('[data-res-fav]');
     if (rf) {
       var k = rf.getAttribute('data-res-fav');
       var arr = []; try { arr = JSON.parse(localStorage.getItem('studio_fav_resources') || '[]'); } catch (er) {}
       var ix = arr.indexOf(k); if (ix >= 0) arr.splice(ix, 1); else arr.push(k);
-      localStorage.setItem('studio_fav_resources', JSON.stringify(arr)); toast(ix >= 0 ? '已取消收藏' : '已收藏资源'); renderMedia(); return;
+      safeStore('studio_fav_resources', JSON.stringify(arr)); toast(ix >= 0 ? '已取消收藏' : '已收藏资源'); renderMedia(); return;
     }
-    var mu = e.target.closest('[data-media-url]'); if (mu) { window.open(mu.getAttribute('data-media-url'), '_blank'); return; }
+    var mu = e.target.closest('[data-media-url]'); if (mu) { openExternalUrl(mu.getAttribute('data-media-url')); return; }
     var doc = e.target.closest('[data-path]'); if (doc) { openDoc(doc.getAttribute('data-path')); return; }
     if (e.target.closest('[data-home-new]')) { openNew(); return; }
     if (e.target.closest('[data-home-import]')) { $('#file-import').click(); return; }
@@ -6199,12 +6465,12 @@
     if (e.target.closest('[data-new-folder]')) { openFolderDialog('article'); return; }
     var cat = e.target.closest('[data-cat]'); if (cat) { setView('all'); state.folder = cat.getAttribute('data-cat'); renderSidebar(); renderList(); return; }
     var tag = e.target.closest('[data-tag-filter]'); if (tag) { setView('all'); state.tag = tag.getAttribute('data-tag-filter'); renderSidebar(); renderList(); return; }
-    var proj = e.target.closest('[data-project-url]'); if (proj) { var u = proj.getAttribute('data-project-url'); if (u) window.open(u, '_blank'); return; }
+    var proj = e.target.closest('[data-project-url]'); if (proj) { openExternalUrl(proj.getAttribute('data-project-url')); return; }
     var pf = e.target.closest('[data-project-fav]'); if (pf) {
       var name = pf.getAttribute('data-project-fav');
       var fav = []; try { fav = JSON.parse(localStorage.getItem('studio_fav_projects') || '[]'); } catch (er) {}
       var i = fav.indexOf(name); if (i >= 0) fav.splice(i, 1); else fav.push(name);
-      localStorage.setItem('studio_fav_projects', JSON.stringify(fav));
+      safeStore('studio_fav_projects', JSON.stringify(fav));
       toast(i >= 0 ? '已取消收藏' : '已收藏项目');
       renderProjects(state.view === 'projects-github' ? 'github' : 'all'); return;
     }
@@ -6212,19 +6478,19 @@
       var n = prompt('项目名称'); if (!n) return;
       var url = prompt('项目链接', 'https://'); if (!url) return;
       var arr = []; try { arr = JSON.parse(localStorage.getItem('studio_projects_custom') || '[]'); } catch (er) {}
-      arr.push({ name: n, full_name: n, html_url: url, language: '项目' }); localStorage.setItem('studio_projects_custom', JSON.stringify(arr));
+      arr.push({ name: n, full_name: n, html_url: url, language: '项目' }); safeStore('studio_projects_custom', JSON.stringify(arr));
       state.projects = (state.projects || []).concat([{ name: n, full_name: n, html_url: url, language: '项目' }]); renderProjects('all'); return;
     }
     if (e.target.closest('[data-export-all]')) { exportDocs(state.docs.map(function (d) { return d.path; }), 'blog-all-markdown.zip'); return; }
     if (e.target.closest('[data-export-sel]')) { exportDocs(Array.from(state.selected), 'blog-selected-markdown.zip'); return; }
     if (e.target.closest('[data-open-github]')) { window.open('https://github.com/lucky95270', '_blank'); return; }
-    if (e.target.closest('[data-announcement-save]')) { localStorage.setItem('studio_announcement', $('#announcement-text').value); toast('公告已保存到本机'); return; }
+    if (e.target.closest('[data-announcement-save]')) { safeStore('studio_announcement', $('#announcement-text').value); toast('公告已保存到本机'); return; }
     var mt = e.target.closest('[data-menu-toggle]');
     if (mt) {
       var key = mt.getAttribute('data-menu-toggle');
       var hidden = []; try { hidden = JSON.parse(localStorage.getItem('studio_menu_hidden') || '[]'); } catch (er) {}
       hidden = hidden.filter(function (x) { return x !== key; }); if (!mt.checked) hidden.push(key);
-      localStorage.setItem('studio_menu_hidden', JSON.stringify(hidden)); applyMenuVisibility(); return;
+      safeStore('studio_menu_hidden', JSON.stringify(hidden)); applyMenuVisibility(); return;
     }
     if (e.target.closest('[data-ai-side-toggle]')) { toggleChatSide(); return; }
     if (e.target.closest('[data-ai-side-close]')) { toggleChatSide(false); return; }
@@ -6283,7 +6549,7 @@
     if (e.target.closest('[data-ai-session-delete]')) { var mm3 = e.target.closest('details.ai-more'); if (mm3) mm3.open = false; deleteCurrentChatSession(); return; }
     if (e.target.closest('[data-ai-chat-save]')) { saveChatFile(); var m1=e.target.closest('details.ai-more'); if(m1)m1.open=false; return; }
     if (e.target.closest('[data-ai-wrap-toggle]')) {
-      state.aiWrap = !state.aiWrap; localStorage.setItem('studio_ai_wrap', state.aiWrap ? '1' : '0');
+      state.aiWrap = !state.aiWrap; safeStore('studio_ai_wrap', state.aiWrap ? '1' : '0');
       var lg = $('#page-chat-log'); if (lg) lg.classList.toggle('wrap-off', !state.aiWrap);
       $$('[data-ai-wrap-toggle]').forEach(function (wb) { wb.innerHTML = '自动换行：<b>' + (state.aiWrap ? '开' : '关') + '</b>'; });
       var more = e.target.closest('details.ai-more'); if (more) more.open = false;
@@ -6494,7 +6760,7 @@
       b.addEventListener('click', function () {
         g.classList.toggle('collapsed');
         groupState[key] = g.classList.contains('collapsed');
-        localStorage.setItem('studio_nav_groups_v2', JSON.stringify(groupState));
+        safeStore('studio_nav_groups_v2', JSON.stringify(groupState));
         b.setAttribute('aria-expanded', String(!g.classList.contains('collapsed')));
       });
     });
@@ -6567,7 +6833,7 @@
       b.addEventListener('click', function () {
         sg.classList.toggle('collapsed');
         subState[key] = sg.classList.contains('collapsed');
-        try { localStorage.setItem('studio_admin_subgroups_v1', JSON.stringify(subState)); } catch (e) {}
+        try { safeStore('studio_admin_subgroups_v1', JSON.stringify(subState)); } catch (e) {}
         b.setAttribute('aria-expanded', String(!sg.classList.contains('collapsed')));
       });
     });
@@ -6706,7 +6972,7 @@
     var scEl = document.querySelector('.sidebar-scroll'); if (scEl) scEl.addEventListener('scroll', updateSideScrollThumb);
     $('#article-dir-tree').addEventListener('click', function (e) {
       var t = e.target.closest('[data-toggle-folder]');
-      if (t) { e.stopPropagation(); var id = t.getAttribute('data-toggle-folder'); var collapsed = {}; try { collapsed = JSON.parse(localStorage.getItem('studio_folder_collapsed') || '{}'); } catch (err) {} collapsed[id] = !collapsed[id]; localStorage.setItem('studio_folder_collapsed', JSON.stringify(collapsed)); renderList(); return; }
+      if (t) { e.stopPropagation(); var id = t.getAttribute('data-toggle-folder'); var collapsed = {}; try { collapsed = JSON.parse(localStorage.getItem('studio_folder_collapsed') || '{}'); } catch (err) {} collapsed[id] = !collapsed[id]; safeStore('studio_folder_collapsed', JSON.stringify(collapsed)); renderList(); return; }
       var b = e.target.closest('[data-folder]'); if (!b) return; state.folder = b.getAttribute('data-folder'); state.tag = ''; state.view = 'all'; renderList();
     });
     $('#folders').addEventListener('click', function (e) {
@@ -6715,7 +6981,7 @@
         e.stopPropagation();
         var id = t.getAttribute('data-toggle-folder');
         var collapsed = {}; try { collapsed = JSON.parse(localStorage.getItem('studio_folder_collapsed') || '{}'); } catch (err) {}
-        collapsed[id] = !collapsed[id]; localStorage.setItem('studio_folder_collapsed', JSON.stringify(collapsed));
+        collapsed[id] = !collapsed[id]; safeStore('studio_folder_collapsed', JSON.stringify(collapsed));
         renderSidebar(); return;
       }
       var b = e.target.closest('[data-folder]'); if (!b) return;
@@ -6729,7 +6995,7 @@
     function setSidebarCollapsed(collapsed) {
       var app = $('#app'); if (!app) return;
       state.sidebarCollapsed = !!collapsed;
-      try { localStorage.setItem('studio_sidebar_collapsed', state.sidebarCollapsed ? '1' : '0'); } catch (e) {}
+      try { safeStore('studio_sidebar_collapsed', state.sidebarCollapsed ? '1' : '0'); } catch (e) {}
       app.classList.toggle('sidebar-collapsed', state.sidebarCollapsed);
       // 折叠后主区域必须始终占用完整列宽；即使别的布局类改写了 grid 模板也不会白屏。
       var main = app.querySelector('.main');
@@ -6939,10 +7205,10 @@
     });
     $('#btn-outline-toggle').addEventListener('click', function () {
       state.outlineOpen = !state.outlineOpen;
-      localStorage.setItem('studio_outline', state.outlineOpen ? '1' : '0');
+      safeStore('studio_outline', state.outlineOpen ? '1' : '0');
       $('#outline').classList.toggle('show', state.outlineOpen);
     });
-    $('#btn-outline-close').addEventListener('click', function () { state.outlineOpen = false; localStorage.setItem('studio_outline', '0'); $('#outline').classList.remove('show'); });
+    $('#btn-outline-close').addEventListener('click', function () { state.outlineOpen = false; safeStore('studio_outline', '0'); $('#outline').classList.remove('show'); });
     $('#outline-list').addEventListener('click', function (e) {
       var b = e.target.closest('[data-h]'); if (b) scrollToHeading(+b.getAttribute('data-h'));
     });
@@ -6950,7 +7216,7 @@
     if ($('#btn-article-more')) $('#btn-article-more').addEventListener('click', function () { state.articleMoreOpen = !state.articleMoreOpen; renderList(); });
     $('#btn-excerpt').addEventListener('click', function () {
       state.hideExcerpt = !state.hideExcerpt;
-      localStorage.setItem('studio_hide_excerpt', state.hideExcerpt ? '1' : '0');
+      safeStore('studio_hide_excerpt', state.hideExcerpt ? '1' : '0');
       $('#app').classList.toggle('hide-excerpt', state.hideExcerpt);
       this.classList.toggle('active', state.hideExcerpt);
     });
@@ -7000,6 +7266,14 @@
     var sheetLayer = $('#ed-sheet-layer');
     if (sheetLayer) {
       sheetLayer.addEventListener('click', function (e) { if (e.target === sheetLayer) closeEdSheet(); });
+      sheetLayer.addEventListener('keydown', function (e) {
+        if (e.key !== 'Tab') return;
+        var nodes = $$('a[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])', sheetLayer).filter(function (el) { return !el.hidden && el.getClientRects().length > 0; });
+        if (!nodes.length) return;
+        var first = nodes[0], last = nodes[nodes.length - 1];
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      });
       $('#ed-sheet-close').addEventListener('click', closeEdSheet);
     }
     var mediaStrip = $('#ed-media-strip');
@@ -7154,16 +7428,26 @@
       var el = $(sel); if (!el) return;
       el.addEventListener(sel === '#new-title' ? 'input' : 'change', updateNewPath);
     });
-    $('#form-new').addEventListener('submit', function (e) {
+    $('#form-new').addEventListener('submit', async function (e) {
       e.preventDefault();
       var action = e.submitter ? e.submitter.value : 'cancel';
       if (action !== 'create') { $('#dlg-new').close(); return; }
+      if (this.getAttribute('data-busy') === '1') return;
       var title = $('#new-title').value.trim();
       if (!title) { toast('请填写标题', 'fail'); return; }
       var folder = $('#new-folder').value, tpl = $('#new-template').value, draft = $('#new-draft').checked;
       var opts = { categories: $('#new-categories').value, tags: $('#new-tags').value, mode: $('#new-mode').value };
-      $('#dlg-new').close();
-      createDoc(title, folder, tpl, draft, opts).catch(function (err) { toast('创建失败：' + err.message, 'fail'); });
+      this.setAttribute('data-busy', '1');
+      var submitButtons = this.querySelectorAll('button[type="submit"]');
+      submitButtons.forEach(function (b) { b.disabled = true; });
+      try {
+        await createDoc(title, folder, tpl, draft, opts);
+        $('#dlg-new').close();
+      } catch (err) { toast('创建失败：' + err.message, 'fail'); }
+      finally {
+        this.setAttribute('data-busy', '0');
+        submitButtons.forEach(function (b) { b.disabled = false; });
+      }
     });
     $('#form-meta').addEventListener('submit', async function (e) {
       e.preventDefault();
@@ -7207,11 +7491,13 @@
         }
         // 留空表示保持当前登录（不把 Token 写回页面/本地存储）；退出登录仍使用侧栏「退出」按钮。
         applyTheme($('#set-theme').value);
-        localStorage.setItem('studio_default_size', $('#set-default-size').value);
-        localStorage.setItem('studio_default_leading', $('#set-default-leading').value);
-        localStorage.setItem('studio_default_width', $('#set-default-width').value);
+        safeStore('studio_default_size', $('#set-default-size').value);
+        safeStore('studio_default_leading', $('#set-default-leading').value);
+        safeStore('studio_default_width', $('#set-default-width').value);
         var bt = $('#set-blog-theme') ? $('#set-blog-theme').value : '';
-        if (bt && state.siteDefaultTheme && bt !== state.siteDefaultTheme) saveBlogDefaultTheme(bt);
+        Promise.resolve(state.siteThemePromise || null).then(function () {
+          if (bt && state.siteDefaultTheme && bt !== state.siteDefaultTheme) saveBlogDefaultTheme(bt);
+        });
       }
       $('#dlg-settings').close();
     });
@@ -7244,7 +7530,14 @@
         else { e.preventDefault(); $('#q').focus(); }
       }
       else if (mod && e.shiftKey && e.key.toLowerCase() === 'p') { e.preventDefault(); openPreview(); }
-      else if (e.key === 'Escape') { closeSidebar(); $('#app').classList.remove('focus-mode'); if (!document.querySelector('dialog[open]') && document.body.classList.contains('chat-fullscreen')) toggleChatFullscreen(false); }
+      else if (e.key === 'Escape') {
+        var sheet = $('#ed-sheet-layer');
+        if (sheet && !sheet.hidden) { e.preventDefault(); closeEdSheet(); return; }
+        if (document.querySelector('dialog[open]')) return; // 原生 dialog 自己处理 Esc
+        if (typing) return; // 输入框/可编辑区内的 Esc 不改变全局布局状态
+        closeSidebar(); $('#app').classList.remove('focus-mode');
+        if (document.body.classList.contains('chat-fullscreen')) toggleChatFullscreen(false);
+      }
       else if (!mod && !typing && !document.querySelector('dialog[open]') && e.key.toLowerCase() === 'n') { e.preventDefault(); openNew(); }
     });
   }
@@ -7271,9 +7564,11 @@
     };
     refreshSchedule();
   }
-  function refreshSaveConfig() { try { localStorage.setItem(REFRESH_KEY, JSON.stringify({ intervals: state.refresh.intervals, defaultSec: state.refresh.defaultSec, enabled: state.refresh.enabled, pageSecs: state.refresh.pageSecs })); } catch (e) {} }
+  function refreshSaveConfig() { try { safeStore(REFRESH_KEY, JSON.stringify({ intervals: state.refresh.intervals, defaultSec: state.refresh.defaultSec, enabled: state.refresh.enabled, pageSecs: state.refresh.pageSecs })); } catch (e) {} }
   function refreshPageSec(view) {
     if (!state.refresh || !state.refresh.enabled) return 0;
+    var pageSecs = state.refresh.pageSecs || {};
+    if (Object.prototype.hasOwnProperty.call(pageSecs, view)) return Number(pageSecs[view]) || 0;
     return Number(state.refresh.defaultSec) || 0;
   }
   function refreshSchedule() {
@@ -7602,7 +7897,7 @@
     if (def) def.onchange = function () { state.refresh.defaultSec = Number(def.value) || 30; refreshSaveConfig(); refreshSchedule(); renderTimeTasksPage(); toast('默认刷新周期已更新'); };
     if (ps) ps.onchange = function () {
       if (ps.value === 'custom') { $('#tt-page-custom-row').hidden = false; var ci = $('#tt-page-custom'); if (ci) { ci.value = String(state.pageDefault); ci.focus(); } return; }
-      state.pageDefault = Number(ps.value) || 10; try { localStorage.setItem('studio_page_size_default', String(state.pageDefault)); } catch (e) {}
+      state.pageDefault = Number(ps.value) || 10; try { safeStore('studio_page_size_default', String(state.pageDefault)); } catch (e) {}
       Object.keys(state.paging).forEach(function (k) { state.paging[k].size = state.pageDefault; state.paging[k].page = 1; });
       toast('默认每页条数已更新');
     };
@@ -8280,7 +8575,7 @@
     state.aiSessions = store;
     return store;
   }
-  function chatWriteLocal() { try { localStorage.setItem(AI_CHAT_KEY, JSON.stringify(state.aiSessions)); } catch (e) {} }
+  function chatWriteLocal() { try { safeStore(AI_CHAT_KEY, JSON.stringify(state.aiSessions)); } catch (e) {} }
   function chatPersistSoon() { clearTimeout(state.aiSync.persistTimer); state.aiSync.persistTimer = setTimeout(chatPersist, 600); }
   function chatPersist() {
     chatWriteLocal();

@@ -4,6 +4,7 @@
 import { loadStudioSession } from '../studio/_core.js';
 
 const ALLOWED_ORIGINS_DEFAULT = ['https://lucky95270.github.io', 'https://lucky95270-blog.pages.dev'];
+const ALLOWED_REPO = '/repos/lucky95270/lucky95270.github.io';
 
 function configuredOrigins(env) {
   const extra = String((env && env.STUDIO_ALLOWED_ORIGINS) || '').split(',').map((item) => item.trim()).filter(Boolean);
@@ -73,6 +74,14 @@ export async function onRequest(context) {
   const rest = '/' + (Array.isArray(segs) ? segs.join('/') : String(segs || ''));
   const url = new URL(request.url);
   const target = 'https://api.github.com' + rest + url.search;
+  // 只允许 Studio 实际需要的 GitHub 路径，避免把高权限会话令牌变成任意 GitHub API 代理。
+  let canonicalPath = '';
+  try { canonicalPath = decodeURIComponent(new URL(target).pathname); } catch (e) { canonicalPath = ''; }
+  if (!canonicalPath || /(\.\.|%2e|%2f|%5c|\\|\/\/)/i.test(rest) || (canonicalPath !== '/user' && !canonicalPath.startsWith(ALLOWED_REPO))) {
+    return jsonError(request, env, 403, 'github_path_not_allowed');
+  }
+  const contentLength = Number(request.headers.get('Content-Length') || 0);
+  if (contentLength > 20 * 1024 * 1024) return jsonError(request, env, 413, 'github_body_too_large');
   const headers = {
     Authorization: 'Bearer ' + session.githubToken,
     Accept: request.headers.get('Accept') || 'application/vnd.github+json',
@@ -82,13 +91,16 @@ export async function onRequest(context) {
   if (ct) headers['Content-Type'] = ct;
   const init = { method: request.method, headers, redirect: 'follow' };
   if (!['GET', 'HEAD'].includes(request.method)) init.body = request.body;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 45000);
   try {
-    const upstream = await fetch(target, init);
+    const upstream = await fetch(target, Object.assign({}, init, { signal: controller.signal }));
     const out = cors(request, env);
     out.set('Content-Type', upstream.headers.get('Content-Type') || 'application/json');
     out.set('Cache-Control', 'no-store');
     return new Response(upstream.body, { status: upstream.status, headers: out });
   } catch (e) {
+    if (e && e.name === 'AbortError') return jsonError(request, env, 504, 'github_timeout');
     return jsonError(request, env, 502, 'GitHub upstream failed');
-  }
+  } finally { clearTimeout(timer); }
 }

@@ -16,6 +16,16 @@
 
   var $ = function (s, c) { return (c || document).querySelector(s); };
   var $$ = function (s, c) { return Array.prototype.slice.call((c || document).querySelectorAll(s)); };
+  async function fetchWithTimeout(url, opts, ms) {
+    var controller = new AbortController();
+    var timer = setTimeout(function () { controller.abort(); }, ms || 25000);
+    try {
+      return await fetch(url, Object.assign({}, opts || {}, { signal: controller.signal }));
+    } catch (e) {
+      if (e && e.name === 'AbortError') throw Object.assign(new Error('request_timeout'), { code: 'request_timeout' });
+      throw e;
+    } finally { clearTimeout(timer); }
+  }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]; }); }
   function fmtTime(ms) { if (!ms) return '—'; var d = new Date(Number(ms)); if (isNaN(d.getTime())) return String(ms); function p(n) { return n < 10 ? '0' + n : '' + n; } return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds()); }
   function toLocalInput(ms) { if (!ms) return ''; var d = new Date(Number(ms)); if (isNaN(d.getTime())) return ''; function p(n) { return n < 10 ? '0' + n : '' + n; } return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':' + p(d.getMinutes()); }
@@ -39,7 +49,12 @@
       tenant_suspended: '租户已停用', tenant_unavailable: '租户不可用', email_exists: '邮箱已存在', role_has_members: '该角色仍有成员，请先迁移成员',
       builtin_role_cannot_delete: '内置角色不可删除', builtin_admin_role_locked: '内置管理员角色不可修改权限', invalid_json: '请求格式错误',
       missing_fields: '请填写必填字段', confirm_name_mismatch: '确认名称不匹配', super_admin_required: '仅超级管理员可执行该操作', internal_error: '服务器内部错误',
-      too_many_attempts: '登录失败次数过多，请稍后再试', password_change_required: '首次登录必须先修改密码'
+      too_many_attempts: '登录失败次数过多，请稍后再试', password_change_required: '首次登录必须先修改密码',
+      weak_password: '密码强度不足（至少 8 位，且包含大小写字母、数字、符号中的三类）', password_reuse: '新密码不能与当前密码相同',
+      invalid_email: '邮箱格式不正确', request_timeout: '请求超时，请检查网络后重试', export_too_large: '导出数据过多，请先缩小筛选范围',
+      scope_invalid: '设置范围无效', invalid_option: '选项值不合法', invalid_time_range: '结束时间不能早于开始时间',
+      github_path_not_allowed: '该 GitHub 接口不允许通过代理访问', github_timeout: 'GitHub 请求超时，请稍后重试',
+      ticket_replayed: '登录票据已使用，请重新登录', ticket_expired: '登录票据已过期，请重新登录'
     };
     return map[code] || (code + (e && e.fields && e.fields.length ? '：' + e.fields.join(', ') : ''));
   }
@@ -51,10 +66,10 @@
     if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
     var res;
     try {
-      res = await fetch(API_BASE + '/api/admin' + path, {
+      res = await fetchWithTimeout(API_BASE + '/api/admin' + path, {
         method: opts.method || 'GET', headers: headers,
         body: opts.body === undefined ? undefined : JSON.stringify(opts.body), cache: 'no-store', credentials: 'include'
-      });
+      }, 25000);
     } catch (e) { throw Object.assign(new Error('network_error'), { code: 'network_error' }); }
     var data = null; try { data = await res.json(); } catch (e) {}
     if (!res.ok || !data || data.ok === false) {
@@ -68,7 +83,7 @@
   async function download(path, filename, reason) {
     var url = API_BASE + '/api/admin' + path + (path.indexOf('?') >= 0 ? '&' : '?') + 'reason=' + encodeURIComponent(reason || '导出');
     var headers = token ? { Authorization: 'Bearer ' + token } : {};
-    var res = await fetch(url, { headers: headers, cache: 'no-store', credentials: 'include' });
+    var res = await fetchWithTimeout(url, { headers: headers, cache: 'no-store', credentials: 'include' }, 60000);
     if (!res.ok) { var d = null; try { d = await res.json(); } catch (e) {} throw Object.assign(new Error(d && d.error || 'export_failed'), { code: d && d.error || 'export_failed' }); }
     var blob = await res.blob(); var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = filename; document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   }
@@ -116,6 +131,7 @@
   }
   /* ---------------- modal / forms ---------------- */
   var modalLastFocus = null;
+  var modalCancel = null;
   var modalSeq = 0;
   function modalFocusables(root) {
     if (!root) return [];
@@ -126,12 +142,16 @@
     });
   }
   function closeModal() {
+    var cancel = modalCancel;
+    modalCancel = null;
     var r = $('#a-modal-root'); if (r) r.innerHTML = '';
     try { document.body.classList.remove('a-modal-open'); } catch (e) {}
     try { if (modalLastFocus && modalLastFocus.focus) modalLastFocus.focus(); } catch (e) {}
     modalLastFocus = null;
+    if (cancel) { try { cancel(null); } catch (e) {} }
   }
   function openModal(opts) {
+    if (document.querySelector('#a-modal-root')?.firstChild) closeModal();
     var root = $('#a-modal-root');
     if (!root) { root = document.createElement('div'); root.id = 'a-modal-root'; document.body.appendChild(root); }
     modalLastFocus = document.activeElement;
@@ -180,20 +200,29 @@
   }
   async function openForm(opts) {
     return new Promise(function (resolve) {
+      var settled = false;
+      function settle(v) { if (settled) return; settled = true; modalCancel = null; resolve(v); }
+      modalCancel = function () { settle(null); };
       var fields = opts.fields || []; var body = '<form id="a-modal-form" class="a-form"><div class="a-two">' + fields.map(function (f) { return fieldHtml(f, opts.values ? opts.values[f.key] : undefined); }).join('') + '</div><div id="a-form-error" class="a-error" hidden></div></form>';
       var root = openModal({ title: opts.title, body: body, wide: opts.wide, footer: '<button type="button" class="a-btn" data-modal-close>取消</button><button type="button" class="a-btn a-btn-primary" id="a-form-submit">' + esc(opts.submitLabel || '保存') + '</button>' });
       var form = $('#a-modal-form', root); var busy = false;
-      $('#a-form-submit', root).addEventListener('click', async function () { if (busy) return; var data = readFields(form, fields); var errEl = $('#a-form-error', form); errEl.hidden = true; busy = true; this.disabled = true; try { var res = await opts.onSubmit(data); closeModal(); resolve(res); } catch (e) { errEl.hidden = false; errEl.textContent = errMsg(e); busy = false; this.disabled = false; } });
-      $$('[data-modal-close]', root).forEach(function (b) { b.addEventListener('click', function () { resolve(null); }); });
+      var submitBtn = $('#a-form-submit', root);
+      var doSubmit = async function () { if (busy) return; var data = readFields(form, fields); var errEl = $('#a-form-error', form); errEl.hidden = true; busy = true; submitBtn.disabled = true; try { var res = await opts.onSubmit(data); modalCancel = null; closeModal(); settle(res); } catch (e) { errEl.hidden = false; errEl.textContent = errMsg(e); busy = false; submitBtn.disabled = false; } };
+      submitBtn.addEventListener('click', doSubmit);
+      form.addEventListener('submit', function (e) { e.preventDefault(); doSubmit(); });
+      $$('[data-modal-close]', root).forEach(function (b) { b.addEventListener('click', function () { settle(null); }); });
     });
   }
   function promptAction(title, message, opts) {
     opts = opts || {};
     return new Promise(function (resolve) {
+      var settled = false;
+      function settle(v) { if (settled) return; settled = true; modalCancel = null; resolve(v); }
+      modalCancel = function () { settle(null); };
       var body = '<div class="a-form"><p class="a-muted">' + esc(message) + '</p>' + (opts.confirmName ? '<div class="a-field"><label>确认名称 <span class="req">*</span></label><input class="a-input" id="a-confirm-name" placeholder="' + esc(opts.confirmPlaceholder || '') + '"></div>' : '') + '<div class="a-field"><label>操作原因 <span class="req">*</span></label><textarea class="a-textarea" id="a-action-reason" placeholder="请填写原因，将写入不可修改的审计日志"></textarea></div><div id="a-form-error" class="a-error" hidden></div></div>';
       var root = openModal({ title: title, body: body, footer: '<button type="button" class="a-btn" data-modal-close>取消</button><button type="button" class="a-btn ' + (opts.danger ? 'a-btn-danger' : 'a-btn-primary') + '" id="a-action-submit">' + esc(opts.submitLabel || '确认执行') + '</button>' });
-      var busy = false; $('#a-action-submit', root).addEventListener('click', async function () { if (busy) return; var reason = $('#a-action-reason', root).value.trim(); var confirmName = opts.confirmName ? $('#a-confirm-name', root).value.trim() : undefined; var errEl = $('#a-form-error', root); errEl.hidden = true; if (!reason) { errEl.hidden = false; errEl.textContent = '请填写操作原因'; return; } if (opts.confirmName && confirmName !== opts.confirmName) { errEl.hidden = false; errEl.textContent = '确认名称不匹配'; return; } busy = true; this.disabled = true; try { var out = await opts.onConfirm({ reason: reason, confirmName: confirmName }); closeModal(); resolve(out); } catch (e) { errEl.hidden = false; errEl.textContent = errMsg(e); busy = false; this.disabled = false; } });
-      $$('[data-modal-close]', root).forEach(function (b) { b.addEventListener('click', function () { resolve(null); }); });
+      var busy = false; $('#a-action-submit', root).addEventListener('click', async function () { if (busy) return; var reason = $('#a-action-reason', root).value.trim(); var confirmName = opts.confirmName ? $('#a-confirm-name', root).value.trim() : undefined; var errEl = $('#a-form-error', root); errEl.hidden = true; if (!reason) { errEl.hidden = false; errEl.textContent = '请填写操作原因'; return; } if (opts.confirmName && confirmName !== opts.confirmName) { errEl.hidden = false; errEl.textContent = '确认名称不匹配'; return; } busy = true; this.disabled = true; try { var out = await opts.onConfirm({ reason: reason, confirmName: confirmName }); modalCancel = null; closeModal(); settle(out); } catch (e) { errEl.hidden = false; errEl.textContent = errMsg(e); busy = false; this.disabled = false; } });
+      $$('[data-modal-close]', root).forEach(function (b) { b.addEventListener('click', function () { settle(null); }); });
     });
   }
   function openInfo(title, html, wide) { openModal({ title: title, body: html, wide: !!wide, footer: '<button type="button" class="a-btn" data-modal-close>关闭</button>' }); }
@@ -392,7 +421,17 @@
       ], data.admins || [], '暂无管理员');
     var byId = {}; (data.admins || []).forEach(function (a) { byId[a.id] = a; });
     async function openAdminForm(a) {
-      var r = await openForm({ title: a ? '编辑管理员 · ' + a.name : '新增平台管理员', fields: [{ key: 'name', label: '姓名', required: true }, { key: 'email', label: '邮箱', type: 'email', required: !a, hint: a ? '邮箱创建后不可修改' : '' }, { key: 'phone', label: '手机号' }, { key: 'roleId', label: '角色', type: 'select', options: roleOptions(roles), required: true }, { key: 'password', label: a ? '新密码（留空不改）' : '初始密码（留空自动生成）', type: 'password' }], submitLabel: '保存', onSubmit: function (d) { if (a) { delete d.email; return api('/platform/admins/' + a.id, { method: 'PATCH', body: { name: d.name, phone: d.phone, roleId: d.roleId } }); } return api('/platform/admins', { method: 'POST', body: d }); } }); if (r) { if (r.temporaryPassword) openInfo('管理员创建成功', '<p>初始密码仅显示一次：</p><div class="a-invite-link a-mono">' + esc(r.temporaryPassword) + '</div>'); renderRoute('/platform/admins', root); } }
+      var adminFields = [{ key: 'name', label: '姓名', required: true }, { key: 'email', label: '邮箱', type: 'email', required: !a, hint: a ? '邮箱创建后不可修改' : '' }, { key: 'phone', label: '手机号' }, { key: 'roleId', label: '角色', type: 'select', options: roleOptions(roles), required: true }];
+      if (!a) adminFields.push({ key: 'password', label: '初始密码（留空自动生成）', type: 'password', hint: '至少 8 位，包含大小写字母、数字、符号中的三类' });
+      var r = await openForm({
+        title: a ? '编辑管理员 · ' + a.name : '新增平台管理员',
+        fields: adminFields,
+        values: a ? { name: a.name, email: a.email, phone: a.phone || '', roleId: a.roleId } : {},
+        submitLabel: '保存',
+        onSubmit: function (d) { if (a) { delete d.email; return api('/platform/admins/' + a.id, { method: 'PATCH', body: { name: d.name, phone: d.phone, roleId: d.roleId } }); } return api('/platform/admins', { method: 'POST', body: d }); }
+      });
+      if (r) { if (r.temporaryPassword) openInfo('管理员创建成功', '<p>初始密码仅显示一次：</p><div class="a-invite-link a-mono">' + esc(r.temporaryPassword) + '</div>'); renderRoute('/platform/admins', root); }
+    }
     if ($('#a-new-admin') && superUser) $('#a-new-admin').addEventListener('click', function () { openAdminForm(null); });
     $$('[data-admin-edit]', root).forEach(function (b) { b.addEventListener('click', function () { openAdminForm(byId[b.getAttribute('data-admin-edit')]); }); });
     $$('[data-admin-action]', root).forEach(function (b) { b.addEventListener('click', async function () { var id = b.getAttribute('data-id'); var action = b.getAttribute('data-admin-action'); var r = await promptAction(({ reset_password: '重置管理员密码', toggle: '切换管理员状态', force_logout: '强制管理员下线' }[action]), '操作将写入平台审计日志。', { danger: action !== 'reset_password', submitLabel: '确认', onConfirm: function (x) { return api('/platform/admins/' + id + '/actions', { method: 'POST', body: { action: action, reason: x.reason } }); } }); if (r) { if (action === 'reset_password') openInfo('密码已重置', '<p>临时密码仅显示一次：</p><div class="a-invite-link a-mono">' + esc(r.temporaryPassword) + '</div>'); else toast('操作成功'); renderRoute('/platform/admins', root); } }); });
