@@ -172,15 +172,20 @@
     if (route === '/platform/plugins') return { any: ['platform.plugins.view', 'platform.plugins.manage'] };
     if (route === '/platform/packs' || route === '/platform/orders' || route === '/platform/refunds' || route === '/platform/invoices' || route === '/platform/coupons' || route === '/platform/trial-rules') return { any: ['platform.billing.view', 'platform.billing.manage'] };
     if (route === '/tenant/dashboard' || route === '/tenant/stats') return { any: ['tenant.dashboard.view', 'tenant.stats.view'] };
+    if (route === '/tenant/audit') return { any: ['tenant.audit.view', 'tenant.dashboard.view'] };
     if (route === '/tenant/users') return { any: ['tenant.users.view', 'tenant.users.create', 'tenant.users.edit'] };
+    if (route === '/tenant/user-tags' || route === '/tenant/levels') return { any: ['tenant.user_tags.view', 'tenant.user_tags.manage', 'tenant.levels.view', 'tenant.levels.manage', 'tenant.users.view'] };
+    if (route === '/tenant/blacklists') return { any: ['tenant.blacklists.view', 'tenant.blacklists.manage'] };
+    if (route === '/tenant/realname') return { any: ['tenant.realname.view', 'tenant.realname.manage'] };
+    if (route === '/tenant/appeals') return { any: ['tenant.appeals.view', 'tenant.appeals.manage'] };
     if (route === '/tenant/roles') return { any: ['tenant.roles.view', 'tenant.roles.create', 'tenant.roles.edit'] };
-    if (route === '/tenant/permissions') return { any: ['tenant.roles.permissions', 'tenant.permissions.view'] };
+    if (route === '/tenant/permissions') return { any: ['tenant.roles.permissions', 'tenant.permissions.view', 'tenant.roles.view'] };
+    if (route === '/tenant/temp-grants') return { any: ['tenant.temp_grants.view', 'tenant.temp_grants.manage'] };
     if (route === '/tenant/menus') return { any: ['tenant.menus.view', 'tenant.menus.manage'] };
     if (route === '/tenant/site') return { any: ['tenant.site.view', 'tenant.site.manage'] };
     if (route === '/tenant/security') return { any: ['tenant.security.view', 'tenant.security.manage'] };
     if (route === '/tenant/seo') return { any: ['tenant.seo.view', 'tenant.seo.manage'] };
     if (route === '/tenant/integrations') return { any: ['tenant.integrations.view', 'tenant.integrations.manage'] };
-    if (route === '/tenant/audit') return { any: ['tenant.audit.view'] };
     return null;
   }
   function canRoute(path) {
