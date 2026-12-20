@@ -514,11 +514,16 @@ async function handleAuth(request, env, db, seg, method) {
     const notices = await all(db, "SELECT id, title, content AS body, starts_at, ends_at FROM mt_announcements WHERE status='active' AND (scope='platform' OR tenant_id=?) AND (starts_at IS NULL OR starts_at<=?) AND (ends_at IS NULL OR ends_at>=?) ORDER BY created_at DESC LIMIT 5", auth.tenantId || '', now(), now());
     let tenant = auth.tenant;
     let user = auth.user;
+    // 权限目录快照只用于前端菜单/按钮的提前禁用（接口仍会二次校验）：
+    // 每个权限 key 附带该用户当前是否拥有；不包含密码、Token 或任何用户凭据。
+    // 只下发给当前账号实际拥有（或拥有通配权限）的权限目录项；前端只需要用它判断按钮/操作可见性。
+    const permissionCatalog = PERMISSIONS.filter((x) => auth.isSuper || hasPerm(auth, x.key)).map((x) => ({ key: x.key, scope: x.scope, module: x.module, label: x.label, description: x.description, highRisk: x.highRisk, sort: x.sort }));
+    const permissionList = Object.keys(auth.permissions || {});
     return respond(request, 'GET', {
       ok: true, userType: auth.userType, effectiveScope: auth.effectiveScope, supportMode: auth.supportMode, supportLimited: auth.supportLimited,
       userId: auth.userId, tenantId: auth.tenantId || '', tenant: tenant ? { id: tenant.id, name: tenant.name, slug: tenant.slug, domain: tenant.domain, status: tenant.status, planId: tenant.plan_id, expiresAt: tenant.expires_at, trialEndsAt: tenant.trial_ends_at, cancelAtPeriodEnd: !!tenant.cancel_at_period_end, quotas: safeJson(tenant.quotas_json, {}) } : null,
       user: user ? { id: user.id, name: user.name || user.nickname, nickname: user.nickname || user.name, email: user.email, status: user.status, mustChangePassword: !!user.must_change_password, roleId: user.role_id, userType: user.user_type || '' } : null,
-      roles, permissions: auth.permissions, isSuper: auth.isSuper, menus, notices
+      roles, permissions: auth.permissions, permissionList, isSuper: auth.isSuper, menus, notices, permissionCatalog
     });
   }
   if (action === 'change-password' && method === 'POST') {
