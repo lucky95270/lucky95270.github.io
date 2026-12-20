@@ -4767,17 +4767,21 @@
   async function aiResourceSearch() {
     var q = prompt('描述你要找的资源（例如：蓝色科技感封面、蝴蝶照片、PDF 文档）');
     if (!q) return;
-    var base = (localStorage.getItem('studio_ai_base') || '').replace(/\/$/, '');
-    var key = localStorage.getItem('studio_ai_key') || '';
-    var model = localStorage.getItem('studio_ai_model') || '';
-    if (base && key) {
-      try {
-        var res = await fetch(base + '/chat/completions', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify({ model: model || 'gpt-4o-mini', messages: [{ role: 'system', content: '把用户的资源描述转成 2-5 个用于文件名搜索的关键词，只输出空格分隔关键词，不要解释。' }, { role: 'user', content: q }], temperature: 0.2 }) });
-        var data = await res.json();
-        var out = data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
-        if (out) q = out.trim();
-      } catch (e) { toast('AI 不可用，改用关键词搜索', 'fail'); }
-    }
+    var out = '';
+    try {
+      if (state.token) {
+        if (!state.aiConfig || !aiModels().length) await loadAIConfig();
+        var usable = aiModels().filter(function (m) { return m.hasKey && !m.disabled; });
+        var active = usable.find(function (m) { return m.id === state.aiConfig.activeId; }) || usable[0];
+        if (active) {
+          var res = await aiFetch('/chat', { method: 'POST', body: JSON.stringify({ modelId: active.id, messages: [{ role: 'system', content: '把用户的资源描述转成 2-5 个用于文件名搜索的关键词，只输出空格分隔关键词，不要解释。' }, { role: 'user', content: q }], temperature: 0.2, stream: false }) });
+          var data = await res.json();
+          if (data && data.ok && data.content) out = String(data.content).trim();
+          else if (data && data.error) throw new Error(data.error);
+        }
+      }
+    } catch (e) { toast('AI 不可用，改用关键词搜索', 'fail'); }
+    if (out) q = out;
     state.libraryQuery = q;
     renderMedia();
     toast('搜索：' + q);
@@ -5368,11 +5372,14 @@
   async function runAI() {
     var action = $('#ai-action').value;
     var prompt = $('#ai-prompt').value.trim();
-    var key = localStorage.getItem('studio_ai_key') || '';
-    var base = (localStorage.getItem('studio_ai_base') || 'https://api.openai.com/v1').replace(/\/$/, '');
-    var model = localStorage.getItem('studio_ai_model') || 'gpt-4o-mini';
-    if (!key) { toast('请先在设置里填写 AI API Key', 'fail'); return; }
     if (!state.current) { toast('先打开一篇文章', 'fail'); return; }
+    var usable = [];
+    try {
+      if (!state.aiConfig) await loadAIConfig();
+      usable = aiModels().filter(function (m) { return m.hasKey && !m.disabled; });
+    } catch (e) {}
+    var active = usable.find(function (m) { return m.id === state.aiConfig.activeId; }) || usable[0];
+    if (!active) { toast('请先在「AI 助手 → 配置管理」配置模型', 'fail'); return; }
     var md = serializeEditor();
     var sel = '';
     try { if (state.tinymce) sel = state.tinymce.selection.getContent({ format: 'text' }); } catch (e) {}
@@ -5387,21 +5394,20 @@
     var input = (action === 'polish' && sel) ? sel : md;
     $('#btn-ai-run').disabled = true; $('#ai-result').value = '生成中…';
     try {
-      var res = await fetch(base + '/chat/completions', {
+      var res = await aiFetch('/chat', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key },
-        body: JSON.stringify({ model: model, temperature: 0.6, messages: [
+        body: JSON.stringify({ modelId: active.id, temperature: 0.6, stream: false, messages: [
           { role: 'system', content: '你是中文技术博客写作助手，输出干净、可发布的 Markdown。' },
           { role: 'user', content: (map[action] || map.custom) + input }
         ] })
       });
-      if (!res.ok) throw new Error('HTTP ' + res.status);
       var data = await res.json();
-      var text = data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content || '';
+      if (!res.ok || !data || data.ok === false) throw new Error((data && data.error) || ('HTTP ' + res.status));
+      var text = data.content || '';
       $('#ai-result').value = text || '（空结果）';
-      $('#ai-insert').disabled = !text;
+      $('#btn-ai-insert').disabled = !text;
     } catch (e) {
-      $('#ai-result').value = '生成失败：' + e.message + '\n（浏览器直连可能被 CORS 拦截，可改用支持 CORS 的中转地址）';
+      $('#ai-result').value = '生成失败：' + e.message + '\n（请在「AI 助手 → 配置管理」检查模型与供应商）';
     } finally { $('#btn-ai-run').disabled = false; }
   }
   function insertAIResult() {
