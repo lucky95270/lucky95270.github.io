@@ -20,8 +20,12 @@
     zh: { flag: '🇨🇳' }, en: { flag: '🇺🇸' }, ru: { flag: '🇷🇺' }, vi: { flag: '🇻🇳' }, es: { flag: '🇪🇸' },
     pt: { flag: '🇵🇹' }, fr: { flag: '🇫🇷' }, de: { flag: '🇩🇪' }, ja: { flag: '🇯🇵' }, ko: { flag: '🇰🇷' }
   };
+  function langHas(lang) { return !!(lang && D[lang] && Object.keys(D[lang]).length); }
   function applyLang(lang, opts) {
-    lang = D[lang] ? lang : 'zh';
+    if (!langHas(lang)) {
+      // 目标语言包尚未加载：保留原语言，避免把界面清空成键名
+      lang = root.getAttribute('data-lang') || 'zh';
+    }
     root.setAttribute('data-lang', lang);
     root.setAttribute('lang', lang === 'zh' ? 'zh-CN' : lang);
     if (!opts || opts.persist !== false) prefSet({ lang: lang });
@@ -1279,18 +1283,45 @@
   }
 
   function switchLang(lang) {
-    var run = function () { applyLang(lang); closeMenus(); };
-    if (window.MG_I18N_LOAD) window.MG_I18N_LOAD(lang).then(run, run);
-    else run();
+    var run = function (table) {
+      if (table && Object.keys(table).length && !langHas(lang)) { D[lang] = table; }
+      applyLang(lang);
+      closeMenus();
+    };
+    if (window.MG_I18N_LOAD) window.MG_I18N_LOAD(lang).then(run, function () { run(null); });
+    else run(null);
   }
   function boot() {
     var prefs = prefGet();
     var lang = prefs.lang || root.getAttribute('data-lang') || 'zh';
     var start = function () { bootReady(prefs, lang); };
-    if (window.MG_I18N_LOAD) window.MG_I18N_LOAD(lang).then(start, start);
-    else start();
+    // 首屏必须解除 mg-prefs-loading，否则 body 一直 visibility:hidden（白屏）。
+    // 语言包加载限制在 1200ms 内等待；超时先用基础文案启动，随后语言包到达再刷新。
+    var waited = false;
+    var finish = function () { if (waited) return; waited = true; start(); };
+    if (window.MG_I18N_LOAD) {
+      try {
+        window.MG_I18N_LOAD(lang).then(function () {
+          var alreadyStarted = waited;
+          finish();
+          if (alreadyStarted && root.getAttribute('data-lang') === lang) {
+            try { applyLang(lang, { persist: false }); } catch (e) {}
+          }
+        }, finish);
+        setTimeout(finish, 1200);
+      } catch (e) { finish(); }
+    } else finish();
   }
   function bootReady(prefs, lang) {
+    try {
+      bootReadyInner(prefs, lang);
+    } catch (e) {
+      // 任何初始化异常都不能让首屏永久隐藏；确保解除加载并继续提供可用页面
+      try { console.error('[blog] init error', e); } catch (err) {}
+      root.classList.remove('mg-prefs-loading', 'mg-theme-hint');
+    }
+  }
+  function bootReadyInner(prefs, lang) {
     applyLang(lang, { persist: false });
     $$('.menu-lang [data-lang]').forEach(function (el) {
       el.addEventListener('click', function () { switchLang(el.getAttribute('data-lang')); });

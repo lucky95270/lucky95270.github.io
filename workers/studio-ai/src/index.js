@@ -977,12 +977,10 @@ export default {
     if (request.method === 'GET' && url.pathname === '/config') {
       return json({ ok: true, config: safeConfig(await readConfig(env)) }, 200, origin, env);
     }
+    // 出于安全考虑不再把明文 API Key 返回浏览器：即使请求来自已授权来源，前端也只需要
+    // hasKey/keyHint；修改时通过 POST /config 或供应商保存新值即可，旧值不会回显。
     if (request.method === 'GET' && url.pathname === '/key') {
-      const cfg = await readConfig(env);
-      const raw = (cfg.models || []).find(x => x.id === url.searchParams.get('id'));
-      const m = raw ? resolveModel(cfg, raw) : null;
-      if (!m || !m.key) return json({ ok: false, error: 'missing_key' }, 404, origin, env);
-      return json({ ok: true, key: m.key }, 200, origin, env);
+      return json({ ok: false, error: 'key_read_disabled', message: 'API Key 仅在服务端私有存储中使用，不返回浏览器' }, 403, origin, env);
     }
     if ((request.method === 'POST' || request.method === 'GET') && url.pathname === '/models') {
       let body = {};

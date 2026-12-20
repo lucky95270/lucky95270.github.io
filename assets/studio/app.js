@@ -527,12 +527,26 @@
     } catch (e) { return false; }
   }
   async function tokenLogin() {
-    var v = prompt('粘贴 GitHub Personal Access Token（需 repo 权限）');
+    var v = prompt('粘贴 GitHub Personal Access Token（需 repo 权限；仅当前标签页会话有效）');
     if (!v) return;
-    state.token = v.trim();
-    try { sessionStorage.setItem('studio_gh_token_session', state.token); } catch (e) {}
-    try { localStorage.removeItem(LS.token); } catch (e) {}
-    if (await verifyToken()) { hideLogin(); loadAll(); } else { state.token = ''; try { sessionStorage.removeItem('studio_gh_token_session'); } catch (e) {} toast('Token 无效或没有仓库权限', 'fail'); }
+    var trimmed = v.trim();
+    // 只接受 GitHub token 格式，防止把其它凭据/密码误粘进页面或请求
+    if (!/^(gh[pousr]_[A-Za-z0-9_]{10,}|github_pat_[A-Za-z0-9_]{20,})$/.test(trimmed)) {
+      toast('Token 格式不正确（需要 ghp_ / gho_ / github_pat_ 等 GitHub Token）', 'fail');
+      return;
+    }
+    state.token = trimmed;
+    // 先验证再写入浏览器会话存储；验证失败不残留任何 token
+    if (await verifyToken()) {
+      try { sessionStorage.setItem('studio_gh_token_session', state.token); } catch (e) {}
+      try { localStorage.removeItem(LS.token); } catch (e) {}
+      hideLogin(); loadAll();
+    } else {
+      state.token = '';
+      try { sessionStorage.removeItem('studio_gh_token_session'); } catch (e) {}
+      try { localStorage.removeItem(LS.token); } catch (e) {}
+      toast('Token 无效或没有仓库权限', 'fail');
+    }
   }
 
   // ---------- load ----------
@@ -888,9 +902,11 @@
   function openSidebar() {
     $('#sidebar').classList.add('open'); $('#scrim').classList.add('show'); setTimeout(updateSideScrollThumb, 30);
     localStorage.setItem(LS.sidebar, 'open');
+    var mb = $('#btn-menu'); if (mb && window.innerWidth <= 960) { mb.setAttribute('aria-expanded', 'true'); mb.setAttribute('aria-label', '关闭菜单'); mb.setAttribute('title', '关闭菜单'); }
   }
   function closeSidebar() {
     $('#sidebar').classList.remove('open'); $('#scrim').classList.remove('show');
+    var mb = $('#btn-menu'); if (mb) { mb.setAttribute('aria-expanded', 'false'); if (window.innerWidth <= 960) { mb.setAttribute('aria-label', '打开菜单'); mb.setAttribute('title', '打开菜单'); } }
   }
 
   // ---------- editor ----------
@@ -5981,8 +5997,8 @@
       return;
     }
     var ts = e.target.closest('[data-ai-test-saved]'); if (ts) { testAIModel(ts.getAttribute('data-ai-test-saved')); return; }
-    var cp = e.target.closest('[data-ai-copy]'); if (cp) { copyAIKey(cp.getAttribute('data-ai-copy')); return; }
-    var vw = e.target.closest('[data-ai-view]'); if (vw) { revealAIKey(vw.getAttribute('data-ai-view')); return; }
+    var cp = e.target.closest('[data-ai-copy]'); if (cp) { toast('出于安全考虑，API Key 不再返回浏览器；请在「修改」中填写新值替换', 'fail'); return; }
+    var vw = e.target.closest('[data-ai-view]'); if (vw) { toast('出于安全考虑，API Key 不会在浏览器中显示', 'fail'); return; }
     var ed = e.target.closest('[data-ai-edit]');
     if (ed) { var em = aiModels().find(function (x) { return x.id === ed.getAttribute('data-ai-edit'); }); fillAIForm(em || null); renderAIConfigPage(); return; }
     var rp = e.target.closest('[data-ai-replace]');
@@ -6427,6 +6443,7 @@
       state.sidebarCollapsed = !state.sidebarCollapsed;
       localStorage.setItem('studio_sidebar_collapsed', state.sidebarCollapsed ? '1' : '0');
       $('#app').classList.toggle('sidebar-collapsed', state.sidebarCollapsed);
+      syncSidebarA11y();
     });
     $('#scrim').addEventListener('click', closeSidebar);
     $('#btn-side-close').addEventListener('click', function () {
@@ -6434,7 +6451,19 @@
       state.sidebarCollapsed = true;
       localStorage.setItem('studio_sidebar_collapsed', '1');
       $('#app').classList.add('sidebar-collapsed');
+      syncSidebarA11y();
     });
+    function syncSidebarA11y() {
+      var btn = $('#btn-menu');
+      if (!btn) return;
+      var collapsed = $('#app').classList.contains('sidebar-collapsed');
+      var label = window.innerWidth <= 960 ? '打开菜单' : (collapsed ? '展开侧栏' : '收起侧栏');
+      btn.setAttribute('aria-label', label);
+      btn.setAttribute('title', label);
+      btn.setAttribute('aria-expanded', String(window.innerWidth > 960 ? !collapsed : $('#sidebar').classList.contains('open')));
+    }
+    window.addEventListener('resize', syncSidebarA11y);
+    syncSidebarA11y();
     $('#btn-new').addEventListener('click', openNew);
     $('#landing-new').addEventListener('click', openNew);
     $('#landing-import').addEventListener('click', function () { $('#file-import').click(); });
@@ -7635,7 +7664,7 @@
       var active = state.aiConfig.activeId === m.id;
       var meta = (m.hasKey ? 'AppKey ' + esc(m.keyHint) : '未配置 AppKey');
       return '<div class="ai-model-row' + (active ? ' active' : '') + '" data-ai-row="' + esc(m.id) + '"><div class="ai-model-main"><b>' + esc(m.vendor || '') + '</b><span>' + esc(m.model) + '</span><small>' + meta + '</small></div>' +
-        '<div class="ai-model-actions"><button class="btn use-btn" data-ai-use="' + esc(m.id) + '" type="button">使用</button><button class="btn ghost" data-ai-test-saved="' + esc(m.id) + '" type="button">测试</button><button class="btn ghost" data-ai-copy="' + esc(m.id) + '" type="button">复制 Key</button><button class="btn ghost" data-ai-view="' + esc(m.id) + '" type="button">查看</button><button class="btn ghost" data-ai-replace="' + esc(m.id) + '" type="button">替换</button><button class="btn ghost" data-ai-edit="' + esc(m.id) + '" type="button">修改</button><button class="btn danger" data-ai-delete="' + esc(m.id) + '" type="button">删除</button></div></div>';
+        '<div class="ai-model-actions"><button class="btn use-btn" data-ai-use="' + esc(m.id) + '" type="button">使用</button><button class="btn ghost" data-ai-test-saved="' + esc(m.id) + '" type="button">测试</button><button class="btn ghost" data-ai-replace="' + esc(m.id) + '" type="button">替换</button><button class="btn ghost" data-ai-edit="' + esc(m.id) + '" type="button">修改</button><button class="btn danger" data-ai-delete="' + esc(m.id) + '" type="button">删除</button></div></div>';
     }).join('') + '</div>';
   }
   function renderPrivateRepoCard() {
@@ -7903,10 +7932,8 @@
       }
     } catch (e) { state.aiTestResult = { ok: false, error: e.message }; renderAIDetect(); }
   }
-  async function revealAIKey(id) {
-    try { var res = await aiFetch('/key?id=' + encodeURIComponent(id)); var d = await res.json(); if (!d.ok) throw new Error(d.error || '读取失败'); var dlg = document.getElementById('dlg-ai-key'); if (dlg) dlg.remove(); var el = document.createElement('dialog'); el.id = 'dlg-ai-key'; el.className = 'dlg'; el.innerHTML = '<div class="dlg-form"><h2>AppKey</h2><label>当前 Key<input class="input" readonly value="' + esc(d.key) + '"></label><div class="dlg-actions"><button class="btn ghost" data-ai-key-close type="button">关闭</button><button class="btn primary" data-ai-key-copy type="button">复制</button></div></div>'; document.body.appendChild(el); el.showModal(); el.querySelector('[data-ai-key-close]').onclick = function () { el.close(); el.remove(); }; el.querySelector('[data-ai-key-copy]').onclick = function () { copyText(d.key); }; } catch (e) { toast('读取 Key 失败：' + e.message, 'fail'); }
-  }
-  async function copyAIKey(id) { try { var res = await aiFetch('/key?id=' + encodeURIComponent(id)); var d = await res.json(); if (!d.ok) throw new Error(d.error || '读取失败'); await copyText(d.key); toast('AppKey 已复制'); } catch (e) { toast('复制失败：' + e.message, 'fail'); } }
+  async function revealAIKey(id) { toast('出于安全考虑，API Key 不会在浏览器中显示；请在「修改」中填写新值替换', 'fail'); }
+  async function copyAIKey(id) { toast('出于安全考虑，API Key 不再返回浏览器', 'fail'); }
   async function deleteAIModel(id) { var ok = await confirmAction('删除模型', '确定删除该模型配置？提供商模型的 API Key 由提供商管理，不会被删除。独立模型的 AppKey 会随模型删除。'); if (!ok) return; try { await saveAIModels(aiModels().filter(function (m) { return m.id !== id; }).map(aiModelSafeItem), state.aiConfig.activeId === id ? '' : state.aiConfig.activeId); if (state.aiEditingId === id) state.aiEditingId = ''; toast('已删除'); renderAIConfigPage(); } catch (e) { toast('删除失败：' + e.message, 'fail'); } }
   var AI_CHAT_KEY = 'studio_ai_sessions_v2';
   function chatMakeSession() {
@@ -9708,7 +9735,12 @@
       showLogin(); return;
     }
     var ok = await verifyToken();
-    if (!ok) { showLogin(); return; }
+    if (!ok) {
+      state.token = '';
+      try { sessionStorage.removeItem('studio_gh_token_session'); } catch (e) {}
+      try { localStorage.removeItem(LS.token); } catch (e) {}
+      showLogin(); return;
+    }
     hideLogin();
     endStudioLoading();
     // 认证后立即渲染首页骨架，数据随后填充；不先显示「全部文章」。

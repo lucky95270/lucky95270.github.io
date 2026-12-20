@@ -230,7 +230,7 @@ Markdown 工具栏的「查找」打开文档内查找替换条，支持上一�
 - 旧版独立模型表单字段：厂商、模型名、Base URL、AppKey、协议（Chat Completions / Responses / Anthropic Messages / Gemini generateContent）、中转站（聊天时按它分组）、推理强调（auto/low/medium/high）、附加请求体（JSON 对象，可选）；新模型建议在提供商下添加，由提供商统一管理 Base URL/协议/Key。模型名可直接填写，也可点「获取模型列表」从当前提供商/协议拉取并填入。
 - 「测试模型」发送身份问题，返回原始回复并解析厂商/模型/版本；厂商、模型各一行表单，识别成功显示蓝色「使用」，缺失显示「获取失败」且没有使用按钮。
 - 管理员 GitHub token 只在本机浏览器使用；AppKey 与配置保存在私有 Cloudflare KV，不写入公开仓库。
-- 已配置模型列表提供 使用 / 测试 / 复制 Key / 查看 / 替换 / 修改 / 删除。
+- 已配置模型列表提供 使用 / 测试 / 替换 / 修改 / 删除；出于安全考虑，API Key 不再在浏览器回显或复制（仅显示已保存标记与末四位提示），修改时填写新值替换。
 - AI 聊天页按中转站分组切换模型，并可调整推理强调；请求经 Pages 同源代理 `/api/ai/*` 转发到独立 Worker，支持多协议流式响应。历史会话记住模型与推理强调。
 - AppKey 只存在私有 Cloudflare KV，Worker 转发对话；Worker 用 GitHub 账号 token 鉴权（仅 owner 可用），不需要再输管理密钥。
 

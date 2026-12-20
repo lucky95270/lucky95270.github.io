@@ -648,8 +648,12 @@
     updateDockHeight();
   }
   function start() {
-    if (window.MG_PREFS && window.MG_PREFS.ready && window.MG_PREFS.ready.then) window.MG_PREFS.ready.then(init, init);
-    else init();
+    // 分页底栏文案位于语言包（assets/i18n/<lang>.json）中：先等语言包加载完成再构建底部栏，
+    // 避免 i18n 懒加载较慢时底栏先渲染出 pager.* 键名，之后也不重绘。
+    var lang = root.getAttribute('data-lang') || 'zh';
+    var prefsReady = (window.MG_PREFS && window.MG_PREFS.ready && window.MG_PREFS.ready.then) ? window.MG_PREFS.ready : Promise.resolve();
+    var i18nReady = (window.MG_I18N_LOAD) ? window.MG_I18N_LOAD(lang).catch(function () {}) : Promise.resolve();
+    Promise.all([prefsReady, i18nReady]).then(init, init);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
   else start();

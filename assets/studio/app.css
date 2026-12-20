@@ -2337,3 +2337,8 @@ html.studio-loading #app[data-state="loading"] #page-boot .page-boot-dot { width
 @media (prefers-reduced-motion: reduce) { html.studio-loading #app[data-state="loading"] #page-boot .page-boot-dot { animation: none; } }
 
 /* 超时兜底后不允许任何加载遮罩继续阻挡页面 */
+html:not(.studio-loading) #page-boot { display: none !important; }
+/* 登录层/管理专用模式兜底：应用已就绪时绝不留下点击遮罩 */
+#login-layer[hidden] { display: none !important; }
+.app[data-state="login"] #page-boot { display: none !important; }
+.app.admin-only .login-card { display: none !important; }

@@ -79,7 +79,7 @@
   })();
 </script>
 <script>window.MG_I18N_EXTRA_BASE = {{ '/assets/i18n/' | relative_url | jsonify }};</script>
-<script>setTimeout(function () { document.documentElement.classList.remove('mg-prefs-loading'); }, 3600);</script>
+<script>setTimeout(function () { document.documentElement.classList.remove('mg-prefs-loading', 'mg-theme-hint'); }, 3600);</script>
 <script defer src="{{ '/assets/js/i18n.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>
 <script defer src="{{ '/assets/js/i18n-extra.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>
 <script defer src="{{ '/assets/js/prefs.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>

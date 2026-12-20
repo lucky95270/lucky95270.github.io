@@ -6,9 +6,35 @@
   var base = window.MG_I18N_EXTRA_BASE || '/assets/i18n/';
   var loaded = {};
   var pending = {};
+  // 把已内联加载的语言键也视为已加载：决策树/侧栏先用 i18n.js 立即渲染，
+  // 之后调用 MG_I18N_LOAD(lang) 时不用等一个可能失败的额外请求，避免旧语言/键名闪现或永不更新。
+  var mergedFromBase = {};
+  function markBase(lang) {
+    lang = String(lang || 'zh').toLowerCase();
+    if (mergedFromBase[lang] || loaded[lang] || !D[lang]) return false;
+    mergedFromBase[lang] = true;
+    return true;
+  }
+  load.get = function (lang) {
+    lang = String(lang || 'zh').toLowerCase();
+    return (loaded[lang] || D[lang] || {});
+  };
   function load(lang) {
     lang = String(lang || 'zh').toLowerCase();
     if (loaded[lang]) return Promise.resolve(D[lang] || {});
+    if (typeof D[lang] === 'object' && D[lang] && Object.keys(D[lang]).length > 0) {
+      // 基础 i18n 已提供该语言；先返回并尝试补充 JSON（失败也不影响界面）
+      markBase(lang);
+      var done = Promise.resolve(D[lang]);
+      var url = base.replace(/\/?$/, '/') + encodeURIComponent(lang) + '.json';
+      var extra = fetch(url, { cache: 'no-cache' }).then(function (r) { return r.ok ? r.json() : {}; }).then(function (data) {
+        Object.keys(data || {}).forEach(function (k) { if (D[lang][k] === undefined) D[lang][k] = data[k]; });
+        loaded[lang] = true;
+        return D[lang];
+      }).catch(function () { return D[lang]; });
+      pending[lang] = extra;
+      return done;
+    }
     if (pending[lang]) return pending[lang];
     var url = base.replace(/\/?$/, '/') + encodeURIComponent(lang) + '.json';
     var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
