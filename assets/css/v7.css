@@ -529,3 +529,25 @@ input::selection, textarea::selection { background: var(--text, #111); color: va
   .mg-pager-dock:not(.is-collapsed) { left: 278px; }
   body.sidebar-collapsed .mg-pager-dock:not(.is-collapsed) { left: 0; }
 }
+
+/* 隐藏元素必须真正不显示：覆盖 Dawn/后加载层的 display:flex/grid/block */
+[hidden],
+.v2-overlay[hidden],
+.search-overlay[hidden],
+.menu[hidden],
+.lightbox[hidden],
+.home-dash[hidden],
+.home-panel[hidden],
+.home-kpi[hidden],
+.home-cat-bar[hidden],
+.post-card[hidden],
+.project-card[hidden],
+.archive-day[hidden],
+.archive-cat[hidden],
+.category-block[hidden],
+.toc[hidden],
+.post-stats[hidden],
+.pagination[hidden],
+.pager[hidden] {
+  display: none !important;
+}
