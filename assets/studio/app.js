@@ -11,12 +11,12 @@
   var PROXY = PAGES_ORIGIN + '/api/github';
   // 走 Pages Functions 同源代理，避免 workers.dev 在部分网络无法解析
   var AI_API = PAGES_ORIGIN + '/api/ai';
+  var SESSION_API = PAGES_ORIGIN + '/api/studio/session';
   var API = PROXY + '/repos/' + REPO;
   var OAUTH = 'https://blog-cms-oauth.gmyyds2022.workers.dev';
   var MEDIA = PAGES_ORIGIN + '/api/media';
   var LS = {
-    token: 'studio_gh_token', upload: 'studio_upload_token', theme: 'studio_theme_v2',
-    mode: 'studio_mode', sidebar: 'studio_sidebar', name: 'studio_commit_name', email: 'studio_commit_email'
+    theme: 'studio_theme_v2', mode: 'studio_mode', sidebar: 'studio_sidebar', name: 'studio_commit_name', email: 'studio_commit_email'
   };
   // 媒体上传令牌由 Pages Functions 服务端注入；浏览器不保存、不读取、不发送。
   function mediaAuthHeaders(extra) {
@@ -56,7 +56,8 @@
   var icon = function (n) { return ({ all: '▤', drafts: '◫', media: '▨', folder: '▸' })[n] || ''; };
 
   var state = {
-    token: (function () { try { return sessionStorage.getItem('studio_gh_token_session') || ''; } catch (e) { return ''; } })(),
+    authenticated: false,
+    sessionExpiresAt: 0,
     user: null,
     docs: [],
     folders: [],
@@ -372,12 +373,12 @@
   async function gh(path, opts) {
     opts = opts || {};
     var method = String(opts.method || 'GET').toUpperCase();
-    var headers = Object.assign({ 'X-GitHub-Token': state.token, 'Accept': 'application/vnd.github+json' }, opts.headers || {});
+    var headers = Object.assign({ 'Accept': 'application/vnd.github+json' }, opts.headers || {});
     if (opts.body && typeof opts.body !== 'string') { headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(opts.body); }
     var url = /^\/user/.test(path) ? PROXY + path : API + path;
     if (method === 'GET') url = noCacheUrl(url);
-    var res = await fetch(url, Object.assign({}, opts, { headers: headers, cache: 'no-store' }));
-    if (res.status === 401) { logout(false); throw new Error('登录已失效'); }
+    var res = await fetch(url, Object.assign({}, opts, { headers: headers, cache: 'no-store', credentials: 'include' }));
+    if (res.status === 401) { clearLocalSession(); throw new Error('登录已失效'); }
     if (!res.ok) {
       var msg = '';
       try { msg = (await res.json()).message || ''; } catch (e) {}
@@ -457,6 +458,39 @@
   function endStudioLoading() {
     try { document.documentElement.classList.remove('studio-loading'); if (window.__studioBootTimer) { clearTimeout(window.__studioBootTimer); window.__studioBootTimer = 0; } } catch (e) {}
   }
+  function applyStudioUser(user) {
+    state.user = user || null;
+    var who = $('#who');
+    if (who && state.user && state.user.login) who.textContent = '@' + state.user.login;
+  }
+  function clearLocalSession() {
+    state.authenticated = false; state.sessionExpiresAt = 0; state.user = null;
+    state.adminOnly = false; state.adminMe = null;
+    var app = $('#app'); if (app) app.classList.remove('admin-only');
+    if (window.StudioAdmin) { try { StudioAdmin.logout(); } catch (e) {} }
+    state.docs = []; state.current = null;
+    var docList = $('#doc-list'); if (docList) docList.innerHTML = '';
+  }
+  function sessionRequest(path, opts) {
+    opts = opts || {};
+    var headers = Object.assign({ Accept: 'application/json' }, opts.headers || {});
+    var init = Object.assign({}, opts, { headers: headers, credentials: 'include', cache: 'no-store' });
+    if (opts.body !== undefined) {
+      headers['Content-Type'] = headers['Content-Type'] || 'application/json';
+      init.body = typeof opts.body === 'string' ? opts.body : JSON.stringify(opts.body);
+    }
+    return fetch(SESSION_API + path, init);
+  }
+  async function sessionJson(path, opts) {
+    var res = await sessionRequest(path, opts);
+    var data = null; try { data = await res.json(); } catch (e) {}
+    if (!res.ok || !data || data.ok === false) {
+      var err = new Error((data && (data.error || data.message)) || ('http_' + res.status));
+      err.code = data && data.error; err.status = res.status;
+      throw err;
+    }
+    return data;
+  }
   function showLogin() {
     var card = $('.login-card'); if (card) card.hidden = false;
     var pub = $('#studio-admin-public'); if (pub) pub.hidden = true;
@@ -474,9 +508,8 @@
   function enterAdminOnly(me) {
     state.adminOnly = true; state.adminMe = me || null;
     var app = $('#app'); if (app) app.classList.add('admin-only');
-    var who = $('#who'); if (who) who.textContent = (me && me.user && (me.user.name || me.user.nickname)) || (me && me.user && me.user.email) || '管理员';
+    var who = $('#who'); if (who) who.textContent = (me && me.user && (me.user.name || me.user.nickname)) || '管理员';
     hideLogin(); endStudioLoading();
-    if (window.StudioAdmin) StudioAdmin.setGithubToken(state.token || '');
     openAdminRoute(firstAdminPath(me));
   }
   function showAdminPublicAuth(mode, params) {
@@ -511,25 +544,55 @@
     } catch (e) {}
     return null;
   }
-  function logout(show) {
-    state.token = ''; try { localStorage.removeItem(LS.token); sessionStorage.removeItem('studio_gh_token_session'); } catch (e) {} state.user = null;
-    state.adminOnly = false; state.adminMe = null;
-    var app = $('#app'); if (app) app.classList.remove('admin-only');
-    if (window.StudioAdmin) { try { StudioAdmin.setGithubToken(''); StudioAdmin.logout(); } catch (e) {} }
-    state.docs = []; state.current = null; $('#doc-list').innerHTML = '';
+  async function logout(show) {
+    try { await sessionRequest('/logout', { method: 'POST' }); } catch (e) {}
+    clearLocalSession();
     if (show !== false) showLogin();
   }
-  async function verifyToken() {
-    if (!state.token) return false;
+  async function verifySession() {
     try {
+      var data = await sessionJson('/me');
+      state.authenticated = true;
+      state.sessionExpiresAt = Number(data.session && data.session.expiresAt) || 0;
+      applyStudioUser(data.user);
       var u = await gh('/user');
-      state.user = u; $('#who').textContent = '@' + (u.login || 'lucky95270');
-      if (window.StudioAdmin) StudioAdmin.setGithubToken(state.token || '');
+      applyStudioUser(u);
       return true;
-    } catch (e) { return false; }
+    } catch (e) {
+      state.authenticated = false; state.sessionExpiresAt = 0; state.user = null;
+      return false;
+    }
+  }
+  async function importGithubToken(token) {
+    var data = await sessionJson('/token', { method: 'POST', body: { token: token } });
+    state.authenticated = true;
+    state.sessionExpiresAt = Number(data.session && data.session.expiresAt) || 0;
+    applyStudioUser(data.user);
+    return data;
+  }
+  async function consumeLoginTicket() {
+    var url;
+    try { url = new URL(location.href); } catch (e) { return false; }
+    var ticket = url.searchParams.get('studio_ticket');
+    if (!ticket) return false;
+    url.searchParams.delete('studio_ticket');
+    try {
+      var clean = url.pathname + (url.searchParams.toString() ? '?' + url.searchParams.toString() : '') + url.hash;
+      history.replaceState(null, '', clean);
+    } catch (e) {}
+    try {
+      var data = await sessionJson('/exchange', { method: 'POST', body: { ticket: ticket } });
+      state.authenticated = true;
+      state.sessionExpiresAt = Number(data.session && data.session.expiresAt) || 0;
+      applyStudioUser(data.user);
+      return true;
+    } catch (e) {
+      toast(e && e.code === 'ticket_replayed' ? '登录票据已使用，请重新登录' : '登录票据无效或已过期，请重新登录', 'fail');
+      return false;
+    }
   }
   async function tokenLogin() {
-    var v = prompt('粘贴 GitHub Personal Access Token（需 repo 权限；仅当前标签页会话有效）');
+    var v = prompt('粘贴 GitHub Personal Access Token（需 repo 权限；提交后由服务端加密保存，浏览器不保存）');
     if (!v) return;
     var trimmed = v.trim();
     // 只接受 GitHub token 格式，防止把其它凭据/密码误粘进页面或请求
@@ -537,16 +600,15 @@
       toast('Token 格式不正确（需要 ghp_ / gho_ / github_pat_ 等 GitHub Token）', 'fail');
       return;
     }
-    state.token = trimmed;
-    // 先验证再写入浏览器会话存储；验证失败不残留任何 token
-    if (await verifyToken()) {
-      try { sessionStorage.setItem('studio_gh_token_session', state.token); } catch (e) {}
-      try { localStorage.removeItem(LS.token); } catch (e) {}
-      hideLogin(); loadAll();
-    } else {
-      state.token = '';
-      try { sessionStorage.removeItem('studio_gh_token_session'); } catch (e) {}
-      try { localStorage.removeItem(LS.token); } catch (e) {}
+    try {
+      await importGithubToken(trimmed);
+      if (await verifySession()) {
+        hideLogin(); loadAll();
+      } else {
+        toast('登录 Cookie 未保存，请允许第三方 Cookie 或改用 pages.dev 域名登录', 'fail');
+      }
+    } catch (e) {
+      state.authenticated = false; state.sessionExpiresAt = 0; state.user = null;
       toast('Token 无效或没有仓库权限', 'fail');
     }
   }
@@ -912,7 +974,6 @@
   function renderAdminPage() {
     var pane = $('#pagePane');
     if (!window.StudioAdmin) { pane.innerHTML = pageHead('管理平台', '管理模块未加载') + '<div class="home-card"><div class="home-empty">请刷新页面重试。</div></div>'; return; }
-    StudioAdmin.setGithubToken(state.token || '');
     StudioAdmin.setNavigate(openAdminRoute);
     StudioAdmin.setOnMeChange(syncAdminNav);
     StudioAdmin.render((state.adminRoute || (state.adminOnly ? '/tenant/dashboard' : '/platform/overview')) + (state.adminQuery ? '?' + state.adminQuery : ''), pane);
@@ -4880,7 +4941,7 @@
     if (!q) return;
     var out = '';
     try {
-      if (state.token) {
+      if (state.authenticated) {
         if (!state.aiConfig || !aiModels().length) await loadAIConfig();
         var usable = aiModels().filter(function (m) { return m.hasKey && !m.disabled; });
         var active = usable.find(function (m) { return m.id === state.aiConfig.activeId; }) || usable[0];
@@ -5249,7 +5310,7 @@
     }).catch(function () { state.siteDefaultTheme = 'ivory'; });
   }
   function saveBlogDefaultTheme(theme) {
-    if (!state.token) return;
+    if (!state.authenticated) return;
     getFile('_data/site_theme.yml').then(function (f) {
       var text = '# 站点默认主题（Studio → 设置可修改；新访客优先使用该主题）\ndefault_theme: ' + theme + '\n';
       return putFile('_data/site_theme.yml', text, f.sha, 'studio: 设置博客默认主题为 ' + theme);
@@ -5261,7 +5322,7 @@
     });
   }
   function openSettings() {
-    // 不把 Token 预填进对话框 DOM：Token 只保存在当前标签页 sessionStorage / 内存，对话框留空表示保持当前登录。
+    // 不把 Token 预填进对话框 DOM：GitHub Token 只由服务端加密保存，对话框留空表示保持当前登录。
     if ($('#set-gh-token')) $('#set-gh-token').value = '';
     if ($('#set-upload-token')) $('#set-upload-token').value = '';
     $('#set-theme').value = localStorage.getItem(LS.theme) || 'light';
@@ -7124,11 +7185,25 @@
       $('#dlg-move').close();
       if (action === 'move') moveDocs(state.movePaths || [], $('#move-folder').value).catch(function (err) { toast('移动失败：' + err.message, 'fail'); });
     });
-    $('#form-settings').addEventListener('submit', function (e) {
+    $('#form-settings').addEventListener('submit', async function (e) {
       e.preventDefault();
       if (e.submitter && e.submitter.value === 'save') {
         var gh = $('#set-gh-token').value.trim();
-        if (gh && gh !== state.token) { state.token = gh; try { sessionStorage.setItem('studio_gh_token_session', gh); localStorage.removeItem(LS.token); } catch (e) {} state.docs = []; hideLogin(); loadAll(); }
+        if (gh) {
+          if (!/^(gh[pousr]_[A-Za-z0-9_]{10,}|github_pat_[A-Za-z0-9_]{20,})$/.test(gh)) {
+            toast('Token 格式不正确（需要 ghp_ / gho_ / github_pat_ 等 GitHub Token）', 'fail');
+            return;
+          }
+          try {
+            await importGithubToken(gh);
+            if (!(await verifySession())) { toast('登录 Cookie 未保存，请允许第三方 Cookie 或改用 pages.dev 域名', 'fail'); return; }
+            $('#set-gh-token').value = '';
+            toast('GitHub Token 已由服务端加密保存');
+          } catch (err) {
+            toast('Token 无效或没有仓库权限', 'fail');
+            return;
+          }
+        }
         // 留空表示保持当前登录（不把 Token 写回页面/本地存储）；退出登录仍使用侧栏「退出」按钮。
         applyTheme($('#set-theme').value);
         localStorage.setItem('studio_default_size', $('#set-default-size').value);
@@ -7308,7 +7383,7 @@
     }
   }
   function refreshNow(auto) {
-    if (!state.refresh || (!state.token && state.view !== 'admin')) return;
+    if (!state.refresh || (!state.authenticated && state.view !== 'admin')) return;
     if (state.refresh.busy) return; // 防重入：上一次刷新还没结束
     var editor = $('#editorPane');
     if (editor && !editor.hidden) { if (!auto) toast('编辑器打开时不执行后台刷新，避免丢失未保存内容'); return; }
@@ -7540,11 +7615,10 @@
   function aiFetch(path, opts) {
     opts = opts || {};
     var method = String(opts.method || 'GET').toUpperCase();
-    var token = state.token;
-    var headers = Object.assign({ Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, opts.headers || {});
+    var headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
     var url = AI_API + path;
     if (method === 'GET') url = noCacheUrl(url);
-    return fetch(url, Object.assign({}, opts, { headers: headers, cache: 'no-store' }));
+    return fetch(url, Object.assign({}, opts, { headers: headers, cache: 'no-store', credentials: 'include' }));
   }
   function aiModels() { return (state.aiConfig && state.aiConfig.models) || []; }
   function aiVendors() { return Array.from(new Set(aiModels().map(function (m) { return m.vendor; }).filter(Boolean))); }
@@ -7916,7 +7990,7 @@
   }
   function renderAIConfigPage() {
     var pane = $('#pagePane');
-    if (!state.token) {
+    if (!state.authenticated) {
       pane.innerHTML = pageHead('AI 配置管理', '请先登录 GitHub 账号') + '<div class="home-card"><button class="btn primary" data-page-view="home" type="button">返回首页</button></div>';
       return;
     }
@@ -7957,7 +8031,7 @@
     renderAIDetect();
   }
   async function loadAIConfig() {
-    if (!state.token) return null;
+    if (!state.authenticated) return null;
     var res = await aiFetch('/config');
     if (!res.ok) throw new Error(res.status === 401 ? '管理密钥无效' : '读取配置失败');
     var data = await res.json(); state.aiConfig = data.config; return state.aiConfig;
@@ -8339,12 +8413,12 @@
     return !!(l && l.clientId !== state.aiSync.clientId && Number(l.until) > Date.now());
   }
   function scheduleChatBackup() {
-    if (!state.token || !state.aiSync.backupEnabled) return;
+    if (!state.authenticated || !state.aiSync.backupEnabled) return;
     clearTimeout(state.aiSync.backupTimer);
     state.aiSync.backupTimer = setTimeout(chatBackupNow, 20000);
   }
   function chatBackupNow(force) {
-    if (!state.token || !state.aiSync.backupEnabled) return Promise.resolve(false);
+    if (!state.authenticated || !state.aiSync.backupEnabled) return Promise.resolve(false);
     if (!force && !state.aiSync.connected) return Promise.resolve(false);
     var repo = state.aiSync.backupRepo;
     if (!repo) return Promise.resolve(false);
@@ -8352,12 +8426,12 @@
       .then(function (r) { return r.json(); }).then(function (d) { if (d.ok) { state.aiSync.lastBackup = Date.now(); } return !!d.ok; }).catch(function () { return false; });
   }
   function chatBackupTo(name, force) {
-    if (!name || !state.token) return Promise.resolve(false);
+    if (!name || !state.authenticated) return Promise.resolve(false);
     return aiFetch('/private/repos/' + encodeURIComponent(name) + '/sync', { method: 'POST', body: JSON.stringify({ state: chatWorkspacePayload(), force: !!force }) })
       .then(function (r) { return r.json(); }).then(function (d) { if (d.ok) { state.aiSync.repos = d.repos || state.aiSync.repos; state.aiSync.lastBackup = Date.now(); } return !!d.ok; }).catch(function () { return false; });
   }
   function chatConnectSync() {
-    if (!state.token || state.aiSync.connecting) return;
+    if (!state.authenticated || state.aiSync.connecting) return;
     state.aiSync.clientId = chatClientId();
     state.aiSync.connecting = true;
     chatSyncStatus();
@@ -8373,7 +8447,7 @@
     }).catch(function () { state.aiSync.connecting = false; clearTimeout(state.aiSync.reconnect); state.aiSync.reconnect = setTimeout(chatConnectSync, 5000); });
   }
   function chatLoadBackupConfig() {
-    if (!state.token) return Promise.resolve();
+    if (!state.authenticated) return Promise.resolve();
     return aiFetch('/private/repos').then(function (r) { return r.json(); }).then(function (d) {
       var list = Array.isArray(d.repos) ? d.repos : [];
       var primary = list.find(function (x) { return x.primary; }) || list[0];
@@ -9866,7 +9940,7 @@
   }
   function renderAIChatPage() {
     var pane = $('#pagePane');
-    if (!state.token) { pane.classList.remove('chat-page'); pane.innerHTML = pageHead('AI 聊天', '') + '<div class="home-card"><button class="btn primary" data-page-view="home" type="button">返回首页</button></div>'; return; }
+    if (!state.authenticated) { pane.classList.remove('chat-page'); pane.innerHTML = pageHead('AI 聊天', '') + '<div class="home-card"><button class="btn primary" data-page-view="home" type="button">返回首页</button></div>'; return; }
     if (!state.aiConfig) { pane.innerHTML = pageHead('AI 聊天', '加载模型…'); loadAIConfig().then(function () { if (state.view === 'ai-chat') renderAIChatPage(); }).catch(function () {}); return; }
     pane.classList.add('chat-page');
     var models = aiModels().filter(function (m) { return m.hasKey && !m.disabled; });
@@ -9954,14 +10028,14 @@
   function renderProfilePage() {
     var u = state.user || {};
     var favs = state.docs.filter(function (d) { return d.fm && d.fm.starred; }).length;
-    $('#pagePane').innerHTML = pageHead('个人中心', '账号与创作概况') + '<div class="home-grid"><div class="home-card"><h2>@' + esc(u.login || 'lucky95270') + '</h2><div class="sub">' + esc(u.bio || 'AI 创作者 · 硅上微光') + '</div><div class="home-list"><div class="home-row"><b>文章</b><small>' + state.docs.length + ' 篇</small></div><div class="home-row"><b>收藏</b><small>' + favs + ' 篇</small></div><div class="home-row"><b>GitHub</b><small>' + esc(u.public_repos || '') + ' 仓库</small></div></div></div><div class="home-card"><h2>账号</h2><button class="btn ghost" data-admin-route="/platform/admins" type="button">平台管理员</button><button class="btn ghost" data-open-github type="button" style="margin-left:6px">打开 GitHub</button></div></div>';
+    $('#pagePane').innerHTML = pageHead('个人中心', '账号与创作概况') + '<div class="home-grid"><div class="home-card"><h2>@' + esc(u.login || '未绑定') + '</h2><div class="sub">' + esc(u.bio || 'AI 创作者 · 硅上微光') + '</div><div class="home-list"><div class="home-row"><b>文章</b><small>' + state.docs.length + ' 篇</small></div><div class="home-row"><b>收藏</b><small>' + favs + ' 篇</small></div><div class="home-row"><b>GitHub</b><small>' + esc(u.public_repos || '') + ' 仓库</small></div></div></div><div class="home-card"><h2>账号</h2><button class="btn ghost" data-admin-route="/platform/admins" type="button">平台管理员</button><button class="btn ghost" data-open-github type="button" style="margin-left:6px">打开 GitHub</button></div></div>';
   }
   // ---------- init ----------
   async function init() {
     refreshInit();
     setTimeout(endStudioLoading, 0);
-    // 旧版本曾把媒体上传令牌/旧 GitHub Token 存在 localStorage；现在已改为服务端注入或 sessionStorage，启动时清理残留。
-    try { localStorage.removeItem('studio_upload_token'); localStorage.removeItem('studio_gh_token'); } catch (e) {}
+    // 旧版本曾把媒体上传令牌存在 localStorage；现在已改为服务端注入，启动时清理残留。
+    try { localStorage.removeItem('studio_upload_token'); } catch (e) {}
     ensureStudioThemeOptions();
     applyTheme(localStorage.getItem(LS.theme) || 'light');
     $('#app').classList.toggle('sidebar-collapsed', state.sidebarCollapsed);
@@ -9969,17 +10043,8 @@
     $('#btn-excerpt').classList.toggle('active', state.hideExcerpt);
     bindUI();
     setPane('list');
-    try {
-      var m = location.hash.match(/studio_token=([^&]+)/);
-      if (m) {
-        state.token = decodeURIComponent(m[1]);
-        try { sessionStorage.setItem('studio_gh_token_session', state.token); } catch (e) {}
-        history.replaceState(null, '', location.pathname);
-      }
-    } catch (e) {}
     $('#btn-login').href = OAUTH + '/auth?redirect=' + encodeURIComponent(location.origin + location.pathname);
     if (window.StudioAdmin) {
-      StudioAdmin.setGithubToken(state.token || '');
       StudioAdmin.setNavigate(openAdminRoute);
       StudioAdmin.setOnMeChange(syncAdminNav);
       StudioAdmin.setOnAdminLogin(function (me) { enterAdminOnly(me); });
@@ -9987,17 +10052,12 @@
     bindAdminLogin();
     var publicAuth = detectAdminPublicAuth();
     if (publicAuth) { showAdminPublicAuth(publicAuth.mode, publicAuth.params); endStudioLoading(); return; }
-    if (!state.token) {
+    await consumeLoginTicket();
+    var ok = await verifySession();
+    if (!ok) {
       if (window.StudioAdmin && StudioAdmin.resume) {
         try { var am = await StudioAdmin.resume(); if (am) { enterAdminOnly(am); return; } } catch (e) {}
       }
-      showLogin(); return;
-    }
-    var ok = await verifyToken();
-    if (!ok) {
-      state.token = '';
-      try { sessionStorage.removeItem('studio_gh_token_session'); } catch (e) {}
-      try { localStorage.removeItem(LS.token); } catch (e) {}
       showLogin(); return;
     }
     hideLogin();

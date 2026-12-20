@@ -7,7 +7,7 @@
 - 管理入口：`https://lucky95270-blog.pages.dev/studio/`（GitHub Pages 同路径 `/studio/` 也可访问；API 自动指向 pages.dev）
 - Studio 侧栏新增「平台管理」「租户管理」两组真实管理页面；原设置组保留「定时任务」等原有设置项。站长用 GitHub 登录 Studio 后，进入任一管理页面会自动建立平台管理会话（服务端校验站长 GitHub 身份），不需要再次输入 Token。
 - 平台管理员/租户管理员也可在 Studio 登录层的「管理员登录 · 邮箱 / 密码」中使用邮箱密码登录管理模块；租户管理员只能看到自己有权限的租户菜单。旧的 `/console/` 地址会兼容跳转到 `/studio/`（旧邀请/重置 hash 会转换为新的 Studio 查询参数）。
-- 平台超级管理员首次登录：在登录页切到「站长 GitHub 登录」，粘贴站点仓库 `lucky95270/lucky95270.github.io` 的站长 GitHub Token。服务端向 GitHub `/user` 校验，只有 `GITHUB_OWNER`（默认 `lucky95270`）可登录；首次登录自动创建平台超级管理员账号并建立会话。
+- 平台超级管理员首次登录：先在 Studio 用站长 GitHub 账号登录（服务端 HttpOnly 会话），管理后台通过 `POST /api/admin/auth/github-session` 复用该会话校验部署环境变量 `GITHUB_OWNER` 配置的仓库所有者 GitHub 登录名，并签发后台会话；浏览器不再传递 GitHub Token，首次登录自动创建平台超级管理员账号。
 - 租户管理员/用户：由平台或租户管理员创建后，使用邮箱 + 密码登录。首次登录**强制修改密码**（服务端拦截所有业务接口，只允许 `/auth/me` 与 `/auth/change-password`）。
 - 邀请用户：租户管理员在「用户管理 → 邀请用户」生成 72 小时有效的邀请链接（`/studio/?admin_invite=…`），用户访问后在 Studio 内设置密码并登录管理模块；旧 `/console/#/accept-invite?token=…` 链接会兼容跳转。
 - 登录失败 5 次锁定 5 分钟；登录会话存 D1（`mt_sessions`），令牌只存在当前标签页 `sessionStorage`，不使用 localStorage。
@@ -63,12 +63,12 @@
 
 ## 5. 后端 API（`/api/admin/*`）
 
-- 认证：`POST /auth/login`、`POST /auth/github`、`POST /auth/logout`、`GET /auth/me`、`POST /auth/change-password`、`POST /auth/forgot-password`、`POST /auth/reset-password`、`POST /auth/accept-invite`
+- 认证：`POST /auth/login`、`POST /auth/github-session`、`POST /auth/github`（旧兼容）、`POST /auth/logout`、`GET /auth/me`、`POST /auth/change-password`、`POST /auth/forgot-password`、`POST /auth/reset-password`、`POST /auth/accept-invite`
 - 平台：`/platform/tenants`、`/platform/tenants/:id`、`/platform/tenants/:id/actions`、`/platform/tenants/export`、`/platform/plans`、`/platform/plans/:id[/actions]`、`/platform/admins`、`/platform/admins/:id[/actions]`、`/platform/announcements`、`/platform/overview`
 - 租户：`/tenant/users`（含 `/actions`、`/batch`、`/export`）、`/tenant/invites`、`/tenant/tags`、`/tenant/levels`、`/tenant/blacklists`、`/tenant/realname`、`/tenant/appeals`、`/tenant/temp-grants`、`/tenant/menus`、`/tenant/support-grants`、`/tenant/plans`、`/tenant/subscription/actions`
 - 通用：`/roles`、`/permissions`、`/menus`、`/records/:resource`（`:id`、`actions`、`batch`、`export`）、`/settings`、`/audit-logs`、`/overview`、`/notifications`、`/meta/resources`
 
-所有写接口要求 `Authorization: Bearer <session token>`；CORS 仅允许 `https://lucky95270.github.io`、`https://lucky95270-blog.pages.dev` 与本地 localhost 调试来源。
+所有写接口要求 `Authorization: Bearer <session token>`；CORS 仅允许 `https://lucky95270.github.io`、`https://lucky95270-blog.pages.dev` 与本地 localhost 调试来源，并允许携带凭据（`Access-Control-Allow-Credentials: true`）以复用 Studio Cookie 会话。
 
 ## 6. 测试
 

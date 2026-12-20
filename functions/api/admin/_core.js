@@ -4,6 +4,7 @@
 */
 import { PERMISSIONS, MENUS, PLATFORM_ROLE_TEMPLATES, TENANT_ROLE_TEMPLATES, expandPermissionPatterns } from './_catalog.js';
 import { RECORD_RESOURCES, resourceConfig, validateRecordFields } from './_resources.js';
+import { loadStudioSession } from '../studio/_core.js';
 
 const ALLOWED_ORIGINS = ['https://lucky95270.github.io', 'https://lucky95270-blog.pages.dev'];
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -31,7 +32,11 @@ function originOf(request) { return request.headers.get('Origin') || ''; }
 function allowOrigin(request) { const o = originOf(request); return ALLOWED_ORIGINS.includes(o) ? o : (o && /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(o) ? o : ''); }
 function corsHeaders(request, methods) {
   const h = { Vary: 'Origin', 'Access-Control-Allow-Methods': methods + ', OPTIONS', 'Access-Control-Allow-Headers': 'Authorization, Content-Type, Accept', 'Access-Control-Max-Age': '600', 'X-Content-Type-Options': 'nosniff' };
-  const o = allowOrigin(request); if (o) h['Access-Control-Allow-Origin'] = o;
+  const o = allowOrigin(request);
+  if (o) {
+    h['Access-Control-Allow-Origin'] = o;
+    h['Access-Control-Allow-Credentials'] = 'true';
+  }
   return h;
 }
 function respond(request, methods, body, status = 200, extra = {}) {
@@ -439,6 +444,36 @@ async function handleAuth(request, env, db, seg, method) {
     const token = await issueSession(db, { userType: 'platform', userId: p.id, request, env });
     await run(db, 'UPDATE mt_platform_users SET last_login_at=? WHERE id=?', now(), p.id);
     await audit(db, { userType: 'platform', userId: p.id, user: p, effectiveScope: 'platform' }, 'auth.login', 'platform_user', p.id, p.name, '', null, { method: 'github' }, { ipHash: await ipHash(request, env) });
+    return respond(request, 'POST', { ok: true, token, userType: 'platform' });
+  }
+
+  if (action === 'github-session' && method === 'POST') {
+    if (originOf(request) && !allowOrigin(request)) fail(403, 'forbidden_origin');
+    let studio;
+    try {
+      studio = await loadStudioSession(db, request, env);
+    } catch (e) {
+      if (e && e.code === 'studio_auth_unconfigured') fail(503, 'studio_auth_unconfigured');
+      if (/no such table|no such column|no such index/i.test(String((e && e.message) || ''))) fail(503, 'studio_auth_not_initialized');
+      throw e;
+    }
+    if (!studio || !studio.user || !studio.user.login) fail(401, 'studio_session_required');
+    const gh = studio.user;
+    const owner = env.GITHUB_OWNER || 'lucky95270';
+    if (gh.login !== owner) fail(403, 'github_owner_only');
+    const email = str(gh.email || (owner + '@users.noreply.github.com'), 200).toLowerCase();
+    let p = await first(db, 'SELECT * FROM mt_platform_users WHERE lower(email)=?', email);
+    if (!p) {
+      const role = await first(db, "SELECT id FROM mt_roles WHERE scope='platform' AND role_key='super_admin' LIMIT 1");
+      const id = uuid(); const ts = now();
+      await run(db, 'INSERT INTO mt_platform_users (id, name, email, phone, password_hash, role_id, status, must_change_password, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+        id, str(gh.name || owner, 80), email, '', '', role ? role.id : '', 'active', 0, 'github_session', ts, ts);
+      p = await first(db, 'SELECT * FROM mt_platform_users WHERE id=?', id);
+    }
+    if (p.status !== 'active') fail(403, 'account_disabled');
+    const token = await issueSession(db, { userType: 'platform', userId: p.id, request, env });
+    await run(db, 'UPDATE mt_platform_users SET last_login_at=? WHERE id=?', now(), p.id);
+    await audit(db, { userType: 'platform', userId: p.id, user: p, effectiveScope: 'platform' }, 'auth.login', 'platform_user', p.id, p.name, '', null, { method: 'github-session' }, { ipHash: await ipHash(request, env) });
     return respond(request, 'POST', { ok: true, token, userType: 'platform' });
   }
 

@@ -1,6 +1,6 @@
 /* Studio · 多租户平台管理扩展
    直接嵌入 Studio 的 #pagePane 内，使用 Studio 的导航、主题与弹层；
-   权限仍由 /api/admin/* 服务端强制校验。管理令牌只放在 sessionStorage。 */
+   权限仍由 /api/admin/* 服务端强制校验。后台管理会话令牌（非 GitHub Token）只放在 sessionStorage。 */
 (function () {
   'use strict';
   var API_BASE = location.hostname === 'lucky95270.github.io' ? 'https://lucky95270-blog.pages.dev' : '';
@@ -12,7 +12,7 @@
   var state = { me: null, resources: {}, route: '', query: new URLSearchParams(), support: null, adminOnly: false };
   var renderSeq = 0;
   var sessionPromise = null;
-  var ctx = { githubToken: '', navigate: null, onMeChange: null, root: null, contentRoot: null, onAdminLogin: null };
+  var ctx = { navigate: null, onMeChange: null, root: null, contentRoot: null, onAdminLogin: null };
 
   var $ = function (s, c) { return (c || document).querySelector(s); };
   var $$ = function (s, c) { return Array.prototype.slice.call((c || document).querySelectorAll(s)); };
@@ -53,7 +53,7 @@
     try {
       res = await fetch(API_BASE + '/api/admin' + path, {
         method: opts.method || 'GET', headers: headers,
-        body: opts.body === undefined ? undefined : JSON.stringify(opts.body), cache: 'no-store'
+        body: opts.body === undefined ? undefined : JSON.stringify(opts.body), cache: 'no-store', credentials: 'include'
       });
     } catch (e) { throw Object.assign(new Error('network_error'), { code: 'network_error' }); }
     var data = null; try { data = await res.json(); } catch (e) {}
@@ -67,7 +67,8 @@
   }
   async function download(path, filename, reason) {
     var url = API_BASE + '/api/admin' + path + (path.indexOf('?') >= 0 ? '&' : '?') + 'reason=' + encodeURIComponent(reason || '导出');
-    var res = await fetch(url, { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store' });
+    var headers = token ? { Authorization: 'Bearer ' + token } : {};
+    var res = await fetch(url, { headers: headers, cache: 'no-store', credentials: 'include' });
     if (!res.ok) { var d = null; try { d = await res.json(); } catch (e) {} throw Object.assign(new Error(d && d.error || 'export_failed'), { code: d && d.error || 'export_failed' }); }
     var blob = await res.blob(); var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = filename; document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   }
@@ -90,8 +91,8 @@
     if (ctx.onMeChange) ctx.onMeChange(state.me);
     return state.me;
   }
-  async function loginWithGithub(ghToken) {
-    var r = await api('/auth/github', { method: 'POST', body: { token: ghToken } });
+  async function loginWithGithubSession() {
+    var r = await api('/auth/github-session', { method: 'POST' });
     saveToken(r.token); state.me = null; await refreshSession(); return state.me;
   }
   async function loginEmail(email, password) {
@@ -103,17 +104,14 @@
     if (token) {
       try { await refreshSession(); return true; } catch (e) { if (e.status !== 401) throw e; saveToken(''); }
     }
-    if (ctx.githubToken) {
-      // 并发 render/refresh 时只建立一次管理会话，避免多次 auth/github 与状态互相覆盖
-      if (!sessionPromise) {
-        sessionPromise = loginWithGithub(ctx.githubToken).then(function () { return true; }, function (e) { throw e; }).then(function (v) { sessionPromise = null; return v; }, function (e) { sessionPromise = null; throw e; });
-      }
-      await sessionPromise; return true;
+    // 并发 render/refresh 时只建立一次管理会话，避免多次 github-session 与状态互相覆盖
+    if (!sessionPromise) {
+      sessionPromise = loginWithGithubSession().then(function () { return true; }, function (e) { return false; }).then(function (v) { sessionPromise = null; return v; });
     }
-    return false;
+    return await sessionPromise;
   }
   async function logout() {
-    try { if (token) await fetch(API_BASE + '/api/admin/auth/logout', { method: 'POST', headers: { Authorization: 'Bearer ' + token }, cache: 'no-store' }); } catch (e) {}
+    try { if (token) await fetch(API_BASE + '/api/admin/auth/logout', { method: 'POST', headers: { Authorization: 'Bearer ' + token }, cache: 'no-store', credentials: 'include' }); } catch (e) {}
     saveToken(''); clearSupportState(); state.me = null; state.support = null;
   }
   /* ---------------- modal / forms ---------------- */
@@ -777,8 +775,8 @@
   function renderNoAccess(root) {
     var u = state.me && state.me.user || {};
     root.innerHTML = pageHead('欢迎使用管理平台', '当前账号暂无管理菜单权限') +
-      '<div class="a-card a-empty"><div class="a-avatar" style="margin:0 auto 12px">' + esc(String((u.name || u.nickname || u.email || '用').slice(0, 1))) + '</div>' +
-      '<h2>当前账号暂无可访问的管理菜单</h2><p class="a-muted">' + esc(u.name || u.nickname || u.email || '当前账号') + ' 已成功登录。请让租户管理员在「角色与权限」中为你的角色分配菜单/按钮权限，或重新邀请并指定角色；分配后可点击右上角刷新。</p>' +
+      '<div class="a-card a-empty"><div class="a-avatar" style="margin:0 auto 12px">' + esc(String((u.name || u.nickname || '用').slice(0, 1))) + '</div>' +
+      '<h2>当前账号暂无可访问的管理菜单</h2><p class="a-muted">' + esc(u.name || u.nickname || '当前账号') + ' 已成功登录。请让租户管理员在「角色与权限」中为你的角色分配菜单/按钮权限，或重新邀请并指定角色；分配后可点击右上角刷新。</p>' +
       '<p class="a-faint">有效范围：' + esc(state.me && state.me.effectiveScope === 'platform' ? '平台管理' : '租户管理') + '</p></div>';
   }
 
@@ -870,7 +868,7 @@
   });
 
   async function renderLoginForm(root, path) {
-    root.innerHTML = '<div class="a-card"><h2>管理后台登录</h2><p class="a-muted">此 Studio 当前没有站长 GitHub 登录态，请使用平台/租户管理员邮箱密码登录管理模块。</p><form id="studio-admin-login-form" class="a-form"><div class="a-field"><label>邮箱</label><input class="a-input" name="email" type="email" autocomplete="username" required></div><div class="a-field"><label>密码</label><input class="a-input" name="password" type="password" autocomplete="current-password" required></div><div id="studio-admin-login-error" class="a-error" hidden></div><button class="a-btn a-btn-primary" type="submit">登录</button></form></div>';
+    root.innerHTML = '<div class="a-card"><h2>管理后台登录</h2><p class="a-muted">当前未检测到 GitHub 登录态，请使用平台/租户管理员邮箱密码登录管理模块。</p><form id="studio-admin-login-form" class="a-form"><div class="a-field"><label>邮箱</label><input class="a-input" name="email" type="email" autocomplete="username" required></div><div class="a-field"><label>密码</label><input class="a-input" name="password" type="password" autocomplete="current-password" required></div><div id="studio-admin-login-error" class="a-error" hidden></div><button class="a-btn a-btn-primary" type="submit">登录</button></form></div>';
     var form = $('#studio-admin-login-form', root);
     form.addEventListener('submit', async function (e) {
       e.preventDefault(); var fd = new FormData(form); var err = $('#studio-admin-login-error', root); err.hidden = true;
@@ -908,7 +906,7 @@
       await renderAdminBar();
     } catch (e) {
       if (seq !== renderSeq) return;
-      if (e.status === 401) { saveToken(''); if (ctx.githubToken) { try { await loginWithGithub(ctx.githubToken); await renderRoute(state.route, contentRoot); await renderAdminBar(); return; } catch (ex) {} } renderLoginForm(contentRoot, path); return; }
+      if (e.status === 401) { saveToken(''); try { await loginWithGithubSession(); await renderRoute(state.route, contentRoot); await renderAdminBar(); return; } catch (ex) {} renderLoginForm(contentRoot, path); return; }
       contentRoot.innerHTML = '<div class="a-error">' + esc(errMsg(e)) + '</div>';
     }
   }
@@ -934,14 +932,12 @@
     publicAuth: publicAuth,
     loginEmail: loginEmail,
     resume: async function () {
-      if (!token) return null;
-      try { var me = await refreshSession(); return me; } catch (e) { if (e && e.status === 401) saveToken(''); return null; }
+      try { return (await ensureSession()) ? state.me : null; } catch (e) { return null; }
     },
     logout: logout,
     getMe: function () { return state.me; },
     getToken: function () { return token; },
     getState: function () { return state; },
-    setGithubToken: function (t) { ctx.githubToken = t || ''; },
     setNavigate: function (fn) { ctx.navigate = fn; },
     setOnMeChange: function (fn) { ctx.onMeChange = fn; },
     setOnAdminLogin: function (fn) { ctx.onAdminLogin = fn; },

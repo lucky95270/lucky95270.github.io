@@ -68,7 +68,7 @@
     if (!/^[^/]+\/[^/]+$/.test(state.repo)) return status(st, '仓库格式应为 owner/repo', 'err');
     status(st, '加载中…');
     api('/user').then(function (me) {
-      if (!me || me.login !== 'lucky95270') throw new Error('仅站主账号 lucky95270 可编辑');
+      if (!me || me.login !== 'lucky95270') throw new Error('当前 GitHub 账号无权编辑此站点');
       return api('/repos/' + state.repo + '/git/trees/' + encodeURIComponent(state.branch) + '?recursive=1');
     }).then(function (tree) {
       var files = (tree.tree || []).filter(function (n) { return n.path.indexOf('_posts/') === 0 && /\.md$/.test(n.path); });

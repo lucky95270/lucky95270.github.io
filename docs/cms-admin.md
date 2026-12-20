@@ -6,14 +6,14 @@
 
 | 入口 | 地址 | 登录方式 | 媒体 |
 |---|---|---|---|
-| Pages CMS | https://app.pagescms.org | GitHub 账号 `lucky95270` | 提交到仓库 `assets/uploads` |
+| Pages CMS | https://app.pagescms.org | 有仓库写权限的 GitHub 账号 | 提交到仓库 `assets/uploads` |
 | 站内 Decap | https://lucky95270-blog.pages.dev/admin/（GitHub Pages 同路径） | GitHub OAuth | 提交到仓库 `assets/uploads` |
 
 ## 登录账号
 
-- 账号就是 GitHub 账号 **`lucky95270`**（邮箱 `gmyyds2022@gmail.com`），**没有单独设置的后台密码**；登录走 GitHub 的密码/2FA/通行密钥。忘记密码去 GitHub 重置。
+- 使用具有仓库写权限的 GitHub 账号通过 GitHub OAuth 登录，**没有单独设置的后台密码**；登录走 GitHub 的密码/2FA/通行密钥。忘记密码去 GitHub 重置。
 - 换设备：先在浏览器登录 GitHub，再打开后台点 GitHub 登录即可。
-- 添加/移除编辑者：GitHub 仓库 `lucky95270/lucky95270.github.io` → Settings → Collaborators，有写权限的人才能进后台。
+- 添加/移除编辑者：在 GitHub 仓库 Settings → Collaborators 中添加有写权限的协作者，只有协作者才能进入后台。
 - `/edit/` 私密编辑器使用带 `#k=` 的专属链接 + GitHub Token，不使用账号密码。
 
 ## 保存后的发布

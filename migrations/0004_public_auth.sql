@@ -84,7 +84,7 @@ VALUES (
   '硅上微光',
   'default',
   '',
-  'lucky95270@users.noreply.github.com',
+  '',
   '',
   '',
   'plan_free',

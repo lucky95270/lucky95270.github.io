@@ -1,39 +1,83 @@
-// Cloudflare Pages Function: Studio AI Worker 透明代理
-// 浏览器只访问 pages.dev，由边缘节点转发到 studio-ai Worker，避免部分网络无法解析 workers.dev。
-const ALLOWED_ORIGINS = ['https://lucky95270.github.io', 'https://lucky95270-blog.pages.dev'];
+// Cloudflare Pages Function: Studio AI Worker 代理
+// 浏览器只带 Studio HttpOnly Cookie；GitHub Token 由 Pages Functions 从服务端会话解密并注入。
+import { loadStudioSession } from '../studio/_core.js';
+
+const ALLOWED_ORIGINS_DEFAULT = ['https://lucky95270.github.io', 'https://lucky95270-blog.pages.dev'];
 const AI_WORKER = 'https://studio-ai.gmyyds2022.workers.dev';
 
-function cors(request) {
-  const origin = request.headers.get('Origin') || '';
-  return {
-    'Access-Control-Allow-Origin': ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0],
+function configuredOrigins(env) {
+  const extra = String((env && env.STUDIO_ALLOWED_ORIGINS) || '').split(',').map((item) => item.trim()).filter(Boolean);
+  return [...new Set([...ALLOWED_ORIGINS_DEFAULT, ...extra])];
+}
+function originOf(request) { return request.headers.get('Origin') || ''; }
+function requestOrigin(request) {
+  try { return new URL(request.url).origin; } catch (e) { return ''; }
+}
+function isLocalOrigin(origin) { return /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(origin); }
+function allowedOrigin(request, env) {
+  const origin = originOf(request);
+  if (!origin) return '';
+  if (origin === requestOrigin(request) || configuredOrigins(env).includes(origin) || isLocalOrigin(origin)) return origin;
+  return '';
+}
+function isOriginAllowed(request, env) {
+  const origin = originOf(request);
+  return !origin || !!allowedOrigin(request, env);
+}
+function cors(request, env) {
+  const headers = {
     'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization, Accept',
+    'Access-Control-Allow-Headers': 'Content-Type, Accept',
     'Access-Control-Max-Age': '86400',
-    Vary: 'Origin',
+    Vary: 'Origin'
   };
+  const origin = allowedOrigin(request, env);
+  if (origin) {
+    headers['Access-Control-Allow-Origin'] = origin;
+    headers['Access-Control-Allow-Credentials'] = 'true';
+  }
+  return headers;
+}
+function jsonError(request, env, status, error) {
+  return new Response(JSON.stringify({ ok: false, error }), {
+    status,
+    headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...cors(request, env) }
+  });
 }
 
 export async function onRequest(context) {
-  const { request, params } = context;
-  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(request) });
+  const { request, params, env } = context;
+  if (request.method === 'OPTIONS') {
+    if (!isOriginAllowed(request, env)) return jsonError(request, env, 403, 'forbidden_origin');
+    return new Response(null, { status: 204, headers: cors(request, env) });
+  }
+  if (!isOriginAllowed(request, env)) return jsonError(request, env, 403, 'forbidden_origin');
+  const db = env && env.ANALYTICS_DB;
+  if (!db) return jsonError(request, env, 503, 'database_unavailable');
+  let session;
+  try {
+    session = await loadStudioSession(db, request, env);
+  } catch (e) {
+    const status = Number(e && e.status) || 503;
+    return jsonError(request, env, status, String((e && e.code) || 'studio_session_unavailable'));
+  }
+  if (!session || !session.githubToken) return jsonError(request, env, 401, 'studio_session_required');
   const segs = params.path;
   const rest = '/' + (Array.isArray(segs) ? segs.join('/') : String(segs || ''));
   const url = new URL(request.url);
   const target = AI_WORKER + rest + url.search;
   const headers = {
     'User-Agent': 'blog-studio-pages',
-    Origin: 'https://lucky95270-blog.pages.dev'
+    Origin: 'https://lucky95270-blog.pages.dev',
+    Authorization: 'Bearer ' + session.githubToken
   };
-  const auth = request.headers.get('Authorization');
-  if (auth) headers.Authorization = auth;
   const ct = request.headers.get('Content-Type');
   if (ct) headers['Content-Type'] = ct;
   const init = { method: request.method, headers, redirect: 'follow', signal: request.signal };
   if (!['GET', 'HEAD'].includes(request.method)) init.body = request.body;
   try {
     const upstream = await fetch(target, init);
-    const out = new Headers(cors(request));
+    const out = new Headers(cors(request, env));
     const upstreamType = upstream.headers.get('Content-Type') || 'application/json';
     out.set('Content-Type', upstreamType);
     out.set('Cache-Control', 'no-store');
@@ -43,9 +87,6 @@ export async function onRequest(context) {
     }
     return new Response(upstream.body, { status: upstream.status, headers: out });
   } catch (e) {
-    return new Response(JSON.stringify({ ok: false, error: 'ai upstream failed: ' + (e && e.message ? e.message : e) }), {
-      status: 502,
-      headers: { 'Content-Type': 'application/json', ...cors(request) }
-    });
+    return jsonError(request, env, 502, 'ai_upstream_failed');
   }
 }

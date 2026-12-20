@@ -432,10 +432,10 @@ layout: null
   <div class="login-card">
     <div class="login-brand"><span class="brand-mark">微</span><b>Studio</b></div>
     <h1>登录写作台</h1>
-    <p>使用 GitHub 账号 <strong>lucky95270</strong> 授权，直接读写博客仓库 <code>lucky95270.github.io</code>。</p>
+    <p>使用 GitHub 账号授权登录，由服务端安全保存凭据并管理博客内容。</p>
     <a class="btn primary block" id="btn-login" href="#">使用 GitHub 登录</a>
-    <button class="btn ghost block" id="btn-token-login" type="button">使用 Personal Access Token</button>
-    <p class="login-note">没有独立密码；授权后回到本页即可。</p>
+    <button class="btn ghost block" id="btn-token-login" type="button">使用 Personal Access Token（服务端会话）</button>
+    <p class="login-note">GitHub Token 只在服务端加密保存，由 HttpOnly Cookie 保持登录；浏览器不保存令牌。</p>
     <details class="login-admin-details" id="login-admin-details">
       <summary>管理员登录 · 邮箱 / 密码</summary>
       <form id="studio-admin-login-form" class="studio-login-admin-form">
@@ -554,7 +554,7 @@ layout: null
 <dialog class="dlg" id="dlg-settings">
   <form method="dialog" class="dlg-form" id="form-settings">
     <h2>设置</h2>
-    <label>GitHub Token<input id="set-gh-token" type="password" placeholder="留空保持当前登录；输入新的 ghp_ / github_pat_ 可替换（仅当前标签页 sessionStorage 保存）"></label>
+    <label>GitHub Token<input id="set-gh-token" type="password" placeholder="留空保持当前登录；输入新的 ghp_ / github_pat_ 会提交给服务端加密替换，浏览器不保存"></label>
     <p class="hint">媒体上传由服务端 Pages Functions 注入内部令牌，浏览器不保存媒体令牌，也无需在此填写。旧的浏览器媒体令牌会在打开 Studio 时自动清除。</p>
     <label>Studio 默认主题<select id="set-theme" class="select">
       <optgroup label="Studio 原有主题"><option value="dark">深色</option><option value="light">浅色</option></optgroup>

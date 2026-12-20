@@ -1,4 +1,51 @@
-// Decap / Studio GitHub OAuth 服务：/auth 跳转授权，/callback 换 token
+// Studio GitHub OAuth 服务：/auth 跳转授权，/callback 用短时加密一次性票据换回 Studio。
+// 旧 Decap 弹窗流程（未携带 Studio redirect）仍保留 postMessage，避免影响独立 /admin/。
+const ALLOWED_ORIGINS_DEFAULT = ['https://lucky95270.github.io', 'https://lucky95270-blog.pages.dev'];
+const TICKET_PREFIX = 'v1';
+const TICKET_PURPOSE = 'studio-oauth-ticket:v1';
+const TICKET_TTL_MS = 90 * 1000;
+const encoder = new TextEncoder();
+
+function allowedOrigins(env) {
+  const extra = String((env && env.STUDIO_ALLOWED_ORIGINS) || '').split(',').map((item) => item.trim()).filter(Boolean);
+  return [...new Set([...ALLOWED_ORIGINS_DEFAULT, ...extra])];
+}
+
+function b64urlEncode(bytes) {
+  let binary = '';
+  const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  for (let i = 0; i < arr.length; i += 1) binary += String.fromCharCode(arr[i]);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+async function deriveTicketKey(secret) {
+  const digest = await crypto.subtle.digest('SHA-256', encoder.encode(TICKET_PURPOSE + ':' + String(secret)));
+  return crypto.subtle.importKey('raw', digest, { name: 'AES-GCM' }, false, ['encrypt']);
+}
+
+export async function createStudioTicket({ token, audience, secret, now = Date.now(), ttlMs = TICKET_TTL_MS }) {
+  if (!token) throw new Error('missing access token');
+  if (String(secret || '').length < 16) throw new Error('missing client secret');
+  if (!audience) throw new Error('missing audience');
+  const payload = {
+    v: 1,
+    token,
+    jti: crypto.randomUUID(),
+    iat: now,
+    exp: now + Math.max(1, Number(ttlMs) || TICKET_TTL_MS),
+    aud: audience
+  };
+  const key = await deriveTicketKey(secret);
+  const iv = new Uint8Array(12);
+  crypto.getRandomValues(iv);
+  const ciphertext = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv, additionalData: encoder.encode(TICKET_PURPOSE) },
+    key,
+    encoder.encode(JSON.stringify(payload))
+  );
+  return TICKET_PREFIX + '.' + b64urlEncode(iv) + '.' + b64urlEncode(new Uint8Array(ciphertext));
+}
+
 function cookie(name, value, maxAge) {
   return `${name}=${value}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
 }
@@ -9,12 +56,20 @@ function cookieValue(request, name) {
   return m ? m[1] : "";
 }
 
-function safeReturn(value) {
+function safeReturn(value, env) {
   if (!value) return "";
   try {
     const u = new URL(value);
-    const ok = (u.origin === "https://lucky95270.github.io" || u.origin === "https://lucky95270-blog.pages.dev") && u.pathname === "/studio/";
+    const ok = allowedOrigins(env).includes(u.origin) && ["/studio", "/studio/", "/studio/index.html"].includes(u.pathname);
     return ok ? u.toString() : "";
+  } catch {
+    return "";
+  }
+}
+
+function decodeCookieValue(value) {
+  try {
+    return decodeURIComponent(value || "");
   } catch {
     return "";
   }
@@ -23,8 +78,20 @@ function safeReturn(value) {
 function html(body, status = 200, extra = {}) {
   return new Response(body, {
     status,
-    headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", ...extra },
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+      "Referrer-Policy": "no-referrer",
+      "X-Content-Type-Options": "nosniff",
+      ...extra
+    },
   });
+}
+
+function clearOAuthCookies(res) {
+  res.headers.append("Set-Cookie", cookie("cms_oauth_state", "", 0));
+  res.headers.append("Set-Cookie", cookie("cms_oauth_return", "", 0));
+  return res;
 }
 
 export default {
@@ -34,13 +101,17 @@ export default {
 
     if (url.pathname === "/health") {
       return new Response(JSON.stringify({ ok: true, service: "blog-cms-oauth" }), {
-        headers: { "Content-Type": "application/json; charset=utf-8" },
+        headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" },
       });
+    }
+
+    if (!env.GITHUB_CLIENT_ID || !env.GITHUB_CLIENT_SECRET || String(env.GITHUB_CLIENT_SECRET).length < 16) {
+      return html("<p>OAuth 服务端凭据尚未配置，请联系站长。</p>", 503);
     }
 
     if (url.pathname === "/auth") {
       const state = crypto.randomUUID();
-      const ret = safeReturn(url.searchParams.get("redirect") || "");
+      const ret = safeReturn(url.searchParams.get("redirect") || "", env);
       const params = new URLSearchParams({
         client_id: env.GITHUB_CLIENT_ID,
         redirect_uri: `${origin}/callback`,
@@ -49,7 +120,11 @@ export default {
       });
       const res = new Response(null, {
         status: 302,
-        headers: { Location: `https://github.com/login/oauth/authorize?${params}` },
+        headers: {
+          Location: `https://github.com/login/oauth/authorize?${params}`,
+          "Cache-Control": "no-store",
+          "Referrer-Policy": "no-referrer",
+        },
       });
       res.headers.append("Set-Cookie", cookie("cms_oauth_state", state, 600));
       if (ret) res.headers.append("Set-Cookie", cookie("cms_oauth_return", encodeURIComponent(ret), 600));
@@ -60,34 +135,58 @@ export default {
       const code = url.searchParams.get("code");
       const state = url.searchParams.get("state");
       if (!code || !state || state !== cookieValue(request, "cms_oauth_state")) {
-        return html("<p>登录校验失败，请关闭窗口后重试。</p>", 400);
+        return clearOAuthCookies(html("<p>登录校验失败，请关闭窗口后重试。</p>", 400));
       }
-      const tokenRes = await fetch("https://github.com/login/oauth/access_token", {
-        method: "POST",
-        headers: { "content-type": "application/json", accept: "application/json" },
-        body: JSON.stringify({
-          client_id: env.GITHUB_CLIENT_ID,
-          client_secret: env.GITHUB_CLIENT_SECRET,
-          code,
-          redirect_uri: `${origin}/callback`,
-        }),
-      });
-      const data = await tokenRes.json();
-      if (!data.access_token) {
-        const msg = (data.error_description || data.error || "unknown").replace(/[<>&]/g, "");
-        return html(`<p>获取 Token 失败：${msg}</p>`, 400);
+      let tokenRes;
+      let data;
+      try {
+        tokenRes = await fetch("https://github.com/login/oauth/access_token", {
+          method: "POST",
+          headers: { "content-type": "application/json", accept: "application/json" },
+          body: JSON.stringify({
+            client_id: env.GITHUB_CLIENT_ID,
+            client_secret: env.GITHUB_CLIENT_SECRET,
+            code,
+            redirect_uri: `${origin}/callback`,
+          }),
+        });
+        data = await tokenRes.json();
+      } catch {
+        return clearOAuthCookies(html("<p>GitHub 登录服务暂时不可用，请稍后重试。</p>", 502));
+      }
+      if (!tokenRes.ok) {
+        return clearOAuthCookies(html("<p>GitHub 登录服务暂时不可用，请稍后重试。</p>", 502));
+      }
+      if (!data || !data.access_token) {
+        const msg = String(data.error_description || data.error || "unknown").replace(/[<>&]/g, "");
+        return clearOAuthCookies(html(`<p>获取 Token 失败：${msg}</p>`, 400));
       }
 
-      const ret = safeReturn(decodeURIComponent(cookieValue(request, "cms_oauth_return") || ""));
+      const ret = safeReturn(decodeCookieValue(cookieValue(request, "cms_oauth_return")), env);
       if (ret) {
         const target = new URL(ret);
-        target.hash = "studio_token=" + encodeURIComponent(data.access_token);
-        const res = new Response(null, { status: 302, headers: { Location: target.toString() } });
-        res.headers.append("Set-Cookie", cookie("cms_oauth_state", "", 0));
-        res.headers.append("Set-Cookie", cookie("cms_oauth_return", "", 0));
-        return res;
+        // 只把加密短期票据交给 Studio；GitHub access_token 不进入 URL、浏览器存储或响应正文。
+        const ticket = await createStudioTicket({
+          token: data.access_token,
+          audience: target.origin,
+          secret: env.GITHUB_CLIENT_SECRET,
+        });
+        target.searchParams.delete("studio_token");
+        target.searchParams.delete("studio_ticket");
+        target.searchParams.set("studio_ticket", ticket);
+        target.hash = "";
+        const res = new Response(null, {
+          status: 302,
+          headers: {
+            Location: target.toString(),
+            "Cache-Control": "no-store",
+            "Referrer-Policy": "no-referrer",
+          },
+        });
+        return clearOAuthCookies(res);
       }
 
+      // 兼容既有 Decap /admin/ 弹窗协议；Studio 登录始终走上面的短时票据分支。
       const payload = JSON.stringify({ token: data.access_token, provider: "github" });
       const page = `<!doctype html><meta charset="utf-8"><title>登录成功</title><script>
 (function () {
@@ -99,10 +198,7 @@ export default {
   if (window.opener) window.opener.postMessage('authorizing:github', '*');
 })();
 </script><p>登录成功，正在返回编辑器…</p>`;
-      const res = new Response(page, { status: 200, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
-      res.headers.append("Set-Cookie", cookie("cms_oauth_state", "", 0));
-      res.headers.append("Set-Cookie", cookie("cms_oauth_return", "", 0));
-      return res;
+      return clearOAuthCookies(html(page, 200));
     }
 
     return html("<p>Not Found</p>", 404);

@@ -7,9 +7,10 @@ Studio 是独立于 Pages CMS / Decap 的三栏写作工作区，直接读写博
 ## 登录
 
 - GitHub 登录按钮走 `blog-cms-oauth` Worker，回到 `/studio/`。
-- 也可在登录页或「设置」里粘贴 GitHub Token（`contents:write`）。
+- OAuth 回调只回传一次性短时加密票据（AES-GCM），Studio 通过 Pages Functions `/api/studio/session/exchange` 兑换服务端会话；GitHub Token 不出现在 URL、F12 网络响应或浏览器存储中。详情见 [studio-auth.md](studio-auth.md)。
+- 也可在登录页或「设置」里粘贴 GitHub Token（`contents:write`）；PAT 会提交给 `/api/studio/session/token` 由服务端校验并加密保存，浏览器只保留 `HttpOnly; Secure; SameSite=None` Cookie 会话。
 - 媒体上传由 Pages Functions `/api/media/*` 在服务端注入 `MEDIA_UPLOAD_TOKEN`（Secret），浏览器不保存、不读取、不发送媒体上传令牌；旧版本存在浏览器中的媒体令牌会在打开 Studio 时自动清除。
-- GitHub Token 仅在当前标签页 sessionStorage 中使用（不写 localStorage）；AI 供应商与 API Key 全部在服务端私有 KV 中管理（AI 助手 → 配置管理），不写入浏览器。旧的浏览器 AI Key 字段不再使用。
+- GitHub API（`/api/github/*`）、AI 代理（`/api/ai/*`）与后台 `github-session` 均从同一 Studio Cookie 会话解密取 Token，不再信任浏览器的 `X-GitHub-Token` / Authorization；AI 供应商与 API Key 全部在服务端私有 KV 中管理（AI 助手 → 配置管理），不写入浏览器。旧的浏览器 AI Key 字段不再使用。
 
 ## 布局与设备
 
@@ -198,7 +199,7 @@ Markdown 工具栏的「查找」打开文档内查找替换条，支持上一�
 - 项目页读取 `_data/projects.json` 的 GitHub 仓库；GitCode / Gitee 为待绑定状态，可本机添加项目链接并收藏。
 - 分类/标签页集中管理，不再把标签塞进侧栏。
 - 导入导出、备份、AI 配置/聊天、菜单/权限/租户/用户/公告、个人中心均有独立页面。
-- 账号注册、邮箱验证、找回密码、滑块/数字人机校验、多用户 RBAC 需要服务端账号体系；当前仍是 GitHub Token 单管理员模式，未用本地假登录冒充。
+- 账号注册、邮箱验证、找回密码、滑块/数字人机校验、多用户 RBAC 需要服务端账号体系；Studio 仍以站长 GitHub 身份为唯一仓库写权限来源，但 Token 已改为服务端 HttpOnly 会话保存，未用本地假登录冒充。
 
 
 ## 2026-12 Codex 风格模型提供商
@@ -219,7 +220,7 @@ Markdown 工具栏的「查找」打开文档内查找替换条，支持上一�
 - 文章作品页内嵌目录树、目录筛选、字段筛选（全部/标题/正文）、全选筛选结果、批量移动。
 - 桌面端文章卡可拖到目录树节点完成迁移；手机端用「移动」弹窗选择目标目录。
 - 移动弹窗的输入/下拉最小高度 44px、字体 15–16px，目录选项带缩进层级。
-- AI 配置使用独立 Worker `studio-ai` + 私有 Cloudflare KV：API Key 不进入公开仓库、不返回浏览器；Studio 浏览器只保存 GitHub token，AI 请求经 Pages 同源代理 `/api/ai/*` 转发（避免部分网络无法解析 workers.dev）。
+- AI 配置使用独立 Worker `studio-ai` + 私有 Cloudflare KV：API Key 不进入公开仓库、不返回浏览器；Studio 浏览器只保存服务端签发的 HttpOnly 会话 Cookie，AI 请求经 Pages 同源代理 `/api/ai/*` 转发，由服务端从会话解密注入 GitHub Token（避免部分网络无法解析 workers.dev）。
 - 配置页支持模型提供商（Codex `model_providers` 风格：Base URL、协议、API Key、Headers、Query、默认请求体）与提供商下多模型；旧独立模型仍兼容。聊天页按提供商/中转站分组切换模型并调整推理强调。
 - 管理员密钥本机文件：`~/.dsh/blog-media/studio-ai-admin-key`（600，勿提交）。
 - 账号注册、邮箱验证、找回密码、人机验证、多用户 RBAC 仍需要独立账号后端，当前未用本地假登录冒充。
@@ -229,10 +230,10 @@ Markdown 工具栏的「查找」打开文档内查找替换条，支持上一�
 
 - 旧版独立模型表单字段：厂商、模型名、Base URL、AppKey、协议（Chat Completions / Responses / Anthropic Messages / Gemini generateContent）、中转站（聊天时按它分组）、推理强调（auto/low/medium/high）、附加请求体（JSON 对象，可选）；新模型建议在提供商下添加，由提供商统一管理 Base URL/协议/Key。模型名可直接填写，也可点「获取模型列表」从当前提供商/协议拉取并填入。
 - 「测试模型」发送身份问题，返回原始回复并解析厂商/模型/版本；厂商、模型各一行表单，识别成功显示蓝色「使用」，缺失显示「获取失败」且没有使用按钮。
-- 管理员 GitHub token 只在本机浏览器使用；AppKey 与配置保存在私有 Cloudflare KV，不写入公开仓库。
+- 管理员 GitHub 登录通过 Studio 会话调用 `/api/admin/auth/github-session`，浏览器不再提交 GitHub Token；AppKey 与配置保存在私有 Cloudflare KV，不写入公开仓库。
 - 已配置模型列表提供 使用 / 测试 / 替换 / 修改 / 删除；出于安全考虑，API Key 不再在浏览器回显或复制（仅显示已保存标记与末四位提示），修改时填写新值替换。
 - AI 聊天页按中转站分组切换模型，并可调整推理强调；请求经 Pages 同源代理 `/api/ai/*` 转发到独立 Worker，支持多协议流式响应。历史会话记住模型与推理强调。
-- AppKey 只存在私有 Cloudflare KV，Worker 转发对话；Worker 用 GitHub 账号 token 鉴权（仅 owner 可用），不需要再输管理密钥。
+- AppKey 只存在私有 Cloudflare KV，Worker 转发对话；Worker 仍用 GitHub 账号 token 鉴权（仅 owner 可用），但该 token 由 Pages Functions 在服务端注入，不需要再输管理密钥。
 
 ## 2026-12 大文章编辑
 

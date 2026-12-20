@@ -1,0 +1,723 @@
+#!/usr/bin/env node
+/* Studio GitHub 服务端 HttpOnly 会话回归（node:sqlite 模拟 D1，不触达线上） */
+import { DatabaseSync } from 'node:sqlite';
+import { createHash } from 'node:crypto';
+import { readFile, readdir, mkdtemp, rm } from 'node:fs/promises';
+import path from 'node:path';
+import os from 'node:os';
+
+import cmsOAuth, { createStudioTicket } from '../workers/cms-oauth/src/index.js';
+import {
+  SESSION_COOKIE_NAME,
+  decryptStudioTicket,
+  encryptStudioTicket,
+  handleStudioSession,
+  loadStudioSession
+} from '../functions/api/studio/_core.js';
+import { onRequest as githubProxy } from '../functions/api/github/[[path]].js';
+import { onRequest as aiProxy } from '../functions/api/ai/[[path]].js';
+import { handleAdmin } from '../functions/api/admin/_core.js';
+
+const ROOT = path.resolve(new URL('..', import.meta.url).pathname);
+const PAGES_ORIGIN = 'https://lucky95270-blog.pages.dev';
+const GITHUB_ORIGIN = 'https://lucky95270.github.io';
+const OAUTH_ORIGIN = 'https://blog-cms-oauth.gmyyds2022.workers.dev';
+const TEST_SECRET = 'studio-auth-test-secret-0123456789';
+const OWNER_TOKEN = 'gho_owner_test_token_abcdefghijklmnop';
+const OTHER_TOKEN = 'gho_other_test_token_abcdefghijklmnop';
+const PAT_TOKEN = 'ghp_importedPersonalToken1234567890';
+const BAD_PAT_TOKEN = 'ghp_revokedPersonalToken1234567890';
+const OWNER_USER = {
+  id: 1001,
+  login: 'lucky95270',
+  name: '站长',
+  email: 'owner@example.test',
+  avatar_url: 'https://avatars.example.test/owner.png',
+  html_url: 'https://github.com/lucky95270'
+};
+const OTHER_USER = {
+  id: 2002,
+  login: 'someone-else',
+  name: '其他用户',
+  email: 'other@example.test',
+  avatar_url: 'https://avatars.example.test/other.png',
+  html_url: 'https://github.com/someone-else'
+};
+
+const tmp = await mkdtemp(path.join(os.tmpdir(), 'studio-auth-test-'));
+const sqlite = new DatabaseSync(':memory:');
+for (const file of (await readdir(path.join(ROOT, 'migrations'))).filter((name) => name.endsWith('.sql')).sort()) {
+  sqlite.exec(await readFile(path.join(ROOT, 'migrations', file), 'utf8'));
+}
+sqlite.exec(await readFile(path.join(ROOT, 'migrations', '0006_studio_sessions.sql'), 'utf8'));
+
+const isRead = (sql) => /^\s*(SELECT|WITH|PRAGMA|EXPLAIN)\b/i.test(sql);
+function exec(sql, params = []) {
+  if (isRead(sql)) return { success: true, results: sqlite.prepare(sql).all(...params), meta: {} };
+  const info = sqlite.prepare(sql).run(...params);
+  return { success: true, results: [], meta: { changes: Number(info.changes), last_row_id: Number(info.lastInsertRowid) } };
+}
+function stmt(sql, params) {
+  return {
+    _sql: sql,
+    _params: params,
+    bind(...args) { return stmt(sql, args); },
+    async first(col) {
+      const row = sqlite.prepare(sql).get(...params);
+      return row === undefined ? null : (col ? row[col] : row);
+    },
+    async all() { return exec(sql, params); },
+    async run() { return exec(sql, params); }
+  };
+}
+const db = {
+  prepare(sql) { return stmt(sql, []); },
+  async batch(list) {
+    sqlite.exec('BEGIN');
+    try {
+      const results = list.map((item) => exec(item._sql, item._params));
+      sqlite.exec('COMMIT');
+      return results;
+    } catch (error) {
+      try { sqlite.exec('ROLLBACK'); } catch {}
+      throw error;
+    }
+  },
+  async exec(sql) { sqlite.exec(sql); return { count: 1 }; }
+};
+
+const env = {
+  ANALYTICS_DB: db,
+  ANALYTICS_SALT: 'studio-auth-test-analytics-salt-0123456789',
+  GITHUB_CLIENT_SECRET: TEST_SECRET,
+  GITHUB_OWNER: 'lucky95270',
+  STUDIO_ALLOWED_ORIGINS: ''
+};
+
+const usersByToken = new Map([
+  [OWNER_TOKEN, OWNER_USER],
+  [PAT_TOKEN, OWNER_USER],
+  [OTHER_TOKEN, OTHER_USER]
+]);
+const originalFetch = globalThis.fetch;
+let fetchHandler = async (url) => { throw new Error('unexpected fetch ' + url); };
+function resetFetch() {
+  fetchHandler = async (url, init = {}) => {
+    if (url === 'https://api.github.com/user') {
+      const auth = headerValue(init.headers, 'Authorization');
+      const token = auth.startsWith('Bearer ') ? auth.slice(7) : '';
+      const user = usersByToken.get(token);
+      if (!user) return jsonResponse({ message: 'Bad credentials' }, 401);
+      return jsonResponse(user, 200);
+    }
+    throw new Error('unexpected fetch ' + url);
+  };
+}
+resetFetch();
+globalThis.fetch = async (input, init) => {
+  const url = typeof input === 'string' ? input : input.url;
+  return fetchHandler(url, init || {});
+};
+
+let pass = 0;
+let fail = 0;
+const failures = [];
+function assert(condition, message) {
+  if (!condition) throw new Error(message || 'assertion failed');
+}
+function assertEqual(actual, expected, message) {
+  if (actual !== expected) throw new Error(`${message || 'not equal'}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
+}
+async function test(name, fn) {
+  resetFetch();
+  try {
+    await fn();
+    pass += 1;
+    console.log('  ✓ ' + name);
+  } catch (error) {
+    fail += 1;
+    failures.push({ name, error });
+    console.log('  ✗ ' + name);
+    console.log(String(error.stack || error).split('\n').slice(0, 5).join('\n'));
+  }
+}
+
+function jsonResponse(body, status = 200, headers = {}) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json; charset=utf-8', ...headers }
+  });
+}
+function headerValue(headers, name) {
+  if (!headers) return '';
+  if (typeof headers.get === 'function') return headers.get(name) || '';
+  const wanted = name.toLowerCase();
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() === wanted) return String(value);
+  }
+  return '';
+}
+function setCookies(response) {
+  if (typeof response.headers.getSetCookie === 'function') return response.headers.getSetCookie();
+  const raw = response.headers.get('set-cookie') || '';
+  return raw ? raw.split(/,(?=\s*[^;,]+=)/) : [];
+}
+function parseSetCookie(raw) {
+  const parts = String(raw || '').split(';').map((part) => part.trim()).filter(Boolean);
+  const first = parts.shift() || '';
+  const eq = first.indexOf('=');
+  const name = eq >= 0 ? first.slice(0, eq) : '';
+  const value = eq >= 0 ? first.slice(eq + 1) : '';
+  const attrs = {};
+  for (const part of parts) {
+    const index = part.indexOf('=');
+    if (index >= 0) attrs[part.slice(0, index).toLowerCase()] = part.slice(index + 1);
+    else attrs[part.toLowerCase()] = true;
+  }
+  return { raw: String(raw || ''), name, value, attrs, maxAge: Number(attrs['max-age']) };
+}
+function findSetCookie(response, name) {
+  const raw = setCookies(response).find((item) => String(item).startsWith(name + '='));
+  return raw ? parseSetCookie(raw) : null;
+}
+function sessionCookieHeader(response) {
+  const cookie = findSetCookie(response, SESSION_COOKIE_NAME);
+  assert(cookie && cookie.value, 'missing studio session cookie');
+  return cookie.name + '=' + cookie.value;
+}
+function sha256(value) {
+  return createHash('sha256').update(String(value)).digest('hex');
+}
+function jsonRequest(url, body, headers = {}) {
+  return new Request(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...headers },
+    body: body === undefined ? undefined : JSON.stringify(body)
+  });
+}
+
+async function makeTicket(token, { audience = GITHUB_ORIGIN, now, ttlMs, secret = TEST_SECRET } = {}) {
+  return createStudioTicket({ token, audience, secret, now, ttlMs });
+}
+async function exchange(ticket, { origin = GITHUB_ORIGIN, cookie = '', extraHeaders = {} } = {}) {
+  const headers = { Origin: origin, 'User-Agent': 'studio-auth-test', ...extraHeaders };
+  if (cookie) headers.Cookie = cookie;
+  const req = jsonRequest(PAGES_ORIGIN + '/api/studio/session/exchange', { ticket }, headers);
+  return handleStudioSession(req, env);
+}
+async function createStudioSession(token = OWNER_TOKEN, options = {}) {
+  const ticket = await makeTicket(token, options);
+  const response = await exchange(ticket, options);
+  assertEqual(response.status, 200, 'create studio session status');
+  return { ticket, response, cookie: sessionCookieHeader(response) };
+}
+function studioRequest(pathname, { method = 'GET', origin = GITHUB_ORIGIN, cookie = '', headers = {}, body } = {}) {
+  const allHeaders = { Accept: 'application/json', ...headers };
+  if (origin) allHeaders.Origin = origin;
+  if (cookie) allHeaders.Cookie = cookie;
+  if (body !== undefined) allHeaders['Content-Type'] = allHeaders['Content-Type'] || 'application/json';
+  return new Request(PAGES_ORIGIN + pathname, {
+    method,
+    headers: allHeaders,
+    body: body === undefined ? undefined : (typeof body === 'string' ? body : JSON.stringify(body))
+  });
+}
+function adminRequest(pathname, { method = 'POST', origin = GITHUB_ORIGIN, cookie = '', headers = {}, body } = {}) {
+  return studioRequest('/api/admin' + pathname, { method, origin, cookie, headers, body });
+}
+function noSecretLeak(value, secret, label) {
+  assert(!String(value).includes(secret), (label || 'response') + ' leaked GitHub token');
+}
+
+console.log('Studio GitHub 服务端会话自测');
+console.log('============================================================');
+
+await test('迁移 0006 可重复执行，会话表与票据表存在', async () => {
+  const tables = sqlite.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all().map((row) => row.name);
+  assert(tables.includes('studio_sessions'), 'studio_sessions missing');
+  assert(tables.includes('studio_oauth_tickets'), 'studio_oauth_tickets missing');
+});
+
+await test('OAuth Worker /auth 仅接受 Studio 允许来源并设置 OAuth Cookie', async () => {
+  const oauthEnv = { GITHUB_CLIENT_ID: 'github-client-id', GITHUB_CLIENT_SECRET: TEST_SECRET };
+  const good = await cmsOAuth.fetch(new Request(OAUTH_ORIGIN + '/auth?redirect=' + encodeURIComponent(GITHUB_ORIGIN + '/studio/')), oauthEnv);
+  assertEqual(good.status, 302, 'auth status');
+  assert(String(good.headers.get('location')).startsWith('https://github.com/login/oauth/authorize?'), 'auth location');
+  const goodCookies = setCookies(good).map(parseSetCookie);
+  assert(goodCookies.some((cookie) => cookie.name === 'cms_oauth_state'), 'missing state cookie');
+  assert(goodCookies.some((cookie) => cookie.name === 'cms_oauth_return'), 'missing return cookie');
+  const pages = await cmsOAuth.fetch(new Request(OAUTH_ORIGIN + '/auth?redirect=' + encodeURIComponent(PAGES_ORIGIN + '/studio/index.html')), oauthEnv);
+  assert(setCookies(pages).some((raw) => raw.startsWith('cms_oauth_return=')), 'pages.dev return cookie');
+  const bad = await cmsOAuth.fetch(new Request(OAUTH_ORIGIN + '/auth?redirect=' + encodeURIComponent('https://evil.example/studio/')), oauthEnv);
+  assert(!setCookies(bad).some((raw) => raw.startsWith('cms_oauth_return=')), 'evil redirect must be dropped');
+});
+
+await test('OAuth Worker /callback 返回 AES-GCM 短期票据，URL 无 hash/明文 token', async () => {
+  const oauthEnv = { GITHUB_CLIENT_ID: 'github-client-id', GITHUB_CLIENT_SECRET: TEST_SECRET };
+  let tokenExchangeCalled = false;
+  fetchHandler = async (url, init = {}) => {
+    if (url === 'https://github.com/login/oauth/access_token') {
+      tokenExchangeCalled = true;
+      assertEqual(init.method, 'POST', 'token exchange method');
+      return jsonResponse({ access_token: OWNER_TOKEN, token_type: 'bearer' });
+    }
+    throw new Error('unexpected fetch ' + url);
+  };
+  const authRes = await cmsOAuth.fetch(new Request(OAUTH_ORIGIN + '/auth?redirect=' + encodeURIComponent(GITHUB_ORIGIN + '/studio/')), oauthEnv);
+  const cookies = setCookies(authRes).map(parseSetCookie);
+  const state = cookies.find((cookie) => cookie.name === 'cms_oauth_state').value;
+  const cookie = cookies.map((item) => item.name + '=' + item.value).join('; ');
+  const callback = await cmsOAuth.fetch(new Request(OAUTH_ORIGIN + '/callback?code=oauth-code&state=' + encodeURIComponent(state), {
+    headers: { Cookie: cookie }
+  }), oauthEnv);
+  assert(tokenExchangeCalled, 'GitHub token exchange not called');
+  assertEqual(callback.status, 302, 'callback status');
+  const location = callback.headers.get('location') || '';
+  assert(!location.includes('#' + 'studio_token='), 'hash token still present');
+  assert(!location.includes('#' + OWNER_TOKEN), 'raw token in hash');
+  assert(!location.includes(OWNER_TOKEN), 'raw token in location');
+  assert(!(await callback.text()).includes(OWNER_TOKEN), 'raw token in callback response');
+  const target = new URL(location);
+  assertEqual(target.origin, GITHUB_ORIGIN, 'return origin');
+  assertEqual(target.pathname, '/studio/', 'return path');
+  assertEqual(target.hash, '', 'return hash');
+  const ticket = target.searchParams.get('studio_ticket');
+  assert(ticket && ticket.startsWith('v1.'), 'missing encrypted ticket');
+  const payload = await decryptStudioTicket(ticket, TEST_SECRET);
+  assertEqual(payload.token, OWNER_TOKEN, 'decrypted token');
+  assertEqual(payload.aud, GITHUB_ORIGIN, 'ticket audience');
+  assert(Number(payload.exp) > Date.now(), 'ticket expired');
+  assert(Number(payload.exp) - Number(payload.iat) <= 10 * 60 * 1000, 'ticket lifetime too long');
+  assert(payload.jti, 'ticket jti missing');
+});
+
+await test('OAuth Worker /callback 状态校验失败时不换取 token', async () => {
+  const oauthEnv = { GITHUB_CLIENT_ID: 'github-client-id', GITHUB_CLIENT_SECRET: TEST_SECRET };
+  let called = false;
+  fetchHandler = async () => { called = true; return jsonResponse({ access_token: OWNER_TOKEN }); };
+  const response = await cmsOAuth.fetch(new Request(OAUTH_ORIGIN + '/callback?code=bad&state=bad', {
+    headers: { Cookie: 'cms_oauth_state=expected' }
+  }), oauthEnv);
+  assertEqual(response.status, 400, 'invalid state status');
+  assert(!called, 'token endpoint must not be called');
+});
+
+await test('GitHub Pages 与 pages.dev 两个 Studio 域均完成 OAuth 票据与会话交换', async () => {
+  const oauthEnv = { GITHUB_CLIENT_ID: 'github-client-id', GITHUB_CLIENT_SECRET: TEST_SECRET };
+  fetchHandler = async (url, init = {}) => {
+    if (url === 'https://github.com/login/oauth/access_token') return jsonResponse({ access_token: OWNER_TOKEN, token_type: 'bearer' });
+    if (url === 'https://api.github.com/user') return jsonResponse(OWNER_USER, 200);
+    throw new Error('unexpected fetch ' + url);
+  };
+  for (const studioOrigin of [GITHUB_ORIGIN, PAGES_ORIGIN]) {
+    const authRes = await cmsOAuth.fetch(new Request(OAUTH_ORIGIN + '/auth?redirect=' + encodeURIComponent(studioOrigin + '/studio/')), oauthEnv);
+    const cookies = setCookies(authRes).map(parseSetCookie);
+    const state = cookies.find((cookie) => cookie.name === 'cms_oauth_state').value;
+    const cookie = cookies.map((item) => item.name + '=' + item.value).join('; ');
+    const callback = await cmsOAuth.fetch(new Request(OAUTH_ORIGIN + '/callback?code=oauth-code&state=' + encodeURIComponent(state), {
+      headers: { Cookie: cookie }
+    }), oauthEnv);
+    assertEqual(callback.status, 302, studioOrigin + ' callback status');
+    const location = callback.headers.get('location') || '';
+    assert(!location.includes(OWNER_TOKEN), studioOrigin + ' callback leaked token');
+    const target = new URL(location);
+    assertEqual(target.origin, studioOrigin, studioOrigin + ' return origin');
+    const ticket = target.searchParams.get('studio_ticket');
+    assert(ticket, studioOrigin + ' missing ticket');
+    const exchanged = await exchange(ticket, { origin: studioOrigin });
+    assertEqual(exchanged.status, 200, studioOrigin + ' exchange status');
+    assertEqual(exchanged.headers.get('access-control-allow-origin'), studioOrigin, studioOrigin + ' ACAO');
+    assertEqual(exchanged.headers.get('access-control-allow-credentials'), 'true', studioOrigin + ' ACAC');
+    assert(findSetCookie(exchanged, SESSION_COOKIE_NAME), studioOrigin + ' session cookie missing');
+    noSecretLeak(await exchanged.text(), OWNER_TOKEN, studioOrigin + ' exchange response');
+  }
+});
+
+await test('票据交换签发 HttpOnly Secure SameSite=None Cookie，数据库不存明文 token', async () => {
+  const ticket = await makeTicket(OWNER_TOKEN);
+  const response = await exchange(ticket);
+  assertEqual(response.status, 200, 'exchange status');
+  assertEqual(response.headers.get('access-control-allow-origin'), GITHUB_ORIGIN, 'ACAO');
+  assertEqual(response.headers.get('access-control-allow-credentials'), 'true', 'ACAC');
+  const raw = await response.text();
+  noSecretLeak(raw, OWNER_TOKEN, 'exchange response');
+  assert(!raw.includes('githubToken') && !raw.includes('access_token'), 'exchange response must not carry token field');
+  const cookie = findSetCookie(response, SESSION_COOKIE_NAME);
+  assert(cookie, 'session cookie missing');
+  assert(SESSION_COOKIE_NAME.startsWith('__Host-'), 'cookie must use __Host- prefix');
+  assertEqual(cookie.attrs.path, '/', 'cookie path');
+  assertEqual(cookie.attrs.httponly, true, 'cookie HttpOnly');
+  assertEqual(cookie.attrs.secure, true, 'cookie Secure');
+  assertEqual(String(cookie.attrs.samesite).toLowerCase(), 'none', 'cookie SameSite=None');
+  assert(cookie.attrs.domain === undefined, 'cookie must not set Domain');
+  assert(cookie.maxAge > 0, 'cookie Max-Age');
+  const row = sqlite.prepare('SELECT * FROM studio_sessions ORDER BY created_at DESC LIMIT 1').get();
+  assert(row, 'session row missing');
+  assertEqual(row.github_login, 'lucky95270', 'github login');
+  assertEqual(row.token_hash, sha256('studio-session:' + cookie.value), 'session token hash');
+  assert(row.token_hash !== cookie.value, 'session token stored raw');
+  assert(row.github_token_enc.startsWith('v1.'), 'GitHub token not encrypted');
+  for (const [key, value] of Object.entries(row)) {
+    assert(!String(value).includes(OWNER_TOKEN), `DB column ${key} leaked GitHub token`);
+  }
+  const loaded = await loadStudioSession(db, new Request(PAGES_ORIGIN + '/api/github/user', {
+    headers: { Cookie: cookie.name + '=' + cookie.value }
+  }), env);
+  assert(loaded && loaded.githubToken === OWNER_TOKEN, 'encrypted token did not decrypt');
+});
+
+await test('会话 /me 读取 Cookie 并刷新；无 Cookie 返回 401，CORS credentials 保留', async () => {
+  const { cookie } = await createStudioSession(OWNER_TOKEN);
+  const meReq = studioRequest('/api/studio/session/me', { cookie });
+  const meRes = await handleStudioSession(meReq, env);
+  assertEqual(meRes.status, 200, 'me status');
+  assertEqual(meRes.headers.get('access-control-allow-origin'), GITHUB_ORIGIN, 'me ACAO');
+  assertEqual(meRes.headers.get('access-control-allow-credentials'), 'true', 'me ACAC');
+  const raw = await meRes.text();
+  noSecretLeak(raw, OWNER_TOKEN, 'me response');
+  const me = JSON.parse(raw);
+  assert(me.authenticated && me.user && me.user.login === 'lucky95270', 'me user');
+  assert(findSetCookie(meRes, SESSION_COOKIE_NAME), 'me did not refresh cookie');
+  const missing = await handleStudioSession(studioRequest('/api/studio/session/me'), env);
+  assertEqual(missing.status, 401, 'me without cookie');
+  assertEqual((await missing.json()).error, 'studio_session_required', 'me without cookie code');
+  const options = await handleStudioSession(new Request(PAGES_ORIGIN + '/api/studio/session/exchange', {
+    method: 'OPTIONS',
+    headers: { Origin: GITHUB_ORIGIN, 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'content-type' }
+  }), env);
+  assertEqual(options.status, 204, 'session preflight');
+  assertEqual(options.headers.get('access-control-allow-origin'), GITHUB_ORIGIN, 'preflight ACAO');
+  assertEqual(options.headers.get('access-control-allow-credentials'), 'true', 'preflight ACAC');
+  assert(!String(options.headers.get('access-control-allow-headers')).toLowerCase().includes('x-github-token'), 'preflight allows X-GitHub-Token');
+});
+
+await test('篡改票据、错误密钥、缺失/过长参数均被拒绝', async () => {
+  const valid = await makeTicket(OWNER_TOKEN);
+  const parts = valid.split('.');
+  parts[2] = (parts[2][0] === 'A' ? 'B' : 'A') + parts[2].slice(1);
+  const tampered = await exchange(parts.join('.'));
+  assertEqual(tampered.status, 401, 'tampered status');
+  assertEqual((await tampered.json()).error, 'invalid_ticket', 'tampered code');
+
+  const wrongSecret = await exchange(await makeTicket(OWNER_TOKEN, { secret: 'different-secret-0123456789' }));
+  assertEqual(wrongSecret.status, 401, 'wrong secret status');
+
+  const missing = await exchange('');
+  assertEqual(missing.status, 400, 'missing ticket status');
+  assertEqual((await missing.json()).error, 'ticket_required', 'missing ticket code');
+
+  const now = Date.now();
+  const tooLong = await encryptStudioTicket({
+    v: 1, token: OWNER_TOKEN, jti: crypto.randomUUID(), iat: now, exp: now + 11 * 60 * 1000, aud: GITHUB_ORIGIN
+  }, TEST_SECRET);
+  const tooLongRes = await exchange(tooLong);
+  assertEqual(tooLongRes.status, 401, 'too long ticket status');
+  assertEqual((await tooLongRes.json()).error, 'invalid_ticket', 'too long ticket code');
+
+  const reversedTimes = await encryptStudioTicket({
+    v: 1, token: OWNER_TOKEN, jti: crypto.randomUUID(), iat: now + 30000, exp: now + 10000, aud: GITHUB_ORIGIN
+  }, TEST_SECRET);
+  const reversedRes = await exchange(reversedTimes);
+  assertEqual(reversedRes.status, 401, 'reversed lifetime status');
+  const nonString = await encryptStudioTicket({
+    v: 1, token: { value: OWNER_TOKEN }, jti: crypto.randomUUID(), iat: now, exp: now + 60000, aud: GITHUB_ORIGIN
+  }, TEST_SECRET);
+  const nonStringRes = await exchange(nonString);
+  assertEqual(nonStringRes.status, 401, 'non-string token status');
+});
+
+await test('票据过期、audience 不匹配与非法来源分别拒绝', async () => {
+  const expiredTicket = await makeTicket(OWNER_TOKEN, { now: Date.now() - 120000, ttlMs: 30000 });
+  const expired = await exchange(expiredTicket);
+  assertEqual(expired.status, 401, 'expired status');
+  assertEqual((await expired.json()).error, 'ticket_expired', 'expired code');
+
+  const mismatchTicket = await makeTicket(OWNER_TOKEN, { audience: GITHUB_ORIGIN });
+  const mismatch = await exchange(mismatchTicket, { origin: PAGES_ORIGIN });
+  assertEqual(mismatch.status, 403, 'audience mismatch status');
+  assertEqual((await mismatch.json()).error, 'ticket_audience_mismatch', 'audience mismatch code');
+
+  const forbidden = await exchange(await makeTicket(OWNER_TOKEN, { audience: 'https://evil.example' }), { origin: 'https://evil.example' });
+  assertEqual(forbidden.status, 403, 'forbidden origin status');
+  assertEqual((await forbidden.json()).error, 'forbidden_origin', 'forbidden origin code');
+});
+
+await test('票据只能使用一次，重放返回 409 且不会再次访问 GitHub', async () => {
+  const ticket = await makeTicket(OWNER_TOKEN);
+  let userCalls = 0;
+  fetchHandler = async (url, init = {}) => {
+    if (url === 'https://api.github.com/user') {
+      userCalls += 1;
+      return jsonResponse(OWNER_USER, 200);
+    }
+    throw new Error('unexpected fetch ' + url);
+  };
+  const first = await exchange(ticket);
+  assertEqual(first.status, 200, 'first exchange');
+  const second = await exchange(ticket);
+  assertEqual(second.status, 409, 'replay status');
+  assertEqual((await second.json()).error, 'ticket_replayed', 'replay code');
+  assertEqual(userCalls, 1, 'replay should not fetch GitHub user again');
+});
+
+await test('PAT 导入仅在服务端加密保存；非法格式与失效 token 均失败', async () => {
+  const before = sqlite.prepare('SELECT COUNT(*) AS c FROM studio_sessions').get().c;
+  let githubCalls = 0;
+  fetchHandler = async (url, init = {}) => {
+    if (url === 'https://api.github.com/user') {
+      githubCalls += 1;
+      const auth = headerValue(init.headers, 'Authorization');
+      const token = auth.replace(/^Bearer\s+/, '');
+      if (token === PAT_TOKEN) return jsonResponse(OWNER_USER, 200);
+      return jsonResponse({ message: 'Bad credentials' }, 401);
+    }
+    throw new Error('unexpected fetch ' + url);
+  };
+  const request = studioRequest('/api/studio/session/token', { method: 'POST', body: { token: PAT_TOKEN } });
+  const response = await handleStudioSession(request, env);
+  assertEqual(response.status, 200, 'PAT import status');
+  const raw = await response.text();
+  noSecretLeak(raw, PAT_TOKEN, 'PAT import response');
+  assert(findSetCookie(response, SESSION_COOKIE_NAME), 'PAT session cookie missing');
+  const row = sqlite.prepare('SELECT * FROM studio_sessions ORDER BY created_at DESC LIMIT 1').get();
+  for (const [key, value] of Object.entries(row)) {
+    assert(!String(value).includes(PAT_TOKEN), `PAT DB column ${key} leaked token`);
+  }
+
+  const callsBeforeInvalid = githubCalls;
+  const invalid = await handleStudioSession(studioRequest('/api/studio/session/token', { method: 'POST', body: { token: 'not-a-token' } }), env);
+  assertEqual(invalid.status, 400, 'invalid PAT format status');
+  assertEqual((await invalid.json()).error, 'invalid_token_format', 'invalid PAT format code');
+  assertEqual(githubCalls, callsBeforeInvalid, 'invalid format must not call GitHub');
+
+  const bad = await handleStudioSession(studioRequest('/api/studio/session/token', { method: 'POST', body: { token: BAD_PAT_TOKEN } }), env);
+  assertEqual(bad.status, 401, 'revoked PAT status');
+  assertEqual((await bad.json()).error, 'github_token_invalid', 'revoked PAT code');
+  const after = sqlite.prepare('SELECT COUNT(*) AS c FROM studio_sessions').get().c;
+  assertEqual(after, before + 1, 'failed PAT import created session');
+});
+
+await test('未配置 GITHUB_CLIENT_SECRET 时明确返回 503，不误用默认密钥', async () => {
+  const ticket = await makeTicket(OWNER_TOKEN);
+  const response = await exchange(ticket);
+  assertEqual(response.status, 200, 'sanity exchange');
+  const brokenEnv = { ...env, GITHUB_CLIENT_SECRET: '' };
+  const unconfigured = await handleStudioSession(studioRequest('/api/studio/session/exchange', { method: 'POST', body: { ticket } }), brokenEnv);
+  assertEqual(unconfigured.status, 503, 'unconfigured status');
+  assertEqual((await unconfigured.json()).error, 'studio_auth_unconfigured', 'unconfigured code');
+});
+
+await test('GitHub 代理只从 Cookie 会话取 token，忽略伪造 X-GitHub-Token，保留 CORS credentials', async () => {
+  const { cookie } = await createStudioSession(OWNER_TOKEN);
+  const calls = [];
+  fetchHandler = async (url, init = {}) => {
+    calls.push({ url, init });
+    return jsonResponse({ login: 'lucky95270', proxied: true }, 200);
+  };
+  const request = studioRequest('/api/github/user?per_page=1', {
+    cookie,
+    headers: { 'X-GitHub-Token': 'ghp_forgedBrowserToken1234567890', Authorization: 'Bearer gh_forged' }
+  });
+  const response = await githubProxy({ request, env, params: { path: ['user'] } });
+  assertEqual(response.status, 200, 'proxy status');
+  assertEqual(calls.length, 1, 'upstream call count');
+  assertEqual(calls[0].url, 'https://api.github.com/user?per_page=1', 'upstream URL');
+  assertEqual(headerValue(calls[0].init.headers, 'Authorization'), 'Bearer ' + OWNER_TOKEN, 'upstream auth');
+  assertEqual(headerValue(calls[0].init.headers, 'X-GitHub-Token'), '', 'X-GitHub-Token forwarded');
+  assertEqual(response.headers.get('access-control-allow-origin'), GITHUB_ORIGIN, 'proxy ACAO');
+  assertEqual(response.headers.get('access-control-allow-credentials'), 'true', 'proxy ACAC');
+  noSecretLeak(await response.text(), OWNER_TOKEN, 'proxy response');
+});
+
+await test('GitHub 代理拒绝无 Cookie、过期会话与非法来源；OPTIONS 不放开 X-GitHub-Token', async () => {
+  const expired = await createStudioSession(OWNER_TOKEN);
+  let upstreamCalls = 0;
+  fetchHandler = async () => { upstreamCalls += 1; return jsonResponse({ ok: true }, 200); };
+  const unauthorized = await githubProxy({
+    request: studioRequest('/api/github/user', { headers: { 'X-GitHub-Token': OWNER_TOKEN } }),
+    env,
+    params: { path: ['user'] }
+  });
+  assertEqual(unauthorized.status, 401, 'proxy without cookie status');
+  assertEqual(upstreamCalls, 0, 'proxy called upstream without session');
+
+  const cookieToken = expired.cookie.slice(expired.cookie.indexOf('=') + 1);
+  sqlite.prepare('UPDATE studio_sessions SET expires_at=? WHERE token_hash=?').run(Date.now() - 1000, sha256('studio-session:' + cookieToken));
+  const expiredRes = await githubProxy({
+    request: studioRequest('/api/github/user', { cookie: expired.cookie }),
+    env,
+    params: { path: ['user'] }
+  });
+  assertEqual(expiredRes.status, 401, 'expired studio session proxy status');
+
+  const forbidden = await githubProxy({
+    request: studioRequest('/api/github/user', { origin: 'https://evil.example' }),
+    env,
+    params: { path: ['user'] }
+  });
+  assertEqual(forbidden.status, 403, 'proxy forbidden origin status');
+
+  const options = await githubProxy({
+    request: new Request(PAGES_ORIGIN + '/api/github/user', {
+      method: 'OPTIONS',
+      headers: { Origin: GITHUB_ORIGIN, 'Access-Control-Request-Headers': 'content-type' }
+    }),
+    env,
+    params: { path: ['user'] }
+  });
+  assertEqual(options.status, 204, 'proxy OPTIONS status');
+  assertEqual(options.headers.get('access-control-allow-origin'), GITHUB_ORIGIN, 'proxy OPTIONS ACAO');
+  assertEqual(options.headers.get('access-control-allow-credentials'), 'true', 'proxy OPTIONS ACAC');
+  assert(!String(options.headers.get('access-control-allow-headers')).toLowerCase().includes('x-github-token'), 'proxy OPTIONS allows X-GitHub-Token');
+});
+
+await test('AI 代理从会话注入 GitHub token，忽略浏览器 Authorization，保留 CORS credentials', async () => {
+  const { cookie } = await createStudioSession(OWNER_TOKEN);
+  const calls = [];
+  fetchHandler = async (url, init = {}) => {
+    calls.push({ url, init });
+    return jsonResponse({ ok: true, content: 'pong' }, 200);
+  };
+  const request = studioRequest('/api/ai/chat?stream=0', {
+    method: 'POST',
+    cookie,
+    headers: { Authorization: 'Bearer gh_forged_browser_token', 'X-GitHub-Token': 'gh_forged' },
+    body: { hello: 'world' }
+  });
+  const response = await aiProxy({ request, env, params: { path: ['chat'] } });
+  assertEqual(response.status, 200, 'AI proxy status');
+  assertEqual(calls.length, 1, 'AI upstream call count');
+  assertEqual(calls[0].url, 'https://studio-ai.gmyyds2022.workers.dev/chat?stream=0', 'AI upstream URL');
+  assertEqual(headerValue(calls[0].init.headers, 'Authorization'), 'Bearer ' + OWNER_TOKEN, 'AI upstream auth');
+  assertEqual(headerValue(calls[0].init.headers, 'X-GitHub-Token'), '', 'AI forwarded X-GitHub-Token');
+  assertEqual(response.headers.get('access-control-allow-origin'), GITHUB_ORIGIN, 'AI proxy ACAO');
+  assertEqual(response.headers.get('access-control-allow-credentials'), 'true', 'AI proxy ACAC');
+
+  const noSession = await aiProxy({
+    request: studioRequest('/api/ai/chat', { method: 'POST', headers: { Authorization: 'Bearer ' + OWNER_TOKEN }, body: {} }),
+    env,
+    params: { path: ['chat'] }
+  });
+  assertEqual(noSession.status, 401, 'AI proxy without cookie');
+  assertEqual(calls.length, 1, 'AI upstream called without session');
+
+  const options = await aiProxy({
+    request: new Request(PAGES_ORIGIN + '/api/ai/chat', {
+      method: 'OPTIONS',
+      headers: { Origin: GITHUB_ORIGIN, 'Access-Control-Request-Headers': 'content-type' }
+    }),
+    env,
+    params: { path: ['chat'] }
+  });
+  assertEqual(options.status, 204, 'AI OPTIONS status');
+  assertEqual(options.headers.get('access-control-allow-credentials'), 'true', 'AI OPTIONS ACAC');
+  const allowHeaders = String(options.headers.get('access-control-allow-headers')).toLowerCase();
+  assert(!allowHeaders.includes('authorization') && !allowHeaders.includes('x-github-token'), 'AI OPTIONS allows credential headers');
+});
+
+await test('Admin github-session 用同一 Studio 会话签发站长后台会话与 CORS credentials', async () => {
+  const { cookie } = await createStudioSession(OWNER_TOKEN);
+  const request = await adminRequest('/auth/github-session', {
+    cookie,
+    headers: { Authorization: 'Bearer gh_forged', 'X-GitHub-Token': 'gh_forged' }
+  });
+  const response = await handleAdmin(request, env);
+  assertEqual(response.status, 200, 'admin github-session status');
+  assertEqual(response.headers.get('access-control-allow-origin'), GITHUB_ORIGIN, 'admin ACAO');
+  assertEqual(response.headers.get('access-control-allow-credentials'), 'true', 'admin ACAC');
+  const raw = await response.text();
+  noSecretLeak(raw, OWNER_TOKEN, 'admin github-session response');
+  const data = JSON.parse(raw);
+  assert(data.ok && data.token && data.userType === 'platform', 'admin session payload');
+  const platformUser = sqlite.prepare('SELECT * FROM mt_platform_users WHERE lower(email)=?').get('owner@example.test');
+  assert(platformUser && platformUser.status === 'active', 'platform owner not created');
+  const me = await handleAdmin(adminRequest('/auth/me', {
+    method: 'GET',
+    origin: '',
+    headers: { Authorization: 'Bearer ' + data.token }
+  }), env);
+  assertEqual(me.status, 200, 'admin me status');
+  const meData = await me.json();
+  assert(meData.ok && meData.effectiveScope === 'platform' && meData.isSuper === true, 'admin me not platform super');
+});
+
+await test('Admin github-session 拒绝非站长会话、仅伪造令牌与无 Cookie', async () => {
+  const ownerCountBefore = sqlite.prepare('SELECT COUNT(*) AS c FROM mt_platform_users').get().c;
+  const other = await createStudioSession(OTHER_TOKEN);
+  const nonOwner = await handleAdmin(await adminRequest('/auth/github-session', { cookie: other.cookie }), env);
+  assertEqual(nonOwner.status, 403, 'non-owner status');
+  assertEqual((await nonOwner.json()).error, 'github_owner_only', 'non-owner code');
+
+  const forged = await handleAdmin(await adminRequest('/auth/github-session', {
+    headers: { Authorization: 'Bearer ' + OWNER_TOKEN, 'X-GitHub-Token': OWNER_TOKEN },
+    body: { token: OWNER_TOKEN }
+  }), env);
+  assertEqual(forged.status, 401, 'forged admin session status');
+  assertEqual((await forged.json()).error, 'studio_session_required', 'forged admin session code');
+
+  const forbidden = await handleAdmin(await adminRequest('/auth/github-session', {
+    origin: 'https://evil.example',
+    cookie: other.cookie
+  }), env);
+  assertEqual(forbidden.status, 403, 'admin forbidden origin status');
+  assertEqual((await forbidden.json()).error, 'forbidden_origin', 'admin forbidden origin code');
+  const ownerCountAfter = sqlite.prepare('SELECT COUNT(*) AS c FROM mt_platform_users').get().c;
+  assertEqual(ownerCountAfter, ownerCountBefore, 'failed admin auth created platform user');
+});
+
+await test('Logout 撤销服务端会话并清 Cookie，后续 me/代理/admin 均 401', async () => {
+  const { cookie } = await createStudioSession(OWNER_TOKEN);
+  const tokenValue = cookie.slice(cookie.indexOf('=') + 1);
+  const logoutRes = await handleStudioSession(studioRequest('/api/studio/session/logout', { method: 'POST', cookie }), env);
+  assertEqual(logoutRes.status, 200, 'logout status');
+  const cleared = findSetCookie(logoutRes, SESSION_COOKIE_NAME);
+  assert(cleared && cleared.maxAge === 0, 'logout must clear cookie');
+  assertEqual(cleared.attrs.httponly, true, 'logout cookie HttpOnly');
+  assertEqual(cleared.attrs.secure, true, 'logout cookie Secure');
+  assertEqual(String(cleared.attrs.samesite).toLowerCase(), 'none', 'logout cookie SameSite=None');
+  const row = sqlite.prepare('SELECT * FROM studio_sessions WHERE token_hash=?').get(sha256('studio-session:' + tokenValue));
+  assert(row && row.revoked_at, 'session not revoked in DB');
+
+  const me = await handleStudioSession(studioRequest('/api/studio/session/me', { cookie }), env);
+  assertEqual(me.status, 401, 'revoked me status');
+  const github = await githubProxy({ request: studioRequest('/api/github/user', { cookie }), env, params: { path: ['user'] } });
+  assertEqual(github.status, 401, 'revoked github proxy status');
+  const admin = await handleAdmin(await adminRequest('/auth/github-session', { cookie }), env);
+  assertEqual(admin.status, 401, 'revoked admin github-session status');
+});
+
+await test('前端静态断言：app.js/admin.js 无浏览器 GitHub Token 存储、请求头与 hash 解析', async () => {
+  const app = await readFile(path.join(ROOT, 'assets/studio/app.js'), 'utf8');
+  const admin = await readFile(path.join(ROOT, 'assets/studio/admin.js'), 'utf8');
+  const githubFn = await readFile(path.join(ROOT, 'functions/api/github/[[path]].js'), 'utf8');
+  const aiFn = await readFile(path.join(ROOT, 'functions/api/ai/[[path]].js'), 'utf8');
+  const worker = await readFile(path.join(ROOT, 'workers/cms-oauth/src/index.js'), 'utf8');
+
+  assert(!app.includes('X-GitHub-Token'), 'app.js still sends X-GitHub-Token');
+  assert(!app.includes('studio_gh_token'), 'app.js still references GitHub token storage');
+  assert(!app.includes('studio_token='), 'app.js still parses hash token');
+  assert(!app.includes('state.token'), 'app.js still keeps state.token');
+  assert(!app.includes('Authorization'), 'app.js still sends Authorization token');
+  assert(app.includes("credentials: 'include'"), 'app.js missing credentials include');
+  assert(app.includes('studio_ticket') && app.includes('/exchange'), 'app.js missing ticket exchange');
+
+  assert(!admin.includes('X-GitHub-Token'), 'admin.js still sends X-GitHub-Token');
+  assert(!admin.includes('githubToken'), 'admin.js still stores githubToken');
+  assert(!admin.includes("'/auth/github'"), 'admin.js still calls legacy auth/github');
+  assert(admin.includes("'/auth/github-session'"), 'admin.js missing github-session login');
+  assert(admin.includes("credentials: 'include'"), 'admin.js missing credentials include');
+
+  assert(!githubFn.includes("request.headers.get('X-GitHub-Token')"), 'GitHub proxy reads browser token header');
+  assert(!aiFn.includes("request.headers.get('Authorization')"), 'AI proxy reads browser Authorization');
+  assert(!worker.includes('target.hash = "studio_token='), 'Worker still writes raw token to hash');
+});
+
+globalThis.fetch = originalFetch;
+await rm(tmp, { recursive: true, force: true });
+
+console.log('============================================================');
+console.log(`PASS studio-auth: ${pass} passed, ${fail} failed`);
+if (fail) {
+  for (const failure of failures) console.error('\n' + failure.name + '\n' + String(failure.error.stack || failure.error));
+  process.exit(1);
+}
