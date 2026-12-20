@@ -1002,7 +1002,7 @@ async function handleReset(request, env, db) {
     db.prepare('UPDATE public_password_resets SET used_at=? WHERE id=? AND used_at IS NULL AND expires_at>?').bind(ts, row.id, ts),
     db.prepare('UPDATE mt_tenant_users SET password_hash=?, must_change_password=0, updated_at=? WHERE id=? AND tenant_id=? AND EXISTS (SELECT 1 FROM public_password_resets WHERE id=? AND used_at=?)').bind(passwordHash, ts, row.user_id, row.tenant_id, row.id, ts),
     db.prepare('UPDATE public_sessions SET revoked_at=? WHERE tenant_id=? AND user_id=? AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM public_password_resets WHERE id=? AND used_at=?)').bind(ts, row.tenant_id, row.user_id, row.id, ts),
-    db.prepare("UPDATE mt_sessions SET revoked_at=? WHERE user_type='tenant' AND user_id=? AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM public_password_resets WHERE id=? AND used_at=?)").bind(ts, row.user_id, row.id, ts)
+    db.prepare("UPDATE mt_sessions SET revoked_at=? WHERE user_type='tenant' AND tenant_id=? AND user_id=? AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM public_password_resets WHERE id=? AND used_at=?)").bind(ts, row.tenant_id, row.user_id, row.id, ts)
   ]);
   if (changesOf(resetResults && resetResults[0]) !== 1) fail(400, 'invalid_or_expired_token', { message: '重置链接无效或已过期' });
   await writeAudit(db, { tenantId: row.tenant_id, userId: row.user_id, email: row.email, nickname: row.nickname, action: 'auth.public_reset_password', ipHashValue: ip });

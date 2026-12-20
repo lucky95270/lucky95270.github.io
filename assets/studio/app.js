@@ -5836,6 +5836,33 @@
     var fm = collectFm();
     downloadBlob(new Blob([stringifyDoc(fm, md)], { type: 'text/markdown;charset=utf-8' }), slugify(fm.title || state.current.title) + '.md');
   }
+  function copyCurrentMarkdown() {
+    if (!state.current) return;
+    copyText(serializeEditor());
+    toast('当前文章 Markdown 已复制');
+  }
+  function exportCurrentHtml() {
+    if (!state.current) return;
+    var title = String($('#ed-title').value || state.current.title || '文章').trim() || '文章';
+    var htmlBody = markdownToHtml(serializeEditor());
+    try { htmlBody = DOMPurify.sanitize(htmlBody, { ADD_ATTR: ['target'] }); } catch (e) {}
+    var css = [
+      ':root{color-scheme:light}*{box-sizing:border-box}',
+      'body{margin:0;background:#fff;color:#20252b;font-family:Georgia,"Noto Serif SC","Songti SC",serif;line-height:1.9}',
+      'article{max-width:860px;margin:0 auto;padding:44px 22px 72px}',
+      'h1,h2,h3,h4,h5,h6{line-height:1.35;font-family:system-ui,-apple-system,"Noto Sans SC",sans-serif}',
+      'a{color:#175cd3}img,video,audio,svg{max-width:100%;height:auto}figure{margin:1.2em 0;text-align:center}figcaption{color:#6b7280;font-size:.86em;margin-top:6px}',
+      'pre{background:#f6f8fb;border:1px solid #e3e8ef;border-radius:10px;padding:12px 14px;overflow:auto;font:13px/1.65 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}',
+      'blockquote{margin:1em 0;padding:.5em 1em;border-left:4px solid #2563eb;background:#f7f8fa;color:#4b5563}',
+      'table{border-collapse:collapse;width:100%;margin:1em 0}th,td{border:1px solid #d8dee8;padding:7px 9px;text-align:left}th{background:#f4f6f9}',
+      '.tm-code-frame{border:1px solid #d8dee8;border-radius:10px;margin:1em 0;overflow:auto}.tm-code-head,.tm-code-gutter,.tm-code-tools{display:none!important}.tm-code-body{margin:0;padding:12px 14px;white-space:pre;overflow:auto}',
+      '.tm-chart-bars{display:flex;align-items:flex-end;gap:8px;height:200px}.tm-chart-col{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:3px}.tm-chart-group-bars{height:calc(100% - 18px);width:100%;display:flex;align-items:flex-end;justify-content:center;gap:2px}.tm-chart-bar{flex:1;max-width:18px;min-height:2px;border-radius:4px 4px 1px 1px}.tm-chart-label{font-size:10px;color:#6b7280}.tm-chart-keys{display:flex;gap:12px;font-size:11px;color:#6b7280}.tm-chart-keys i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px}',
+      '@media(max-width:600px){article{padding:22px 14px 48px}pre{font-size:12px}}'
+    ].join('\n');
+    var html = '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + esc(title) + '</title><style>' + css + '</style></head><body><article class="prose">' + htmlBody + '</article></body></html>';
+    downloadBlob(new Blob([html], { type: 'text/html;charset=utf-8' }), (slugify(title) || 'article') + '.html');
+    toast('单文件 HTML 已导出');
+  }
 
   function ensureDialogRemovedOnClose(dlg) {
     if (!dlg || dlg.__autoRemovedOnClose) return;
@@ -8035,6 +8062,8 @@
         { label: '发布前检查', action: openPreflight },
         { label: state.mode === 'markdown' ? '切换到富文本' : '切换到 Markdown', action: function () { applyEditorMode(state.mode === 'markdown' ? 'wysiwyg' : 'markdown'); } },
         { label: '下载 Markdown', action: downloadCurrent },
+        { label: '复制 Markdown', action: copyCurrentMarkdown },
+        { label: '导出单文件 HTML', action: exportCurrentHtml },
         { label: '创建副本', action: duplicateDoc },
         { label: '历史版本', action: openHistory },
         { label: state.current.draft ? '发布到博客' : '转为草稿', action: toggleDraft },

@@ -579,9 +579,9 @@ async function handleAuth(request, env, db, seg, method) {
     // 令牌消费、改密与撤销会话同批原子完成，保证一次性令牌不可重放。
     const rs = await db.batch([
       db.prepare('UPDATE mt_password_resets SET used_at=? WHERE id=? AND used_at IS NULL AND expires_at>?').bind(ts, row.id, ts),
-      db.prepare('UPDATE mt_platform_users SET password_hash=?, must_change_password=0, updated_at=? WHERE id=? AND EXISTS (SELECT 1 FROM mt_password_resets WHERE id=? AND used_at=?)').bind(newHash, ts, row.user_id, row.id, ts),
-      db.prepare('UPDATE mt_tenant_users SET password_hash=?, must_change_password=0, updated_at=? WHERE id=? AND EXISTS (SELECT 1 FROM mt_password_resets WHERE id=? AND used_at=?)').bind(newHash, ts, row.user_id, row.id, ts),
-      db.prepare('UPDATE mt_sessions SET revoked_at=? WHERE user_type=? AND user_id=? AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM mt_password_resets WHERE id=? AND used_at=?)').bind(ts, row.scope, row.user_id, row.id, ts)
+      db.prepare("UPDATE mt_platform_users SET password_hash=?, must_change_password=0, updated_at=? WHERE id=? AND EXISTS (SELECT 1 FROM mt_password_resets WHERE id=? AND used_at=? AND scope='platform')").bind(newHash, ts, row.user_id, row.id, ts),
+      db.prepare("UPDATE mt_tenant_users SET password_hash=?, must_change_password=0, updated_at=? WHERE id=? AND EXISTS (SELECT 1 FROM mt_password_resets WHERE id=? AND used_at=? AND scope='tenant')").bind(newHash, ts, row.user_id, row.id, ts),
+      db.prepare("UPDATE mt_sessions SET revoked_at=? WHERE user_type=? AND user_id=? AND revoked_at IS NULL AND (user_type<>'tenant' OR tenant_id=(SELECT tenant_id FROM mt_tenant_users WHERE id=?)) AND EXISTS (SELECT 1 FROM mt_password_resets WHERE id=? AND used_at=?)").bind(ts, row.scope, row.user_id, row.user_id, row.id, ts)
     ]);
     if (!rs || !rs[0] || !rs[0].meta || Number(rs[0].meta.changes) !== 1) fail(400, 'invalid_or_expired_token');
     await audit(db, { userType: row.scope, userId: row.user_id, user: {}, tenantId: row.tenant_id || '', effectiveScope: row.scope }, 'auth.password_reset', row.scope + '_user', row.user_id, '', 'reset token', null, { method: 'reset_token' }, { ipHash: await ipHash(request, env), scope: row.scope, tenantId: row.tenant_id || '' });

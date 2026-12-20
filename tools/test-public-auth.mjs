@@ -704,6 +704,12 @@ await test('找回密码令牌一次性、过期、重发失效与提升会话�
   assertEqual(weak.data.error, 'weak_password', 'weak reset error');
   assertEqual(db.sqlite.prepare('SELECT used_at FROM public_password_resets WHERE token_hash=?').get(tokenRow.token_hash).used_at, null, 'weak password must not consume token');
 
+  // 密码重置只能吊销同一租户的管理端会话，不能误伤同 user_id 的其他租户测试数据。
+  const resetTenant = db.sqlite.prepare('SELECT tenant_id FROM mt_tenant_users WHERE id=?').get(first.user.id).tenant_id;
+  const sessionNow = Date.now();
+  db.sqlite.prepare('INSERT INTO mt_sessions (token_hash, user_type, user_id, tenant_id, expires_at, revoked_at, created_at) VALUES (?,?,?,?,?,?,?)').run('reset-same-tenant-session', 'tenant', first.user.id, resetTenant, sessionNow + 600000, null, sessionNow);
+  db.sqlite.prepare('INSERT INTO mt_sessions (token_hash, user_type, user_id, tenant_id, expires_at, revoked_at, created_at) VALUES (?,?,?,?,?,?,?)').run('reset-other-tenant-session', 'tenant', first.user.id, 'other-tenant', sessionNow + 600000, null, sessionNow);
+
   const reset = await callAuth('POST', '/reset-password', { token: first.token, newPassword }, undefined, { env: resetEnv, ip: nextIp() });
   assertEqual(reset.status, 200, 'reset should succeed: ' + JSON.stringify(reset.data));
   assert(reset.setCookie && reset.setCookie.maxAge === 0, 'successful reset must clear the session cookie');
@@ -711,7 +717,9 @@ await test('找回密码令牌一次性、过期、重发失效与提升会话�
   assertEqual((await login(email, originalPassword, { env: resetEnv })).status, 401, 'old password must fail');
   assertEqual((await login(email, newPassword, { env: resetEnv })).status, 200, 'new password must work');
   assertEqual((await callAuth('GET', '/me', undefined, oldSession.session)).status, 401, 'public sessions should be revoked after reset');
-  const adminSession = db.sqlite.prepare("SELECT revoked_at FROM mt_sessions WHERE user_id=? AND user_type='tenant' ORDER BY rowid DESC LIMIT 1").get(first.user.id);
+  assert(db.sqlite.prepare("SELECT revoked_at FROM mt_sessions WHERE token_hash='reset-same-tenant-session'").get().revoked_at > 0, 'same-tenant admin sessions should be revoked after reset');
+  assertEqual(db.sqlite.prepare("SELECT revoked_at FROM mt_sessions WHERE token_hash='reset-other-tenant-session'").get().revoked_at, null, 'other-tenant sessions must not be revoked');
+  const adminSession = db.sqlite.prepare("SELECT revoked_at FROM mt_sessions WHERE user_id=? AND user_type='tenant' AND token_hash NOT IN ('reset-same-tenant-session','reset-other-tenant-session') ORDER BY rowid DESC LIMIT 1").get(first.user.id);
   assert(!adminSession, 'public readers must not have admin sessions to revoke');
 
   const reused = await callAuth('POST', '/reset-password', { token: first.token, password: 'Reset#ThirdPass92!' }, undefined, { env: resetEnv, ip: nextIp() });
