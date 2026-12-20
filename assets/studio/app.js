@@ -127,6 +127,7 @@
     initializing: false,
     confirmResolve: null,
     mdPreview: window.innerWidth > 960,
+    previewZoom: 1,
     mdSel: null,
     richSel: null,
     mdTokens: [],
@@ -794,6 +795,14 @@
       '<span class="f-arrow" data-toggle-folder="' + esc(node.id) + '">' + (has ? (isCollapsed ? '▸' : '▾') : '·') + '</span>' +
       '<span class="f-name">' + esc(node.name) + '</span><em>' + (node.count || 0) + '</em></button>';
     if (has && !isCollapsed) html += kids.map(function (k) { return renderFolderTree(k, depth + 1, collapsed); }).join('');
+    // 已发布文章：按当前主题目录直接列出标题，点击标题进入文章（可预览、放大、再次编辑）。
+    var docs = state.docs.filter(function (d) { return !d.draft && (d.folder || 'root') === node.id; })
+      .sort(function (a, b) { return String(b.date || '').localeCompare(String(a.date || '')); });
+    if (docs.length && !isCollapsed) html += docs.map(function (d) {
+      var active = state.current && state.current.path === d.path;
+      return '<button class="article-tree-title' + (active ? ' active' : '') + '" type="button" data-path="' + esc(d.path) + '" style="--fdepth:' + (depth + 1) + '" title="' + esc(d.title) + '">' +
+        '<span class="at-dot">•</span><span class="at-title">' + esc(d.title) + '</span></button>';
+    }).join('');
     return html + '</div>';
   }
   function updateSideScrollThumb() {
@@ -806,7 +815,9 @@
     track.style.height = h + 'px'; track.style.transform = 'translateY(' + top + 'px)';
   }
   function renderSidebar() {
-    $('#count-all').textContent = state.docs.filter(function (d) { return !d.draft; }).length;
+    var publishedCount = state.docs.filter(function (d) { return !d.draft; }).length;
+    $('#count-all').textContent = publishedCount;
+    $('#count-published').textContent = publishedCount;
     $('#count-drafts').textContent = state.docs.filter(function (d) { return d.draft; }).length;
     $('#count-starred').textContent = state.docs.filter(function (d) { return d.fm && d.fm.starred; }).length;
     $$('#side-nav .nav-item').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-view') === state.view); });
@@ -816,7 +827,7 @@
     var rootOpen = !collapsed['__tree__'];
     var total = state.docs.filter(function (d) { return !d.draft; }).length;
     $('#folders').innerHTML = '<div class="folder-tree">' +
-      '<button class="folder-root-row" type="button" data-toggle-folder="__tree__"><span class="f-arrow">' + (rootOpen ? '▾' : '▸') + '</span><span>文章目录</span><em>' + total + '</em></button>' +
+      '<button class="folder-root-row" type="button" data-toggle-folder="__tree__"><span class="f-arrow">' + (rootOpen ? '▾' : '▸') + '</span><span>全部目录</span><em>' + total + '</em></button>' +
       (rootOpen ? '<div class="folder-root-children">' + tree.roots.map(function (r) { return renderFolderTree(r, 0, collapsed); }).join('') + '</div>' : '') +
       '</div>';
     updateSideScrollThumb();
@@ -5890,8 +5901,23 @@
       toast('预览生成失败：' + ((e && e.message) || '内容解析异常'), 'fail');
       return;
     }
-    $('#dlg-preview').showModal();
+    state.previewZoom = 1;
+    $('#preview-body').style.fontSize = '';
+    var pvDlg = $('#dlg-preview');
+    pvDlg.classList.remove('preview-fullscreen');
+    var pvFull = $('#btn-preview-full'); if (pvFull) { pvFull.textContent = '全屏'; pvFull.setAttribute('aria-pressed', 'false'); }
+    pvDlg.showModal();
     if (window.initCodeFrames) requestAnimationFrame(function () { try { window.initCodeFrames(); } catch (e) {} });
+  }
+  function setPreviewZoom(z) {
+    state.previewZoom = Math.max(0.8, Math.min(1.8, Math.round((Number(z) || 1) * 10) / 10));
+    var body = $('#preview-body'); if (body) body.style.fontSize = (16 * state.previewZoom) + 'px';
+  }
+  function togglePreviewFullscreen(force) {
+    var dlg = $('#dlg-preview'); if (!dlg) return;
+    var on = typeof force === 'boolean' ? force : !dlg.classList.contains('preview-fullscreen');
+    dlg.classList.toggle('preview-fullscreen', on);
+    var btn = $('#btn-preview-full'); if (btn) { btn.textContent = on ? '退出全屏' : '全屏'; btn.setAttribute('aria-pressed', String(on)); }
   }
   async function openHistory() {
     if (!state.current) return;
@@ -7278,7 +7304,12 @@
   }
 
   function bindUI() {
-    $$('#side-nav .nav-item').forEach(function (b) { b.addEventListener('click', function () { var ar = b.getAttribute('data-admin-route'); if (ar) openAdminRoute(ar); else setView(b.getAttribute('data-view')); }); });
+    $$('#side-nav .nav-item').forEach(function (b) { b.addEventListener('click', function () {
+      var ar = b.getAttribute('data-admin-route');
+      if (ar) { openAdminRoute(ar); return; }
+      var view = b.getAttribute('data-view');
+      if (view) setView(view);
+    }); });
     var groupState = {}; try { groupState = JSON.parse(localStorage.getItem('studio_nav_groups_v2') || '{}'); } catch (e) {}
     $$('[data-group-toggle]').forEach(function (b) {
       var key = b.getAttribute('data-group-toggle');
@@ -7514,6 +7545,13 @@
       var b = e.target.closest('[data-folder]'); if (!b) return; state.folder = b.getAttribute('data-folder'); state.tag = ''; state.view = 'all'; renderList();
     });
     $('#folders').addEventListener('click', function (e) {
+      var titleBtn = e.target.closest('.article-tree-title[data-path]');
+      if (titleBtn) {
+        e.preventDefault(); e.stopPropagation();
+        closeSidebar();
+        openDoc(titleBtn.getAttribute('data-path'));
+        return;
+      }
       var t = e.target.closest('[data-toggle-folder]');
       if (t) {
         e.stopPropagation();
@@ -8093,6 +8131,17 @@
       }
     });
     $('#btn-preview-close').addEventListener('click', function () { $('#dlg-preview').close(); });
+    if ($('#btn-preview-zoom-in')) $('#btn-preview-zoom-in').addEventListener('click', function () { setPreviewZoom(state.previewZoom + 0.1); });
+    if ($('#btn-preview-zoom-out')) $('#btn-preview-zoom-out').addEventListener('click', function () { setPreviewZoom(state.previewZoom - 0.1); });
+    if ($('#btn-preview-full')) $('#btn-preview-full').addEventListener('click', function () { togglePreviewFullscreen(); });
+    if ($('#btn-preview-edit')) $('#btn-preview-edit').addEventListener('click', function () {
+      $('#dlg-preview').close();
+      if (state.mode === 'markdown' || !state.tinymce) mdFocus(); else { try { state.tinymce.focus(); } catch (e) {} }
+    });
+    $('#dlg-preview').addEventListener('close', function () {
+      this.classList.remove('preview-fullscreen');
+      var b = $('#btn-preview-full'); if (b) { b.textContent = '全屏'; b.setAttribute('aria-pressed', 'false'); }
+    });
     $('#btn-history-close').addEventListener('click', function () { $('#dlg-history').close(); });
     $('#history-list').addEventListener('click', function (e) {
       var b = e.target.closest('[data-sha]'); if (b) restoreVersion(b.getAttribute('data-sha'));

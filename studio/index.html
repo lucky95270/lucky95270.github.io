@@ -128,8 +128,6 @@ layout: null
     </div>
 
     <div class="sidebar-scroll">
-      <button class="new-btn" id="btn-new" type="button"><span>＋</span> 新建文档 <kbd>N</kbd></button>
-
       <nav class="side-nav" id="side-nav">
         <button class="nav-item" data-view="home" type="button"><span class="ni">⌂</span> 首页</button>
         <button class="nav-item" data-view="favorites" type="button"><span class="ni">★</span> 我的收藏 <em id="count-starred">0</em></button>
@@ -144,8 +142,16 @@ layout: null
           </div>
         </div>
 
-        <button class="nav-item" data-view="all" type="button"><span class="ni">▤</span> 文章作品 <em id="count-all">0</em></button>
-        <button class="nav-item sub" data-view="drafts" type="button"><span class="ni">·</span> 草稿 <em id="count-drafts">0</em></button>
+        <div class="nav-group articles-group" data-nav-group="articles" data-open="1">
+          <button class="nav-group-toggle" type="button" data-group-toggle="articles"><span class="ni">▤</span> 文章作品 <em id="count-all">0</em> <span class="g-arrow">▾</span></button>
+          <div class="nav-group-items" data-group-items="articles">
+            <button class="nav-item sub" id="btn-new" type="button"><span class="ni">＋</span> 新建 <kbd class="nav-kbd">N</kbd></button>
+            <button class="nav-item sub" data-view="drafts" type="button"><span class="ni">·</span> 草稿 <em id="count-drafts">0</em></button>
+            <button class="nav-item sub" data-view="all" type="button"><span class="ni">·</span> 已发布文章 <em id="count-published">0</em></button>
+            <div class="article-tree-head"><span>文章目录</span><button class="mini" id="btn-folder" type="button" title="新建目录" aria-label="新建文章目录">＋</button></div>
+            <div class="folders" id="folders"></div>
+          </div>
+        </div>
         <button class="nav-item" data-view="media" type="button"><span class="ni">▨</span> 媒体资源库</button>
         <button class="nav-item" data-view="categories" type="button"><span class="ni">◫</span> 分类管理</button>
         <button class="nav-item" data-view="tags" type="button"><span class="ni">#</span> 标签管理</button>
@@ -296,8 +302,6 @@ layout: null
         <button class="nav-item" data-view="profile" type="button"><span class="ni">◉</span> 个人中心</button>
       </nav>
 
-      <div class="side-label">目录 <button class="mini" id="btn-folder" type="button" title="新建目录">＋</button></div>
-      <div class="folders" id="folders"></div>
       <div class="tag-cloud" id="tag-cloud" hidden></div>
     </div>
 
@@ -603,7 +607,13 @@ layout: null
 
 <dialog class="dlg wide" id="dlg-preview">
   <div class="dlg-form">
-    <div class="preview-head"><h2 id="preview-title">预览</h2><button class="btn ghost" id="btn-preview-close" type="button">关闭</button></div>
+    <div class="preview-head"><h2 id="preview-title">预览</h2><div class="preview-head-actions">
+      <button class="btn ghost" id="btn-preview-zoom-out" type="button" title="缩小阅读字号" aria-label="缩小阅读字号">A−</button>
+      <button class="btn ghost" id="btn-preview-zoom-in" type="button" title="放大阅读字号" aria-label="放大阅读字号">A＋</button>
+      <button class="btn ghost" id="btn-preview-full" type="button" title="全屏阅读" aria-pressed="false">全屏</button>
+      <button class="btn primary" id="btn-preview-edit" type="button">编辑</button>
+      <button class="btn ghost" id="btn-preview-close" type="button">关闭</button>
+    </div></div>
     <article class="preview-body prose" id="preview-body"></article>
   </div>
 </dialog>

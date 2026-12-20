@@ -164,3 +164,55 @@ html.mg-fx-static-image body.v2 .post-card {
   .mg-quickbar * { transition: none !important; }
 }
 html.mg-theme-switching .mg-quickbar * { transition: none !important; }
+
+/* ============================================================
+   沉浸式全屏阅读：保留主题快捷设置，隐藏导航与侧栏干扰
+   ============================================================ */
+.reading-fs-exit {
+  display: none; position: fixed; left: max(12px, env(safe-area-inset-left, 0px));
+  top: max(12px, env(safe-area-inset-top, 0px)); z-index: 190;
+  align-items: center; min-height: 38px; padding: 8px 14px;
+  border: 1px solid color-mix(in srgb, var(--border, rgba(0,0,0,.14)) 80%, transparent);
+  border-radius: 999px; background: color-mix(in srgb, var(--card-solid, var(--bg, #fff)) 90%, transparent);
+  color: var(--text, #1d1d1f); font: inherit; font-size: 12px; font-weight: 650;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .16); cursor: pointer;
+  -webkit-backdrop-filter: blur(16px) saturate(1.1); backdrop-filter: blur(16px) saturate(1.1);
+}
+body.post-fullscreen .reading-fs-exit { display: inline-flex; }
+.reading-fs-btn { white-space: nowrap; }
+body.post-fullscreen { overflow-y: auto !important; }
+body.post-fullscreen .v2-sidebar,
+body.post-fullscreen .v2-topbar,
+body.post-fullscreen .v2-overlay,
+body.post-fullscreen .site-footer,
+body.post-fullscreen .post-aside,
+body.post-fullscreen .toc-fab,
+body.post-fullscreen .post-cover,
+body.post-fullscreen .post-hero,
+body.post-fullscreen .post-source,
+body.post-fullscreen .post-header .breadcrumbs,
+body.post-fullscreen .post-header .post-cats,
+body.post-fullscreen .post-author-row,
+body.post-fullscreen .post-footer,
+body.post-fullscreen .v3-author,
+body.post-fullscreen .mg-pager-dock { display: none !important; }
+body.post-fullscreen .v2-main {
+  margin-left: 0 !important; width: 100% !important; max-width: none !important;
+}
+body.post-fullscreen .v2-main .site-main {
+  max-width: none !important; padding: 64px max(16px, env(safe-area-inset-left, 0px)) 80px !important;
+}
+body.post-fullscreen .post { max-width: 1080px; margin: 0 auto; }
+body.post-fullscreen .post-header { margin-bottom: 14px; padding-top: 0; }
+body.post-fullscreen .post-body { display: block !important; }
+body.post-fullscreen .post-content {
+  max-width: 920px; margin: 0 auto;
+  font-size: calc(var(--post-size, 16px) * 1.12);
+  line-height: var(--post-leading, 1.95);
+}
+body.post-fullscreen .post-content > * { max-width: 100%; }
+body.post-fullscreen .reading-progress { position: fixed; z-index: 195; }
+@media (max-width: 720px) {
+  body.post-fullscreen .v2-main .site-main { padding-top: 62px !important; }
+  body.post-fullscreen .post-content { font-size: calc(var(--post-size, 16px) * 1.08); }
+}

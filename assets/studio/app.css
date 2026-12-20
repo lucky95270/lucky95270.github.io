@@ -2679,3 +2679,54 @@ dialog::backdrop { background: var(--overlay-scrim); }
   --font-sans: var(--font);
   --a-line: var(--line);
 }
+
+/* AI 历史目录/标签/搜索选项：激活和悬停必须使用当前主题强调色，不再写死蓝色或黑色叠层 */
+.ai-hist-dir:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
+.ai-hist-dir.active { background: color-mix(in srgb, var(--accent) 14%, var(--panel)); color: var(--accent); }
+.ai-hist-dir.active em { color: var(--accent); }
+.ai-hist-side-tab:hover { background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--text); }
+.ai-hist-cond .select:focus, .ai-hist-filter-row .select:focus, .ai-hist-filter-row .input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent); }
+.trash-preview-msg.user { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.tt-option-chip button:hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--danger); }
+/* 原生 select 在 AI 历史筛选区跟随主题明暗，避免点开选项出现系统浅色面板 */
+.ai-hist-filter select, .ai-hist-cond select, .ai-hist-side, .hist-batch-actions { color-scheme: inherit; }
+
+/* ---------- 文章作品：新建 / 草稿 / 已发布文章 + 目录内文章标题树 ---------- */
+.nav-group-toggle em { margin-left: auto; font-style: normal; font-family: var(--mono); font-size: 10px; color: var(--faint); }
+.nav-kbd { margin-left: auto; font-family: var(--mono); font-size: 9px; color: var(--faint); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; line-height: 1.45; }
+.articles-group .nav-group-items { padding-left: 8px; gap: 2px; }
+.article-tree-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin: 9px 6px 3px; padding-top: 7px; border-top: 1px solid var(--line-soft); color: var(--faint); font-size: 10px; letter-spacing: .08em; }
+.article-tree-head .mini { width: 24px; height: 24px; display: grid; place-items: center; font-size: 15px; }
+.articles-group .folders { max-height: min(34dvh, 340px); overflow-y: auto; overscroll-behavior: contain; padding: 0 2px 4px 0; margin: 0; }
+.article-tree-title { display: flex; align-items: center; gap: 5px; width: 100%; min-height: 29px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); padding: 5px 7px 5px calc(8px + var(--fdepth, 0) * 11px); font: inherit; font-size: 11.5px; text-align: left; cursor: pointer; }
+.article-tree-title:hover { background: var(--panel-2); color: var(--text); }
+.article-tree-title.active { background: color-mix(in srgb, var(--accent) 12%, var(--panel)); color: var(--text); }
+.article-tree-title .at-dot { flex: none; color: var(--faint); font-size: 10px; }
+.article-tree-title .at-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 960px) {
+  .articles-group .folders { max-height: min(38dvh, 320px); }
+  .article-tree-title { min-height: 38px; font-size: 12.5px; }
+  .article-tree-head .mini { width: 34px; height: 34px; }
+}
+
+/* ---------- 文章预览：全屏沉浸式阅读、字号缩放、返回编辑 ---------- */
+.preview-head { align-items: flex-start; }
+.preview-head h2 { flex: 1; min-width: 0; }
+.preview-head-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 5px; }
+.preview-head-actions .btn { min-height: 30px; }
+#preview-body.prose { max-width: 900px; width: 100%; margin: 0 auto; padding: 0 4px 18px; }
+.dlg.preview-fullscreen {
+  width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; padding: 0;
+  border-radius: 0; border: 0; background: var(--bg);
+}
+.dlg.preview-fullscreen .dlg-form {
+  height: 100dvh; max-height: 100dvh; display: flex; flex-direction: column;
+  padding: 14px clamp(14px, 4vw, 42px) calc(18px + env(safe-area-inset-bottom)); background: var(--bg); color: var(--text);
+}
+.dlg.preview-fullscreen .preview-body { flex: 1 1 auto; min-height: 0; max-height: none; overflow-y: auto; overscroll-behavior: contain; }
+.dlg.preview-fullscreen .preview-head { padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+@media (max-width: 620px) {
+  .preview-head { flex-wrap: wrap; }
+  .preview-head-actions { width: 100%; justify-content: flex-start; }
+  .preview-head-actions .btn { flex: 0 1 auto; min-height: 36px; padding: 6px 9px; font-size: 11.5px; }
+}

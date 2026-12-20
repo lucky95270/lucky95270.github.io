@@ -520,6 +520,29 @@
     });
   }
 
+  function initReadingFullscreen() {
+    var btn = document.querySelector('[data-reading-fullscreen]');
+    var exitBtn = document.querySelector('[data-reading-fullscreen-exit]');
+    if (!btn && !exitBtn) return;
+    function setFullscreen(on) {
+      on = !!on;
+      document.body.classList.toggle('post-fullscreen', on);
+      if (btn) {
+        btn.setAttribute('aria-pressed', String(on));
+        btn.textContent = on ? '退出全屏' : '全屏阅读';
+      }
+      if (exitBtn) exitBtn.setAttribute('aria-hidden', String(!on));
+    }
+    if (btn) btn.addEventListener('click', function () { setFullscreen(!document.body.classList.contains('post-fullscreen')); });
+    if (exitBtn) exitBtn.addEventListener('click', function () { setFullscreen(false); });
+    document.addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape' || !document.body.classList.contains('post-fullscreen')) return;
+      if (document.querySelector('.lightbox.show, .mg-qpop:not([hidden]), .mg-qpop:not([hidden])')) return;
+      setFullscreen(false);
+    });
+    setFullscreen(false);
+  }
+
   function initLightbox() {
     var imgs = $$('.post-content img');
     if (!imgs.length) return;
@@ -1526,6 +1549,7 @@
     initSidebarCollapse();
     initBackTop();
     initShare();
+    initReadingFullscreen();
     initOwnerLink();
     initProjectFilter();
     initViewToggles();
