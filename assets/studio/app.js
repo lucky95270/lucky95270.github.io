@@ -4863,6 +4863,7 @@
       '<button class="btn ghost" data-insert="video" type="button">视频</button>' +
       '<button class="btn ghost" data-insert="audio" type="button">音频</button>' +
       '<button class="btn ghost" data-insert="chart" type="button">动态图表</button>' +
+      '<button class="btn ghost" data-insert="board" type="button">画板 / 手绘</button>' +
       '<button class="btn ghost" data-insert="codeblock" type="button">代码框</button>' +
       '<button class="btn ghost" data-insert="table" type="button">表格</button>' +
       '<button class="btn ghost" data-insert="link" type="button">软链接</button>' +
@@ -4888,6 +4889,7 @@
       else if (kind === 'annotation') { closeEdSheet(); openAnnotationPanel(); }
       else if (kind === 'callout') { closeEdSheet(); openCalloutPanel(); }
       else if (kind === 'chart') { closeEdSheet(); openChartBuilder(); }
+      else if (kind === 'board') { closeEdSheet(); rememberRichSelection(); openWhiteboard(); }
     });
   }
   function openCalloutPanel() {
@@ -5919,6 +5921,99 @@
     var on = typeof force === 'boolean' ? force : !dlg.classList.contains('preview-fullscreen');
     dlg.classList.toggle('preview-fullscreen', on);
     var btn = $('#btn-preview-full'); if (btn) { btn.textContent = on ? '退出全屏' : '全屏'; btn.setAttribute('aria-pressed', String(on)); }
+  }
+  var boardStrokes = [], boardDrawing = false, boardCurrent = null, boardBound = false, boardDocPath = '';
+  function boardCanvas() { return $('#board-canvas'); }
+  function boardRedraw() {
+    var c = boardCanvas(); if (!c) return;
+    var ctx = c.getContext('2d'); if (!ctx) return;
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, c.width, c.height);
+    boardStrokes.forEach(function (s) {
+      ctx.strokeStyle = s.color; ctx.fillStyle = s.color; ctx.lineWidth = s.size;
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      if (s.points.length === 1) {
+        var p0 = s.points[0]; ctx.beginPath(); ctx.arc(p0.x, p0.y, Math.max(0.5, s.size / 2), 0, Math.PI * 2); ctx.fill();
+        return;
+      }
+      ctx.beginPath(); ctx.moveTo(s.points[0].x, s.points[0].y);
+      for (var i = 1; i < s.points.length; i++) ctx.lineTo(s.points[i].x, s.points[i].y);
+      ctx.stroke();
+    });
+  }
+  function boardPoint(c, e) {
+    var r = c.getBoundingClientRect();
+    return { x: (e.clientX - r.left) * c.width / Math.max(1, r.width), y: (e.clientY - r.top) * c.height / Math.max(1, r.height) };
+  }
+  function boardEnsureBound() {
+    if (boardBound) return; boardBound = true;
+    var c = boardCanvas(); if (!c) return;
+    c.addEventListener('pointerdown', function (e) {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      e.preventDefault();
+      try { c.setPointerCapture(e.pointerId); } catch (err) {}
+      boardDrawing = true;
+      var eraser = $('#board-eraser') && $('#board-eraser').checked;
+      var color = eraser ? '#ffffff' : (($('#board-color') && $('#board-color').value) || '#0a84ff');
+      var size = Number(($('#board-size') && $('#board-size').value) || 4);
+      var p = boardPoint(c, e);
+      boardCurrent = { color: color, size: Math.max(1, Math.min(30, size)), points: [p] };
+      boardStrokes.push(boardCurrent);
+      boardRedraw();
+    });
+    c.addEventListener('pointermove', function (e) {
+      if (!boardDrawing || !boardCurrent) return;
+      e.preventDefault();
+      var ctx = c.getContext('2d'); var p = boardPoint(c, e);
+      var last = boardCurrent.points[boardCurrent.points.length - 1];
+      ctx.strokeStyle = boardCurrent.color; ctx.lineWidth = boardCurrent.size; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.beginPath(); ctx.moveTo(last.x, last.y); ctx.lineTo(p.x, p.y); ctx.stroke();
+      boardCurrent.points.push(p);
+    });
+    function endStroke(e) { if (!boardDrawing) return; boardDrawing = false; boardCurrent = null; try { if (e && c.hasPointerCapture(e.pointerId)) c.releasePointerCapture(e.pointerId); } catch (err) {} }
+    c.addEventListener('pointerup', endStroke);
+    c.addEventListener('pointercancel', endStroke);
+    c.addEventListener('lostpointercapture', function () { boardDrawing = false; boardCurrent = null; });
+    $('#board-undo').addEventListener('click', function () { boardStrokes.pop(); boardRedraw(); });
+    $('#board-clear').addEventListener('click', function () { boardStrokes = []; boardRedraw(); });
+    $('#board-size').addEventListener('input', function () { var out = $('#board-size-label'); if (out) out.textContent = this.value; });
+    $('#board-eraser').addEventListener('change', function () { var col = $('#board-color'); if (col) col.disabled = this.checked; });
+    $('#board-close').addEventListener('click', function () { $('#dlg-board').close(); });
+    $('#board-download').addEventListener('click', function () {
+      var cc = boardCanvas(); if (!cc) return;
+      cc.toBlob(function (blob) {
+        if (!blob) { toast('导出失败', 'fail'); return; }
+        var url = URL.createObjectURL(blob); var a = document.createElement('a');
+        a.href = url; a.download = 'whiteboard-' + Date.now() + '.png'; document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function () { try { URL.revokeObjectURL(url); } catch (err) {} }, 1500);
+      }, 'image/png');
+    });
+    $('#board-insert').addEventListener('click', async function () {
+      var btn = this;
+      if (!state.current) { toast('请先打开一篇文章', 'fail'); return; }
+      if (!boardStrokes.length) { toast('先画点什么再插入', 'fail'); return; }
+      if (btn.disabled) return;
+      btn.disabled = true; btn.textContent = '上传中…';
+      try {
+        var cc = boardCanvas();
+        var blob = await new Promise(function (resolve) { cc.toBlob(resolve, 'image/png'); });
+        if (!blob) throw new Error('画板导出失败');
+        var filename = 'whiteboard-' + Date.now() + '.png';
+        var url = await uploadBlob(new File([blob], filename, { type: 'image/png' }), filename);
+        $('#dlg-board').close();
+        insertImageUrl(url, '画板');
+        toast('画板已插入文章');
+      } catch (err) { toast('插入画板失败：' + ((err && err.message) || '未知错误'), 'fail'); }
+      finally { btn.disabled = false; btn.textContent = '插入到文章'; }
+    });
+    $('#dlg-board').addEventListener('close', function () { boardDrawing = false; boardCurrent = null; });
+  }
+  function openWhiteboard() {
+    if (!state.current) { toast('请先打开一篇文章再使用画板', 'fail'); return; }
+    boardEnsureBound();
+    if (boardDocPath !== state.current.path) { boardDocPath = state.current.path; boardStrokes = []; }
+    boardRedraw();
+    var dlg = $('#dlg-board'); if (!dlg) return;
+    try { dlg.showModal(); } catch (e) {}
   }
   async function openHistory() {
     if (!state.current) return;
@@ -7762,6 +7857,7 @@
       showMenu(this, [
         { label: '保存  Ctrl/⌘+S', action: function () { saveDoc(false); } },
         { label: '格式与插入面板', action: openFormatSheet },
+        { label: '画板 / 手绘', action: function () { rememberRichSelection(); openWhiteboard(); } },
         { label: '发布前检查', action: openPreflight },
         { label: state.mode === 'markdown' ? '切换到富文本' : '切换到 Markdown', action: function () { applyEditorMode(state.mode === 'markdown' ? 'wysiwyg' : 'markdown'); } },
         { label: '下载 Markdown', action: downloadCurrent },

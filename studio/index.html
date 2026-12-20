@@ -619,6 +619,25 @@ layout: null
   </div>
 </dialog>
 
+<dialog class="dlg wide board-dlg" id="dlg-board">
+  <div class="dlg-form">
+    <div class="preview-head"><h2>画板 / 手绘</h2><div class="preview-head-actions">
+      <button class="btn ghost" id="board-undo" type="button">撤销</button>
+      <button class="btn ghost" id="board-clear" type="button">清空</button>
+      <button class="btn ghost" id="board-download" type="button">导出 PNG</button>
+      <button class="btn ghost" id="board-close" type="button">关闭</button>
+      <button class="btn primary" id="board-insert" type="button">插入到文章</button>
+    </div></div>
+    <div class="board-toolbar">
+      <label>画笔颜色<input type="color" id="board-color" value="#0a84ff"></label>
+      <label>粗细 <input type="range" id="board-size" min="1" max="30" value="4"><output id="board-size-label">4</output></label>
+      <label class="check"><input type="checkbox" id="board-eraser"> 橡皮</label>
+    </div>
+    <div class="board-stage" id="board-stage"><canvas id="board-canvas" width="1200" height="720" aria-label="自由绘画画板"></canvas></div>
+    <p class="hint">支持鼠标、触控笔和手指绘制；插入文章后保存为 PNG 图片，可在前台和预览中正常显示。</p>
+  </div>
+</dialog>
+
 <dialog class="dlg" id="dlg-settings">
   <form method="dialog" class="dlg-form" id="form-settings">
     <h2>设置</h2>
