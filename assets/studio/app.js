@@ -5632,14 +5632,15 @@
         var names = Object.keys(z.files);
         for (var i = 0; i < names.length; i++) {
           var name = names[i];
-          if (!/\.(md|markdown)$/i.test(name) || z.files[name].dir) continue;
+          if (!/\.(md|markdown|txt|html|htm)$/i.test(name) || z.files[name].dir) continue;
           var text = await z.files[name].async('string');
-          var zf = new File([text], name.split('/').pop(), { type: 'text/markdown' });
+          var extType = /\.txt$/i.test(name) ? 'text/plain' : /\.html?$/i.test(name) ? 'text/html' : 'text/markdown';
+          var zf = new File([text], name.split('/').pop(), { type: extType });
           zf.__path = name;
           mdFiles.push(zf);
         }
         if (mdFiles.length) { await importFiles(mdFiles); toast('ZIP 内导入 ' + mdFiles.length + ' 篇'); return; }
-        toast('ZIP 内没有找到 Markdown 文件', 'fail'); return;
+        toast('ZIP 内没有找到 Markdown / TXT / HTML 文档', 'fail'); return;
       } catch (e) { toast('ZIP 解析失败：' + e.message, 'fail'); return; }
     }
     var folder = (state.folder && state.folder !== 'all') ? state.folder : 'root';
@@ -5651,13 +5652,35 @@
     toast('准备导入 ' + files.length + ' 个文件…');
     for (var i = 0; i < files.length; i++) {
       var file = files[i];
-      if (!/\.(md|markdown)$/i.test(file.name)) continue;
+      if (!/\.(md|markdown|txt|html|htm)$/i.test(file.name)) continue;
       try {
         var text = await file.text();
-        var parsed = parseDoc(text, file.name);
-        if (parsed.yamlError) throw new Error('front matter 解析失败：' + parsed.yamlError);
-        var fm = parsed.fm || {};
-        var title = String(fm.title || file.name.replace(/\.(md|markdown)$/i, '').replace(/^\d{4}-\d{2}-\d{2}-/, '') || '导入文档');
+        var ext = (file.name.match(/\.([^.]+)$/) || ['', ''])[1].toLowerCase();
+        var baseTitle = file.name.replace(/\.[^.]+$/, '').replace(/^\d{4}-\d{2}-\d{2}-/, '') || '导入文档';
+        var parsed, fm, title, body;
+        if (ext === 'txt') {
+          fm = { title: baseTitle }; title = baseTitle; body = text;
+        } else if (ext === 'html' || ext === 'htm') {
+          if (!window.TurndownService) throw new Error('HTML 转换组件未加载');
+          var cleanHtml = DOMPurify.sanitize(text, { WHOLE_DOCUMENT: true, ADD_ATTR: ['target'] });
+          var dom = new DOMParser().parseFromString(cleanHtml, 'text/html');
+          var domTitle = ((dom.querySelector('title') && dom.querySelector('title').textContent) || (dom.querySelector('h1') && dom.querySelector('h1').textContent) || baseTitle).trim();
+          var td = new TurndownService({ headingStyle: 'atx', codeBlockStyle: 'fenced', bulletListMarker: '-', emDelimiter: '*', strongDelimiter: '**' });
+          if (window.turndownPluginGfm) td.use(turndownPluginGfm.gfm);
+          td.remove(['script', 'style', 'noscript', 'iframe']);
+          title = domTitle || baseTitle;
+          body = td.turndown(dom.body ? dom.body.innerHTML : cleanHtml);
+          fm = { title: title };
+        } else {
+          parsed = parseDoc(text, file.name);
+          if (parsed.yamlError) throw new Error('front matter 解析失败：' + parsed.yamlError);
+          fm = parsed.fm || {};
+          title = String(fm.title || baseTitle);
+          body = parsed.body || '';
+        }
+        if (!title) title = baseTitle;
+        var nameDate = (file.name.match(/^(\d{4}-\d{2}-\d{2})/) || [])[1];
+        if (nameDate && !fm.date) fm.date = nameDate;
         var date = fmtDate(fm.date) || today();
         var relPath = file.__path || '';
         var targetFolder = relPath ? relPath.split('/').slice(0, -1)
@@ -5675,13 +5698,13 @@
         if (!fm.categories || !fm.categories.length) fm.categories = ['notes'];
         if (fm.home === undefined) fm.home = true;
         if (fm.toc === undefined) fm.toc = true;
-        await putFile(path, stringifyDoc(fm, parsed.body), null, 'studio: 导入《' + title + '》');
+        await putFile(path, stringifyDoc(fm, body), null, 'studio: 导入《' + title + '》');
         ok++;
       } catch (e) { failedCount++; console.warn('import failed', file.name, e); }
     }
     await loadAll();
-    if (failedCount) toast('已导入 ' + ok + ' 个 Markdown 文件，失败 ' + failedCount + ' 个', 'fail');
-    else toast('已导入 ' + ok + ' 个 Markdown 文件');
+    if (failedCount) toast('已导入 ' + ok + ' 个文档，失败 ' + failedCount + ' 个', 'fail');
+    else toast('已导入 ' + ok + ' 个 Markdown / TXT / HTML 文档');
   }
   function downloadBlob(blob, name) {
     var a = document.createElement('a');

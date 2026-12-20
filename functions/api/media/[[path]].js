@@ -61,6 +61,10 @@ export async function onRequest(context) {
     const out = new Headers(cors(request));
     out.set('Content-Type', upstream.headers.get('Content-Type') || 'application/json');
     out.set('Cache-Control', 'no-store');
+    // 用户上传的 SVG/HTML 等媒体可能被直接打开：禁止同源脚本执行与 MIME 嗅探。
+    out.set('X-Content-Type-Options', 'nosniff');
+    out.set('Content-Security-Policy', "default-src 'none'; sandbox");
+    out.set('Referrer-Policy', 'no-referrer');
     return new Response(upstream.body, { status: upstream.status, headers: out });
   } catch (e) {
     try { console.error('[media-proxy] upstream failed', e); } catch (err) {}
