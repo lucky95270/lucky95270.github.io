@@ -12,13 +12,15 @@
 - Studio 公开账号面板：`assets/studio/public-auth.js`、`assets/studio/public-auth.css`、`studio/index.html`
 - 回归测试：`tools/test-public-auth.mjs`
 
+公开账号登录后由服务端设置 `__Host-public_auth_session` Cookie（`HttpOnly; Secure; SameSite=None; Path=/`），浏览器脚本不保存会话令牌。`GET /me`、`POST /logout` 等依赖该 Cookie，`POST /logout` 还需携带与当前会话绑定的 `X-CSRF-Token`。GitHub Pages 跨域调用 Pages 域名时，前端使用 `credentials: 'include'`，服务端返回精确允许来源与 `Access-Control-Allow-Credentials: true`。
+
 公开账号面板与 Studio 现有的 GitHub 写作登录、后台邀请/重置流程互不覆盖。后台邀请与管理账号仍走 `/api/admin/*`。
 
 ## 2. 数据库迁移
 
 `migrations/0004_public_auth.sql` 全部使用幂等语句，可重复执行：
 
-- 新建 `public_sessions`：公开会话，独立于后台 `mt_sessions`；只保存会话令牌的 SHA-256 哈希。
+- 新建 `public_sessions`：公开会话，独立于后台 `mt_sessions`；只保存会话 Cookie 令牌的 SHA-256 哈希。
 - 新建 `public_password_resets`：公开账号找回密码令牌；只保存令牌哈希并记录一次性使用时间。
 - 新建 `public_auth_rate_limits`：固定窗口限流计数；`bucket` 为带盐哈希，不保存原始 IP 或邮箱。
 - 新建 `public_auth_deliveries`：找回密码邮件投递审计（provider / status / error_code）；不保存令牌或重置链接。
@@ -131,7 +133,9 @@ wrangler pages secret put PUBLIC_AUTH_RESEND_API_KEY --project-name lucky95270-b
 
 基础路径：`/api/public/auth`。兼容路径 `/api/public-auth` 与之完全等价。
 
-所有响应均为 JSON，带 `Cache-Control: no-store`、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`。注册/找回响应还会带 `X-Public-Auth-Verification` 状态头（`enforced` / `degraded` / `misconfigured` / `disabled`）。除健康检查、配置与根路径外，写接口仅接受 JSON 请求体，最大 64 KiB。
+所有响应均为 JSON，带 `Cache-Control: no-store`、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`。注册/找回响应还会带 `X-Public-Auth-Verification` 状态头（`enforced` / `degraded` / `misconfigured` / `disabled`）。解析 JSON 请求体的写接口仅接受 `application/json`（否则返回 `415 unsupported_media_type`），最大 64 KiB；`/logout` 可无请求体。
+
+请求带有允许的 `Origin` 时，响应返回精确匹配的 `Access-Control-Allow-Origin` 和 `Access-Control-Allow-Credentials: true`，并暴露 `X-CSRF-Token` / `Retry-After` / `X-Public-Auth-Verification`；未允许来源直接返回 `403 forbidden_origin`，且不下发 CORS 凭据头或会话 Cookie。
 
 ### 4.1 端点概览
 
@@ -141,11 +145,11 @@ wrangler pages secret put PUBLIC_AUTH_RESEND_API_KEY --project-name lucky95270-b
 | `GET` | `/` | 服务与端点清单 |
 | `GET` | `/config` | 返回公开验证配置与邮件投递状态（不含任何 Secret） |
 | `POST` | `/register` | 公开注册，强制归属服务端默认租户 |
-| `POST` | `/login` | 邮箱密码登录，返回公开 Bearer 会话 |
+| `POST` | `/login` | 邮箱密码登录，设置公开 HttpOnly Cookie 会话（响应体不返回会话 token） |
 | `POST` | `/forgot-password` | 请求重置链接，响应不泄露邮箱是否存在 |
 | `POST` | `/reset-password` | 使用一次性令牌设置新密码 |
-| `GET` | `/me` | 获取当前公开账号与租户信息 |
-| `POST` | `/logout` | 撤销当前公开会话（幂等） |
+| `GET` | `/me` | 通过 Cookie 获取当前公开账号与租户信息，并刷新 Cookie/CSRF 校验值 |
+| `POST` | `/logout` | 撤销当前 Cookie 会话并清除 Cookie（需 `X-CSRF-Token`，幂等） |
 
 ### 4.2 注册
 
@@ -189,8 +193,6 @@ Content-Type: application/json
 ```json
 {
   "ok": true,
-  "token": "<公开会话令牌>",
-  "tokenType": "Bearer",
   "expiresAt": 1790000000000,
   "user": {
     "id": "user-uuid",
@@ -205,13 +207,37 @@ Content-Type: application/json
 }
 ```
 
-未知邮箱、错误密码、非活跃账号均返回相同的 `401 invalid_credentials`。登录后会写入 `public_sessions`，不会写入后台 `mt_sessions`。
-
-`GET /me` 和 `POST /logout` 使用：
+响应体不再返回 `token` / `tokenType`。成功登录通过响应头下发 HttpOnly Cookie 和会话绑定的 CSRF 校验值：
 
 ```http
-Authorization: Bearer <公开会话令牌>
+Set-Cookie: __Host-public_auth_session=<随机会话令牌>; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=604800
+X-CSRF-Token: <会话绑定的 CSRF 校验值>
+Access-Control-Allow-Origin: https://lucky95270.github.io
+Access-Control-Allow-Credentials: true
 ```
+
+- Cookie 使用 `__Host-` 前缀：必须 `Secure`、`Path=/` 且不设置 `Domain`，保持 host-only；`SameSite=None` 用于 GitHub Pages 跨站调用 Pages 域名。
+- 浏览器无法通过脚本读取 HttpOnly Cookie 中的原始会话令牌；`public_sessions` 只保存它的 SHA-256 哈希。
+- `X-CSRF-Token` 由会话令牌与 `PUBLIC_AUTH_SALT` 通过 HMAC-SHA256 派生，不是会话令牌；它通过 `Access-Control-Expose-Headers` 暴露给允许来源，前端只保存在内存中，不写入 `sessionStorage` / `localStorage`。
+- 未知邮箱、错误密码、非活跃账号均返回相同的 `401 invalid_credentials`。登录后只写入 `public_sessions`，不会写入后台 `mt_sessions`。
+
+跨域前端调用时必须使用 `credentials: 'include'`。`GET /me` 使用 Cookie：
+
+```http
+GET /api/public/auth/me
+Cookie: __Host-public_auth_session=<随机会话令牌>
+```
+
+`/me` 成功时会按数据库中的剩余有效期刷新 Cookie，并再次返回 `X-CSRF-Token`，供页面刷新后恢复 CSRF 校验值。`POST /logout` 需要同时携带 Cookie 与 CSRF 校验值：
+
+```http
+POST /api/public/auth/logout
+Content-Type: application/json
+Cookie: __Host-public_auth_session=<随机会话令牌>
+X-CSRF-Token: <会话绑定的 CSRF 校验值>
+```
+
+缺少 CSRF 头返回 `403 csrf_required`，校验值不匹配返回 `403 csrf_invalid`，且不会撤销会话；成功登出会撤销 `public_sessions` 中对应会话并返回 `Set-Cookie: __Host-public_auth_session=; ...; Max-Age=0`。无 Cookie 或会话已失效时重复调用仍返回 `200` 并清除 Cookie。
 
 ### 4.4 找回与重置密码
 
@@ -227,7 +253,7 @@ Content-Type: application/json
 - `public_password_resets` 中只保存令牌哈希；原始重置链接只在内存中交给 Resend
 - 投递结果写入 `public_auth_deliveries`（`sent` / `failed`），不保存令牌或重置链接
 - 人机验证在消耗按邮箱配额之前完成，避免无效验证码请求耗尽受害邮箱额度
-- 重置密码时令牌消费、改密与撤销公开/后台会话在同一 D1 batch 中原子提交
+- 重置密码时令牌消费、改密与撤销公开/后台会话在同一 D1 batch 中原子提交；成功后响应同时清除浏览器会话 Cookie
 - Studio 读取重置令牌后立即从地址栏/历史记录中清除，只保存在页面内存中
 
 > 必须配置 `PUBLIC_AUTH_EMAIL_PROVIDER=resend`、`PUBLIC_AUTH_RESEND_API_KEY` 与 `PUBLIC_AUTH_EMAIL_FROM` 才能实际发送找回密码邮件；未配置时接口明确失败，不再把原始重置链接写入通知队列。
@@ -244,14 +270,15 @@ Content-Type: application/json
 - 令牌立即标记为已使用，同一令牌不能再次使用；
 - 重新申请会作废旧令牌；
 - 过期、已用、账号非活跃或租户停用时返回 `400 invalid_or_expired_token`；
-- 更新密码哈希并撤销该用户在 `public_sessions` 与 `mt_sessions` 中的全部未撤销会话。
+- 更新密码哈希并撤销该用户在 `public_sessions` 与 `mt_sessions` 中的全部未撤销会话，同时通过 `Max-Age=0` 清除当前浏览器的公开会话 Cookie。
 
 ## 5. 安全设计
 
 - **租户归属**：默认租户由服务端环境变量/数据库决定，不信任客户端提交的租户字段。
 - **密码存储**：PBKDF2-SHA256，100,000 次迭代，16 字节随机盐，输出格式 `pbkdf2$100000$<salt>$<hash>`；比较使用常量时间实现。
 - **枚举防护**：注册、找回密码对存在/不存在邮箱返回一致内容；登录对未知邮箱也执行等长 PBKDF2 计算；错误凭据统一提示。
-- **令牌哈希**：公开会话与重置令牌只将 SHA-256 哈希写入数据库；公开会话独立于后台会话表。
+- **Cookie 会话**：原始公开会话令牌只写在 host-only 的 `__Host-public_auth_session` Cookie 中（`HttpOnly; Secure; SameSite=None; Path=/`），页面脚本不可读；数据库与重置令牌同样只保存 SHA-256 哈希，公开会话独立于后台会话表。
+- **跨域与 CSRF**：仅对允许来源返回精确 `Access-Control-Allow-Origin` 与 `Access-Control-Allow-Credentials: true`；Cookie 会话的写操作校验会话绑定的 `X-CSRF-Token`（缺失/错误返回 `403`），并叠加 Origin 白名单与 `application/json` 内容类型要求，降低登录/登出与其它写接口的 CSRF 风险。
 - **权限隔离**：公开注册读者（`user_type=reader` / `role_key=tenant_reader`）不能登录后台管理 API，也不能读取后台通知；后台通知接口要求对应管理权限。
 - **限流与锁定**：注册、登录、找回、重置均有固定窗口限流；登录额外按 IP+邮箱累计失败并短时锁定，超限返回 `Retry-After`。限流桶不存原始 IP/邮箱。
 - **人机验证**：注册/找回支持 Cloudflare Turnstile 服务端校验，校验动作可绑定 `public_register` / `public_forgot`；缺失 token、校验失败与上游异常分别返回明确错误，不泄露 Secret 或 token。
@@ -317,7 +344,7 @@ await userFiles.deleteFile('profile/account.json');
 - `?public_reset=<token>`（找回密码通知链接）
 - `#public-forgot`、`#public-register`、`#public-login`、`#public-reset=<token>`
 
-公开会话令牌只保存在当前标签页的 `sessionStorage`（键 `studio_public_auth_token`），关闭标签页即清除；面板登出会调用 `/logout` 并清除本地令牌。公开账号面板与后台管理员邀请/重置链接（`admin_invite` / `admin_reset` / `admin_forgot`）互斥。
+公开会话令牌只保存在服务端下发的 `HttpOnly` Cookie 中，前端不写入 `sessionStorage` / `localStorage`，也无法读取该 Cookie。跨域调用使用 `credentials: 'include'`；`/login` 与 `/me` 返回的 `X-CSRF-Token` 仅保存在面板内存中，面板登出调用 `/logout` 并附带该请求头，服务端撤销会话并清除 Cookie。页面刷新时面板通过 `/me` 恢复 Cookie 会话并更新“我的账号”入口；密码重置成功后服务端也会清除 Cookie 并同步清空面板状态。若浏览器阻止第三方 Cookie，需要允许 `lucky95270-blog.pages.dev` 的跨站 Cookie，否则 `/me` 会返回 `401`。公开账号面板与后台管理员邀请/重置链接（`admin_invite` / `admin_reset` / `admin_forgot`）互斥。
 
 Studio 面板打开注册/找回表单时会读取 `GET /config`：服务端强制 Turnstile 时自动加载官方 explicit 组件并把 token 随请求提交；`degraded` / `misconfigured` 时在表单内显示明确提示。关闭面板或切换视图时会清理 Turnstile 组件，不修改 `app.js` 或既有主题逻辑。
 
@@ -329,4 +356,4 @@ node tools/test-admin.mjs
 node tools/test-analytics.mjs
 ```
 
-`tools/test-public-auth.mjs` 使用 `node:sqlite` 在进程内模拟 D1，覆盖迁移幂等、默认租户、密码策略、注册/登录/找回/重置、枚举防护、限流锁定、公开读者与后台权限隔离、CORS/响应头、状态复核、Turnstile 强制/降级/失败关闭与动作绑定、Resend 投递/失败记录/重置链接不落通知表，以及私有仓库校验、CRUD、分支绑定、冲突与 `tenant/user` 隔离。
+`tools/test-public-auth.mjs` 使用 `node:sqlite` 在进程内模拟 D1，覆盖迁移幂等、默认租户、密码策略、注册/登录/找回/重置、Cookie 属性与 token 不落响应、Cookie 会话下的 `/me` 与 CSRF 登出、枚举防护、限流锁定、公开读者与后台权限隔离、CORS credentials/响应头、状态复核、Turnstile 强制/降级/失败关闭与动作绑定、Resend 投递/失败记录/重置链接不落通知表、面板无 token 存储断言，以及私有仓库校验、CRUD、分支绑定、冲突与 `tenant/user` 隔离。

@@ -10,7 +10,9 @@ import {
   verifyPassword,
   validatePassword,
   normalizeEmail,
-  DEFAULT_TENANT_ID
+  DEFAULT_TENANT_ID,
+  SESSION_COOKIE_NAME,
+  CSRF_HEADER_NAME
 } from '../functions/api/public-auth/_core.js';
 import {
   createGitHubUserStorage,
@@ -147,21 +149,46 @@ async function test(name, fn) {
   }
 }
 
-async function callAuth(method, endpoint, body, token, options = {}) {
+function createSession() {
+  return { cookie: '', csrf: '' };
+}
+
+function parseSetCookie(response) {
+  const raw = response.headers.get('set-cookie') || '';
+  if (!raw) return null;
+  const parts = raw.split(';').map((part) => part.trim());
+  const first = parts[0] || '';
+  const eq = first.indexOf('=');
+  const name = eq >= 0 ? first.slice(0, eq) : '';
+  const value = eq >= 0 ? first.slice(eq + 1) : '';
+  const attrs = {};
+  for (const part of parts.slice(1)) {
+    const index = part.indexOf('=');
+    if (index >= 0) attrs[part.slice(0, index).toLowerCase()] = part.slice(index + 1);
+    else attrs[part.toLowerCase()] = true;
+  }
+  return { raw, name, value, attrs, maxAge: Number(attrs['max-age']) };
+}
+
+async function callAuth(method, endpoint, body, session, options = {}) {
   const baseUrl = options.baseUrl || TEST_ORIGIN;
   const url = baseUrl + (endpoint.startsWith('/api/') ? endpoint : '/api/public/auth' + endpoint);
   const headers = {
     'Content-Type': 'application/json',
     'User-Agent': 'public-auth-test',
     'CF-Connecting-IP': options.ip || nextIp(),
-    Origin: TEST_ORIGIN,
-    ...(options.headers || {})
+    Origin: TEST_ORIGIN
   };
+  if (session && session.cookie) headers.Cookie = session.cookie;
+  if (session && session.csrf && method !== 'GET' && options.sendCsrf !== false) {
+    const csrf = Object.prototype.hasOwnProperty.call(options, 'csrf') ? options.csrf : session.csrf;
+    if (csrf) headers[CSRF_HEADER_NAME] = csrf;
+  }
+  Object.assign(headers, options.headers || {});
   if (Object.prototype.hasOwnProperty.call(options, 'origin')) {
     if (options.origin === null) delete headers.Origin;
     else headers.Origin = options.origin;
   }
-  if (token) headers.Authorization = 'Bearer ' + token;
   let payload;
   if (body !== undefined) payload = options.rawBody ? String(body) : JSON.stringify(body);
   const request = new Request(url, { method, headers, body: payload });
@@ -170,7 +197,18 @@ async function callAuth(method, endpoint, body, token, options = {}) {
   let data;
   if (contentType.includes('application/json')) data = await response.json();
   else data = await response.text();
-  return { status: response.status, data, headers: response.headers, response };
+  const setCookie = parseSetCookie(response);
+  if (session && setCookie) {
+    if (setCookie.maxAge <= 0) {
+      session.cookie = '';
+      session.csrf = '';
+    } else {
+      session.cookie = setCookie.name + '=' + setCookie.value;
+    }
+  }
+  const csrfHeader = response.headers.get('x-csrf-token') || '';
+  if (session && csrfHeader) session.csrf = csrfHeader;
+  return { status: response.status, data, headers: response.headers, response, setCookie, csrfHeader };
 }
 
 async function callAdmin(method, endpoint, body, token, options = {}) {
@@ -195,7 +233,10 @@ async function register(email, password = STRONG_PASSWORD, nickname = '测试读
 }
 
 async function login(email, password = STRONG_PASSWORD, options = {}) {
-  return callAuth('POST', '/login', { email, password }, undefined, options);
+  const session = options.session || createSession();
+  const result = await callAuth('POST', '/login', { email, password }, session, options);
+  result.session = session;
+  return result;
 }
 
 async function withGlobalFetch(mock, fn) {
@@ -304,7 +345,7 @@ await test('注册强制默认租户、忽略客户端 tenantId、重复注册�
   assertEqual(JSON.stringify(other.data), JSON.stringify(first.data), 'new and existing registration responses must match');
 });
 
-await test('登录、me、登出与公开/后台会话物理隔离', async () => {
+await test('Cookie 登录、me、CSRF 登出与公开/后台会话物理隔离', async () => {
   const email = 'session.user@example.test';
   const password = 'Session#Pass92!';
   assertEqual((await register(email, password, '会话用户')).status, 200, 'register session user');
@@ -316,30 +357,53 @@ await test('登录、me、登出与公开/后台会话物理隔离', async () =>
   assertEqual(JSON.stringify(unknown.data), JSON.stringify(wrong.data), 'enumeration-safe login errors');
   assertEqual(unknown.data.error, 'invalid_credentials', 'login error code');
 
-  const ok = await login(email, password, { headers: { 'User-Agent': 'public-auth-test/1.0' } });
+  const session = createSession();
+  const ok = await login(email, password, { session, headers: { 'User-Agent': 'public-auth-test/1.0' } });
   assertEqual(ok.status, 200, 'login should succeed: ' + JSON.stringify(ok.data));
-  const token = ok.data.token;
-  assert(token && token.length >= 40 && ok.data.tokenType === 'Bearer', 'bearer token missing');
+  assert(!Object.prototype.hasOwnProperty.call(ok.data, 'token') && !Object.prototype.hasOwnProperty.call(ok.data, 'tokenType'), 'login response must not return a bearer token');
+  assert(!JSON.stringify(ok.data).includes('Bearer'), 'login response must not advertise bearer auth');
+  assert(ok.setCookie, 'session cookie missing');
+  assertEqual(ok.setCookie.name, SESSION_COOKIE_NAME, 'session cookie name');
+  const cookieToken = ok.setCookie.value;
+  assert(cookieToken && cookieToken.length >= 40, 'session cookie token missing');
+  assertEqual(ok.setCookie.attrs.path, '/', 'cookie path');
+  assertEqual(ok.setCookie.attrs.httponly, true, 'cookie must be HttpOnly');
+  assertEqual(ok.setCookie.attrs.secure, true, 'cookie must be Secure');
+  assertEqual(ok.setCookie.attrs.samesite, 'None', 'cookie must allow cross-site use');
+  assert(!('domain' in ok.setCookie.attrs), 'cookie must be host-only');
+  assert(ok.setCookie.maxAge > 0, 'cookie max-age missing');
+  assert(session.cookie.startsWith(SESSION_COOKIE_NAME + '='), 'cookie jar not populated');
+  assert(ok.csrfHeader && ok.csrfHeader === session.csrf, 'csrf response header missing');
+  assert(ok.csrfHeader !== cookieToken && !ok.csrfHeader.includes(cookieToken), 'csrf proof must not expose session cookie');
+  assertEqual(ok.headers.get('access-control-allow-origin'), TEST_ORIGIN, 'login ACAO');
+  assertEqual(ok.headers.get('access-control-allow-credentials'), 'true', 'login must allow credentials');
+  assert((ok.headers.get('access-control-expose-headers') || '').toLowerCase().includes('x-csrf-token'), 'csrf header must be readable cross-origin');
   assertEqual(ok.data.user.tenantId, DEFAULT_TENANT_ID, 'login tenant');
   assertEqual(ok.data.user.roleId, 'role_tenant_default_reader', 'login role');
   assert(!('password_hash' in ok.data.user) && !JSON.stringify(ok.data).includes('password_hash'), 'password hash leaked');
   const rawLoginText = JSON.stringify(ok.data);
   assert(!rawLoginText.includes(password), 'raw password leaked');
+  assert(!rawLoginText.includes(cookieToken), 'raw session cookie leaked in login body');
 
   const stored = db.sqlite.prepare('SELECT * FROM public_sessions WHERE user_id=?').get(ok.data.user.id);
-  assert(stored && stored.token_hash !== token && stored.token_hash.length === 64, 'session token should be stored as sha256');
-  assert(!JSON.stringify(stored).includes(token), 'raw session token stored in database');
+  assert(stored && stored.token_hash !== cookieToken && stored.token_hash.length === 64, 'session cookie token should be stored as sha256');
+  assert(!JSON.stringify(stored).includes(cookieToken), 'raw session token stored in database');
   assertEqual(db.sqlite.prepare('SELECT COUNT(*) AS c FROM mt_sessions WHERE user_id=?').get(ok.data.user.id).c, 0, 'public login must not create admin session');
 
-  const me = await callAuth('GET', '/me', undefined, token);
+  const me = await callAuth('GET', '/me', undefined, session);
   assertEqual(me.status, 200, 'me status');
   assertEqual(me.data.user.email, email, 'me email');
   assertEqual(me.data.tenant.id, DEFAULT_TENANT_ID, 'me tenant');
   assertEqual(me.data.session.expiresAt, ok.data.expiresAt, 'me expiry');
-  assertEqual((await callAuth('GET', '/me')).status, 401, 'missing token');
-  assertEqual((await callAuth('GET', '/me', undefined, 'not-a-real-token')).status, 401, 'invalid token');
+  assertEqual(me.csrfHeader, ok.csrfHeader, 'csrf token must be stable for the session');
+  assert(me.setCookie && me.setCookie.attrs.httponly === true && me.setCookie.attrs.samesite === 'None', 'me should refresh the HttpOnly cookie');
+  assertEqual((await callAuth('GET', '/me')).status, 401, 'missing cookie');
+  const invalidSession = createSession();
+  invalidSession.cookie = SESSION_COOKIE_NAME + '=not-a-real-token-000000000000000000000000';
+  assertEqual((await callAuth('GET', '/me', undefined, invalidSession)).status, 401, 'invalid cookie');
+  assertEqual((await callAuth('GET', '/me', undefined, undefined, { headers: { Authorization: 'Bearer ' + cookieToken } })).status, 401, 'bearer token must not authenticate public API');
 
-  const adminWithPublic = await callAdmin('GET', '/auth/me', undefined, token);
+  const adminWithPublic = await callAdmin('GET', '/auth/me', undefined, cookieToken);
   assertEqual(adminWithPublic.status, 401, 'public token must not authenticate admin API');
 
   const adminLogin = await callAdmin('POST', '/auth/login', { email, password });
@@ -348,16 +412,46 @@ await test('登录、me、登出与公开/后台会话物理隔离', async () =>
   const realAdminLogin = await callAdmin('POST', '/auth/login', { email: 'pubadmin@example.test', password: 'Admin#Pass92!' });
   assertEqual(realAdminLogin.status, 200, 'platform admin login for isolation test: ' + JSON.stringify(realAdminLogin.data));
   assert(realAdminLogin.data.token, 'admin token missing');
-  assertEqual((await callAuth('GET', '/me', undefined, realAdminLogin.data.token)).status, 401, 'admin token must not authenticate public API');
+  assertEqual((await callAuth('GET', '/me', undefined, undefined, { headers: { Authorization: 'Bearer ' + realAdminLogin.data.token } })).status, 401, 'admin token must not authenticate public API');
 
-  const logout = await callAuth('POST', '/logout', {}, token);
+  const noCsrf = await callAuth('POST', '/logout', {}, session, { sendCsrf: false });
+  assertEqual(noCsrf.status, 403, 'logout without CSRF must fail');
+  assertEqual(noCsrf.data.error, 'csrf_required', 'missing CSRF error');
+  assertEqual((await callAuth('GET', '/me', undefined, session)).status, 200, 'missing CSRF must not revoke session');
+  const wrongCsrf = await callAuth('POST', '/logout', {}, session, { csrf: 'wrong-csrf-token' });
+  assertEqual(wrongCsrf.status, 403, 'logout with wrong CSRF must fail');
+  assertEqual(wrongCsrf.data.error, 'csrf_invalid', 'invalid CSRF error');
+  assertEqual((await callAuth('GET', '/me', undefined, session)).status, 200, 'invalid CSRF must not revoke session');
+
+  const oldCookie = session.cookie;
+  const logout = await callAuth('POST', '/logout', {}, session);
   assertEqual(logout.status, 200, 'logout status');
-  assertEqual((await callAuth('GET', '/me', undefined, token)).status, 401, 'logged out token');
-  assertEqual((await callAuth('POST', '/logout', {}, token)).status, 200, 'idempotent logout');
+  assert(logout.setCookie && logout.setCookie.maxAge === 0, 'logout must clear session cookie');
+  assertEqual(logout.setCookie.attrs.httponly, true, 'cleared cookie remains HttpOnly');
+  assertEqual(logout.setCookie.attrs.secure, true, 'cleared cookie remains Secure');
+  assertEqual(logout.setCookie.attrs.samesite, 'None', 'cleared cookie remains SameSite=None');
+  assertEqual(session.cookie, '', 'cookie jar must be cleared after logout');
+  const revokedSession = createSession();
+  revokedSession.cookie = oldCookie;
+  assertEqual((await callAuth('GET', '/me', undefined, revokedSession)).status, 401, 'logged out cookie');
+  assertEqual((await callAuth('POST', '/logout', {}, createSession())).status, 200, 'idempotent logout');
 
   const expiring = await login(email, password);
   db.sqlite.prepare('UPDATE public_sessions SET expires_at=? WHERE user_id=? AND revoked_at IS NULL').run(Date.now() - 1000, ok.data.user.id);
-  assertEqual((await callAuth('GET', '/me', undefined, expiring.data.token)).status, 401, 'expired token');
+  assertEqual((await callAuth('GET', '/me', undefined, expiring.session)).status, 401, 'expired cookie session');
+});
+
+await test('Studio 公开账号面板不存储会话令牌并携带 Cookie/CSRF 凭据', async () => {
+  const source = readFileSync(path.join(ROOT, 'assets/studio/public-auth.js'), 'utf8');
+  assert(!source.includes('sessionStorage'), 'public auth panel must not use sessionStorage');
+  assert(!source.includes('localStorage'), 'public auth panel must not use localStorage');
+  assert(!source.includes('studio_public_auth_token'), 'legacy public-auth token storage key must be removed');
+  assert(!source.includes('Authorization'), 'public auth panel must not send an Authorization header');
+  assert(!source.includes('Bearer'), 'public auth panel must not use Bearer auth');
+  assert(source.includes("credentials: 'include'"), 'public auth panel must send cookies cross-origin');
+  assert(source.includes('X-CSRF-Token'), 'public auth panel must send the CSRF header');
+  assert(source.includes("api('/me')"), 'public auth panel must restore sessions through /me');
+  assert(source.includes("api('/logout'"), 'public auth panel must revoke cookie sessions through /logout');
 });
 
 await test('登录失败锁定、成功清零与固定窗口限流', async () => {
@@ -479,10 +573,11 @@ await test('找回密码令牌一次性、过期、重发失效与提升会话�
 
   const reset = await callAuth('POST', '/reset-password', { token: first.token, newPassword }, undefined, { env: resetEnv, ip: nextIp() });
   assertEqual(reset.status, 200, 'reset should succeed: ' + JSON.stringify(reset.data));
+  assert(reset.setCookie && reset.setCookie.maxAge === 0, 'successful reset must clear the session cookie');
   assert(db.sqlite.prepare('SELECT used_at FROM public_password_resets WHERE token_hash=?').get(tokenRow.token_hash).used_at > 0, 'token should be consumed');
   assertEqual((await login(email, originalPassword, { env: resetEnv })).status, 401, 'old password must fail');
   assertEqual((await login(email, newPassword, { env: resetEnv })).status, 200, 'new password must work');
-  assertEqual((await callAuth('GET', '/me', undefined, oldSession.data.token)).status, 401, 'public sessions should be revoked after reset');
+  assertEqual((await callAuth('GET', '/me', undefined, oldSession.session)).status, 401, 'public sessions should be revoked after reset');
   const adminSession = db.sqlite.prepare("SELECT revoked_at FROM mt_sessions WHERE user_id=? AND user_type='tenant' ORDER BY rowid DESC LIMIT 1").get(first.user.id);
   assert(!adminSession, 'public readers must not have admin sessions to revoke');
 
@@ -781,31 +876,57 @@ await test('参数校验、方法/CORS/响应头、CORS 来源与未初始化状
   const preflight = await callAuth('OPTIONS', '/login', undefined, undefined, { headers: { 'Access-Control-Request-Method': 'POST' } });
   assertEqual(preflight.status, 204, 'preflight status');
   assertEqual(preflight.headers.get('access-control-allow-origin'), TEST_ORIGIN, 'preflight ACAO');
+  assertEqual(preflight.headers.get('access-control-allow-credentials'), 'true', 'preflight credentials');
   assert((preflight.headers.get('access-control-allow-methods') || '').includes('POST'), 'preflight methods');
   assert((preflight.headers.get('access-control-allow-headers') || '').includes('Content-Type'), 'preflight headers');
+  assert((preflight.headers.get('access-control-allow-headers') || '').includes(CSRF_HEADER_NAME), 'preflight CSRF header');
 
   const disallowed = await callAuth('GET', '/health', undefined, undefined, { origin: 'https://evil.example' });
   assertEqual(disallowed.status, 403, 'disallowed origin');
   assertEqual(disallowed.data.error, 'forbidden_origin', 'disallowed origin code');
   assertEqual(disallowed.headers.get('access-control-allow-origin'), null, 'disallowed origin must not get ACAO');
+  assertEqual(disallowed.headers.get('access-control-allow-credentials'), null, 'disallowed origin must not get ACAC');
   const disallowedPreflight = await callAuth('OPTIONS', '/login', undefined, undefined, { origin: 'https://evil.example' });
   assertEqual(disallowedPreflight.status, 403, 'disallowed preflight');
+  const disallowedLogin = await callAuth('POST', '/login', { email: 'nobody@example.test', password: STRONG_PASSWORD }, undefined, { origin: 'https://evil.example' });
+  assertEqual(disallowedLogin.status, 403, 'disallowed origin login');
+  assert(!disallowedLogin.setCookie, 'disallowed origin must not receive a session cookie');
   const noOrigin = await callAuth('GET', '/health', undefined, undefined, { origin: null });
   assertEqual(noOrigin.status, 200, 'no Origin should be allowed');
   assertEqual(noOrigin.headers.get('access-control-allow-origin'), null, 'no Origin must not get ACAO');
+  assertEqual(noOrigin.headers.get('access-control-allow-credentials'), null, 'no Origin must not get ACAC');
 
   const extraOriginEnv = makeEnv(db, { PUBLIC_AUTH_ALLOWED_ORIGINS: 'https://preview.example.test' });
   assertEqual((await callAuth('GET', '/health', undefined, undefined, { origin: 'https://preview.example.test', env: extraOriginEnv })).status, 200, 'configured extra origin');
   const sameOrigin = await callAuth('GET', '/health', undefined, undefined, { baseUrl: 'https://blog.custom.test', origin: 'https://blog.custom.test' });
   assertEqual(sameOrigin.status, 200, 'same-origin custom host');
 
+  const githubOrigin = 'https://lucky95270.github.io';
+  const githubSession = createSession();
+  const githubLogin = await login('session.user@example.test', 'Session#Pass92!', { session: githubSession, origin: githubOrigin });
+  assertEqual(githubLogin.status, 200, 'github pages cross-origin login');
+  assertEqual(githubLogin.headers.get('access-control-allow-origin'), githubOrigin, 'github pages ACAO');
+  assertEqual(githubLogin.headers.get('access-control-allow-credentials'), 'true', 'github pages login credentials');
+  assert(githubLogin.setCookie && githubLogin.setCookie.attrs.httponly === true && githubLogin.setCookie.attrs.samesite === 'None', 'github pages login cookie');
+  const githubMe = await callAuth('GET', '/me', undefined, githubSession, { origin: githubOrigin });
+  assertEqual(githubMe.status, 200, 'github pages cross-origin me');
+  assertEqual(githubMe.headers.get('access-control-allow-origin'), githubOrigin, 'github pages me ACAO');
+  assertEqual(githubMe.headers.get('access-control-allow-credentials'), 'true', 'github pages me credentials');
+  const githubLogout = await callAuth('POST', '/logout', {}, githubSession, { origin: githubOrigin });
+  assertEqual(githubLogout.status, 200, 'github pages cross-origin logout');
+  assert(githubLogout.setCookie && githubLogout.setCookie.maxAge === 0, 'github pages logout clears cookie');
+
   const ok = await callAuth('POST', '/login', { email: 'nobody@example.test', password: STRONG_PASSWORD });
   assertEqual(ok.headers.get('cache-control'), 'no-store', 'no-store header');
   assertEqual(ok.headers.get('x-content-type-options'), 'nosniff', 'nosniff header');
   assertEqual(ok.headers.get('referrer-policy'), 'no-referrer', 'referrer policy');
   assertEqual(ok.headers.get('access-control-allow-origin'), TEST_ORIGIN, 'login ACAO');
+  assertEqual(ok.headers.get('access-control-allow-credentials'), 'true', 'login credentials');
   assertEqual(ok.headers.get('vary'), 'Origin', 'Vary Origin');
 
+  const textPlain = await callAuth('POST', '/login', JSON.stringify({ email: 'nobody@example.test', password: STRONG_PASSWORD }), undefined, { rawBody: true, headers: { 'Content-Type': 'text/plain' } });
+  assertEqual(textPlain.status, 415, 'non-JSON content type must be rejected');
+  assertEqual(textPlain.data.error, 'unsupported_media_type', 'non-JSON content type error');
   assertEqual((await callAuth('POST', '/login', '{not-json', undefined, { rawBody: true })).data.error, 'invalid_json', 'invalid JSON');
   assertEqual((await callAuth('POST', '/login', '[]', undefined, { rawBody: true })).data.error, 'invalid_body', 'array body');
   assertEqual((await callAuth('POST', '/login', JSON.stringify({ email: 'a@b.test', password: 'x'.repeat(70 * 1024) }), undefined, { rawBody: true })).status, 413, 'oversized body');
@@ -831,14 +952,14 @@ await test('封禁用户、停用租户与公开会话状态复核', async () =>
   assertEqual(logged.status, 200, 'status user login');
   const user = userByEmail(email);
   db.sqlite.prepare("UPDATE mt_tenant_users SET status='banned' WHERE id=?").run(user.id);
-  assertEqual((await callAuth('GET', '/me', undefined, logged.data.token)).status, 401, 'banned user session');
+  assertEqual((await callAuth('GET', '/me', undefined, logged.session)).status, 401, 'banned user session');
   const bannedLogin = await login(email, password);
   assertEqual(bannedLogin.status, 401, 'banned user login status');
   assertEqual(bannedLogin.data.error, 'invalid_credentials', 'banned user login should not enumerate');
 
   db.sqlite.prepare("UPDATE mt_tenant_users SET status='active' WHERE id=?").run(user.id);
   db.sqlite.prepare("UPDATE mt_tenants SET status='suspended' WHERE id=?").run(DEFAULT_TENANT_ID);
-  assertEqual((await callAuth('GET', '/me', undefined, logged.data.token)).status, 401, 'suspended tenant session');
+  assertEqual((await callAuth('GET', '/me', undefined, logged.session)).status, 401, 'suspended tenant session');
   const suspendedLogin = await login(email, password);
   assertEqual(suspendedLogin.status, 503, 'suspended tenant login');
   assertEqual(suspendedLogin.data.error, 'service_unavailable', 'suspended tenant login code');

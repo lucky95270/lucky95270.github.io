@@ -14,10 +14,12 @@
  *   - 注册、登录、找回与重置统一归属服务端默认租户，不接受客户端 tenant_id；
  *   - 密码使用 PBKDF2-SHA256（100000 迭代 + 16 字节随机盐）存储；
  *   - 注册/找回/登录对未知账号与错误凭据返回一致响应，并执行等长密码哈希以降低枚举风险；
- *   - 公开会话与后台 mt_sessions 物理隔离，public_sessions / public_password_resets 只保存令牌哈希；通知队列仅在投递前暂存重置链接；
+ *   - 公开会话与后台 mt_sessions 物理隔离，使用 HttpOnly + SameSite=None; Secure Cookie；
+ *     public_sessions / public_password_resets 只保存令牌哈希；原始重置链接只在内存中交给邮件服务；
+ *   - GitHub Pages 跨域调用 Pages 域名时返回精确 CORS 来源与 credentials，并通过会话绑定的 X-CSRF-Token 防护 CSRF；
  *   - 登录失败锁定 + IP/邮箱固定窗口限流，429 返回 Retry-After；
  *   - 注册/找回支持可选 Cloudflare Turnstile；未配置时按环境显式降级或失败关闭；
- *   - 找回密码可选 Resend 实际投递；未配置或投递失败时保留通知队列作为回退；
+ *   - 找回密码通过 Resend 实际投递；未配置邮件服务时明确返回 email_unavailable，不把重置链接写入通知表；
  *   - 仅允许站点来源与本地调试来源，响应统一 no-store / nosniff / no-referrer。
  */
 const ALLOWED_ORIGINS_DEFAULT = ['https://lucky95270.github.io', 'https://lucky95270-blog.pages.dev'];
@@ -30,6 +32,8 @@ const PBKDF2_ITERATIONS = 100000;
 const MIN_SALT_LENGTH = 16;
 const TURNSTILE_VERIFY_URL_DEFAULT = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
 const RESEND_API_BASE_DEFAULT = 'https://api.resend.com';
+const SESSION_COOKIE_NAME = '__Host-public_auth_session';
+const CSRF_HEADER_NAME = 'X-CSRF-Token';
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -96,13 +100,16 @@ function corsHeaders(request, env, methods) {
   const headers = {
     Vary: 'Origin',
     'Access-Control-Allow-Methods': methods + ', OPTIONS',
-    'Access-Control-Allow-Headers': 'Authorization, Content-Type, Accept',
-    'Access-Control-Expose-Headers': 'Retry-After, X-Public-Auth-Verification',
+    'Access-Control-Allow-Headers': 'Content-Type, Accept, ' + CSRF_HEADER_NAME,
+    'Access-Control-Expose-Headers': 'Retry-After, X-Public-Auth-Verification, ' + CSRF_HEADER_NAME,
     'Access-Control-Max-Age': '600',
     'X-Content-Type-Options': 'nosniff'
   };
   const origin = allowOrigin(request, env);
-  if (origin) headers['Access-Control-Allow-Origin'] = origin;
+  if (origin) {
+    headers['Access-Control-Allow-Origin'] = origin;
+    headers['Access-Control-Allow-Credentials'] = 'true';
+  }
   return headers;
 }
 function respond(request, env, methods, body, status = 200, extra = {}) {
@@ -129,6 +136,9 @@ function errorResponse(request, env, methods, err) {
   return respond(request, env, methods, extra, status, headers);
 }
 async function readJson(request) {
+  if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get('Content-Type') || '')) {
+    fail(415, 'unsupported_media_type', { message: '请求体必须使用 application/json。' });
+  }
   const text = await request.text();
   if (encoder.encode(text).length > MAX_BODY_BYTES) fail(413, 'body_too_large');
   let body;
@@ -219,6 +229,17 @@ async function ipHash(request, env) {
 }
 async function hashPublicSessionToken(token) { return sha256Hex('public-session:' + String(token)); }
 async function hashResetToken(token) { return sha256Hex('public-reset:' + String(token)); }
+async function csrfTokenForSession(sessionToken, env) {
+  const key = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(authSalt(env)),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const signature = await crypto.subtle.sign('HMAC', key, encoder.encode('public-csrf:v1:' + String(sessionToken)));
+  return b64urlEncode(new Uint8Array(signature));
+}
 
 /* ---------------- validation ---------------- */
 function normalizeEmail(value) {
@@ -292,9 +313,52 @@ function weakPasswordError(result) {
     score: result.score
   });
 }
-function bearerToken(request) {
-  const auth = request.headers.get('Authorization') || '';
-  return auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+function cookieValue(request, name) {
+  const raw = request.headers.get('Cookie') || '';
+  if (!raw) return '';
+  const parts = raw.split(';');
+  for (let i = 0; i < parts.length; i += 1) {
+    const part = parts[i].trim();
+    const eq = part.indexOf('=');
+    if (eq <= 0 || part.slice(0, eq).trim() !== name) continue;
+    const value = part.slice(eq + 1).trim();
+    try { return decodeURIComponent(value); } catch (e) { return ''; }
+  }
+  return '';
+}
+function sessionCookieToken(request) {
+  const token = cookieValue(request, SESSION_COOKIE_NAME);
+  return /^[A-Za-z0-9_-]{32,128}$/.test(token) ? token : '';
+}
+function sessionCookieHeader(token, maxAgeSeconds) {
+  const maxAge = Math.max(0, Math.floor(Number(maxAgeSeconds) || 0));
+  const parts = [
+    SESSION_COOKIE_NAME + '=' + encodeURIComponent(String(token || '')),
+    'Path=/',
+    'HttpOnly',
+    'Secure',
+    'SameSite=None',
+    'Max-Age=' + maxAge
+  ];
+  if (maxAge === 0) parts.push('Expires=Thu, 01 Jan 1970 00:00:00 GMT');
+  return parts.join('; ');
+}
+function clearSessionCookieHeader() {
+  return sessionCookieHeader('', 0);
+}
+function csrfTokenFromRequest(request) {
+  return str(request.headers.get(CSRF_HEADER_NAME) || request.headers.get('X-Public-Auth-CSRF') || '', 512);
+}
+function constantTimeEqualText(left, right) {
+  return constantTimeEqual(encoder.encode(String(left || '')), encoder.encode(String(right || '')));
+}
+async function requireCsrf(request, sessionToken, env) {
+  const provided = csrfTokenFromRequest(request);
+  if (!provided) fail(403, 'csrf_required', { message: '缺少 CSRF 校验信息，请刷新页面后重试。' });
+  const expected = await csrfTokenForSession(sessionToken, env);
+  if (!constantTimeEqualText(provided, expected)) {
+    fail(403, 'csrf_invalid', { message: 'CSRF 校验失败，请刷新页面后重试。' });
+  }
 }
 
 /* ---------------- DB / rate limit ---------------- */
@@ -733,13 +797,16 @@ async function handleLogin(request, env, db) {
     tokenHash, tenant.id, user.id, expiresAt, ts, ts, ip, str(request.headers.get('User-Agent'), 300));
   await run(db, 'UPDATE mt_tenant_users SET last_login_at=?, last_active_at=?, updated_at=? WHERE id=? AND tenant_id=?', ts, ts, ts, user.id, tenant.id);
   await writeAudit(db, { tenantId: tenant.id, userId: user.id, email: user.email, nickname: user.nickname, action: 'auth.public_login', ipHashValue: ip });
+  const csrfToken = await csrfTokenForSession(token, env);
+  const maxAge = Math.max(1, Math.floor((expiresAt - ts) / 1000));
   return respond(request, env, 'POST', {
     ok: true,
-    token,
-    tokenType: 'Bearer',
     expiresAt,
     user: serializePublicUser(Object.assign({}, user, { last_login_at: ts, updated_at: ts })),
     tenant: serializeTenant(tenant)
+  }, 200, {
+    'Set-Cookie': sessionCookieHeader(token, maxAge),
+    [CSRF_HEADER_NAME]: csrfToken
   });
 }
 
@@ -855,11 +922,12 @@ async function handleReset(request, env, db) {
   ]);
   if (changesOf(resetResults && resetResults[0]) !== 1) fail(400, 'invalid_or_expired_token', { message: '重置链接无效或已过期' });
   await writeAudit(db, { tenantId: row.tenant_id, userId: row.user_id, email: row.email, nickname: row.nickname, action: 'auth.public_reset_password', ipHashValue: ip });
-  return respond(request, env, 'POST', { ok: true, message: '密码已重置，请使用新密码登录。' });
+  return respond(request, env, 'POST', { ok: true, message: '密码已重置，请使用新密码登录。' }, 200, {
+    'Set-Cookie': clearSessionCookieHeader()
+  });
 }
 
-async function loadPublicSession(db, request) {
-  const token = bearerToken(request);
+async function findPublicSessionByToken(db, token) {
   if (!token) return null;
   const tokenHash = await hashPublicSessionToken(token);
   const row = await first(db, `SELECT s.token_hash, s.tenant_id, s.user_id, s.expires_at, s.revoked_at, s.last_seen_at,
@@ -872,18 +940,29 @@ async function loadPublicSession(db, request) {
     WHERE s.token_hash=?`, tokenHash);
   if (!row || row.revoked_at || Number(row.expires_at) <= now() || row.user_status !== 'active' || row.deleted_at) return null;
   if (['suspended', 'trashed', 'destroyed'].includes(row.tenant_status)) return null;
+  return { row, token, tokenHash };
+}
+
+async function loadPublicSession(db, request) {
+  const token = sessionCookieToken(request);
+  const session = await findPublicSessionByToken(db, token);
+  if (!session) return null;
+  const { row, tokenHash } = session;
   if (!row.last_seen_at || now() - Number(row.last_seen_at) > 5 * 60 * 1000) {
     try {
       await run(db, 'UPDATE public_sessions SET last_seen_at=? WHERE token_hash=?', now(), tokenHash);
       await run(db, 'UPDATE mt_tenant_users SET last_active_at=?, updated_at=? WHERE id=? AND tenant_id=?', now(), now(), row.user_id, row.tenant_id);
     } catch (e) {}
   }
-  return row;
+  return session;
 }
 
 async function handleMe(request, env, db) {
-  const row = await loadPublicSession(db, request);
-  if (!row) fail(401, 'unauthorized');
+  const session = await loadPublicSession(db, request);
+  if (!session) fail(401, 'unauthorized');
+  const { row, token } = session;
+  const csrfToken = await csrfTokenForSession(token, env);
+  const maxAge = Math.max(1, Math.floor((Number(row.expires_at) - now()) / 1000));
   return respond(request, env, 'GET', {
     ok: true,
     user: {
@@ -900,16 +979,22 @@ async function handleMe(request, env, db) {
     },
     tenant: { id: row.tenant_id, name: row.tenant_name, slug: row.tenant_slug, status: row.tenant_status },
     session: { expiresAt: row.expires_at }
+  }, 200, {
+    'Set-Cookie': sessionCookieHeader(token, maxAge),
+    [CSRF_HEADER_NAME]: csrfToken
   });
 }
 
 async function handleLogout(request, env, db) {
-  const token = bearerToken(request);
+  const token = sessionCookieToken(request);
   if (token) {
-    const tokenHash = await hashPublicSessionToken(token);
-    await run(db, 'UPDATE public_sessions SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL', now(), tokenHash);
+    const session = await findPublicSessionByToken(db, token);
+    if (session) {
+      await requireCsrf(request, token, env);
+      await run(db, 'UPDATE public_sessions SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL', now(), session.tokenHash);
+    }
   }
-  return respond(request, env, 'POST', { ok: true });
+  return respond(request, env, 'POST', { ok: true }, 200, { 'Set-Cookie': clearSessionCookieHeader() });
 }
 
 /* ---------------- router ---------------- */
@@ -982,5 +1067,7 @@ export {
   serializePublicUser,
   DEFAULT_TENANT_ID,
   DEFAULT_TENANT_SLUG,
-  PASSWORD_REQUIREMENTS
+  PASSWORD_REQUIREMENTS,
+  SESSION_COOKIE_NAME,
+  CSRF_HEADER_NAME
 };

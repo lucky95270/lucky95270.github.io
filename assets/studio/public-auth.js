@@ -6,11 +6,12 @@
 
   var PAGES_ORIGIN = 'https://lucky95270-blog.pages.dev';
   var API_BASE = location.hostname === 'lucky95270.github.io' ? PAGES_ORIGIN : '';
-  var TOKEN_KEY = 'studio_public_auth_token';
   var state = {
     publicOpen: false,
     internalChange: false,
-    token: '',
+    signedIn: false,
+    csrf: '',
+    sessionPromise: null,
     user: null,
     tenant: null,
     expiresAt: 0,
@@ -41,6 +42,9 @@
     verification_unavailable: '人机验证服务暂时不可用，请稍后重试。',
     database_unavailable: '账号服务暂时不可用，请稍后重试。',
     service_unavailable: '公开账号服务暂时不可用。',
+    csrf_required: '请求校验已失效，请刷新后重试。',
+    csrf_invalid: '请求校验失败，请刷新后重试。',
+    unsupported_media_type: '请求格式不受支持。',
     network_error: '网络异常，请检查连接后重试。'
   };
 
@@ -52,22 +56,30 @@
       return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch];
     });
   }
-  function readToken() {
-    try { return sessionStorage.getItem(TOKEN_KEY) || ''; } catch (e) { return ''; }
+  function applySessionPayload(payload) {
+    payload = payload || {};
+    // 只有服务端返回了真实用户对象才视为已登录；避免异常/降级空响应把面板误切成“我的账号”。
+    var user = payload.user && (payload.user.id || payload.user.email) ? payload.user : null;
+    state.signedIn = !!user;
+    state.user = user;
+    state.tenant = payload.tenant || null;
+    state.expiresAt = payload.expiresAt || (payload.session && payload.session.expiresAt) || 0;
+    if (!state.signedIn) { state.tenant = null; state.expiresAt = 0; }
+    updateEntryLabel();
   }
-  function writeToken(token) {
-    state.token = token || '';
-    try {
-      if (token) sessionStorage.setItem(TOKEN_KEY, token);
-      else sessionStorage.removeItem(TOKEN_KEY);
-    } catch (e) {}
+  function clearSessionState() {
+    state.signedIn = false;
+    state.csrf = '';
+    state.user = null;
+    state.tenant = null;
+    state.expiresAt = 0;
     updateEntryLabel();
   }
   function updateEntryLabel() {
     var button = byId('btn-public-auth-open');
     if (!button) return;
-    button.textContent = state.token ? '我的账号' : '登录 / 注册';
-    button.setAttribute('aria-label', state.token ? '打开我的公开账号' : '打开公开账号登录与注册');
+    button.textContent = state.signedIn ? '我的账号' : '登录 / 注册';
+    button.setAttribute('aria-label', state.signedIn ? '打开我的公开账号' : '打开公开账号登录与注册');
   }
   function formatTime(value) {
     var ms = Number(value);
@@ -92,7 +104,7 @@
   async function api(path, options) {
     options = options || {};
     var headers = { Accept: 'application/json' };
-    if (options.token) headers.Authorization = 'Bearer ' + options.token;
+    if (options.csrf) headers['X-CSRF-Token'] = options.csrf;
     if (options.body !== undefined) headers['Content-Type'] = 'application/json';
     var response;
     try {
@@ -100,7 +112,7 @@
         method: options.method || 'GET',
         headers: headers,
         body: options.body === undefined ? undefined : JSON.stringify(options.body),
-        credentials: 'omit',
+        credentials: 'include',
         cache: 'no-store'
       });
     } catch (e) {
@@ -108,6 +120,10 @@
       networkError.code = 'network_error';
       throw networkError;
     }
+    try {
+      var csrf = response.headers.get('X-CSRF-Token') || '';
+      if (csrf) state.csrf = csrf;
+    } catch (e) {}
     var data = null;
     try { data = await response.json(); } catch (e) {}
     if (!response.ok) {
@@ -314,7 +330,7 @@
     if (value) setTimeout(function () { state.internalChange = false; }, 0);
   }
 
-  function openPanel(mode, options) {
+  async function openPanel(mode, options) {
     options = options || {};
     var layer = byId('login-layer');
     var card = staticCard();
@@ -334,9 +350,20 @@
       renderReset();
       return;
     }
-    if (mode === 'account' || (mode === 'login' && state.token)) {
+    if (mode === 'account') {
       replacePublicUrl('account');
-      showAccount();
+      await showAccount();
+      return;
+    }
+    if (mode === 'login') {
+      if (state.sessionPromise) await state.sessionPromise;
+      if (state.signedIn) {
+        replacePublicUrl('account');
+        await showAccount();
+        return;
+      }
+      replacePublicUrl('login');
+      renderLogin(options.notice || '');
       return;
     }
     if (mode !== 'forgot' && mode !== 'register' && mode !== 'login') mode = 'login';
@@ -410,18 +437,10 @@
       setBusy(form, true);
       try {
         var result = await api('/login', { method: 'POST', body: { email: email, password: password } });
-        if (!result.token) {
-          var missingToken = new Error('登录响应缺少会话令牌。');
-          missingToken.code = 'network_error';
-          throw missingToken;
-        }
         state.email = email;
-        state.user = result.user || null;
-        state.tenant = result.tenant || null;
-        state.expiresAt = result.expiresAt || 0;
-        writeToken(result.token || '');
+        applySessionPayload(result);
         replacePublicUrl('account');
-        renderAccount('');
+        await showAccount('', '登录状态未能保存，请检查浏览器是否允许跨站 Cookie。');
       } catch (error) {
         setFormError(form, errorMessage(error));
       } finally {
@@ -582,6 +601,7 @@
         var result = await api('/reset-password', { method: 'POST', body: { token: state.resetToken, password: password } });
         state.resetToken = '';
         state.email = '';
+        clearSessionState();
         replacePublicUrl('login');
         renderLogin(result.message || '密码已重置，请使用新密码登录。');
       } catch (error) {
@@ -618,34 +638,26 @@
         '</div>' +
         '<p class="pa-note">公开账号会话仅用于读者账号，不会获得 GitHub 仓库或后台管理权限。</p>' +
       '</div>';
-    root.innerHTML = panelShell('我的公开账号', '当前会话保存在本标签页，关闭后需重新登录。', body);
+    root.innerHTML = panelShell('我的公开账号', '登录状态由 HttpOnly Cookie 保存，页面脚本无法读取会话令牌。', body);
     bindCloseButton();
   }
 
-  async function showAccount() {
+  async function showAccount(notice, unauthorizedMessage) {
     var root = panel();
     if (!root) return;
-    if (!state.token) {
-      replacePublicUrl('login');
-      renderLogin('请先登录公开账号。');
-      return;
-    }
     root.innerHTML = panelShell('我的公开账号', '正在校验会话…', '<div class="pa-loading">正在读取账号信息…</div>');
     bindCloseButton();
     try {
-      var me = await api('/me', { token: state.token });
-      state.user = me.user || null;
-      state.tenant = me.tenant || null;
-      state.expiresAt = (me.session && me.session.expiresAt) || 0;
+      var me = await api('/me');
+      applySessionPayload(me);
       replacePublicUrl('account');
-      renderAccount('');
+      renderAccount(notice || '');
     } catch (error) {
       if (error && error.status === 401) {
-        writeToken('');
-        state.user = null;
-        state.tenant = null;
+        var wasSignedIn = state.signedIn;
+        clearSessionState();
         replacePublicUrl('login');
-        renderLogin('登录已过期，请重新登录。');
+        renderLogin(unauthorizedMessage || (wasSignedIn ? '登录已过期，请重新登录。' : '请先登录公开账号。'));
       } else {
         root.innerHTML = panelShell('我的公开账号', '暂时无法校验公开账号会话。',
           '<div class="pa-error" role="alert">' + esc(errorMessage(error)) + '</div>' +
@@ -671,7 +683,7 @@
         var mode = button.getAttribute('data-pa-go');
         if (mode === 'login') {
           replacePublicUrl('login');
-          if (state.token) showAccount();
+          if (state.signedIn) showAccount();
           else renderLogin('');
         } else if (mode === 'register') {
           replacePublicUrl('register');
@@ -705,14 +717,15 @@
   }
 
   async function logoutAndRender(notice) {
-    var token = state.token;
-    writeToken('');
-    state.user = null;
-    state.tenant = null;
-    state.expiresAt = 0;
-    if (token) {
-      try { await api('/logout', { method: 'POST', token: token, body: {} }); } catch (e) {}
+    var csrf = state.csrf;
+    if (!csrf) {
+      try {
+        await api('/me');
+        csrf = state.csrf;
+      } catch (e) {}
     }
+    try { await api('/logout', { method: 'POST', csrf: csrf, body: {} }); } catch (e) {}
+    clearSessionState();
     replacePublicUrl('login');
     renderLogin(notice || '');
   }
@@ -759,7 +772,6 @@
   }
 
   function boot() {
-    state.token = readToken();
     ensureEntry();
     observeLoginLayer();
     updateEntryLabel();
@@ -767,12 +779,28 @@
     if (entry) {
       entry.addEventListener('click', function (event) {
         event.preventDefault();
-        openPanel(state.token ? 'account' : 'login');
+        openPanel(state.signedIn ? 'account' : 'login');
       });
     }
     if (isAdminAuthRoute()) return;
     var route = readPublicRoute();
+    if (!route || route.mode === 'login') {
+      state.sessionPromise = restoreSession().then(function () {
+        state.sessionPromise = null;
+      });
+    }
     if (route) waitAndOpen(route, 0);
+  }
+
+  async function restoreSession() {
+    try {
+      var me = await api('/me');
+      applySessionPayload(me);
+      return state.signedIn;
+    } catch (error) {
+      if (error && error.status === 401) clearSessionState();
+      return false;
+    }
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot, { once: true });
