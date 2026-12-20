@@ -75,9 +75,12 @@
 .sq-chip.active, .sq-chip:hover { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 13%, transparent); }
 .sq-lang-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 4px; }
 .sq-pop-sub { padding: 5px 4px 3px; font-size: 10.5px; color: var(--faint); }
+.sq-section-last { border-bottom: 0 !important; padding-bottom: 2px !important; }
+.sq-open-settings { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 36px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); color: var(--text); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; text-align: left; }
+.sq-open-settings:hover { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--panel-2)); }
 
 /* 顶部栏避让常驻快捷控件 */
-.topbar { padding-right: 104px; }
+.topbar { padding-right: 84px; }
 
 /* 环境光层 / 动态粒子 / 静态图片背景 / 鼠标聚焦氛围光 */
 .studio-ambient { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; opacity: .85; }

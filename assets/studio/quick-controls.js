@@ -8,16 +8,16 @@
   var SCALES = [0.9, 1, 1.1, 1.2];
   var LANG_META = [['zh', '中文'], ['en', 'English'], ['ja', '日本語'], ['ko', '한국어'], ['es', 'Español'], ['fr', 'Français'], ['de', 'Deutsch'], ['pt', 'Português'], ['ru', 'Русский'], ['vi', 'Tiếng Việt']];
   var LABELS = {
-    zh: { settings: '设置', fontTitle: '字号', effectsTitle: '动效与氛围', ambient: '主题氛围光', pointer: '鼠标聚焦氛围光', dynamic: '动态背景', particles: '动态粒子', staticImage: '静态图片背景', langTitle: '界面语言', themeTitle: '主题与明暗', themeBase: '基础', themeBlog: '博客主题' },
-    en: { settings: 'Settings', fontTitle: 'Font size', effectsTitle: 'Motion & ambience', ambient: 'Theme ambient light', pointer: 'Pointer focus glow', dynamic: 'Dynamic background', particles: 'Dynamic particles', staticImage: 'Static image background', langTitle: 'Interface language', themeTitle: 'Theme & mode', themeBase: 'Base', themeBlog: 'Blog themes' },
-    ja: { settings: '設定', fontTitle: '文字サイズ', effectsTitle: '動きと雰囲気', ambient: 'テーマ環境光', pointer: 'ポインター光', dynamic: '動く背景', particles: 'パーティクル', staticImage: '静止画背景', langTitle: '表示言語', themeTitle: 'テーマと明暗', themeBase: '基本', themeBlog: 'ブログテーマ' },
-    ko: { settings: '설정', fontTitle: '글자 크기', effectsTitle: '효과와 분위기', ambient: '테마 앰비언트', pointer: '포인터 포커스', dynamic: '동적 배경', particles: '파티클', staticImage: '정적 이미지 배경', langTitle: '인터페이스 언어', themeTitle: '테마와 명암', themeBase: '기본', themeBlog: '블로그 테마' },
-    es: { settings: 'Ajustes', fontTitle: 'Fuente', effectsTitle: 'Movimiento y ambiente', ambient: 'Luz ambiental', pointer: 'Foco del puntero', dynamic: 'Fondo dinámico', particles: 'Partículas', staticImage: 'Fondo estático', langTitle: 'Idioma de interfaz', themeTitle: 'Tema y modo', themeBase: 'Básico', themeBlog: 'Temas del blog' },
-    fr: { settings: 'Réglages', fontTitle: 'Police', effectsTitle: 'Mouvement et ambiance', ambient: 'Lumière d’ambiance', pointer: 'Halo du pointeur', dynamic: 'Fond animé', particles: 'Particules', staticImage: 'Fond statique', langTitle: 'Langue de l’interface', themeTitle: 'Thème et mode', themeBase: 'Base', themeBlog: 'Thèmes du blog' },
-    de: { settings: 'Einstellungen', fontTitle: 'Schrift', effectsTitle: 'Bewegung & Atmosphäre', ambient: 'Umgebungslicht', pointer: 'Zeigerlicht', dynamic: 'Dynamischer Hintergrund', particles: 'Partikel', staticImage: 'Statischer Hintergrund', langTitle: 'Sprache der Oberfläche', themeTitle: 'Design & Modus', themeBase: 'Basis', themeBlog: 'Blog-Designs' },
-    pt: { settings: 'Configurações', fontTitle: 'Fonte', effectsTitle: 'Movimento e ambiente', ambient: 'Luz ambiente', pointer: 'Foco do ponteiro', dynamic: 'Fundo dinâmico', particles: 'Partículas', staticImage: 'Fundo estático', langTitle: 'Idioma da interface', themeTitle: 'Tema e modo', themeBase: 'Base', themeBlog: 'Temas do blog' },
-    ru: { settings: 'Настройки', fontTitle: 'Шрифт', effectsTitle: 'Движение и атмосфера', ambient: 'Фоновый свет', pointer: 'Свет указателя', dynamic: 'Динамический фон', particles: 'Частицы', staticImage: 'Статичный фон', langTitle: 'Язык интерфейса', themeTitle: 'Тема и режим', themeBase: 'Базовые', themeBlog: 'Темы блога' },
-    vi: { settings: 'Cài đặt', fontTitle: 'Cỡ chữ', effectsTitle: 'Chuyển động & không khí', ambient: 'Ánh sáng nền', pointer: 'Vệt sáng con trỏ', dynamic: 'Nền chuyển động', particles: 'Hạt chuyển động', staticImage: 'Nền ảnh tĩnh', langTitle: 'Ngôn ngữ giao diện', themeTitle: 'Giao diện & sáng tối', themeBase: 'Cơ bản', themeBlog: 'Giao diện blog' }
+    zh: { settings: '设置', fontTitle: '字号', effectsTitle: '动效与氛围', ambient: '主题氛围光', pointer: '鼠标聚焦氛围光', dynamic: '动态背景', particles: '动态粒子', staticImage: '静态图片背景', langTitle: '界面语言', themeTitle: '主题与明暗', themeBase: '基础', themeBlog: '博客主题', workbenchSettings: '工作台设置' },
+    en: { settings: 'Settings', fontTitle: 'Font size', effectsTitle: 'Motion & ambience', ambient: 'Theme ambient light', pointer: 'Pointer focus glow', dynamic: 'Dynamic background', particles: 'Dynamic particles', staticImage: 'Static image background', langTitle: 'Interface language', themeTitle: 'Theme & mode', themeBase: 'Base', themeBlog: 'Blog themes', workbenchSettings: 'Workbench settings' },
+    ja: { settings: '設定', fontTitle: '文字サイズ', effectsTitle: '動きと雰囲気', ambient: 'テーマ環境光', pointer: 'ポインター光', dynamic: '動く背景', particles: 'パーティクル', staticImage: '静止画背景', langTitle: '表示言語', themeTitle: 'テーマと明暗', themeBase: '基本', themeBlog: 'ブログテーマ', workbenchSettings: 'ワークベンチ設定' },
+    ko: { settings: '설정', fontTitle: '글자 크기', effectsTitle: '효과와 분위기', ambient: '테마 앰비언트', pointer: '포인터 포커스', dynamic: '동적 배경', particles: '파티클', staticImage: '정적 이미지 배경', langTitle: '인터페이스 언어', themeTitle: '테마와 명암', themeBase: '기본', themeBlog: '블로그 테마', workbenchSettings: '작업대 설정' },
+    es: { settings: 'Ajustes', fontTitle: 'Fuente', effectsTitle: 'Movimiento y ambiente', ambient: 'Luz ambiental', pointer: 'Foco del puntero', dynamic: 'Fondo dinámico', particles: 'Partículas', staticImage: 'Fondo estático', langTitle: 'Idioma de interfaz', themeTitle: 'Tema y modo', themeBase: 'Básico', themeBlog: 'Temas del blog', workbenchSettings: 'Ajustes del espacio' },
+    fr: { settings: 'Réglages', fontTitle: 'Police', effectsTitle: 'Mouvement et ambiance', ambient: 'Lumière d’ambiance', pointer: 'Halo du pointeur', dynamic: 'Fond animé', particles: 'Particules', staticImage: 'Fond statique', langTitle: 'Langue de l’interface', themeTitle: 'Thème et mode', themeBase: 'Base', themeBlog: 'Thèmes du blog', workbenchSettings: 'Réglages de l’espace' },
+    de: { settings: 'Einstellungen', fontTitle: 'Schrift', effectsTitle: 'Bewegung & Atmosphäre', ambient: 'Umgebungslicht', pointer: 'Zeigerlicht', dynamic: 'Dynamischer Hintergrund', particles: 'Partikel', staticImage: 'Statischer Hintergrund', langTitle: 'Sprache der Oberfläche', themeTitle: 'Design & Modus', themeBase: 'Basis', themeBlog: 'Blog-Designs', workbenchSettings: 'Arbeitsbereich-Einstellungen' },
+    pt: { settings: 'Configurações', fontTitle: 'Fonte', effectsTitle: 'Movimento e ambiente', ambient: 'Luz ambiente', pointer: 'Foco do ponteiro', dynamic: 'Fundo dinâmico', particles: 'Partículas', staticImage: 'Fundo estático', langTitle: 'Idioma da interface', themeTitle: 'Tema e modo', themeBase: 'Base', themeBlog: 'Temas do blog', workbenchSettings: 'Configurações do espaço' },
+    ru: { settings: 'Настройки', fontTitle: 'Шрифт', effectsTitle: 'Движение и атмосфера', ambient: 'Фоновый свет', pointer: 'Свет указателя', dynamic: 'Динамический фон', particles: 'Частицы', staticImage: 'Статичный фон', langTitle: 'Язык интерфейса', themeTitle: 'Тема и режим', themeBase: 'Базовые', themeBlog: 'Темы блога', workbenchSettings: 'Настройки рабочего места' },
+    vi: { settings: 'Cài đặt', fontTitle: 'Cỡ chữ', effectsTitle: 'Chuyển động & không khí', ambient: 'Ánh sáng nền', pointer: 'Vệt sáng con trỏ', dynamic: 'Nền chuyển động', particles: 'Hạt chuyển động', staticImage: 'Nền ảnh tĩnh', langTitle: 'Ngôn ngữ giao diện', themeTitle: 'Giao diện & sáng tối', themeBase: 'Cơ bản', themeBlog: 'Giao diện blog', workbenchSettings: 'Cài đặt không gian' }
   };
   function readLS(key, fallback) { try { var raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : fallback; } catch (e) { return fallback; } }
   function writeLS(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {} }
@@ -76,8 +76,13 @@
     setTimeout(syncTheme, 40);
   }
   function closePops() {
-    bar.querySelectorAll('[data-sq-pop]').forEach(function (p) { p.hidden = true; });
+    var active = document.activeElement;
+    var hadOpen = false;
+    bar.querySelectorAll('[data-sq-pop]').forEach(function (p) { if (!p.hidden) hadOpen = true; p.hidden = true; });
     bar.querySelectorAll('[data-sq-popbtn]').forEach(function (b) { b.setAttribute('aria-expanded', 'false'); });
+    if (hadOpen && active && active.closest && active.closest('[data-sq-pop]')) {
+      try { trigger.focus({ preventScroll: true }); } catch (e) {}
+    }
   }
   var trigger = bar.querySelector('[data-sq-popbtn="all"]');
   trigger.addEventListener('click', function (e) {
@@ -86,6 +91,7 @@
     var open = pop.hidden;
     pop.hidden = !open;
     trigger.setAttribute('aria-expanded', String(open));
+    if (open) setTimeout(function () { try { pop.focus({ preventScroll: true }); } catch (err) {} }, 0);
   });
   document.addEventListener('click', function (e) { if (!e.target.closest('.studio-quickbar')) closePops(); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closePops(); });

@@ -59,6 +59,17 @@
     return map[code] || (code + (e && e.fields && e.fields.length ? '：' + e.fields.join(', ') : ''));
   }
 
+  async function submitOnce(form, action) {
+    if (!form || form.getAttribute('data-busy') === '1') return;
+    form.setAttribute('data-busy', '1');
+    var buttons = Array.prototype.slice.call(form.querySelectorAll('button[type="submit"]'));
+    buttons.forEach(function (b) { b.disabled = true; });
+    try { await action(); }
+    finally {
+      form.setAttribute('data-busy', '0');
+      buttons.forEach(function (b) { b.disabled = false; });
+    }
+  }
   async function api(path, opts) {
     opts = opts || {};
     var headers = { Accept: 'application/json' };
@@ -268,7 +279,7 @@
   }
   function tableHtml(cols, rows, empty) {
     if (!rows || !rows.length) return '<div class="a-card a-empty">' + esc(empty || '暂无数据') + '</div>';
-    return '<div class="a-table-wrap"><table class="a-table"><thead><tr>' + cols.map(function (c) { return '<th>' + esc(c.label) + '</th>'; }).join('') + '</tr></thead><tbody>' + rows.map(function (r) { return '<tr>' + cols.map(function (c) { return '<td>' + (c.html ? c.html(r) : esc(r[c.key] == null ? '—' : r[c.key])) + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div>';
+    return '<div class="a-table-wrap" tabindex="0" role="region" aria-label="数据表格，可横向滚动"><table class="a-table"><thead><tr>' + cols.map(function (c) { return '<th scope="col">' + esc(c.label) + '</th>'; }).join('') + '</tr></thead><tbody>' + rows.map(function (r) { return '<tr>' + cols.map(function (c) { return '<td>' + (c.html ? c.html(r) : esc(r[c.key] == null ? '—' : r[c.key])) + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div>';
   }
   function selectOpts(items, selected, placeholder) { var out = placeholder ? '<option value="">' + esc(placeholder) + '</option>' : ''; (items || []).forEach(function (i) { var val = Array.isArray(i) ? i[0] : i; var lab = Array.isArray(i) ? i[1] : i; out += '<option value="' + esc(val) + '"' + (String(selected === undefined ? '' : selected) === String(val) ? ' selected' : '') + '>' + esc(lab) + '</option>'; }); return out; }
   function roleOptions(roles) { return (roles || []).map(function (r) { return [r.id, r.name + (r.builtin ? '（内置）' : '')]; }); }
@@ -307,7 +318,9 @@
       var q = t.quotas || {};
       html += '<div class="a-grid a-grid-4">' + kpi('用户总数', data.users.total) + kpi('活跃用户', data.users.active) + kpi('待审文章', data.pending.articles) + kpi('待处理举报', data.pending.reports) + '</div>';
       html += '<div class="a-two">';
-      html += '<div class="a-card"><h2>当前套餐与配额</h2><div class="a-detail-grid"><div class="a-kv"><span>租户</span><b>' + esc(t.name || '—') + '</b></div><div class="a-kv"><span>状态</span><b>' + badge(t.status) + '</b></div><div class="a-kv"><span>套餐</span><b>' + esc(t.planName || '—') + '</b></div><div class="a-kv"><span>到期时间</span><b>' + esc(fmtTime(t.expiresAt)) + '</b></div><div class="a-kv"><span>用户配额</span><b>' + esc(data.users.total + ' / ' + (q.users || '未设置')) + '</b></div><div class="a-kv"><span>文章配额</span><b>' + esc((((data.recordCounts.articles || {}).published || 0) + (((data.recordCounts.articles || {}).draft || 0))) + ' / ' + (q.articles || '未设置')) + '</b></div></div></div>';
+      var articleCounts = data.recordCounts && data.recordCounts.articles || {};
+      var activeArticleCount = ['published', 'draft', 'pending_review', 'scheduled'].reduce(function (n, k) { return n + Number(articleCounts[k] || 0); }, 0);
+      html += '<div class="a-card"><h2>当前套餐与配额</h2><div class="a-detail-grid"><div class="a-kv"><span>租户</span><b>' + esc(t.name || '—') + '</b></div><div class="a-kv"><span>状态</span><b>' + badge(t.status) + '</b></div><div class="a-kv"><span>套餐</span><b>' + esc(t.planName || '—') + '</b></div><div class="a-kv"><span>到期时间</span><b>' + esc(fmtTime(t.expiresAt)) + '</b></div><div class="a-kv"><span>用户配额</span><b>' + esc(data.users.total + ' / ' + (q.users || '未设置')) + '</b></div><div class="a-kv"><span>文章配额</span><b>' + esc(activeArticleCount + ' / ' + (q.articles || '未设置')) + '</b></div></div></div>';
       html += '<div class="a-card"><h2>待办提醒</h2><div class="a-grid a-grid-3">' + kpi('待审核文章', data.pending.articles) + kpi('待审评论', data.pending.comments) + kpi('待处理举报', data.pending.reports) + '</div></div>';
       html += '</div>';
       html += '<div class="a-card"><h2>最近租户操作</h2>' + auditTable(data.recentAudits) + '</div>';
@@ -323,8 +336,9 @@
       var qs = new URLSearchParams(); if (q.q) qs.set('q', q.q); if (q.status) qs.set('status', q.status); if (q.planId) qs.set('planId', q.planId); if (trash) qs.set('trash', '1'); qs.set('page', String(q.page)); qs.set('pageSize', String(q.pageSize));
       var data = await api('/platform/tenants?' + qs.toString());
       var total = Number(data.total) || 0, pages = Math.max(1, Number(data.pages) || 1);
+      if (q.page > pages) { q.page = pages; return draw(); }
       root.innerHTML = pageHead(trash ? '租户回收站' : '租户列表', '共 ' + total + ' 个租户 · 软删除租户保留 30 天；彻底销毁不可恢复', (can('platform.tenants.export') ? '<button class="a-btn" data-export-tenants>导出 CSV</button>' : '') + (can('platform.tenants.create') && !trash ? '<button class="a-btn a-btn-primary" data-new-tenant>＋ 新建租户</button>' : '')) +
-        '<div class="a-card"><div class="a-toolbar"><input class="a-input a-inline" data-tq placeholder="租户名称 / 域名 / 联系人" value="' + esc(q.q) + '"><select class="a-select a-inline" data-ts>' + selectOpts([['', '全部状态'], ['trial', '试用中'], ['active', '正常'], ['expired', '已过期'], ['suspended', '已停用'], ['trashed', '已移入回收站']], q.status) + '</select><select class="a-select a-inline" data-tp>' + selectOpts(plans.map(function (p) { return [p.id, p.name]; }), q.planId, '全部套餐') + '</select><button class="a-btn" data-tsearch>筛选</button></div>' +
+        '<div class="a-card"><div class="a-toolbar"><input class="a-input a-inline" data-tq aria-label="搜索租户名称、域名或联系人" placeholder="租户名称 / 域名 / 联系人" value="' + esc(q.q) + '"><select class="a-select a-inline" data-ts aria-label="按状态筛选租户">' + selectOpts([['', '全部状态'], ['trial', '试用中'], ['active', '正常'], ['expired', '已过期'], ['suspended', '已停用'], ['trashed', '已移入回收站']], q.status) + '</select><select class="a-select a-inline" data-tp aria-label="按套餐筛选租户">' + selectOpts(plans.map(function (p) { return [p.id, p.name]; }), q.planId, '全部套餐') + '</select><button class="a-btn" data-tsearch>筛选</button></div>' +
         tableHtml([
           { label: '租户', html: function (r) { return '<b>' + esc(r.name) + '</b><div class="a-faint a-mono">' + esc(r.id) + '</div>'; } },
           { label: '联系人', html: function (r) { return esc(r.contactName || '—') + '<div class="a-faint">' + esc(r.contactEmail || '') + '</div>'; } },
@@ -370,6 +384,7 @@
       if (r) { openInfo('租户创建成功', '<div class="a-detail-grid"><div class="a-kv"><span>管理员邮箱</span><b>' + esc(r.adminEmail) + '</b></div><div class="a-kv"><span>初始密码（仅显示一次）</span><b class="a-mono">' + esc(r.initialPassword) + '</b></div></div><p class="a-muted">请通过安全渠道交给租户管理员，首次登录后必须修改密码。</p>'); reload(); }
     }); });
     $$('[data-tsearch]', root).forEach(function (b) { b.addEventListener('click', function () { var nq = { q: $('[data-tq]', root).value.trim(), status: $('[data-ts]', root).value, planId: $('[data-tp]', root).value }; var qs = new URLSearchParams(); Object.keys(nq).forEach(function (k) { if (nq[k]) qs.set(k, nq[k]); }); var base = trash ? '/platform/tenant-trash' : '/platform/tenants'; navigate(base + (qs.toString() ? '?' + qs.toString() : '')); }); });
+    $$('[data-tq],[data-ts],[data-tp]', root).forEach(function (input) { input.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); var btn = $('[data-tsearch]', root); if (btn) btn.click(); } }); });
     var pagerState = { page: q.page, pageSize: q.pageSize };
     function redraw(nq) { Object.keys(nq).forEach(function (k) { q[k] = nq[k]; }); draw(); }
     var tps = $('[data-t-page-size]', root); if (tps) tps.addEventListener('change', function () { redraw({ pageSize: Number(this.value), page: 1 }); });
@@ -461,20 +476,31 @@
     var rnext = $('[data-role-next]', root); if (rnext) rnext.addEventListener('click', function () { if (rPage < rPages) rolesGo({ page: rPage + 1 }); });
     var rjumpGo = $('[data-role-jump-go]', root); if (rjumpGo) rjumpGo.addEventListener('click', function () { rolesGo({ page: Math.max(1, Math.min(rPages, Number($('[data-role-jump]', root).value) || 1)) }); });
     var rjump = $('[data-role-jump]', root); if (rjump) rjump.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); if (rjumpGo) rjumpGo.click(); } });
-    if ($('#a-new-role')) $('#a-new-role').addEventListener('click', async function () { var r = await openForm({ title: '新建角色', fields: [{ key: 'name', label: '角色名称', required: true }, { key: 'parentId', label: '父角色（继承）', type: 'select', options: roles.map(function (x) { return [x.id, x.name]; }), hint: '可选；子角色自动拥有父角色全部权限' }, { key: 'description', label: '描述', type: 'textarea' }], submitLabel: '创建', onSubmit: function (d) { return api('/roles', { method: 'POST', body: { scope: scope, name: d.name, parentId: d.parentId, description: d.description } }); } }); if (r) renderRoute(scope === 'platform' ? '/platform/roles' : '/tenant/roles', root); });
-    $$('[data-role-edit]', root).forEach(function (b) { b.addEventListener('click', async function () { var role = byId[b.getAttribute('data-role-edit')]; var r = await openForm({ title: '编辑角色 · ' + role.name, fields: [{ key: 'name', label: '角色名称', required: true }, { key: 'parentId', label: '父角色', type: 'select', options: [{ value: '', label: '无（不继承）' }].concat(roles.filter(function (x) { return x.id !== role.id; }).map(function (x) { return [x.id, x.name]; })) }], values: { name: role.name, parentId: role.parentId }, submitLabel: '保存', onSubmit: function (d) { return api('/roles/' + role.id, { method: 'PATCH', body: { name: d.name, parentId: d.parentId, description: role.description } }); } }); if (r) renderRoute(scope === 'platform' ? '/platform/roles' : '/tenant/roles', root); }); });
-    $$('[data-role-perms]', root).forEach(function (b) { b.addEventListener('click', function () { openPermissionEditor(b.getAttribute('data-role-perms'), scope, byId[b.getAttribute('data-role-perms')]); }); });
-    $$('[data-role-members]', root).forEach(function (b) { b.addEventListener('click', function () { openRoleMembers(b.getAttribute('data-role-members'), byId[b.getAttribute('data-role-members')]); }); });
+    if ($('#a-new-role')) $('#a-new-role').addEventListener('click', async function () { var r = await openForm({ title: '新建角色', fields: [{ key: 'name', label: '角色名称', required: true }, { key: 'parentId', label: '父角色（继承）', type: 'select', options: allRoles.map(function (x) { return [x.id, x.name]; }), hint: '可选；子角色自动拥有父角色全部权限' }, { key: 'description', label: '描述', type: 'textarea' }], submitLabel: '创建', onSubmit: function (d) { return api('/roles', { method: 'POST', body: { scope: scope, name: d.name, parentId: d.parentId, description: d.description } }); } }); if (r) renderRoute(scope === 'platform' ? '/platform/roles' : '/tenant/roles', root); });
+    $$('[data-role-edit]', root).forEach(function (b) { b.addEventListener('click', async function () { var role = byId[b.getAttribute('data-role-edit')]; var r = await openForm({ title: '编辑角色 · ' + role.name, fields: [{ key: 'name', label: '角色名称', required: true }, { key: 'parentId', label: '父角色', type: 'select', options: [{ value: '', label: '无（不继承）' }].concat(allRoles.filter(function (x) { return x.id !== role.id; }).map(function (x) { return [x.id, x.name]; })) }], values: { name: role.name, parentId: role.parentId }, submitLabel: '保存', onSubmit: function (d) { return api('/roles/' + role.id, { method: 'PATCH', body: { name: d.name, parentId: d.parentId, description: role.description } }); } }); if (r) renderRoute(scope === 'platform' ? '/platform/roles' : '/tenant/roles', root); }); });
+    $$('[data-role-perms]', root).forEach(function (b) { b.addEventListener('click', function () { openPermissionEditor(b.getAttribute('data-role-perms'), scope, byId[b.getAttribute('data-role-perms')]).catch(function (e) { toast(errMsg(e), 'fail'); }); }); });
+    $$('[data-role-members]', root).forEach(function (b) { b.addEventListener('click', function () { openRoleMembers(b.getAttribute('data-role-members'), byId[b.getAttribute('data-role-members')]).catch(function (e) { toast(errMsg(e), 'fail'); }); }); });
     $$('[data-role-toggle]', root).forEach(function (b) { b.addEventListener('click', async function () { var r = await promptAction('切换角色状态', '停用后不可分配给新用户，已有成员权限立即失效。', { danger: true, submitLabel: '确认', onConfirm: function (x) { return api('/roles/' + b.getAttribute('data-role-toggle') + '/actions', { method: 'POST', body: { action: 'toggle', reason: x.reason } }); } }); if (r) { toast('已更新'); renderRoute(scope === 'platform' ? '/platform/roles' : '/tenant/roles', root); } }); });
     $$('[data-role-delete]', root).forEach(function (b) { b.addEventListener('click', async function () { var role = byId[b.getAttribute('data-role-delete')]; var r = await promptAction('删除角色 · ' + role.name, '有成员绑定时禁止删除，请先迁移成员。', { danger: true, submitLabel: '删除', onConfirm: function (x) { return api('/roles/' + role.id, { method: 'DELETE', body: { reason: x.reason } }); } }); if (r) { toast('已删除'); renderRoute(scope === 'platform' ? '/platform/roles' : '/tenant/roles', root); } }); });
   }
   async function openRoleMembers(roleId, role) {
     var members = (await api('/roles/' + roleId + '/members')).members || []; var allUsers = [];
-    try { allUsers = (await api('/tenant/users?pageSize=100')).users || []; } catch (e) {}
-    var html = '<div class="a-field"><label>添加成员</label><div class="a-actions"><select class="a-select a-inline" id="a-member-user">' + selectOpts(allUsers.map(function (u) { return [u.id, u.nickname + ' · ' + u.email]; })) + '</select><button type="button" class="a-btn" id="a-member-add">添加</button></div></div>' + tableHtml([{ label: '成员', html: function (r) { return '<b>' + esc(r.nickname) + '</b><div class="a-faint">' + esc(r.email) + '</div>'; } }, { label: '状态', html: function (r) { return badge(r.status); } }, { label: '操作', html: function (r) { return '<button class="a-btn a-btn-sm a-btn-danger" data-member-del="' + esc(r.id) + '">移除</button>'; } }], members, '暂无成员') + '<div id="a-member-err" class="a-error" hidden></div>';
+    var locked = role && role.roleKey === 'tenant_admin';
+    if (!locked) {
+      try {
+        var cursorPage = 1, pages = 1;
+        do {
+          var listData = await api('/tenant/users?page=' + cursorPage + '&pageSize=100');
+          allUsers = allUsers.concat(listData.users || []);
+          pages = Math.max(1, Number(listData.pages) || 1);
+          cursorPage += 1;
+        } while (cursorPage <= pages && cursorPage <= 100);
+      } catch (e) {}
+    }
+    var html = (locked ? '<div class="a-error">内置租户管理员角色的成员入口已锁定，请通过用户列表调整管理员角色。</div>' : '<div class="a-field"><label>添加成员</label><div class="a-actions"><select class="a-select a-inline" id="a-member-user">' + selectOpts(allUsers.map(function (u) { return [u.id, u.nickname + ' · ' + u.email]; })) + '</select><button type="button" class="a-btn" id="a-member-add">添加</button></div></div>') + tableHtml([{ label: '成员', html: function (r) { return '<b>' + esc(r.nickname) + '</b><div class="a-faint">' + esc(r.email) + '</div>'; } }, { label: '状态', html: function (r) { return badge(r.status); } }, { label: '操作', html: function (r) { return locked ? '—' : '<button class="a-btn a-btn-sm a-btn-danger" data-member-del="' + esc(r.id) + '">移除</button>'; } }], members, '暂无成员') + '<div id="a-member-err" class="a-error" hidden></div>';
     var root = openModal({ title: '成员管理 · ' + role.name, body: html, wide: true, footer: '<button type="button" class="a-btn" data-modal-close>关闭</button>' });
-    $('#a-member-add', root).addEventListener('click', async function () { try { await api('/roles/' + roleId + '/members', { method: 'POST', body: { userId: $('#a-member-user', root).value, action: 'add', reason: '角色成员管理' } }); toast('已添加'); closeModal(); openRoleMembers(roleId, role); } catch (e) { var el = $('#a-member-err', root); el.hidden = false; el.textContent = errMsg(e); } });
-    $$('[data-member-del]', root).forEach(function (b) { b.addEventListener('click', async function () { try { await api('/roles/' + roleId + '/members', { method: 'POST', body: { userId: b.getAttribute('data-member-del'), action: 'remove', reason: '角色成员管理' } }); toast('已移除'); closeModal(); openRoleMembers(roleId, role); } catch (e) { var el = $('#a-member-err', root); el.hidden = false; el.textContent = errMsg(e); } }); });
+    if ($('#a-member-add', root)) $('#a-member-add', root).addEventListener('click', async function () { try { await api('/roles/' + roleId + '/members', { method: 'POST', body: { userId: $('#a-member-user', root).value, action: 'add', reason: '角色成员管理' } }); toast('已添加'); closeModal(); openRoleMembers(roleId, role).catch(function (e) { toast(errMsg(e), 'fail'); }); } catch (e) { var el = $('#a-member-err', root); el.hidden = false; el.textContent = errMsg(e); } });
+    $$('[data-member-del]', root).forEach(function (b) { b.addEventListener('click', async function () { try { await api('/roles/' + roleId + '/members', { method: 'POST', body: { userId: b.getAttribute('data-member-del'), action: 'remove', reason: '角色成员管理' } }); toast('已移除'); closeModal(); openRoleMembers(roleId, role).catch(function (e) { toast(errMsg(e), 'fail'); }); } catch (e) { var el = $('#a-member-err', root); el.hidden = false; el.textContent = errMsg(e); } }); });
   }
 
   async function openPermissionEditor(roleId, scope, role) {
@@ -506,11 +532,13 @@
     var q = state.query || new URLSearchParams(); var roles = ((await api('/roles?scope=tenant')).roles || []); var tagsData = await api('/tenant/tags'); var tags = tagsData.tags || []; var levels = tagsData.levels || [];
     var uPage = Math.max(1, Number(q.get('page')) || 1); var uSize = Number(q.get('pageSize')) || 20; if ([10, 20, 50, 100].indexOf(uSize) < 0) uSize = 20;
     var qs = new URLSearchParams(); ['q', 'status', 'roleId', 'userType', 'tag'].forEach(function (k) { if (q.get(k)) qs.set(k, q.get(k)); }); qs.set('page', String(uPage)); qs.set('pageSize', String(uSize));
-    var data = await api('/tenant/users?' + qs.toString()); var users = data.users || []; var uTotal = Number(data.total) || 0, uPages = Math.max(1, Number(data.pages) || 1);
+    var data = await api('/tenant/users?' + qs.toString());
+    if (uPage > Number(data.pages || 1)) { uPage = Math.max(1, Number(data.pages) || 1); qs.set('page', String(uPage)); data = await api('/tenant/users?' + qs.toString()); }
+    var users = data.users || []; var uTotal = Number(data.total) || 0, uPages = Math.max(1, Number(data.pages) || 1);
     var uCan = { create: can('tenant.users.create'), invite: can('tenant.users.invite'), export: can('tenant.users.export'), edit: can('tenant.users.edit'), toggle: can('tenant.users.toggle'), mute: can('tenant.users.mute'), ban: can('tenant.users.ban'), del: can('tenant.users.delete'), batch: can('tenant.users.batch') };
     root.innerHTML = pageHead('用户列表', '共 ' + uTotal + ' 名用户 · 创建、邀请、编辑、禁言、封禁、删除与批量处置', (uCan.invite ? '<button class="a-btn" id="a-invite-user">邀请用户</button>' : '') + (uCan.export ? '<button class="a-btn" id="a-export-users">导出 CSV</button>' : '') + (uCan.create ? '<button class="a-btn a-btn-primary" id="a-new-user">＋ 新建用户</button>' : '')) +
-      '<div class="a-card"><div class="a-toolbar"><input class="a-input a-inline" id="u-q" placeholder="昵称 / 邮箱 / 用户ID" value="' + esc(q.get('q') || '') + '"><select class="a-select a-inline" id="u-status">' + selectOpts([['', '全部状态'], ['active', '正常'], ['disabled', '已停用'], ['banned', '已封禁'], ['pending', '待接受']], q.get('status') || '') + '</select><select class="a-select a-inline" id="u-role">' + selectOpts(roleOptions(roles), q.get('roleId') || '', '全部角色') + '</select><select class="a-select a-inline" id="u-type">' + selectOpts([['', '全部类型'], ['admin', '管理员'], ['author', '作者'], ['reader', '读者']], q.get('userType') || '') + '</select><select class="a-select a-inline" id="u-tag">' + selectOpts(tags.map(function (t) { return [t.name, t.name]; }), q.get('tag') || '', '全部标签') + '</select><button class="a-btn" id="u-search">筛选</button></div>' +
-      (uCan.batch ? '<div class="a-toolbar"><label class="a-check"><input type="checkbox" id="u-all"> 全选本页</label><select class="a-select a-inline" id="u-batch-action">' + selectOpts([['disable', '批量停用'], ['enable', '批量启用'], ['mute', '批量禁言（7天）'], ['assign_role', '批量分配角色']], 'disable') + '</select><select class="a-select a-inline" id="u-batch-role">' + selectOpts(roleOptions(roles), '', '分配角色（可选）') + '</select><button class="a-btn" id="u-batch">执行批量操作</button></div>' : '') +
+      '<div class="a-card"><div class="a-toolbar"><input class="a-input a-inline" id="u-q" aria-label="搜索用户昵称、邮箱或用户ID" placeholder="昵称 / 邮箱 / 用户ID" value="' + esc(q.get('q') || '') + '"><select class="a-select a-inline" id="u-status" aria-label="按用户状态筛选">' + selectOpts([['', '全部状态'], ['active', '正常'], ['disabled', '已停用'], ['banned', '已封禁'], ['pending', '待接受']], q.get('status') || '') + '</select><select class="a-select a-inline" id="u-role" aria-label="按角色筛选">' + selectOpts(roleOptions(roles), q.get('roleId') || '', '全部角色') + '</select><select class="a-select a-inline" id="u-type" aria-label="按用户类型筛选">' + selectOpts([['', '全部类型'], ['admin', '管理员'], ['author', '作者'], ['reader', '读者']], q.get('userType') || '') + '</select><select class="a-select a-inline" id="u-tag" aria-label="按标签筛选">' + selectOpts(tags.map(function (t) { return [t.name, t.name]; }), q.get('tag') || '', '全部标签') + '</select><button class="a-btn" id="u-search">筛选</button></div>' +
+      (uCan.batch ? '<div class="a-toolbar"><label class="a-check"><input type="checkbox" id="u-all"> 全选本页</label><select class="a-select a-inline" id="u-batch-action" aria-label="选择批量操作">' + selectOpts([['disable', '批量停用'], ['enable', '批量启用'], ['mute', '批量禁言（7天）'], ['assign_role', '批量分配角色']], 'disable') + '</select><select class="a-select a-inline" id="u-batch-role" aria-label="批量分配的角色" hidden>' + selectOpts(roleOptions(roles), '', '分配角色') + '</select><button class="a-btn" id="u-batch">执行批量操作</button></div>' : '') +
       tableHtml([
         { label: '', html: function (r) { return uCan.batch ? '<input type="checkbox" data-user-check value="' + esc(r.id) + '">' : ''; } },
         { label: '用户', html: function (r) { return '<b>' + esc(r.nickname) + '</b><div class="a-faint">' + esc(r.email) + '</div><div class="a-faint a-mono">' + esc(r.id) + '</div>'; } },
@@ -531,6 +559,11 @@
     $('#u-jump-go').addEventListener('click', function () { go({ page: Math.max(1, Math.min(uPages, Number($('#u-jump').value) || 1)) }); });
     $('#u-jump').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); $('#u-jump-go').click(); } });
     $('#u-search').addEventListener('click', function () { go({ q: $('#u-q').value.trim(), status: $('#u-status').value, roleId: $('#u-role').value, userType: $('#u-type').value, tag: $('#u-tag').value }); });
+    ['#u-q', '#u-status', '#u-role', '#u-type', '#u-tag'].forEach(function (sel) { var el = $(sel); if (el) el.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); $('#u-search').click(); } }); });
+    if ($('#u-batch-action')) {
+      var syncBatchRole = function () { var show = $('#u-batch-action').value === 'assign_role'; var roleSel = $('#u-batch-role'); if (roleSel) { roleSel.hidden = !show; roleSel.disabled = !show; } };
+      $('#u-batch-action').addEventListener('change', syncBatchRole); syncBatchRole();
+    }
     if ($('#u-all')) $('#u-all').addEventListener('change', function () { $$('[data-user-check]', root).forEach(function (c) { c.checked = this.checked; }, this); });
     async function openUserForm(user) {
       var r = await openForm({ title: user ? '编辑用户 · ' + user.nickname : '新建用户', fields: [
@@ -635,9 +668,11 @@
     var q = state.query || new URLSearchParams(); var qs = new URLSearchParams(); ['scope', 'tenantId', 'q', 'from', 'to'].forEach(function (k) { if (q.get(k)) qs.set(k, q.get(k)); });
     var aPage = Math.max(1, Number(q.get('page')) || 1); var aSize = Number(q.get('pageSize')) || 20; if ([10, 20, 50, 100].indexOf(aSize) < 0) aSize = 20;
     qs.set('page', String(aPage)); qs.set('pageSize', String(aSize));
-    var data = await api('/audit-logs?' + qs.toString()); var logs = data.logs || []; var aTotal = Number(data.total) || 0, aPages = Math.max(1, Number(data.pages) || 1);
+    var data = await api('/audit-logs?' + qs.toString());
+    if (aPage > Number(data.pages || 1)) { aPage = Math.max(1, Number(data.pages) || 1); qs.set('page', String(aPage)); data = await api('/audit-logs?' + qs.toString()); }
+    var logs = data.logs || []; var aTotal = Number(data.total) || 0, aPages = Math.max(1, Number(data.pages) || 1);
     var auditExport = state.me && state.me.effectiveScope === 'platform' ? can('platform.audit.export') : can('tenant.audit.export');
-    root.innerHTML = pageHead('审计日志', '共 ' + aTotal + ' 条 · 只读不可修改、不可删除', auditExport ? '<button class="a-btn" id="a-export-audit">导出 CSV</button>' : '') + '<div class="a-card"><div class="a-toolbar"><input class="a-input a-inline" id="au-q" placeholder="操作 / 对象 / 操作人 / 原因" value="' + esc(q.get('q') || '') + '"><select class="a-select a-inline" id="au-scope">' + selectOpts([['', '当前范围'], ['platform', '平台级'], ['tenant', '租户级']], q.get('scope') || '') + '</select><button class="a-btn" id="au-search">筛选</button></div>' + tableHtml([{ label: '时间', html: function (r) { return esc(fmtTime(r.createdAt)); } }, { label: '范围', html: function (r) { return badge(r.scope); } }, { label: '操作人', key: 'actorName' }, { label: '操作', key: 'action' }, { label: '对象', html: function (r) { return esc(r.objectType + ':' + r.objectId) + '<div class="a-faint">' + esc(r.objectLabel || '') + '</div>'; } }, { label: '原因', key: 'reason' }, { label: '详情', html: function (r) { return '<button class="a-btn a-btn-sm" data-audit-view="' + esc(r.id) + '">查看</button>'; } }], logs, '暂无审计日志') +
+    root.innerHTML = pageHead('审计日志', '共 ' + aTotal + ' 条 · 只读不可修改、不可删除', auditExport ? '<button class="a-btn" id="a-export-audit">导出 CSV</button>' : '') + '<div class="a-card"><div class="a-toolbar"><input class="a-input a-inline" id="au-q" aria-label="搜索审计操作、对象、操作人或原因" placeholder="操作 / 对象 / 操作人 / 原因" value="' + esc(q.get('q') || '') + '"><select class="a-select a-inline" id="au-scope" aria-label="按审计范围筛选">' + selectOpts([['', '当前范围'], ['platform', '平台级'], ['tenant', '租户级']], q.get('scope') || '') + '</select><button class="a-btn" id="au-search">筛选</button></div>' + tableHtml([{ label: '时间', html: function (r) { return esc(fmtTime(r.createdAt)); } }, { label: '范围', html: function (r) { return badge(r.scope); } }, { label: '操作人', key: 'actorName' }, { label: '操作', key: 'action' }, { label: '对象', html: function (r) { return esc(r.objectType + ':' + r.objectId) + '<div class="a-faint">' + esc(r.objectLabel || '') + '</div>'; } }, { label: '原因', key: 'reason' }, { label: '详情', html: function (r) { return '<button class="a-btn a-btn-sm" data-audit-view="' + esc(r.id) + '">查看</button>'; } }], logs, '暂无审计日志') +
       '<div class="a-pager" data-audit-pager><span class="a-pager-info">共 <b>' + aTotal + '</b> 条 · 第 <b>' + aPage + '</b> / ' + aPages + ' 页</span><span class="a-pager-gap"></span>' +
       '<select class="a-select a-inline" id="au-page-size">' + selectOpts([[10, '10 条/页'], [20, '20 条/页'], [50, '50 条/页'], [100, '100 条/页']], aSize) + '</select>' +
       '<button class="a-btn a-btn-sm" id="au-prev"' + (aPage <= 1 ? ' disabled' : '') + '>上一页</button><button class="a-btn a-btn-sm" id="au-next"' + (aPage >= aPages ? ' disabled' : '') + '>下一页</button>' +
@@ -726,7 +761,9 @@
     var page = Math.max(1, Number(q.get('page')) || 1);
     var pageSize = Number(q.get('pageSize')) || 20; if ([10, 20, 50, 100].indexOf(pageSize) < 0) pageSize = 20;
     var qs = new URLSearchParams(); if (q.get('q')) qs.set('q', q.get('q')); if (q.get('status')) qs.set('status', q.get('status')); if (opts.status) qs.set('status', opts.status); qs.set('page', String(page)); qs.set('pageSize', String(pageSize));
-    var data = await api('/records/' + resource + '?' + qs.toString()); var rows = data.records || [];
+    var data = await api('/records/' + resource + '?' + qs.toString());
+    if (page > Number(data.pages || 1)) { page = Math.max(1, Number(data.pages) || 1); qs.set('page', String(page)); data = await api('/records/' + resource + '?' + qs.toString()); }
+    var rows = data.records || [];
     var actions = '';
     if (cfg.permManage && can(cfg.permManage) && !opts.noCreate) actions += '<button class="a-btn a-btn-primary" data-record-new>＋ 新建</button>';
     if (cfg.export && can(cfg.export)) actions += '<button class="a-btn" data-record-export>导出 CSV</button>';
@@ -736,7 +773,7 @@
     var total = Number(data.total) || 0, pages = Math.max(1, Number(data.pages) || 1);
     var desc = (cfg.fields || []).filter(function (f) { return f.type !== 'textarea' && f.key !== 'status' && f.key !== 'name' && f.key !== 'title' && f.key !== 'content' && f.key !== 'body' && f.key !== 'password'; }).slice(0, 2).map(function (f) { return f.label || f.key; }).join(' / ');
     root.innerHTML = pageHead(opts.title || cfg.label, (opts.sub || '所有记录均实时写入服务端数据库，并带租户隔离与操作审计') + ' · 共 ' + total + ' 条', actions) +
-      '<div class="a-card"><div class="a-toolbar"><input class="a-input a-inline" id="r-q" placeholder="搜索名称 / 状态 / 内容" value="' + esc(q.get('q') || '') + '"><select class="a-select a-inline" id="r-status">' + statusHtml + '</select><button class="a-btn" id="r-search">筛选</button>' + (desc ? '<span class="a-toolbar-hint">字段：' + esc(desc) + '</span>' : '') + '</div>' +
+      '<div class="a-card"><div class="a-toolbar"><input class="a-input a-inline" id="r-q" aria-label="搜索名称、状态或内容" placeholder="搜索名称 / 状态 / 内容" value="' + esc(q.get('q') || '') + '"><select class="a-select a-inline" id="r-status" aria-label="按状态筛选">' + statusHtml + '</select><button class="a-btn" id="r-search">筛选</button>' + (desc ? '<span class="a-toolbar-hint">字段：' + esc(desc) + '</span>' : '') + '</div>' +
       tableHtml(recordColumns(cfg, resource).concat([{ label: '操作', html: function (r) { return recordButtons(r, resource, cfg); } }]), rows, '暂无数据') +
       '<div class="a-pager" data-record-pager><span class="a-pager-info">共 <b>' + total + '</b> 条 · 第 <b>' + page + '</b> / ' + pages + ' 页</span><span class="a-pager-gap"></span>' +
         '<select class="a-select a-inline" id="r-page-size">' + selectOpts([[10, '10 条/页'], [20, '20 条/页'], [50, '50 条/页'], [100, '100 条/页']], pageSize) + '</select>' +
@@ -911,7 +948,7 @@
     var form = $('#studio-admin-login-form', root);
     form.addEventListener('submit', async function (e) {
       e.preventDefault(); var fd = new FormData(form); var err = $('#studio-admin-login-error', root); err.hidden = true;
-      try { await loginEmail(fd.get('email'), fd.get('password')); state.adminOnly = false; if (ctx.onAdminLogin) ctx.onAdminLogin(state.me); render(path, root); } catch (ex) { err.hidden = false; err.textContent = errMsg(ex); }
+      await submitOnce(form, async function () { try { await loginEmail(fd.get('email'), fd.get('password')); state.adminOnly = false; if (ctx.onAdminLogin) ctx.onAdminLogin(state.me); render(path, root); } catch (ex) { err.hidden = false; err.textContent = errMsg(ex); } });
     });
   }
   async function renderChangePasswordForm(root) {
@@ -919,7 +956,7 @@
     var form = $('#studio-admin-change-form', root);
     form.addEventListener('submit', async function (e) {
       e.preventDefault(); var fd = new FormData(form); var err = $('#studio-admin-change-error', root); err.hidden = true;
-      try { await api('/auth/change-password', { method: 'POST', body: { oldPassword: fd.get('oldPassword'), newPassword: fd.get('newPassword') } }); await refreshSession(); render(state.route, root); } catch (ex) { err.hidden = false; err.textContent = errMsg(ex); }
+      await submitOnce(form, async function () { try { await api('/auth/change-password', { method: 'POST', body: { oldPassword: fd.get('oldPassword'), newPassword: fd.get('newPassword') } }); await refreshSession(); render(state.route, root); } catch (ex) { err.hidden = false; err.textContent = errMsg(ex); } });
     });
   }
   async function render(path, root) {
@@ -954,7 +991,7 @@
     var isInvite = mode === 'accept-invite'; var action = isInvite ? '/auth/accept-invite' : '/auth/reset-password';
     if (mode === 'forgot-password') {
       root.innerHTML = '<div class="a-card"><h2>找回密码</h2><p class="a-muted">提交邮箱后，重置链接进入通知队列（需配置邮件服务发送）</p><form id="studio-admin-forgot-form" class="a-form"><div class="a-field"><label>邮箱</label><input class="a-input" name="email" type="email" required></div><div id="studio-admin-auth-error" class="a-error" hidden></div><button class="a-btn a-btn-primary" type="submit">发送重置链接</button></form></div>';
-      $('#studio-admin-forgot-form', root).addEventListener('submit', async function (e) { e.preventDefault(); var fd = new FormData(e.target); var err = $('#studio-admin-auth-error', root); err.hidden = true; try { var r = await api('/auth/forgot-password', { method: 'POST', body: { email: fd.get('email') } }); toast(r.message || '已提交'); } catch (ex) { err.hidden = false; err.textContent = errMsg(ex); } });
+      $('#studio-admin-forgot-form', root).addEventListener('submit', async function (e) { e.preventDefault(); var fd = new FormData(e.target); var err = $('#studio-admin-auth-error', root); err.hidden = true; await submitOnce(e.target, async function () { try { var r = await api('/auth/forgot-password', { method: 'POST', body: { email: fd.get('email') } }); toast(r.message || '已提交'); } catch (ex) { err.hidden = false; err.textContent = errMsg(ex); } }); });
       return;
     }
     root.innerHTML = '<div class="a-card"><h2>' + (isInvite ? '接受租户邀请' : '重置密码') + '</h2><p class="a-muted">' + (isInvite ? '设置密码后即可登录 Studio 管理模块' : '设置新密码，使用后其他会话失效') + '</p><form id="studio-admin-token-form" class="a-form">' +
@@ -962,9 +999,17 @@
       '<div class="a-field"><label>新密码（至少 8 位）</label><input class="a-input" name="password" type="password" minlength="8" required></div><div id="studio-admin-auth-error" class="a-error" hidden></div><button class="a-btn a-btn-primary" type="submit">' + (isInvite ? '接受邀请' : '重置密码') + '</button></form></div>';
     $('#studio-admin-token-form', root).addEventListener('submit', async function (e) {
       e.preventDefault(); var fd = new FormData(e.target); var err = $('#studio-admin-auth-error', root); err.hidden = true; var body = { token: (params && params.token) || '', password: fd.get('password') }; if (isInvite) body.nickname = fd.get('nickname');
-      try { var r = await api(action, { method: 'POST', body: body }); if (r.token) { saveToken(r.token); await refreshSession(); if (ctx.onAdminLogin) ctx.onAdminLogin(state.me); } else { toast('密码已重置，请登录'); } } catch (ex) { err.hidden = false; err.textContent = errMsg(ex); }
+      await submitOnce(e.target, async function () { try { var r = await api(action, { method: 'POST', body: body }); if (r.token) { saveToken(r.token); await refreshSession(); if (ctx.onAdminLogin) ctx.onAdminLogin(state.me); } else { toast('密码已重置，请登录'); } } catch (ex) { err.hidden = false; err.textContent = errMsg(ex); } });
     });
   }
+  // 列表筛选统一支持回车提交，避免只能寻找“筛选”按钮。
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter' || !e.target || !e.target.id) return;
+    var map = { 'r-q': 'r-search', 'r-status': 'r-search', 'au-q': 'au-search', 'au-scope': 'au-search' };
+    var btnId = map[e.target.id]; if (!btnId) return;
+    var btn = document.getElementById(btnId);
+    if (btn) { e.preventDefault(); btn.click(); }
+  });
   window.StudioAdmin = {
     render: render,
     navigate: navigate,

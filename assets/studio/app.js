@@ -283,7 +283,6 @@
   function setPageSize(scope, size) {
     var n = Math.max(1, Math.min(500, Number(size) || 10));
     pagerState(scope).size = n; pagerState(scope).page = 1;
-    if (n !== state.pageDefault) { state.pageDefault = n; try { safeStore('studio_page_size_default', String(n)); } catch (e) {} }
     if (scope === 'doc') { renderList(); var db = $('#doc-list'); if (db) db.scrollTop = 0; }
     else if (scope === 'media') { renderMedia(); var mb = $('#doc-list'); if (mb) mb.scrollTop = 0; }
     else if (scope === 'hist') aiHistRefresh();
@@ -291,7 +290,8 @@
   }
   function pagerScroll(scope, dir) {
     var pager = document.querySelector('[data-pager-scope="' + scope + '"]');
-    var sel = pager ? (pager.querySelector('[data-scroll-target]') || {}).getAttribute && pager.querySelector('[data-scroll-target]').getAttribute('data-scroll-target') : '#doc-list';
+    var targetEl = pager ? pager.querySelector('[data-scroll-target]') : null;
+    var sel = targetEl ? targetEl.getAttribute('data-scroll-target') : (scope === 'media' ? '#doc-list' : scope === 'hist' ? '#hist-results-scroll' : scope === 'trash' ? '.ai-trash-list' : '#doc-list');
     var box = sel ? document.querySelector(sel) : null;
     if (!box) return;
     if (dir === 'top') { box.scrollTo({ top: 0, behavior: 'smooth' }); return; }
@@ -509,9 +509,29 @@
   function clearLocalSession() {
     state.authenticated = false; state.sessionExpiresAt = 0; state.user = null;
     state.adminOnly = false; state.adminMe = null;
+    // 退出登录时停止 AI 实时同步与所有后台定时任务，避免旧会话在后台继续收发或泄漏到下一个账号。
+    try {
+      var sync = state.aiSync || {};
+      clearTimeout(sync.reconnect); clearTimeout(sync.timer); clearTimeout(sync.httpTimer);
+      clearTimeout(sync.persistTimer); clearTimeout(sync.backupTimer); clearTimeout(sync.leaseTimer);
+      if (sync.ws) {
+        sync.ws.onopen = null; sync.ws.onmessage = null; sync.ws.onclose = null; sync.ws.onerror = null;
+        try { sync.ws.close(); } catch (e) {}
+        sync.ws = null;
+      }
+      sync.connected = false; sync.connecting = false;
+    } catch (e) {}
+    state.aiSessions = null;
+    if (state.aiSync) { state.aiSync.repos = []; state.aiSync.backupRepo = ''; state.aiSync.backupEnabled = false; state.aiSync.loadError = ''; state.aiSync.lastBackup = 0; state.aiSync.connected = false; state.aiSync.connecting = false; }
+    state.aiConfig = null; state.aiEditingId = ''; state.aiProviderModal = null;
     var app = $('#app'); if (app) app.classList.remove('admin-only');
     if (window.StudioAdmin) { try { StudioAdmin.logout(); } catch (e) {} }
     state.docs = []; state.current = null;
+    state.dirty = false; state.baseline = '';
+    try { setDirty(false); } catch (e) {}
+    clearInterval(state.chatControlsTimer); state.chatControlsTimer = 0;
+    if (state.selected && state.selected.clear) state.selected.clear();
+    state.selecting = false;
     var docList = $('#doc-list'); if (docList) docList.innerHTML = '';
   }
   function sessionRequest(path, opts) {
@@ -635,7 +655,7 @@
     }
   }
   async function tokenLogin() {
-    var v = prompt('粘贴 GitHub Personal Access Token（需 repo 权限；提交后由服务端加密保存，浏览器不保存）');
+    var v = await openInputDialog('GitHub 访问令牌', '粘贴 GitHub Personal Access Token（需 repo 权限；提交后由服务端加密保存，浏览器不保存）', '', 'ghp_... 或 github_pat_...');
     if (!v) return;
     var trimmed = v.trim();
     // 只接受 GitHub token 格式，防止把其它凭据/密码误粘进页面或请求
@@ -919,7 +939,8 @@
     if (legacyAdmin[view]) { state.adminRoute = legacyAdmin[view]; view = 'admin'; }
     if (view !== 'ai-config') { state.aiProviderModal = null; document.body.classList.remove('ai-modal-open'); }
     state.view = view; state.folder = 'all'; state.tag = '';
-    state.selecting = false; state.selected.clear();
+    state.selecting = false;
+    if (view !== 'transfer') state.selected.clear();
     closeSidebar();
     $('#app').setAttribute('data-view', view);
     var label = view === 'home' ? '首页' : view === 'media' ? '资源库' : view === 'drafts' ? '草稿' : view === 'favorites' ? '我的收藏' : view === 'starred' ? '我的收藏' : view === 'time-tasks' ? '定时任务' : view === 'admin' ? (function () { var b = $$('#side-nav [data-admin-route]').filter(function (x) { return x.getAttribute('data-admin-route') === state.adminRoute; })[0]; return b ? b.textContent.replace(/^·\s*/, '').trim() : '管理后台'; })() : '全部文章';
@@ -5084,8 +5105,8 @@
     fd.append('file', blob, name || ('file-' + Date.now()));
     fd.append('folder', opts.folder || '');
     fd.append('kind', opts.kind || '');
-    var res = await fetch(MEDIA + '/upload', { method: 'POST', headers: mediaAuthHeaders(), body: fd });
-    if (!res.ok) throw new Error('上传失败 ' + res.status);
+    var res = await fetchWithTimeout(MEDIA + '/upload', { method: 'POST', headers: mediaAuthHeaders(), body: fd }, 120000);
+    if (!res.ok) throw new Error('上传失败（HTTP ' + res.status + '）');
     var data = await res.json();
     return opts.raw ? data : data.url;
   }
@@ -5115,7 +5136,7 @@
     return m ? m[1] : '未分类';
   }
   async function aiResourceSearch() {
-    var q = prompt('描述你要找的资源（例如：蓝色科技感封面、蝴蝶照片、PDF 文档）');
+    var q = await openInputDialog('AI 搜索资源', '描述你要找的资源（例如：蓝色科技感封面、蝴蝶照片、PDF 文档）', '', '输入资源描述');
     if (!q) return;
     var out = '';
     try {
@@ -5142,13 +5163,13 @@
     $('#list-sub').textContent = '文档 / 文件 / 视频 / 音频 / 图片';
     $('#doc-list').innerHTML = '<div class="doc-empty">加载中…</div>';
     try {
-      var res = await fetch(noCacheUrl(MEDIA + '/list?limit=1000'), { headers: mediaAuthHeaders(), cache: 'no-store' });
-      if (!res.ok) throw new Error('读取失败');
+      var res = await fetchWithTimeout(noCacheUrl(MEDIA + '/list?limit=1000'), { headers: mediaAuthHeaders(), cache: 'no-store' }, 30000);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
       var data = await res.json();
       state.media = data.objects || [];
       renderMedia();
     } catch (e) {
-      $('#doc-list').innerHTML = '<div class="doc-empty"><b>资源库读取失败</b>' + esc(e.message) + '</div>';
+      $('#doc-list').innerHTML = '<div class="doc-empty"><b>资源库读取失败</b>' + esc(e.message) + '<div class="home-actions-row home-actions-lead"><button class="btn ghost" data-retry-load-media type="button">重试</button></div></div>';
     }
   }
   function mediaItemHtml(o) {
@@ -5156,7 +5177,7 @@
     var k = kindOf(o.key);
     var folder = resourceFolder(o.key);
     var checked = state.librarySelected.has(o.key) ? ' checked' : '';
-    var preview = k === 'image' ? '<img src="' + esc(o.url) + '" loading="lazy" alt="" onerror="this.style.display=\'none\';this.parentNode.classList.add(\'no-preview\')">' : '<div class="res-icon">' + (k === 'video' ? '▶' : k === 'audio' ? '♪' : k === 'document' ? '▤' : '▧') + '</div>';
+    var preview = k === 'image' ? '<img src="' + esc(o.url) + '" loading="lazy" alt="">' : '<div class="res-icon">' + (k === 'video' ? '▶' : k === 'audio' ? '♪' : k === 'document' ? '▤' : '▧') + '</div>';
     var fav = localArray('studio_fav_resources').indexOf(o.key) >= 0 ? '★' : '☆';
     if (getViewMode('media') === 'card') {
       return '<div class="resource-card" data-page-row data-res-key="' + esc(o.key) + '" data-res-url="' + esc(o.url) + '" data-res-kind="' + k + '" title="' + esc(name + ' · ' + folder + ' · ' + k + ' · ' + Math.round((o.size || 0) / 1024) + 'KB') + '"><label class="res-check"><input type="checkbox" data-lib-check="' + esc(o.key) + '"' + checked + '></label>' + preview + '<div class="res-name" title="' + esc(name) + '">' + esc(name) + '</div><div class="res-meta truncate" title="' + esc(folder + ' · ' + k + ' · ' + Math.round((o.size || 0) / 1024) + 'KB') + '">' + esc(folder) + ' · ' + esc(k) + ' · ' + Math.round((o.size || 0) / 1024) + 'KB</div><div class="res-actions"><button class="" data-res-fav="' + esc(o.key) + '" type="button">' + fav + '</button><button class="" data-res-copy="' + esc(o.url) + '" type="button">复制</button><button class="danger" data-res-del="' + esc(o.key) + '" type="button">删除</button></div></div>';
@@ -5217,24 +5238,31 @@
   }
   async function renameResourceFolder() {
     if (!state.libraryFolder || state.libraryFolder === '未分类') { toast('请先选择一个目录', 'fail'); return; }
-    var nn = prompt('目录新名称（可含 /）', state.libraryFolder);
+    var nn = await openInputDialog('重命名资源目录', '目录新名称（可含 /）', state.libraryFolder, '例如：文章配图/封面');
     if (!nn) return;
     nn = folderSlug(nn);
     if (!nn || nn === state.libraryFolder) return;
     var keys = state.media.filter(function (o) { return resourceFolder(o.key) === state.libraryFolder; }).map(function (o) { return o.key; });
+    if (keys.length) {
+      var moved = await moveResources(keys, nn);
+      if (!moved) return;
+    }
     var arr = []; try { arr = JSON.parse(localStorage.getItem('studio_library_folders') || '[]'); } catch (e) {}
     arr = arr.filter(function (f) { return f !== state.libraryFolder; });
     if (arr.indexOf(nn) < 0) arr.push(nn);
     safeStore('studio_library_folders', JSON.stringify(arr));
     state.libraryFolder = nn;
-    if (keys.length) await moveResources(keys, nn);
-    else { toast('目录已重命名'); renderMedia(); }
+    toast('目录已重命名'); renderMedia();
   }
   async function moveResources(keys, folder) {
-    var res = await fetch(MEDIA + '/move', { method: 'POST', headers: mediaAuthHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ keys: keys, folder: folder || '' }) });
-    if (!res.ok) { toast('迁移失败', 'fail'); return; }
+    var res;
+    try {
+      res = await fetchWithTimeout(MEDIA + '/move', { method: 'POST', headers: mediaAuthHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ keys: keys, folder: folder || '' }) }, 30000);
+    } catch (e) { toast('迁移失败：' + ((e && e.message) || '网络异常'), 'fail'); return false; }
+    if (!res.ok) { toast('迁移失败（HTTP ' + res.status + '）', 'fail'); return false; }
     toast('已迁移 ' + keys.length + ' 个资源');
-    state.librarySelected.clear(); loadMedia();
+    state.librarySelected.clear(); await loadMedia();
+    return true;
   }
   async function deleteResources(keys) {
     var ok = await confirmAction('删除资源', '确定删除 ' + keys.length + ' 个资源？');
@@ -5257,8 +5285,10 @@
   async function deleteMedia(key) {
     var ok = await confirmAction('删除图片', '确定删除 ' + key + '？该操作不可恢复。');
     if (!ok) return;
-    var res = await fetch(MEDIA + '/object?key=' + encodeURIComponent(key), { method: 'DELETE', headers: mediaAuthHeaders() });
-    if (res.ok) { toast('已删除'); loadMedia(); } else toast('删除失败', 'fail');
+    try {
+      var res = await fetchWithTimeout(MEDIA + '/object?key=' + encodeURIComponent(key), { method: 'DELETE', headers: mediaAuthHeaders() }, 30000);
+      if (res.ok) { toast('已删除'); loadMedia(); } else toast('删除失败（HTTP ' + res.status + '）', 'fail');
+    } catch (e) { toast('删除失败：' + ((e && e.message) || '网络异常'), 'fail'); }
   }
 
   // ---------- import / export ----------
@@ -5279,6 +5309,7 @@
           mdFiles.push(zf);
         }
         if (mdFiles.length) { await importFiles(mdFiles); toast('ZIP 内导入 ' + mdFiles.length + ' 篇'); return; }
+        toast('ZIP 内没有找到 Markdown 文件', 'fail'); return;
       } catch (e) { toast('ZIP 解析失败：' + e.message, 'fail'); return; }
     }
     var folder = (state.folder && state.folder !== 'all') ? state.folder : 'root';
@@ -5294,6 +5325,7 @@
       try {
         var text = await file.text();
         var parsed = parseDoc(text, file.name);
+        if (parsed.yamlError) throw new Error('front matter 解析失败：' + parsed.yamlError);
         var fm = parsed.fm || {};
         var title = String(fm.title || file.name.replace(/\.(md|markdown)$/i, '').replace(/^\d{4}-\d{2}-\d{2}-/, '') || '导入文档');
         var date = fmtDate(fm.date) || today();
@@ -5382,6 +5414,39 @@
       dlg.addEventListener('cancel', onCancel);
       dlg.addEventListener('close', onClose);
       dlg.showModal();
+    });
+  }
+  function openInputDialog(title, label, value, placeholder) {
+    return new Promise(function (resolve) {
+      var dlg = document.createElement('dialog');
+      dlg.className = 'dlg studio-input-dialog';
+      var form = document.createElement('form'); form.className = 'dlg-form';
+      var h = document.createElement('h2'); h.textContent = title || '输入';
+      form.appendChild(h);
+      var lab = document.createElement('label'); lab.textContent = label || '内容';
+      var input = document.createElement('input'); input.className = 'input'; input.type = 'text';
+      input.value = value || ''; input.placeholder = placeholder || ''; input.autocomplete = 'off';
+      lab.appendChild(input); form.appendChild(lab);
+      var error = document.createElement('div'); error.className = 'hint'; error.hidden = true; form.appendChild(error);
+      var actions = document.createElement('div'); actions.className = 'dlg-actions';
+      var cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'btn ghost'; cancel.textContent = '取消';
+      var ok = document.createElement('button'); ok.type = 'submit'; ok.className = 'btn primary'; ok.textContent = '确定';
+      actions.appendChild(cancel); actions.appendChild(ok); form.appendChild(actions);
+      dlg.appendChild(form); document.body.appendChild(dlg);
+      var settled = false;
+      function close(v) {
+        if (settled) return;
+        settled = true;
+        try { if (dlg.open) dlg.close(); } catch (e) {}
+        dlg.remove();
+        resolve(v);
+      }
+      cancel.addEventListener('click', function () { close(null); });
+      dlg.addEventListener('cancel', function (e) { e.preventDefault(); close(null); });
+      dlg.addEventListener('click', function (e) { if (e.target === dlg) close(null); });
+      form.addEventListener('submit', function (e) { e.preventDefault(); close(input.value.trim()); });
+      dlg.showModal();
+      setTimeout(function () { try { input.focus(); input.select(); } catch (e) {} }, 30);
     });
   }
   function fillFolderSelect(sel, value, includeAll) {
@@ -5602,25 +5667,48 @@
     var old = $('.menu-pop'); if (old) old.remove();
     var el = document.createElement('div');
     el.className = 'menu-pop';
+    el.setAttribute('role', 'menu');
+    el.setAttribute('aria-label', '操作菜单');
     el.innerHTML = items.map(function (it, i) {
       if (it.sep) return '<div class="menu-sep"></div>';
-      return '<button type="button" data-mi="' + i + '" class="' + (it.danger ? 'danger' : '') + '">' + esc(it.label) + '</button>';
+      return '<button type="button" role="menuitem" data-mi="' + i + '" class="' + (it.danger ? 'danger' : '') + '">' + esc(it.label) + '</button>';
     }).join('');
     document.body.appendChild(el);
     var r = anchor.getBoundingClientRect();
-    el.style.top = Math.min(window.innerHeight - el.offsetHeight - 8, r.bottom + 6) + 'px';
-    el.style.left = Math.max(8, Math.min(window.innerWidth - el.offsetWidth - 8, r.right - el.offsetWidth)) + 'px';
+    function place() {
+      if (!el.isConnected) return;
+      var vw = window.innerWidth, vh = window.innerHeight;
+      var mw = el.offsetWidth, mh = el.offsetHeight;
+      var left = Math.max(8, Math.min(vw - mw - 8, r.right - mw));
+      var top = r.bottom + 6;
+      if (top + mh > vh - 8) top = r.top - mh - 6;
+      top = Math.max(8, Math.min(vh - mh - 8, top));
+      el.style.left = left + 'px'; el.style.top = top + 'px';
+    }
+    place();
+    requestAnimationFrame(place);
+    function close() {
+      document.removeEventListener('click', onDocClick, true);
+      document.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('resize', close);
+      window.removeEventListener('scroll', close, true);
+      if (el.isConnected) el.remove();
+      try { if (anchor && anchor.focus) anchor.focus({ preventScroll: true }); } catch (e) {}
+    }
+    function onDocClick(e) { if (!el.contains(e.target) && e.target !== anchor) close(); }
+    function onKey(e) { if (e.key === 'Escape') { e.preventDefault(); close(); } }
+    document.addEventListener('click', onDocClick, true);
+    document.addEventListener('keydown', onKey, true);
+    window.addEventListener('resize', close);
+    window.addEventListener('scroll', close, true);
     el.addEventListener('click', function (e) {
       var b = e.target.closest('[data-mi]'); if (!b) return;
       var it = items[+b.getAttribute('data-mi')];
-      el.remove();
+      close();
       if (it && it.action) it.action();
     });
-    setTimeout(function () {
-      document.addEventListener('click', function close(e) {
-        if (!el.contains(e.target)) { el.remove(); document.removeEventListener('click', close); }
-      });
-    }, 0);
+    var firstItem = el.querySelector('[role="menuitem"]:not([disabled])');
+    if (firstItem) setTimeout(function () { try { firstItem.focus({ preventScroll: true }); } catch (e) {} }, 0);
   }
 
   // ---------- bind ----------
@@ -5869,7 +5957,7 @@
       else if (name === 'quote') ta.setRangeText('> ' + sel, a, b, 'end');
       else if (name === 'table') { $('#dlg-table').showModal(); return true; }
       else if (name === 'image') { $('#file-image').click(); return true; }
-      else if (name === 'link') { var url = prompt('链接地址', 'https://'); if (url) ta.setRangeText('[' + (sel || '链接') + '](' + url + ')', a, b, 'end'); }
+      else if (name === 'link') { openLinkDialog(); return true; }
       ta.focus(); renderMdPreview(); setDirty(true); updateWordCount(); return true;
     }
     var ed = state.tinymce;
@@ -5933,17 +6021,20 @@
     setDirty(true); toast('块类型已应用');
   }
   function addBlockType() {
-    var name = prompt('新块类型名称', '我的样式');
-    if (!name) return;
-    var cls = prompt('CSS 类名（字母/数字/连字符）', 'custom-' + Date.now().toString(36).slice(-4));
-    if (!cls) return;
-    cls = cls.replace(/[^a-zA-Z0-9_-]/g, '-');
-    var types = []; try { types = JSON.parse(localStorage.getItem('studio_block_types') || '[]'); } catch (e) {}
-    types.push({ name: name, cls: cls });
-    safeStore('studio_block_types', JSON.stringify(types));
-    var opt = document.createElement('option'); opt.value = 'custom:' + cls; opt.textContent = name;
-    $('#fmt-block').appendChild(opt); $('#fmt-block').value = opt.value;
-    toast('已添加块类型，应用后用 CSS 类 ' + cls + ' 美化');
+    openInputDialog('新建块类型', '显示名称', '我的样式', '例如：提示卡片').then(function (name) {
+      if (!name) return null;
+      return openInputDialog('新建块类型', 'CSS 类名（字母/数字/连字符）', 'custom-' + Date.now().toString(36).slice(-4), 'custom-card').then(function (cls) {
+        if (!cls) return;
+        cls = cls.replace(/[^a-zA-Z0-9_-]/g, '-');
+        if (!cls) { toast('CSS 类名不合法', 'fail'); return; }
+        var types = []; try { types = JSON.parse(localStorage.getItem('studio_block_types') || '[]'); } catch (e) {}
+        types.push({ name: name, cls: cls });
+        safeStore('studio_block_types', JSON.stringify(types));
+        var opt = document.createElement('option'); opt.value = 'custom:' + cls; opt.textContent = name;
+        $('#fmt-block').appendChild(opt); $('#fmt-block').value = opt.value;
+        toast('已添加块类型，应用后用 CSS 类 ' + cls + ' 美化');
+      });
+    });
   }
   function insertCodeBlock() {
     var lang = $('#fmt-code-lang').value || 'text';
@@ -6054,7 +6145,7 @@
     setDirty(true); updateWordCount(); scheduleOutline();
   }
   async function fetchMediaObjects() {
-    var res = await fetch(noCacheUrl(MEDIA + '/list?limit=200'), { headers: mediaAuthHeaders(), cache: 'no-store' });
+    var res = await fetch(noCacheUrl(MEDIA + '/list?limit=1000'), { headers: mediaAuthHeaders(), cache: 'no-store' });
     if (!res.ok) throw new Error('读取媒体库失败');
     var data = await res.json();
     return data.objects || [];
@@ -6322,11 +6413,42 @@
     }
     if (e.target.closest('[data-private-sync-now]')) { e.target.disabled = true; chatBackupNow(true).then(function (ok) { toast(ok ? '已同步到私有仓库' : '同步失败，检查私有仓库配置', ok ? 'ok' : 'fail'); e.target.disabled = false; renderAIConfigPage(); }); return; }
     if ((h = e.target.closest('[data-private-sync]'))) { e.target.disabled = true; var rn = h.getAttribute('data-private-sync'); chatBackupTo(rn).then(function (ok) { toast(ok ? '已同步到 ' + rn : '同步失败', ok ? 'ok' : 'fail'); e.target.disabled = false; renderAIConfigPage(); }); return; }
-    if ((h = e.target.closest('[data-private-primary]'))) { var prn = h.getAttribute('data-private-primary'); aiFetch('/private/repos/' + encodeURIComponent(prn), { method: 'PATCH', body: JSON.stringify({ primary: true }) }).then(function (r) { return r.json(); }).then(function (d) { if (!d.ok) throw new Error(d.error || '设置失败'); state.aiSync.repos = d.repos; var p = d.repos.find(function (x) { return x.primary; }); state.aiSync.backupRepo = p ? p.name : ''; state.aiSync.backupEnabled = !!p; renderAIConfigPage(); toast('已设为默认存储'); }).catch(function (err) { toast('设置失败：' + err.message, 'fail'); }); return; }
-    if ((h = e.target.closest('[data-private-remove]'))) { var rmn = h.getAttribute('data-private-remove'); confirmAction('移除私有仓库', '从 Studio 配置中移除「' + rmn + '」？GitHub 仓库本身不会删除。').then(function (ok) { if (!ok) return; aiFetch('/private/repos/' + encodeURIComponent(rmn), { method: 'DELETE' }).then(function (r) { return r.json(); }).then(function (d) { if (!d.ok) throw new Error(d.error || '移除失败'); state.aiSync.repos = d.repos; return chatLoadBackupConfig().then(function () { renderAIConfigPage(); toast('已移除'); }); }).catch(function (err) { toast('移除失败：' + err.message, 'fail'); }); }); return; }
+    if (e.target.closest('[data-private-refresh]')) {
+      var rb = e.target.closest('[data-private-refresh]'); rb.disabled = true;
+      chatLoadBackupConfig().then(function () {
+        if (state.view === 'ai-config') renderAIConfigPage();
+        if (state.aiSync.loadError) toast('私有仓库列表加载失败：' + state.aiSync.loadError, 'fail');
+        else toast('私有仓库列表已刷新');
+      });
+      return;
+    }
+    if ((h = e.target.closest('[data-private-primary]'))) {
+      var prn = h.getAttribute('data-private-primary'); h.disabled = true;
+      aiFetch('/private/repos/' + encodeURIComponent(prn), { method: 'PATCH', body: JSON.stringify({ primary: true }) })
+        .then(function (r) { return r.json(); })
+        .then(function (d) { if (!d.ok) throw new Error(d.error || '设置失败'); state.aiSync.repos = d.repos; var p = d.repos.find(function (x) { return x.primary; }); state.aiSync.backupRepo = p ? p.name : ''; state.aiSync.backupEnabled = !!p; renderAIConfigPage(); toast('已设为默认存储'); })
+        .catch(function (err) { h.disabled = false; toast('设置失败：' + err.message, 'fail'); });
+      return;
+    }
+    if ((h = e.target.closest('[data-private-remove]'))) {
+      var rmn = h.getAttribute('data-private-remove');
+      confirmAction('移除私有仓库', '从 Studio 配置中移除「' + rmn + '」？GitHub 仓库本身不会删除，但你将不再自动同步到该仓库。').then(function (ok) {
+        if (!ok) return;
+        h.disabled = true;
+        aiFetch('/private/repos/' + encodeURIComponent(rmn), { method: 'DELETE' }).then(function (r) { return r.json(); }).then(function (d) { if (!d.ok) throw new Error(d.error || '移除失败'); state.aiSync.repos = d.repos; return chatLoadBackupConfig().then(function () { renderAIConfigPage(); toast('已移除'); }); }).catch(function (err) { h.disabled = false; toast('移除失败：' + err.message, 'fail'); });
+      });
+      return;
+    }
     if ((h = e.target.closest('[data-private-restore]'))) {
       var rrn = h.getAttribute('data-private-restore');
-      aiFetch('/private/repos/' + encodeURIComponent(rrn) + '/data').then(function (r) { return r.json(); }).then(function (d) { if (!d.ok) throw new Error(d.error || '读取失败'); var st = d.data && d.data.state; if (!st) throw new Error('仓库里没有聊天数据'); aiHistImportData({ type: 'studio-ai-history', dirs: st.dirs || [], categories: st.categories || [], sessions: st.sessions || [] }); }).catch(function (err) { toast('恢复失败：' + err.message, 'fail'); });
+      confirmAction('从私有仓库恢复', '将用「' + rrn + '」中保存的聊天数据覆盖当前本机会话（建议先同步或导出当前状态，避免丢失未备份的聊天）。确定继续？').then(function (ok) {
+        if (!ok) return;
+        h.disabled = true;
+        aiFetch('/private/repos/' + encodeURIComponent(rrn) + '/data')
+          .then(function (r) { return r.json(); })
+          .then(function (d) { if (!d.ok) throw new Error(d.error || '读取失败'); var st = d.data && d.data.state; if (!st) throw new Error('仓库里没有聊天数据'); aiHistImportData({ type: 'studio-ai-history', dirs: st.dirs || [], categories: st.categories || [], sessions: st.sessions || [] }); toast('已从私有仓库恢复聊天数据'); })
+          .catch(function (err) { h.disabled = false; toast('恢复失败：' + (err.message || '未知错误'), 'fail'); });
+      });
       return;
     }
     if ((h = e.target.closest('[data-hist-dir]'))) { e.preventDefault(); e.stopPropagation(); state.aiHistory.dirId = h.getAttribute('data-hist-dir') || ''; state.aiHistory.page = 1; renderAIHistoryPage(); return; }
@@ -6341,8 +6463,11 @@
     if (e.target.closest('[data-hist-rename-dir]')) {
       var st2 = chatLoadStore(), did = state.aiHistory.dirId; if (!did) { toast('先选中一个目录'); return; }
       var d = st2.dirs.find(function (x) { return x.id === did; }); if (!d) return;
-      var nn = prompt('目录新名称', d.name); if (!nn || !nn.trim()) return;
-      d.name = nn.trim(); d.updatedAt = Date.now(); chatPersist(); renderAIHistoryPage(); return;
+      openInputDialog('重命名目录', '目录新名称', d.name, '例如：工作').then(function (nn) {
+        if (!nn) return;
+        d.name = nn.slice(0, 120); d.updatedAt = Date.now(); chatPersist(); renderAIHistoryPage();
+      });
+      return;
     }
     if (e.target.closest('[data-hist-del-dir]')) {
       var st3 = chatLoadStore(), dd = state.aiHistory.dirId; if (!dd) { toast('先选中一个目录'); return; }
@@ -6359,8 +6484,11 @@
     if (e.target.closest('[data-hist-rename-cat]')) {
       var s4 = chatLoadStore(), cid = state.aiHistory.categoryId; if (!cid) { toast('先选中一个分类'); return; }
       var c4 = s4.categories.find(function (x) { return x.id === cid; }); if (!c4) return;
-      var cnn = prompt('分类新名称', c4.name); if (!cnn || !cnn.trim()) return;
-      c4.name = cnn.trim(); c4.updatedAt = Date.now(); chatPersist(); renderAIHistoryPage(); return;
+      openInputDialog('重命名分类', '分类新名称', c4.name, '例如：灵感').then(function (cnn) {
+        if (!cnn) return;
+        c4.name = cnn.slice(0, 120); c4.updatedAt = Date.now(); chatPersist(); renderAIHistoryPage();
+      });
+      return;
     }
     if (e.target.closest('[data-hist-del-cat]')) {
       var s5 = chatLoadStore(), cd = state.aiHistory.categoryId; if (!cd) { toast('先选中一个分类'); return; }
@@ -6386,7 +6514,7 @@
       if (!purgeIds.length) { toast('先勾选'); return; }
       confirmDangerText('彻底删除', '将永久删除 ' + purgeIds.length + ' 项，无法恢复。', '确认彻底删除').then(function (ok) { if (!ok) return; chatPurgeTrash(purgeIds); state.aiTrashSelected = {}; renderAITrashPage(); toast('已彻底删除'); }); return;
     }
-    if ((h = e.target.closest('[data-trash-one-restore]'))) { var oid = h.getAttribute('data-trash-one-restore'); var oit = chatLoadStore().trash.find(function (x) { return x.id === oid; }); if (oit) { var oinfo = aiTrashPreviewInfo(oit); confirmAction('恢复回收站项', oinfo.join(' ')).then(function (ok) { if (!ok) return; var ores = chatRestoreTrash(oit); renderAITrashPage(); toast(aiRestoreToast(ores), ores && ores.ok ? 'ok' : 'fail'); }); } return; }
+    if ((h = e.target.closest('[data-trash-one-restore]'))) { var oid = h.getAttribute('data-trash-one-restore'); var oit = chatLoadStore().trash.find(function (x) { return x.id === oid; }); if (oit) { var oinfo = aiTrashPreviewInfo(oit); confirmAction('恢复回收站项', oinfo.join(' ')).then(function (ok) { if (!ok) return; var ores = chatRestoreTrash(oit); if (state.aiTrashSelected) delete state.aiTrashSelected[oid]; renderAITrashPage(); toast(aiRestoreToast(ores), ores && ores.ok ? 'ok' : 'fail'); }); } return; }
     if ((h = e.target.closest('[data-trash-preview]'))) { openTrashPreview(h.getAttribute('data-trash-preview')); return; }
     if (e.target.closest('[data-ai-new]')) { state.aiEditingId = ''; state.aiTestResult = null; state.aiModelProvider = ''; renderAIConfigPage(); return; }
     if (e.target.closest('[data-ai-provider-new]')) { openAIProviderModal(''); return; }
@@ -6465,25 +6593,34 @@
     if (e.target.closest('[data-new-folder]')) { openFolderDialog('article'); return; }
     var cat = e.target.closest('[data-cat]'); if (cat) { setView('all'); state.folder = cat.getAttribute('data-cat'); renderSidebar(); renderList(); return; }
     var tag = e.target.closest('[data-tag-filter]'); if (tag) { setView('all'); state.tag = tag.getAttribute('data-tag-filter'); renderSidebar(); renderList(); return; }
-    var proj = e.target.closest('[data-project-url]'); if (proj) { openExternalUrl(proj.getAttribute('data-project-url')); return; }
     var pf = e.target.closest('[data-project-fav]'); if (pf) {
       var name = pf.getAttribute('data-project-fav');
       var fav = []; try { fav = JSON.parse(localStorage.getItem('studio_fav_projects') || '[]'); } catch (er) {}
       var i = fav.indexOf(name); if (i >= 0) fav.splice(i, 1); else fav.push(name);
       safeStore('studio_fav_projects', JSON.stringify(fav));
       toast(i >= 0 ? '已取消收藏' : '已收藏项目');
-      renderProjects(state.view === 'projects-github' ? 'github' : 'all'); return;
+      renderProjects(state.view === 'projects-github' ? 'github' : state.view === 'projects-gitcode' ? 'gitcode' : state.view === 'projects-gitee' ? 'gitee' : 'all'); return;
     }
+    var proj = e.target.closest('[data-project-url]'); if (proj) { openExternalUrl(proj.getAttribute('data-project-url')); return; }
+    if (e.target.closest('[data-retry-media]')) { state.mediaLoaded = false; state.mediaLoadError = false; state.media = []; renderPage(state.view); return; }
+    if (e.target.closest('[data-retry-projects]')) { state.projects = null; state.projectsLoadError = false; renderPage(state.view); return; }
     if (e.target.closest('[data-add-project]')) {
-      var n = prompt('项目名称'); if (!n) return;
-      var url = prompt('项目链接', 'https://'); if (!url) return;
-      var arr = []; try { arr = JSON.parse(localStorage.getItem('studio_projects_custom') || '[]'); } catch (er) {}
-      arr.push({ name: n, full_name: n, html_url: url, language: '项目' }); safeStore('studio_projects_custom', JSON.stringify(arr));
-      state.projects = (state.projects || []).concat([{ name: n, full_name: n, html_url: url, language: '项目' }]); renderProjects('all'); return;
+      openInputDialog('添加项目', '项目名称', '', '例如：我的开源项目').then(function (n) {
+        if (!n) return null;
+        return openInputDialog('添加项目', '项目链接', 'https://', 'https://github.com/...').then(function (url) {
+          if (!url) return;
+          var safeUrl = safeExternalUrl(url);
+          if (!safeUrl) { toast('项目链接必须是 http 或 https 地址', 'fail'); return; }
+          var arr = []; try { arr = JSON.parse(localStorage.getItem('studio_projects_custom') || '[]'); } catch (er) {}
+          arr.push({ name: n, full_name: n, html_url: safeUrl, language: '项目' }); safeStore('studio_projects_custom', JSON.stringify(arr));
+          state.projects = (state.projects || []).concat([{ name: n, full_name: n, html_url: safeUrl, language: '项目' }]); renderProjects('all');
+        });
+      });
+      return;
     }
     if (e.target.closest('[data-export-all]')) { exportDocs(state.docs.map(function (d) { return d.path; }), 'blog-all-markdown.zip'); return; }
     if (e.target.closest('[data-export-sel]')) { exportDocs(Array.from(state.selected), 'blog-selected-markdown.zip'); return; }
-    if (e.target.closest('[data-open-github]')) { window.open('https://github.com/lucky95270', '_blank'); return; }
+    if (e.target.closest('[data-open-github]')) { openExternalUrl((state.user && state.user.html_url) || 'https://github.com/lucky95270'); return; }
     if (e.target.closest('[data-announcement-save]')) { safeStore('studio_announcement', $('#announcement-text').value); toast('公告已保存到本机'); return; }
     var mt = e.target.closest('[data-menu-toggle]');
     if (mt) {
@@ -6620,7 +6757,16 @@
       return;
     }
     if (t.matches && t.matches('[data-refresh-select]')) { var rv = Number(t.value) || 0; state.refresh.pageSecs[state.view] = rv; refreshSaveConfig(); refreshSchedule(); return; }
-    if (t.matches && t.matches('[data-private-desc]')) { var pdn = t.getAttribute('data-private-desc'), pdv = t.value.trim(); var rep = (state.aiSync.repos || []).find(function (x) { return x.name === pdn; }); if (rep) rep.description = pdv; aiFetch('/private/repos/' + encodeURIComponent(pdn), { method: 'PATCH', body: JSON.stringify({ description: pdv }) }).then(function (r) { return r.json(); }).then(function (d) { if (d.ok) state.aiSync.repos = d.repos; }).catch(function () {}); return; }
+    if (t.matches && t.matches('[data-private-desc]')) {
+      var pdn = t.getAttribute('data-private-desc'), pdv = t.value.trim();
+      var rep = (state.aiSync.repos || []).find(function (x) { return x.name === pdn; });
+      var originalDesc = rep ? String(rep.description || '') : '';
+      aiFetch('/private/repos/' + encodeURIComponent(pdn), { method: 'PATCH', body: JSON.stringify({ description: pdv }) })
+        .then(function (r) { return r.json(); })
+        .then(function (d) { if (!d.ok) throw new Error(d.error || '保存失败'); state.aiSync.repos = d.repos; if (rep) rep.description = pdv; })
+        .catch(function (err) { t.value = originalDesc; toast('保存仓库说明失败，已恢复原内容：' + ((err && err.message) || '网络异常'), 'fail'); });
+      return;
+    }
     if (t.matches && t.matches('[data-hist-check]')) { state.aiHistory.selected[t.getAttribute('data-hist-check')] = !!t.checked; var selEl = $('#ai-hist-selected'); if (selEl) selEl.textContent = aiHistSelectedIds().length; return; }
     if (t.matches && t.matches('[data-trash-check]')) { state.aiTrashSelected[t.getAttribute('data-trash-check')] = !!t.checked; renderAITrashPage(); return; }
     if (t.id === 'hist-match') { state.aiHistory.match = t.value; resetPage('hist'); aiHistRefresh(); return; }
@@ -6658,6 +6804,7 @@
     $$('#side-nav [data-view]').forEach(function (b) { b.style.display = hidden.indexOf(b.getAttribute('data-view')) >= 0 ? 'none' : ''; });
   }
   async function sendPageAIChat() {
+    if (state.aiSendPending) return;
     var input = $('#page-chat-input'); if (!input) return;
     var q = input.value.trim(); if (!q) return;
     var models = aiModels().filter(function (m) { return m.hasKey && !m.disabled; });
@@ -6666,7 +6813,9 @@
     if (!modelId) { toast('请选择模型'); return; }
     var session = chatActive();
     var sendSessionId = session.id;
-    var leaseOk = await chatAcquireLease(sendSessionId);
+    state.aiSendPending = true;
+    var leaseOk = false;
+    try { leaseOk = await chatAcquireLease(sendSessionId); } finally { state.aiSendPending = false; }
     if (!leaseOk) { toast('另一个终端正在这个会话发送消息，请等它完成后再发', 'fail'); return; }
     // 申请租约期间可能应用了远端状态，必须重新取当前会话对象，避免写入已被替换的旧对象
     session = chatLoadStore().sessions.find(function (x) { return x.id === sendSessionId; }) || null;
@@ -7029,18 +7178,20 @@
     $('#btn-new').addEventListener('click', openNew);
     $('#landing-new').addEventListener('click', openNew);
     $('#landing-import').addEventListener('click', function () { $('#file-import').click(); });
-    $('#btn-import').addEventListener('click', function () { $('#file-import').click(); });
+    if ($('#btn-import')) $('#btn-import').addEventListener('click', function () { $('#file-import').click(); });
     if ($('#btn-side-import')) $('#btn-side-import').addEventListener('click', function () { $('#file-import').click(); });
     if ($('#btn-side-export')) $('#btn-side-export').addEventListener('click', function () { exportDocs(state.docs.map(function (d) { return d.path; }), 'blog-all-markdown.zip'); });
-    $('#btn-export-all').addEventListener('click', function () { exportDocs(state.docs.map(function (d) { return d.path; }), 'blog-all-markdown.zip'); });
+    if ($('#btn-export-all')) $('#btn-export-all').addEventListener('click', function () { exportDocs(state.docs.map(function (d) { return d.path; }), 'blog-all-markdown.zip'); });
     $('#file-import').addEventListener('change', function () { importFiles(Array.prototype.slice.call(this.files || [])); this.value = ''; });
     $('#file-resource').addEventListener('change', function () { resourceUpload(Array.prototype.slice.call(this.files || [])); this.value = ''; });
     $('#filter-folder').addEventListener('change', function () { state.folder = this.value || 'all'; resetPage('doc'); renderList(); });
     $('#filter-field').addEventListener('change', function () { state.searchField = this.value; renderList(); });
     $('#btn-select-all').addEventListener('click', function () {
+      var allDocs = filteredDocs();
+      if (!allDocs.length) { toast('当前筛选没有可选择的文章', 'fail'); return; }
       state.selecting = true;
       state.selected.clear();
-      filteredDocs().forEach(function (d) { state.selected.add(d.path); });
+      allDocs.forEach(function (d) { state.selected.add(d.path); });
       renderList();
     });
     ['#folders', '#article-dir-tree'].forEach(function (sel) {
@@ -7073,7 +7224,7 @@
       importFiles(Array.prototype.slice.call(e.dataTransfer.files));
     });
     $('#q').addEventListener('input', debounce(function () { state.query = this.value; resetPage('doc'); renderList(); }, 120));
-    $('#sort').addEventListener('change', function () { state.sort = this.value; state.sorts.doc = [{ key: this.value === 'title' ? 'title' : this.value === 'date' ? 'date' : 'date', dir: 'desc' }]; resetPage('doc'); renderList(); });
+    $('#sort').addEventListener('change', function () { state.sort = this.value; state.sorts.doc = [{ key: this.value === 'title' ? 'title' : this.value === 'date' ? 'date' : 'updatedAt', dir: 'desc' }]; resetPage('doc'); renderList(); });
     $('#btn-select').addEventListener('click', function () {
       state.selecting = !state.selecting; state.selected.clear(); renderList();
     });
@@ -7105,6 +7256,7 @@
     });
     $('#doc-list').addEventListener('click', function (e) {
       if (state.view === 'media') {
+        if (e.target.closest('[data-retry-load-media]')) { loadMedia(); return; }
         var tab = e.target.closest('[data-lib-kind]');
         if (tab) { state.libraryKind = tab.getAttribute('data-lib-kind'); renderMedia(); return; }
         var lf = e.target.closest('[data-lib-folder]');
@@ -7126,6 +7278,7 @@
         if (e.target.closest('#btn-lib-move')) { openResourceMove(); return; }
         if (e.target.closest('#btn-lib-delete')) { deleteResources(Array.from(state.librarySelected)); return; }
         if (e.target.closest('#btn-lib-clear')) { state.librarySelected.clear(); renderMedia(); return; }
+        if (e.target.closest('.res-check')) return;
         var rcard = e.target.closest('.resource-card');
         if (rcard) { copyText(rcard.getAttribute('data-res-url')); return; }
         return;
@@ -7213,6 +7366,14 @@
       var b = e.target.closest('[data-h]'); if (b) scrollToHeading(+b.getAttribute('data-h'));
     });
     if ($('#btn-settings')) $('#btn-settings').addEventListener('click', openSettings);
+    var quickSettings = $('[data-sq-open-settings]');
+    if (quickSettings) quickSettings.addEventListener('click', function () {
+      var pop = document.querySelector('[data-sq-pop="all"]');
+      var btn = document.querySelector('[data-sq-popbtn="all"]');
+      if (pop) pop.hidden = true;
+      if (btn) btn.setAttribute('aria-expanded', 'false');
+      openSettings();
+    });
     if ($('#btn-article-more')) $('#btn-article-more').addEventListener('click', function () { state.articleMoreOpen = !state.articleMoreOpen; renderList(); });
     $('#btn-excerpt').addEventListener('click', function () {
       state.hideExcerpt = !state.hideExcerpt;
@@ -7449,6 +7610,13 @@
         submitButtons.forEach(function (b) { b.disabled = false; });
       }
     });
+    document.addEventListener('error', function (e) {
+      var img = e.target;
+      if (!img || img.tagName !== 'IMG') return;
+      if (!img.closest || !img.closest('.resource-card, .media-card, .media-grid, #media-picker-grid')) return;
+      img.style.display = 'none';
+      if (img.parentNode && img.parentNode.classList) img.parentNode.classList.add('no-preview');
+    }, true);
     $('#form-meta').addEventListener('submit', async function (e) {
       e.preventDefault();
       var action = e.submitter ? e.submitter.value : 'cancel';
@@ -7734,23 +7902,36 @@
   function ensureMediaForPage(cb) {
     // 防重入：cb 会再次 renderHome，若媒体为空/无上传令牌时仍允许进入会无限递归（栈溢出）。
     if (state.mediaLoaded) return;
+    if (state.mediaPromise) { state.mediaPromise.then(function () { cb && cb(); }); return; }
     state.mediaLoaded = true;
-    fetch(noCacheUrl(MEDIA + '/list?limit=1000'), { headers: mediaAuthHeaders(), cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : { objects: [] }; }).then(function (d) {
-      state.media = d.objects || []; cb && cb();
-    }).catch(function () { cb && cb(); });
+    state.mediaLoadError = false;
+    state.mediaPromise = fetch(noCacheUrl(MEDIA + '/list?limit=1000'), { headers: mediaAuthHeaders(), cache: 'no-store' }).then(function (r) {
+      if (!r.ok) throw new Error('http_' + r.status);
+      return r.json();
+    }).then(function (d) {
+      state.media = d.objects || []; state.mediaPromise = null; cb && cb();
+    }).catch(function () {
+      state.mediaLoadError = true; state.mediaPromise = null; cb && cb();
+    });
   }
   function ensureProjects(cb) {
     if (state.projects) return;
-    getFile('_data/projects.json').then(function (f) {
+    if (state.projectsPromise) { state.projectsPromise.then(function () { cb && cb(); }); return; }
+    state.projectsPromise = getFile('_data/projects.json').then(function (f) {
       try { state.projects = JSON.parse(f.text) || []; } catch (e) { state.projects = []; }
+      state.projectsLoadError = false; state.projectsPromise = null;
       cb && cb();
-    }).catch(function () { state.projects = []; cb && cb(); });
+    }).catch(function () { state.projects = []; state.projectsLoadError = true; state.projectsPromise = null; cb && cb(); });
   }
   function creationMap() {
     var map = {};
     function add(day, n) { if (!day) return; map[day] = (map[day] || 0) + (n || 1); }
     state.docs.forEach(function (d) { add(String(d.date || '').slice(0, 10)); });
-    state.media.forEach(function (o) { if (o.uploaded) add(String(o.uploaded).slice(0, 10)); });
+    state.media.forEach(function (o) {
+      if (!o.uploaded) return;
+      var dt = new Date(o.uploaded);
+      add(isNaN(dt.getTime()) ? String(o.uploaded).slice(0, 10) : fmtDate(dt));
+    });
     return map;
   }
   function heatmapHtml(map) {
@@ -7759,7 +7940,7 @@
     var cells = [], max = 1;
     for (var i = 0; i < 365; i++) {
       var d = new Date(start); d.setDate(start.getDate() + i);
-      var key = d.toISOString().slice(0, 10);
+      var key = d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
       var n = map[key] || 0; max = Math.max(max, n);
       var lv = n === 0 ? '' : n <= max * .25 ? 'l1' : n <= max * .5 ? 'l2' : n <= max * .75 ? 'l3' : 'l4';
       cells.push('<i class="' + lv + '" title="' + key + ' · ' + n + ' 次"></i>');
@@ -7778,7 +7959,7 @@
     if (type === 'line') {
       var max = Math.max.apply(null, months.map(function (m) { return m.count; }).concat([1]));
       var pts = months.map(function (m, i) { var x = 24 + i * (552 / 11); var y = 120 - (m.count / max) * 96; return x.toFixed(1) + ',' + y.toFixed(1); }).join(' ');
-      return '<svg viewBox="0 0 600 145" style="width:100%;height:120px"><polyline fill="none" stroke="var(--accent)" stroke-width="2.5" points="' + pts + '"/><line x1="20" y1="120" x2="580" y2="120" stroke="var(--line)"/>' + months.map(function (m, i) { var x = 24 + i * (552 / 11); var y = 120 - (m.count / max) * 96; return '<circle cx="' + x + '" cy="' + y + '" r="3" fill="var(--accent)"/><text x="' + x + '" y="140" font-size="9" fill="var(--faint)" text-anchor="middle">' + m.label + '</text>'; }).join('') + '</svg>';
+      return '<svg viewBox="0 0 600 145" style="width:100%;height:120px"><polyline fill="none" style="stroke:var(--accent)" stroke-width="2.5" points="' + pts + '"/><line x1="20" y1="120" x2="580" y2="120" style="stroke:var(--line)"/>' + months.map(function (m, i) { var x = 24 + i * (552 / 11); var y = 120 - (m.count / max) * 96; return '<circle cx="' + x + '" cy="' + y + '" r="3" style="fill:var(--accent)"/><text x="' + x + '" y="140" font-size="9" style="fill:var(--faint)" text-anchor="middle">' + m.label + '</text>'; }).join('') + '</svg>';
     }
     var maxM = Math.max.apply(null, months.map(function (x) { return x.count; }).concat([1]));
     return '<div class="home-bars">' + months.map(function (m) { return '<div class="home-bar" title="' + m.count + ' 篇"><i style="height:' + Math.max(3, Math.round(m.count / maxM * 100)) + '%"></i><span>' + m.label + '</span></div>'; }).join('') + '</div>';
@@ -7796,15 +7977,15 @@
     var imgs = state.media.filter(function (o) { return /\.(png|jpe?g|gif|webp|avif|svg)(\?|$)/i.test(o.key || ''); }).slice(0, 8);
     var projects = (state.projects || []).slice(0, 4);
     var html = '<div class="home">' + pageHead('创作中枢', '文章、项目、资源与创作指数的集中呈现') +
-      '<div class="home-actions" style="margin-bottom:16px"><button class="btn primary" data-home-new type="button">＋ 新建文章</button><button class="btn ghost" data-home-media type="button">上传资源</button><button class="btn ghost" data-home-import type="button">导入 Markdown</button><button class="btn ghost" data-home-ai type="button">AI 助手</button></div>' +
+      '<div class="home-actions home-actions-lead"><button class="btn primary" data-home-new type="button">＋ 新建文章</button><button class="btn ghost" data-home-media type="button">上传资源</button><button class="btn ghost" data-home-import type="button">导入 Markdown</button><button class="btn ghost" data-home-ai type="button">AI 助手</button></div>' +
       '<div class="home-stats"><div class="home-stat"><b>' + pub.length + '</b><span>文章作品</span></div><div class="home-stat"><b>' + Math.round(words / 1000) + 'k</b><span>累计字数</span></div><div class="home-stat"><b>' + state.media.length + '</b><span>媒体资源</span></div><div class="home-stat"><b>' + totalCreate + '</b><span>过去一年创作</span></div></div>' +
       '<div class="home-grid">' +
-      '<div class="home-card" style="grid-column:1/-1"><h2>创作指数</h2><div class="sub">过去 365 天文章与资源上传记录 · 当前 ' + totalCreate + ' 次</div>' + heatmapHtml(map) + '</div>' +
-      '<div class="home-card"><h2>最近文章</h2><div class="sub">按发布时间</div><div class="home-list">' + (recent.length ? recent.map(function (d) { return '<div class="home-row" data-path="' + esc(d.path) + '"><span class="dot"></span><b>' + esc(d.title) + '</b><small>' + esc(d.date) + '</small></div>'; }).join('') : '<div class="home-empty">还没有文章</div>') + '</div></div>' +
-      '<div class="home-card"><div style="display:flex;align-items:center;justify-content:space-between"><div><h2>月度创作</h2><div class="sub">最近 12 个月</div></div><div class="home-actions"><button class="btn ghost" data-chart-type="bar" type="button" style="' + (state.chartType === 'bar' ? 'color:var(--accent)' : '') + '">柱状</button><button class="btn ghost" data-chart-type="line" type="button" style="' + (state.chartType === 'line' ? 'color:var(--accent)' : '') + '">折线</button></div></div>' + chartHtml(months, state.chartType) + '</div>' +
-      '<div class="home-card"><h2>最近资源</h2><div class="sub">图片与文件</div><div class="home-media">' + (imgs.length ? imgs.map(function (o) { return '<img src="' + esc(o.url) + '" loading="lazy" alt="">'; }).join('') : '<div class="home-empty">还没有资源</div>') + '</div></div>' +
-      '<div class="home-card"><h2>项目</h2><div class="sub">GitHub / GitCode / Gitee</div><div class="home-projects">' + (projects.length ? projects.map(function (p) { return '<div class="home-project" data-project-url="' + esc(p.html_url || '') + '"><b>' + esc(p.name || p.full_name) + '</b><span>' + esc(p.language || '项目') + ' · ★' + (p.stargazers_count || 0) + '</span></div>'; }).join('') : '<div class="home-empty">尚未加载项目</div>') + '</div></div>' +
-      '<div class="home-card"><h2>我的收藏</h2><div class="sub">文章 ' + favs.length + ' 篇</div><div class="home-list">' + (favs.length ? favs.slice(0, 5).map(function (d) { return '<div class="home-row" data-path="' + esc(d.path) + '"><b>' + esc(d.title) + '</b><small>★</small></div>'; }).join('') : '<div class="home-empty">还没有收藏</div>') + '</div><button class="btn ghost" data-page-view="starred" type="button" style="margin-top:8px">打开收藏</button></div>' +
+      '<div class="home-card home-card-full"><h2>创作指数</h2><div class="sub">过去 365 天文章与资源上传记录 · 当前 ' + totalCreate + ' 次</div>' + heatmapHtml(map) + '</div>' +
+      '<div class="home-card"><h2>最近文章</h2><div class="sub">按发布时间</div><div class="home-list">' + (recent.length ? recent.map(function (d) { return '<button class="home-row" type="button" data-path="' + esc(d.path) + '"><span class="dot"></span><b>' + esc(d.title) + '</b><small>' + esc(d.date) + '</small></button>'; }).join('') : '<div class="home-empty">还没有文章</div>') + '</div></div>' +
+      '<div class="home-card"><div class="home-card-head"><div><h2>月度创作</h2><div class="sub">最近 12 个月</div></div><div class="home-actions"><button class="btn ghost' + (state.chartType === 'bar' ? ' active' : '') + '" data-chart-type="bar" type="button">柱状</button><button class="btn ghost' + (state.chartType === 'line' ? ' active' : '') + '" data-chart-type="line" type="button">折线</button></div></div>' + chartHtml(months, state.chartType) + '</div>' +
+      '<div class="home-card"><h2>最近资源</h2><div class="sub">图片与文件</div><div class="home-media">' + (imgs.length ? imgs.map(function (o) { return '<img src="' + esc(o.url) + '" loading="lazy" alt="">'; }).join('') : '<div class="home-empty">' + (state.mediaLoadError ? '媒体列表加载失败 <button class="btn ghost" data-retry-media type="button">重试</button>' : '还没有资源') + '</div>') + '</div></div>' +
+      '<div class="home-card"><h2>项目</h2><div class="sub">GitHub / GitCode / Gitee</div><div class="home-projects">' + (projects.length ? projects.map(function (p) { return '<div class="home-project" role="button" tabindex="0" data-project-url="' + esc(p.html_url || '') + '"><b>' + esc(p.name || p.full_name) + '</b><span>' + esc(p.language || '项目') + ' · ★' + (p.stargazers_count || 0) + '</span></div>'; }).join('') : '<div class="home-empty">' + (state.projectsLoadError ? '项目加载失败 <button class="btn ghost" data-retry-projects type="button">重试</button>' : '尚未加载项目') + '</div>') + '</div></div>' +
+      '<div class="home-card"><h2>我的收藏</h2><div class="sub">文章 ' + favs.length + ' 篇</div><div class="home-list">' + (favs.length ? favs.slice(0, 5).map(function (d) { return '<button class="home-row" type="button" data-path="' + esc(d.path) + '"><b>' + esc(d.title) + '</b><small>★</small></button>'; }).join('') : '<div class="home-empty">还没有收藏</div>') + '</div><div class="home-actions-row home-card-action"><button class="btn ghost" data-page-view="starred" type="button">打开收藏</button></div></div>' +
       '</div></div>';
     pane.innerHTML = html;
     ensureMediaForPage(function () { if (state.view === 'home') renderHome(); });
@@ -7821,17 +8002,17 @@
       html += '<div class="home-card"><div class="home-list">';
       var keys = Object.keys(groups);
       html += keys.length ? keys.map(function (f) {
-        return '<div class="home-row" style="cursor:default"><b style="color:var(--accent)">' + esc(String(f).split('/').map(folderName).join(' / ')) + '</b><small>' + groups[f].length + ' 篇</small></div>' + groups[f].map(function (d) { return '<div class="home-row" data-path="' + esc(d.path) + '"><span class="dot"></span><b>' + esc(d.title) + '</b><small>' + esc(d.date) + '</small></div>'; }).join('');
+        return '<div class="home-row" style="cursor:default"><b style="color:var(--accent)">' + esc(String(f).split('/').map(folderName).join(' / ')) + '</b><small>' + groups[f].length + ' 篇</small></div>' + groups[f].map(function (d) { return '<button class="home-row" type="button" data-path="' + esc(d.path) + '"><span class="dot"></span><b>' + esc(d.title) + '</b><small>' + esc(d.date) + '</small></button>'; }).join('');
       }).join('') : '<div class="home-empty">还没有收藏文章；在文章「更多」里点收藏。</div>';
       html += '</div></div>';
     } else if (tab === 'resource') {
       var rf = []; try { rf = JSON.parse(localStorage.getItem('studio_fav_resources') || '[]'); } catch (e) {}
       var objs = state.media.filter(function (o) { return rf.indexOf(o.key) >= 0; });
-      html += '<div class="home-card"><div class="home-media">' + (objs.length ? objs.map(function (o) { return '<img src="' + esc(o.url) + '" loading="lazy" alt="" data-media-url="' + esc(o.url) + '" style="cursor:pointer">'; }).join('') : '<div class="home-empty">还没有收藏资源；在资源库点 ☆ 收藏。</div>') + '</div></div>';
+      html += '<div class="home-card"><div class="home-media">' + (objs.length ? objs.map(function (o) { return '<img src="' + esc(o.url) + '" loading="lazy" alt="" role="button" tabindex="0" data-media-url="' + esc(o.url) + '" style="cursor:pointer">'; }).join('') : '<div class="home-empty">' + (state.mediaLoadError ? '媒体列表加载失败 <button class="btn ghost" data-retry-media type="button">重试</button>' : '还没有收藏资源；在资源库点 ☆ 收藏。') + '</div>') + '</div></div>';
     } else {
       var pf = []; try { pf = JSON.parse(localStorage.getItem('studio_fav_projects') || '[]'); } catch (e) {}
       var ps = (state.projects || []).filter(function (p) { return pf.indexOf(p.full_name || p.name) >= 0; });
-      html += '<div class="home-projects">' + (ps.length ? ps.map(function (p) { return '<div class="home-project" data-project-url="' + esc(p.html_url || '') + '"><b>' + esc(p.name || p.full_name) + '</b><span>' + esc(p.language || '') + '</span></div>'; }).join('') : '<div class="home-empty">还没有收藏项目；在项目页点 ☆ 收藏。</div>') + '</div>';
+      html += '<div class="home-projects">' + (ps.length ? ps.map(function (p) { return '<div class="home-project" role="button" tabindex="0" data-project-url="' + esc(p.html_url || '') + '"><b>' + esc(p.name || p.full_name) + '</b><span>' + esc(p.language || '') + '</span></div>'; }).join('') : '<div class="home-empty">' + (state.projectsLoadError ? '项目加载失败 <button class="btn ghost" data-retry-projects type="button">重试</button>' : '还没有收藏项目；在项目页点 ☆ 收藏。') + '</div>') + '</div>';
     }
     $('#pagePane').innerHTML = html;
     if (tab === 'resource') ensureMediaForPage(function () { if (state.view === 'favorites') renderFavoritesPage(); });
@@ -7849,17 +8030,17 @@
       var fav = []; try { fav = JSON.parse(localStorage.getItem('studio_fav_projects') || '[]'); } catch (e) {}
       html += '<div class="home-projects">' + (list.length ? list.map(function (p) {
         var name = p.full_name || p.name;
-        return '<div class="project-card" data-project-url="' + esc(p.html_url || '') + '"><div class="pc-head"><b>' + esc(p.name || name) + '</b><button class="pc-star" data-project-fav="' + esc(name) + '" type="button">' + (fav.indexOf(name) >= 0 ? '★' : '☆') + '</button></div><p class="pc-desc">' + esc(p.description || '') + '</p><div class="pc-meta">★ ' + (p.stargazers_count || 0) + ' · ' + esc(p.language || '') + '</div></div>';
-      }).join('') : '<div class="home-empty">项目加载中…</div>') + '</div>';
+        return '<div class="project-card" role="button" tabindex="0" data-project-url="' + esc(p.html_url || '') + '"><div class="pc-head"><b>' + esc(p.name || name) + '</b><button class="pc-star" data-project-fav="' + esc(name) + '" type="button">' + (fav.indexOf(name) >= 0 ? '★' : '☆') + '</button></div><p class="pc-desc">' + esc(p.description || '') + '</p><div class="pc-meta">★ ' + (p.stargazers_count || 0) + ' · ' + esc(p.language || '') + '</div></div>';
+      }).join('') : '<div class="home-empty">' + (state.projectsLoadError ? '项目加载失败 <button class="btn ghost" data-retry-projects type="button">重试</button>' : '项目加载中…') + '</div>') + '</div>';
     }
     pane.innerHTML = html;
     ensureProjects(function () { if (state.view === kind) renderProjects(kind); });
   }
   function renderCategoriesPage() {
     var tree = buildFolderTree();
-    var html = pageHead('分类管理', '文章目录层级、数量与快速筛选') + '<button class="btn primary" data-new-folder type="button" style="margin-bottom:14px">＋ 新建目录</button><div class="home-card"><div class="home-list">';
+    var html = pageHead('分类管理', '文章目录层级、数量与快速筛选') + '<div class="home-actions-row page-actions-row"><button class="btn primary" data-new-folder type="button">＋ 新建目录</button></div><div class="home-card"><div class="home-list">';
     function walk(node, depth) {
-      html += '<div class="home-row" data-cat="' + esc(node.id) + '" style="padding-left:' + (4 + depth * 16) + 'px"><span class="dot"></span><b>' + esc(node.name) + '</b><small>' + (node.count || 0) + ' 篇</small></div>';
+      html += '<button class="home-row" type="button" data-cat="' + esc(node.id) + '" style="padding-left:' + (4 + depth * 16) + 'px"><span class="dot"></span><b>' + esc(node.name) + '</b><small>' + (node.count || 0) + ' 篇</small></button>';
       (node.children || []).forEach(function (c) { walk(c, depth + 1); });
     }
     tree.roots.forEach(function (r) { walk(r, 0); });
@@ -7869,13 +8050,14 @@
   function renderTagsPage() {
     var tags = tagStats();
     var html = pageHead('标签管理', '全部标签与文章数量') + '<div class="home-card"><div style="display:flex;flex-wrap:wrap;gap:8px">' +
-      (tags.length ? tags.map(function (t) { return '<button class="tag" data-tag-filter="' + esc(t.name) + '" type="button" style="font-size:12px;padding:6px 12px">' + esc(t.name) + ' · ' + t.count + '</button>'; }).join('') : '<div class="home-empty">暂无标签</div>') + '</div></div>';
+      (tags.length ? tags.map(function (t) { return '<button class="tag tag-pill" data-tag-filter="' + esc(t.name) + '" type="button">' + esc(t.name) + ' · ' + t.count + '</button>'; }).join('') : '<div class="home-empty">暂无标签</div>') + '</div></div>';
     $('#pagePane').innerHTML = html;
   }
   function renderTransferPage() {
+    var selectedCount = state.selected ? state.selected.size : 0;
     $('#pagePane').innerHTML = pageHead('导入导出', 'Markdown / ZIP / 目录层级迁移') +
-      '<div class="home-grid"><div class="home-card"><h2>导入</h2><div class="sub">支持 Markdown、ZIP（保留原目录层级）</div><button class="btn primary" data-home-import type="button">选择文件导入</button></div>' +
-      '<div class="home-card"><h2>导出</h2><div class="sub">导出全部文章或当前筛选结果</div><button class="btn ghost" data-export-all type="button">导出全部 ZIP</button><button class="btn ghost" data-export-sel type="button" style="margin-left:6px">导出选中</button></div>' +
+      '<div class="home-grid"><div class="home-card"><h2>导入</h2><div class="sub">支持 Markdown、ZIP（保留原目录层级）</div><div class="home-actions-row"><button class="btn primary" data-home-import type="button">选择文件导入</button></div></div>' +
+      '<div class="home-card"><h2>导出</h2><div class="sub">导出全部文章或当前选中的文章</div><div class="home-actions-row"><button class="btn ghost" data-export-all type="button">导出全部 ZIP</button><button class="btn ghost" data-export-sel type="button"' + (selectedCount ? '' : ' disabled title="请先在文章列表中勾选要导出的文章"') + '>导出选中（' + selectedCount + '）</button></div></div>' +
       '<div class="home-card"><h2>目录迁移</h2><div class="sub">在「文章作品」里选择文章 → 移动，可迁移到任意层级目录</div><button class="btn ghost" data-page-view="all" type="button">打开文章作品</button></div></div>';
   }
   function renderTimeTasksPage() {
@@ -7904,8 +8086,8 @@
   }
   function renderBackupPage() {
     $('#pagePane').innerHTML = pageHead('备份管理', 'GitHub 提交即备份；可导出本地包') +
-      '<div class="home-grid"><div class="home-card"><h2>仓库备份</h2><div class="sub">所有保存都会提交到 GitHub，可在提交历史恢复</div><button class="btn ghost" data-page-view="all" type="button">查看文章</button></div>' +
-      '<div class="home-card"><h2>本地导出</h2><div class="sub">导出 Markdown ZIP 作为离线备份</div><button class="btn primary" data-export-all type="button">导出全部</button></div>' +
+      '<div class="home-grid"><div class="home-card"><h2>仓库备份</h2><div class="sub">所有保存都会提交到 GitHub，可在提交历史恢复</div><div class="home-actions-row"><button class="btn ghost" data-page-view="all" type="button">查看文章</button></div></div>' +
+      '<div class="home-card"><h2>本地导出</h2><div class="sub">导出 Markdown ZIP 作为离线备份</div><div class="home-actions-row"><button class="btn primary" data-export-all type="button">导出全部</button></div></div>' +
       '<div class="home-card"><h2>资源备份</h2><div class="sub">媒体资源存储在 Cloudflare R2，可单独导出链接清单</div><button class="btn ghost" data-page-view="media" type="button">打开资源库</button></div></div>';
   }
   function aiFetch(path, opts) {
@@ -8277,12 +8459,15 @@
       return '<div class="private-repo-row"><div class="private-repo-main"><b>' + esc(r.name) + (r.name === primary ? ' <span class="ai-badge ok">默认存储</span>' : '') + '</b>' +
         '<input class="input private-desc" data-private-desc="' + esc(r.name) + '" value="' + esc(r.description || '') + '" placeholder="仓库说明">' +
         '<small>私有仓库 · ' + esc(r.lastSync ? ('上次同步 ' + chatFormatDateTime(new Date(r.lastSync).getTime())) : '尚未同步') + '</small></div>' +
-        '<div class="private-repo-actions"><button class="btn ghost" data-private-sync="' + esc(r.name) + '" type="button">立即同步</button><button class="btn ghost" data-private-primary="' + esc(r.name) + '" type="button">设为默认</button><button class="btn ghost" data-private-restore="' + esc(r.name) + '" type="button">从仓库恢复</button><button class="btn ghost danger" data-private-remove="' + esc(r.name) + '" type="button">移除</button></div></div>';
+        '<div class="private-repo-actions"><button class="btn ghost" data-private-sync="' + esc(r.name) + '" type="button">立即同步</button>' +
+        (r.name === primary ? '' : '<button class="btn ghost" data-private-primary="' + esc(r.name) + '" type="button">设为默认</button>') +
+        '<button class="btn ghost" data-private-restore="' + esc(r.name) + '" type="button">从仓库恢复</button><button class="btn ghost danger" data-private-remove="' + esc(r.name) + '" type="button">移除</button></div></div>';
     }).join('');
-    return '<div class="home-card"><h2>私有数据仓库</h2><div class="sub">聊天记录不会写入公开仓库。每个会话一个 JSON 文件，目录结构同步为仓库里的 chats/ 子目录；删除会话/彻底删除会删除对应文件。这里可管理多个 GitHub 私有仓库，仓库始终强制 private。</div>' +
-      '<div class="private-sync-line"><span id="private-sync-state">' + (state.aiSync.connected ? '实时同步已连接' : '实时同步连接中') + '</span><button class="btn ghost" data-private-sync-now type="button">同步当前状态</button></div>' +
+    return '<div class="home-card private-repo-card"><h2>私有数据仓库</h2><div class="sub">聊天记录不会写入公开仓库。每个会话一个 JSON 文件，目录结构同步为仓库里的 chats/ 子目录；删除会话/彻底删除会删除对应文件。这里可管理多个 GitHub 私有仓库，仓库始终强制 private。</div>' +
+      '<div class="private-sync-line"><span id="private-sync-state" class="private-sync-state">' + (state.aiSync.connected ? '实时同步已连接' : '实时同步连接中') + '</span><span class="private-sync-actions"><button class="btn ghost" data-private-refresh type="button">刷新列表</button><button class="btn ghost" data-private-sync-now type="button">同步当前状态</button></span></div>' +
+      (state.aiSync.loadError ? '<div class="ai-sync-lock">私有仓库列表加载失败：' + esc(state.aiSync.loadError) + '</div>' : '') +
       (rows || '<div class="home-empty">还没有私有仓库</div>') +
-      '<div class="private-repo-new"><input id="private-new-name" class="input" placeholder="新私有仓库名，例如 studio-data-2"><input id="private-new-desc" class="input" placeholder="仓库说明"><button class="btn primary" data-private-new type="button">创建私有仓库</button></div></div>';
+      '<div class="private-repo-new"><input id="private-new-name" class="input" aria-label="新私有仓库名" placeholder="新私有仓库名，例如 studio-data-2"><input id="private-new-desc" class="input" aria-label="仓库说明" placeholder="仓库说明"><button class="btn primary" data-private-new type="button">创建私有仓库</button></div></div>';
   }
   function renderAIConfigPage() {
     var pane = $('#pagePane');
@@ -8567,7 +8752,14 @@
   function chatLoadStore() {
     if (state.aiSessions) return state.aiSessions;
     var store = null;
-    try { store = JSON.parse(localStorage.getItem(AI_CHAT_KEY) || 'null'); } catch (e) {}
+    try {
+      var rawStore = localStorage.getItem(AI_CHAT_KEY);
+      if (rawStore) store = JSON.parse(rawStore);
+    } catch (e) {
+      try { var badRaw = localStorage.getItem(AI_CHAT_KEY); if (badRaw) localStorage.setItem(AI_CHAT_KEY + '_corrupt_backup', badRaw); } catch (err) {}
+      try { toast('本机 AI 聊天记录解析失败，已保留损坏数据备份并使用空会话', 'fail'); } catch (err) {}
+      store = null;
+    }
     store = chatStoreDefaults(store);
     store.sessions = store.sessions.filter(function (s) { return s && s.id; }).map(chatNormalizeSession);
     if (!store.sessions.length) { var ns = chatMakeSession(); store.sessions.push(ns); store.active = ns.id; }
@@ -8575,7 +8767,16 @@
     state.aiSessions = store;
     return store;
   }
-  function chatWriteLocal() { try { safeStore(AI_CHAT_KEY, JSON.stringify(state.aiSessions)); } catch (e) {} }
+  var chatWriteWarned = false;
+  function chatWriteLocal() {
+    var ok = false;
+    try { ok = safeStore(AI_CHAT_KEY, JSON.stringify(state.aiSessions)); } catch (e) { ok = false; }
+    if (!ok && !chatWriteWarned) {
+      chatWriteWarned = true;
+      try { toast('本机聊天存储写入失败（可能空间不足或处于隐私模式），请尽快同步到私有仓库', 'fail'); } catch (e) {}
+    }
+    return ok;
+  }
   function chatPersistSoon() { clearTimeout(state.aiSync.persistTimer); state.aiSync.persistTimer = setTimeout(chatPersist, 600); }
   function chatPersist() {
     chatWriteLocal();
@@ -8745,6 +8946,8 @@
   function chatLoadBackupConfig() {
     if (!state.authenticated) return Promise.resolve();
     return aiFetch('/private/repos').then(function (r) { return r.json(); }).then(function (d) {
+      if (!d || d.ok === false) throw new Error((d && d.error) || 'load_repos_failed');
+      state.aiSync.loadError = '';
       var list = Array.isArray(d.repos) ? d.repos : [];
       var primary = list.find(function (x) { return x.primary; }) || list[0];
       state.aiSync.repos = list;
@@ -8752,7 +8955,7 @@
       state.aiSync.backupEnabled = !!primary;
       if (primary && state.aiSessions && state.aiSessions.sessions.some(function (x) { return (x.messages || []).length; })) scheduleChatBackup();
       return list;
-    }).catch(function () { return []; });
+    }).catch(function (err) { state.aiSync.loadError = (err && err.message) || 'load_repos_failed'; return []; });
   }
   function chatActive() { var st = chatLoadStore(); var s = st.sessions.find(function (x) { return x.id === st.active; }); if (!s) { s = st.sessions[0]; st.active = s.id; } return s; }
   function chatTitleFrom(text) { var t = String(text || '').replace(/\s+/g, ' ').trim(); if (t.length > 24) t = t.slice(0, 24) + '…'; return t || '新对话'; }
@@ -9907,7 +10110,7 @@
         '<div class="ai-hist-side-actions"><button class="btn ghost" data-hist-add-cat type="button">新建子分类</button><button class="btn ghost" data-hist-rename-cat type="button">重命名</button><button class="btn ghost danger" data-hist-del-cat type="button">删除</button></div></div>' +
         '<div class="ai-hist-side-panel"' + (f.sideTab === 'tag' ? '' : ' hidden') + '><div class="ai-hist-chips"><button class="ai-chip' + (!f.tag ? ' active' : '') + '" data-hist-tag="" type="button">全部</button>' + tags.map(function (t) { return '<button class="ai-chip' + (f.tag === t ? ' active' : '') + '" data-hist-tag="' + esc(t) + '" type="button">#' + esc(t) + '</button>'; }).join('') + '</div></div></aside>' +
       '<main class="ai-hist-main">' + aiHistFilterHtml(f, st, tags) +
-      '<div class="ai-hist-toolbar"><span>匹配 <b id="ai-hist-count">' + pg.total + '</b> / ' + st.sessions.length + ' 个会话 · 已选 <b id="ai-hist-selected">' + aiHistSelectedIds().length + '</b></span><details class="hist-batch-menu"><summary class="btn ghost">批量操作</summary><div class="hist-batch-actions"><button class="btn ghost" data-hist-select-all type="button">全选当前</button><button class="btn ghost" data-hist-select-none type="button">清空选择</button><button class="btn ghost" data-hist-move type="button">移动到目录</button><button class="btn ghost" data-hist-category type="button">设置分类</button><button class="btn ghost" data-hist-tags type="button">设置标签</button><button class="btn ghost" data-hist-export type="button">导出选中</button><button class="btn ghost" data-hist-import type="button">导入</button><button class="btn ghost danger" data-hist-delete type="button">批量删除</button></div></details></div>' +
+      '<div class="ai-hist-toolbar"><span>匹配 <b id="ai-hist-count">' + pg.total + '</b> / ' + st.sessions.length + ' 个会话 · 已选 <b id="ai-hist-selected">' + aiHistSelectedIds().length + '</b></span><details class="hist-batch-menu"><summary class="btn ghost">批量操作</summary><div class="hist-batch-actions"><button class="btn ghost" data-hist-select-all type="button">全选筛选结果</button><button class="btn ghost" data-hist-select-none type="button">清空选择</button><button class="btn ghost" data-hist-move type="button">移动到目录</button><button class="btn ghost" data-hist-category type="button">设置分类</button><button class="btn ghost" data-hist-tags type="button">设置标签</button><button class="btn ghost" data-hist-export type="button">导出选中</button><button class="btn ghost" data-hist-import type="button">导入</button><button class="btn ghost danger" data-hist-delete type="button">批量删除</button></div></details></div>' +
       '<div class="ai-hist-listhead" id="hist-tablehead">' + aiHistHeadHtml() + '</div>' +
       '<div class="hist-scroll" id="hist-results-scroll"><div class="ai-hist-results hist-view-' + getViewMode('hist') + '" id="ai-hist-results">' + aiHistResultHtml() + '</div></div>' +
       '<div class="pager" id="hist-pager"' + (pg.total ? '' : ' hidden') + '>' + aiHistPagerHtml() + '</div>' +
@@ -9943,17 +10146,32 @@
     toast('已导出 ' + sessions.length + ' 个会话');
   }
   async function aiHistImportFile(file) {
-    var text = await file.text();
+    if (!file) return;
+    if (Number(file.size) > 10 * 1024 * 1024) { toast('导入文件超过 10MB 上限，请拆分后重试', 'fail'); return; }
+    var text = '';
+    try { text = await file.text(); } catch (e) { toast('读取导入文件失败', 'fail'); return; }
     var data; try { data = JSON.parse(text); } catch (e) { toast('不是有效的 JSON 文件', 'fail'); return; }
     aiHistImportData(data);
   }
   function aiHistImportData(data) {
     if (!data || data.type !== 'studio-ai-history' || !Array.isArray(data.sessions)) { toast('文件格式不是 Studio 历史记录', 'fail'); return; }
+    if (data.sessions.length > 5000) { toast('导入的会话数量超过 5000 条上限', 'fail'); return; }
     var st = chatLoadStore(), dirMap = {}, catMap = {};
-    (data.dirs || []).forEach(function (d) { if (!d || !d.id) return; if (!st.dirs.some(function (x) { return x.id === d.id; })) st.dirs.push({ id: String(d.id), name: String(d.name || '目录'), parentId: String(d.parentId || ''), createdAt: Number(d.createdAt) || Date.now(), updatedAt: Number(d.updatedAt) || Date.now() }); dirMap[d.id] = d.id; });
-    (data.categories || []).forEach(function (c) { if (!c || !c.id) return; if (!st.categories.some(function (x) { return x.id === c.id; })) st.categories.push({ id: String(c.id), name: String(c.name || '分类'), createdAt: Number(c.createdAt) || Date.now(), updatedAt: Number(c.updatedAt) || Date.now() }); catMap[c.id] = c.id; });
+    (Array.isArray(data.dirs) ? data.dirs : []).slice(0, 1000).forEach(function (d) { if (!d || !d.id) return; var did = String(d.id).slice(0, 100); if (!st.dirs.some(function (x) { return x.id === did; })) st.dirs.push({ id: did, name: String(d.name || '目录').slice(0, 120), parentId: String(d.parentId || '').slice(0, 100), createdAt: Number(d.createdAt) || Date.now(), updatedAt: Number(d.updatedAt) || Date.now() }); dirMap[d.id] = did; });
+    (Array.isArray(data.categories) ? data.categories : []).slice(0, 2000).forEach(function (c) { if (!c || !c.id) return; var cid = String(c.id).slice(0, 100); if (!st.categories.some(function (x) { return x.id === cid; })) st.categories.push({ id: cid, name: String(c.name || '分类').slice(0, 120), parentId: String(c.parentId || '').slice(0, 100), createdAt: Number(c.createdAt) || Date.now(), updatedAt: Number(c.updatedAt) || Date.now() }); catMap[c.id] = cid; });
+    // 清理导入数据中自引用/成环的父子关系，避免目录树渲染时出现循环或丢节点。
+    [st.dirs, st.categories].forEach(function (list) {
+      var byId = {}; list.forEach(function (x) { byId[x.id] = x; });
+      list.forEach(function (x) {
+        var seen = {}; seen[x.id] = true; var cur = x.parentId || '';
+        while (cur) {
+          if (seen[cur] || !byId[cur]) { x.parentId = ''; break; }
+          seen[cur] = true; cur = byId[cur].parentId || '';
+        }
+      });
+    });
     var added = 0;
-    (data.sessions || []).forEach(function (raw) {
+    data.sessions.slice(0, 5000).forEach(function (raw) {
       if (!raw || !raw.id) return; var s = chatNormalizeSession(raw);
       if (raw.dirId && dirMap[raw.dirId]) s.dirId = dirMap[raw.dirId];
       if (raw.categoryId && catMap[raw.categoryId]) s.categoryId = catMap[raw.categoryId];
@@ -10204,11 +10422,13 @@
     document.body.appendChild(dlg);
     function close() { try { dlg.close(); } catch (e) {} dlg.remove(); }
     dlg.querySelectorAll('[data-trash-preview-close]').forEach(function (b) { b.onclick = close; });
+    dlg.addEventListener('cancel', function (e) { e.preventDefault(); close(); });
     dlg.querySelector('[data-trash-preview-restore]').onclick = function () {
       close();
       confirmAction('恢复回收站项', info.join(' ')).then(function (ok) {
         if (!ok) return;
         var res = chatRestoreTrash(it);
+        if (state.aiTrashSelected) delete state.aiTrashSelected[it.id];
         renderAITrashPage();
         toast(aiRestoreToast(res), res && res.ok ? 'ok' : 'fail');
       });
@@ -10225,6 +10445,9 @@
   function renderAITrashPage() {
     var st = chatLoadStore(), items = (st.trash || []).slice().sort(function (a, b) { return Number(b.deletedAt || 0) - Number(a.deletedAt || 0); });
     var selected = state.aiTrashSelected || {};
+    var validIds = {}; items.forEach(function (x) { validIds[x.id] = true; });
+    Object.keys(selected).forEach(function (id) { if (!validIds[id]) delete selected[id]; });
+    state.aiTrashSelected = selected;
     $('#pagePane').innerHTML = pageHead('回收站', '删除的会话和单条消息会先进入这里，可恢复或彻底删除') +
       '<div class="home-card"><div class="ai-trash-toolbar"><span>共 <b>' + items.length + '</b> 项 · 已选 <b>' + Object.keys(selected).filter(function (k) { return selected[k]; }).length + '</b></span><div><button class="btn ghost" data-trash-select-all type="button">全选</button><button class="btn ghost" data-trash-restore type="button">恢复选中</button><button class="btn ghost danger" data-trash-purge type="button">彻底删除选中</button><button class="btn ghost danger" data-trash-empty type="button">清空回收站</button></div></div>' +
       (items.length ? '<div class="ai-trash-list">' + items.map(function (it) {
@@ -10237,7 +10460,14 @@
   function renderAIChatPage() {
     var pane = $('#pagePane');
     if (!state.authenticated) { pane.classList.remove('chat-page'); pane.innerHTML = pageHead('AI 聊天', '') + '<div class="home-card"><button class="btn primary" data-page-view="home" type="button">返回首页</button></div>'; return; }
-    if (!state.aiConfig) { pane.innerHTML = pageHead('AI 聊天', '加载模型…'); loadAIConfig().then(function () { if (state.view === 'ai-chat') renderAIChatPage(); }).catch(function () {}); return; }
+    if (!state.aiConfig) {
+      pane.innerHTML = pageHead('AI 聊天', '加载模型…') + '<div class="home-card"><div class="home-empty">正在读取模型配置…</div></div>';
+      loadAIConfig().then(function () { if (state.view === 'ai-chat') renderAIChatPage(); }).catch(function (e) {
+        if (state.view !== 'ai-chat') return;
+        pane.innerHTML = pageHead('AI 聊天', '') + '<div class="home-card"><div class="home-empty">读取模型配置失败：' + esc((e && e.message) || '网络异常') + '</div><div class="home-actions-row"><button class="btn ghost" data-page-view="ai-chat" type="button">重试</button><button class="btn ghost" data-page-view="ai-config" type="button">前往配置</button></div></div>';
+      });
+      return;
+    }
     pane.classList.add('chat-page');
     var models = aiModels().filter(function (m) { return m.hasKey && !m.disabled; });
     var session = chatActive();
@@ -10324,7 +10554,7 @@
   function renderProfilePage() {
     var u = state.user || {};
     var favs = state.docs.filter(function (d) { return d.fm && d.fm.starred; }).length;
-    $('#pagePane').innerHTML = pageHead('个人中心', '账号与创作概况') + '<div class="home-grid"><div class="home-card"><h2>@' + esc(u.login || '未绑定') + '</h2><div class="sub">' + esc(u.bio || 'AI 创作者 · 硅上微光') + '</div><div class="home-list"><div class="home-row"><b>文章</b><small>' + state.docs.length + ' 篇</small></div><div class="home-row"><b>收藏</b><small>' + favs + ' 篇</small></div><div class="home-row"><b>GitHub</b><small>' + esc(u.public_repos || '') + ' 仓库</small></div></div></div><div class="home-card"><h2>账号</h2><button class="btn ghost" data-admin-route="/platform/admins" type="button">平台管理员</button><button class="btn ghost" data-open-github type="button" style="margin-left:6px">打开 GitHub</button></div></div>';
+    $('#pagePane').innerHTML = pageHead('个人中心', '账号与创作概况') + '<div class="home-grid"><div class="home-card"><h2>@' + esc(u.login || '未绑定') + '</h2><div class="sub">' + esc(u.bio || 'AI 创作者 · 硅上微光') + '</div><div class="home-list"><div class="home-row"><b>文章</b><small>' + state.docs.length + ' 篇</small></div><div class="home-row"><b>收藏</b><small>' + favs + ' 篇</small></div><div class="home-row"><b>GitHub</b><small>' + esc(u.public_repos || '') + ' 仓库</small></div></div></div><div class="home-card"><h2>账号</h2><div class="home-actions-row"><button class="btn ghost" data-admin-route="/platform/admins" type="button">平台管理员</button><button class="btn ghost" data-open-github type="button">打开 GitHub</button></div></div></div>';
   }
   // ---------- init ----------
   async function init() {
@@ -10338,6 +10568,15 @@
     $('#app').classList.toggle('hide-excerpt', state.hideExcerpt);
     $('#btn-excerpt').classList.toggle('active', state.hideExcerpt);
     bindUI();
+    document.addEventListener('keydown', function (e) {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      var t = e.target;
+      if (!t || !t.matches) return;
+      if (t.matches('.doc-card[data-path], .project-card[role="button"], .home-project[role="button"], [data-media-url][role="button"]')) {
+        e.preventDefault();
+        t.click();
+      }
+    });
     setPane('list');
     $('#btn-login').href = OAUTH + '/auth?redirect=' + encodeURIComponent(location.origin + location.pathname);
     if (window.StudioAdmin) {
@@ -10361,7 +10600,8 @@
     // 认证后立即渲染首页骨架，数据随后填充；不先显示「全部文章」。
     setView('home');
     chatConnectSync();
-    setInterval(function () { if (state.view === 'ai-chat') updateChatControls(); }, 5000);
+    clearInterval(state.chatControlsTimer);
+    state.chatControlsTimer = setInterval(function () { if (state.view === 'ai-chat') updateChatControls(); }, 5000);
     chatLoadBackupConfig();
     await loadAll();
     applyMenuVisibility();

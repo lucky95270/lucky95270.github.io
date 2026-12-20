@@ -110,6 +110,7 @@
     state.user = null;
     state.tenant = null;
     state.expiresAt = 0;
+    try { window.__paWorkspaceDirty = null; } catch (e) {}
     updateEntryLabel();
   }
   function updateEntryLabel() {
@@ -123,6 +124,26 @@
     if (!Number.isFinite(ms) || ms <= 0) return '—';
     try { return new Date(ms).toLocaleString('zh-CN', { hour12: false }); }
     catch (e) { return '—'; }
+  }
+  function paConfirm(title, message) {
+    return new Promise(function (resolve) {
+      var dlg = document.createElement('dialog'); dlg.className = 'dlg';
+      var form = document.createElement('form'); form.className = 'dlg-form';
+      var h = document.createElement('h2'); h.textContent = title || '确认';
+      var p = document.createElement('p'); p.textContent = message || '';
+      var actions = document.createElement('div'); actions.className = 'dlg-actions';
+      var cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'btn ghost'; cancel.textContent = '取消';
+      var ok = document.createElement('button'); ok.type = 'button'; ok.className = 'btn danger'; ok.textContent = '确定';
+      actions.appendChild(cancel); actions.appendChild(ok); form.appendChild(h); form.appendChild(p); form.appendChild(actions); dlg.appendChild(form); document.body.appendChild(dlg);
+      var settled = false;
+      function close(v) { if (settled) return; settled = true; try { if (dlg.open) dlg.close(); } catch (e) {} dlg.remove(); resolve(v); }
+      cancel.addEventListener('click', function () { close(false); });
+      ok.addEventListener('click', function () { close(true); });
+      dlg.addEventListener('cancel', function (e) { e.preventDefault(); close(false); });
+      dlg.addEventListener('click', function (e) { if (e.target === dlg) close(false); });
+      dlg.showModal();
+      setTimeout(function () { try { cancel.focus(); } catch (e) {} }, 30);
+    });
   }
   function errorMessage(error) {
     if (!error) return '请求失败，请稍后重试。';
@@ -158,14 +179,16 @@
     } catch (e) {
       var networkError = new Error(e && e.name === 'AbortError' ? 'request_timeout' : 'network_error');
       networkError.code = e && e.name === 'AbortError' ? 'request_timeout' : 'network_error';
+      clearTimeout(timer);
       throw networkError;
-    } finally { clearTimeout(timer); }
+    }
     try {
       var csrf = response.headers.get('X-CSRF-Token') || '';
       if (csrf) state.csrf = csrf;
     } catch (e) {}
     var data = null;
     try { data = await response.json(); } catch (e) {}
+    clearTimeout(timer);
     if (!response.ok) {
       var error = new Error((data && data.error) || 'request_failed');
       error.code = (data && data.error) || 'request_failed';
@@ -201,10 +224,12 @@
     } catch (e) {
       var networkError = new Error(e && e.name === 'AbortError' ? 'request_timeout' : 'network_error');
       networkError.code = e && e.name === 'AbortError' ? 'request_timeout' : 'network_error';
+      clearTimeout(timer);
       throw networkError;
-    } finally { clearTimeout(timer); }
+    }
     var data = null;
     try { data = await response.json(); } catch (e) {}
+    clearTimeout(timer);
     if (!response.ok) {
       var error = new Error((data && data.error) || 'request_failed');
       error.code = (data && data.error) || 'request_failed';
@@ -563,6 +588,7 @@
       root.innerHTML = '';
       if (root.classList) root.classList.remove('pa-wide');
     }
+    try { window.__paWorkspaceDirty = null; } catch (e) {}
     if (restoreCard && card) card.hidden = false;
     if (clearUrl !== false) clearPublicUrl();
     var back = state.panelReturnFocus; state.panelReturnFocus = null;
@@ -869,7 +895,7 @@
       return String(titleInput.value || '') !== baseline.title || String(bodyInput.value || '') !== baseline.body;
     }
     function confirmDiscardDraft() {
-      return !draftDirty() || window.confirm('当前文章有未保存的修改，确定放弃这些修改吗？');
+      return !draftDirty() || paConfirm('未保存的修改', '当前文章有未保存的修改，确定放弃这些修改吗？');
     }
     window.__paWorkspaceDirty = draftDirty;
     if (!window.__paDirtyBeforeUnloadBound) {
@@ -972,7 +998,7 @@
     }
     async function openArticle(entry) {
       if (savingArticle) return;
-      if (!confirmDiscardDraft()) return;
+      if (!(await confirmDiscardDraft())) return;
       setArticleError('');
       setArticleSuccess('');
       try {
@@ -1053,8 +1079,8 @@
       setArticleError('');
       setArticleSuccess('');
       var name = entry.name || entryPath(entry).split('/').pop();
-      if (!window.confirm('确定要删除文章「' + name + '」吗？此操作不可撤销。')) return;
-      if (!window.confirm('请再次确认删除「' + name + '」。删除后文件将从私有存储中移除。')) return;
+      if (!(await paConfirm('删除文章', '确定要删除文章「' + name + '」吗？此操作不可撤销。'))) return;
+      if (!(await paConfirm('再次确认删除', '请再次确认删除「' + name + '」。删除后文件将从私有存储中移除。'))) return;
       try {
         var csrf = await ensureStorageCsrf();
         if (!csrf) { setArticleError('请求校验信息缺失，请刷新账号会话后重试。'); return; }
@@ -1092,9 +1118,9 @@
     slugInput.addEventListener('blur', function () {
       if (slugInput.value) slugInput.value = normalizeArticleSlug(slugInput.value);
     });
-    workspace.querySelector('[data-pa-article-clear]').addEventListener('click', function () {
+    workspace.querySelector('[data-pa-article-clear]').addEventListener('click', async function () {
       if (savingArticle) return;
-      if (!confirmDiscardDraft()) return;
+      if (!(await confirmDiscardDraft())) return;
       resetEditor();
       setArticleSuccess('');
       titleInput.focus();
@@ -1106,9 +1132,9 @@
       setArticleError('');
       setArticleSuccess('已导出当前编辑的 Markdown 文件。');
     });
-    if (newButton) newButton.addEventListener('click', function () {
+    if (newButton) newButton.addEventListener('click', async function () {
       if (savingArticle) return;
-      if (!confirmDiscardDraft()) return;
+      if (!(await confirmDiscardDraft())) return;
       resetEditor();
       setArticleSuccess('');
       titleInput.focus();
@@ -1149,7 +1175,7 @@
         '<dl class="pa-meta">' +
           '<div><dt>账号名</dt><dd>' + esc(user.username || '未设置') + '</dd></div>' +
           '<div><dt>租户</dt><dd>' + esc(tenantLabel) + '</dd></div>' +
-          '<div><dt>角色</dt><dd>' + esc(user.roleId || '—') + '</dd></div>' +
+          '<div><dt>角色</dt><dd>' + esc(user.roleName || (user.roleId ? '公开读者' : '—')) + '</dd></div>' +
           '<div><dt>会话有效期至</dt><dd>' + esc(formatTime(state.expiresAt || (user.session && user.session.expiresAt))) + '</dd></div>' +
         '</dl>' +
         '<div class="pa-actions">' +
@@ -1223,9 +1249,9 @@
     var root = panel();
     if (!root) return;
     root.querySelectorAll('[data-pa-close]').forEach(function (button) {
-      button.addEventListener('click', function (event) {
+      button.addEventListener('click', async function (event) {
         event.preventDefault();
-        if (window.__paWorkspaceDirty && window.__paWorkspaceDirty() && !window.confirm('当前文章有未保存的修改，确定关闭并放弃这些修改吗？')) return;
+        if (window.__paWorkspaceDirty && window.__paWorkspaceDirty() && !(await paConfirm('未保存的修改', '当前文章有未保存的修改，确定关闭并放弃这些修改吗？'))) return;
         hidePanel(true, true);
       });
     });
@@ -1241,6 +1267,9 @@
   }
 
   async function logoutAndRender(notice) {
+    if (window.__paWorkspaceDirty && window.__paWorkspaceDirty()) {
+      if (!(await paConfirm('未保存的修改', '当前文章有未保存的修改，退出账号将放弃这些修改，确定继续吗？'))) return;
+    }
     var csrf = state.csrf;
     if (!csrf) {
       try {

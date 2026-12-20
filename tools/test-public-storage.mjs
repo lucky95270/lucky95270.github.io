@@ -564,9 +564,8 @@ await test('Studio 账号面板静态断言：storage 端点、CSRF、无 token 
   assert(source.includes('articles/'), 'panel targets articles/ directory');
   assert(source.includes("method: 'PUT'"), 'panel writes markdown with PUT');
   assert(source.includes("method: 'DELETE'"), 'panel deletes articles');
-  assert(source.includes('window.confirm('), 'panel asks confirmation before delete');
-  const confirmCalls = (source.match(/window\.confirm\(/g) || []).length;
-  assert(confirmCalls >= 2, 'delete requires two confirmations');
+  assert(source.includes("paConfirm('删除文章'"), 'panel asks themed confirmation before delete');
+  assert(source.includes("paConfirm('再次确认删除'"), 'delete requires two themed confirmations');
   assert(source.includes('downloadMarkdown'), 'panel supports .md export');
   assert(source.includes('new Blob('), 'export uses browser blob download');
   assert(source.includes('storage_unconfigured'), 'panel handles unconfigured storage');
