@@ -2730,3 +2730,12 @@ dialog::backdrop { background: var(--overlay-scrim); }
   .preview-head-actions { width: 100%; justify-content: flex-start; }
   .preview-head-actions .btn { flex: 0 1 auto; min-height: 36px; padding: 6px 9px; font-size: 11.5px; }
 }
+
+/* 专注模式出口放到左下，避免遮住编辑器顶栏；顶栏增加沉浸式编辑按钮 */
+.focus-exit-btn { top: auto; bottom: max(16px, env(safe-area-inset-bottom)); left: max(12px, env(safe-area-inset-left)); }
+.icon-btn.active-toggle.active, .icon-btn.active-toggle[aria-pressed="true"] { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+
+/* 原生 select 展开的选项列表也跟随主题，修复会话窗口/历史筛选/后台筛选点击选项出现浅色面板 */
+:where(.app, .login-layer, .a-modal, .dlg, .sheet, .ed-sheet, .menu-pop, .sq-pop) select { color-scheme: inherit; }
+:where(.app, .login-layer, .a-modal, .dlg, .sheet, .ed-sheet, .menu-pop, .sq-pop) select option { background-color: var(--panel, #11161d); color: var(--text, #e7edf4); }
+:where(.app, .a-modal, .dlg, .sheet, .ed-sheet) select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent); outline: none; }

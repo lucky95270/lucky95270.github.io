@@ -6273,6 +6273,8 @@
     try { document.body.classList.toggle('studio-focus-mode', on); } catch (e) {}
     var exitBtn = $('#btn-focus-exit');
     if (exitBtn) exitBtn.hidden = !on;
+    var focusToggle = $('#btn-focus-editor');
+    if (focusToggle) { focusToggle.setAttribute('aria-pressed', String(on)); focusToggle.classList.toggle('active', on); }
     if (on) toast('专注模式：点左上角「退出专注」或按 Esc 退出'); else toast('已退出专注模式');
   }
   function printDoc() {
@@ -7774,6 +7776,7 @@
         { label: '删除文章', danger: true, action: function () { deleteDocs([state.current.path]); } }
       ]);
     });
+    if ($('#btn-focus-editor')) $('#btn-focus-editor').addEventListener('click', function () { toggleFocus(); });
     $('#btn-scroll-down').addEventListener('click', function () {
       if (state.tinymce) { try { state.tinymce.getWin().scrollBy({ top: Math.round(state.tinymce.getWin().innerHeight * 0.8), behavior: 'smooth' }); } catch (e) {} }
       var md = $('#md-input'); if (md) md.scrollTop += 500;
