@@ -3,7 +3,7 @@
 <head>
   {% include head.html %}
 </head>
-<body id="top" class="v2 page-{{ page.layout | default: 'page' }}">
+<body id="top" class="v2 has-quickbar page-{{ page.layout | default: 'page' }}">
   <a class="skip-link" href="#main">跳到正文</a>
 
   <div class="bg-layer" aria-hidden="true">
@@ -13,6 +13,7 @@
     <span class="bg-grid"></span>
   </div>
   <canvas id="particle-canvas" class="particle-canvas" aria-hidden="true"></canvas>
+  {% include quick-controls.html %}
 
   <div class="v2-shell">
     {% include sidebar.html %}

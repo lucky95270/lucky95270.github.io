@@ -24,6 +24,7 @@
 <link rel="stylesheet" href="{{ '/assets/css/dawn.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 <link rel="stylesheet" href="{{ '/assets/css/v7.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 <link rel="stylesheet" href="{{ '/assets/css/lume.css' | relative_url }}?v={{ site.time | date: '%s' }}">
+<link rel="stylesheet" href="{{ '/assets/css/quick-controls.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 <link rel="alternate" type="application/atom+xml" title="{{ site.title }}" href="{{ '/feed.xml' | relative_url }}">
 <link rel="alternate" type="application/feed+json" title="{{ site.title }} (JSON Feed)" href="{{ '/feed.json' | relative_url }}">
 <link rel="manifest" href="{{ '/site.webmanifest' | relative_url }}">
@@ -85,5 +86,6 @@
 <script defer src="{{ '/assets/js/i18n-extra.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>
 <script defer src="{{ '/assets/js/prefs.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>
 <script defer src="{{ '/assets/js/main.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>
+<script defer src="{{ '/assets/js/quick-controls.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>
 <script defer src="{{ '/assets/js/reading.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>
 {% if is_pager_page %}<script defer src="{{ '/assets/js/pagination.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>{% endif %}

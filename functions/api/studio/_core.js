@@ -143,7 +143,9 @@ async function sha256Hex(value) {
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 function requireSecret(env) {
-  const secret = String((env && env.GITHUB_CLIENT_SECRET) || '');
+  // 优先使用 Pages 与 OAuth Worker 共享的 STUDIO_SESSION_SECRET；未配置时回退到
+  // GitHub OAuth Client Secret（便于与既有 Worker 保持一致）。
+  const secret = String((env && (env.STUDIO_SESSION_SECRET || env.GITHUB_CLIENT_SECRET)) || '');
   if (secret.length < 16) fail(503, 'studio_auth_unconfigured');
   return secret;
 }

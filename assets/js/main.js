@@ -397,6 +397,7 @@
       el.classList.toggle('active', active);
       el.setAttribute('aria-checked', String(active));
     });
+    try { window.dispatchEvent(new CustomEvent('mg-font', { detail: size })); } catch (e) {}
   }
 
   /* ---------- 背景粒子设置（全站） ---------- */

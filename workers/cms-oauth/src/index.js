@@ -108,6 +108,11 @@ export default {
     if (!env.GITHUB_CLIENT_ID || !env.GITHUB_CLIENT_SECRET || String(env.GITHUB_CLIENT_SECRET).length < 16) {
       return html("<p>OAuth 服务端凭据尚未配置，请联系站长。</p>", 503);
     }
+    // OAuth 票据加密密钥：Pages 与 Worker 共享 STUDIO_SESSION_SECRET；未配置时回退 Client Secret。
+    const sessionSecret = String(env.STUDIO_SESSION_SECRET || env.GITHUB_CLIENT_SECRET);
+    if (sessionSecret.length < 16) {
+      return html("<p>Studio 会话密钥尚未配置，请联系站长。</p>", 503);
+    }
 
     if (url.pathname === "/auth") {
       const state = crypto.randomUUID();
@@ -169,7 +174,7 @@ export default {
         const ticket = await createStudioTicket({
           token: data.access_token,
           audience: target.origin,
-          secret: env.GITHUB_CLIENT_SECRET,
+          secret: sessionSecret,
         });
         target.searchParams.delete("studio_token");
         target.searchParams.delete("studio_ticket");

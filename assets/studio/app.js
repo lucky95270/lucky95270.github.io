@@ -5437,6 +5437,8 @@
       if (has) sel.value = theme;
     }
   }
+  // 供右上角常驻主题快捷菜单复用同一套主题应用与持久化逻辑。
+  window.StudioTheme = { apply: applyTheme, list: STUDIO_BLOG_THEMES.slice() };
   function copyText(text, sourceEl, hideSelectors) {
     text = String(text == null ? '' : text);
     var notified = false;

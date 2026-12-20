@@ -44,6 +44,8 @@ cd /root/workspace/blog
 npx wrangler pages secret put GITHUB_CLIENT_SECRET --project-name lucky95270-blog
 ```
 
+也可在 Pages 与 Worker 两侧同时配置独立的 `STUDIO_SESSION_SECRET`（至少 16 字符）作为票据/会话加密密钥；代码优先使用它，未配置时回退 `GITHUB_CLIENT_SECRET`。两者只要至少一个在 Pages 与 Worker 两侧保持一致即可。
+
 该 Secret 同时用于：
 
 - 解密 Worker 签发的 Studio OAuth 票据；

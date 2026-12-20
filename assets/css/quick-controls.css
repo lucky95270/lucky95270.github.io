@@ -1,0 +1,123 @@
+/* 前台右上角常驻快捷控制 + 动效开关 + 鼠标聚焦氛围光 */
+html { --mg-px: 50vw; --mg-py: 35vh; }
+.mg-quickbar {
+  position: fixed; top: 12px; right: 12px; z-index: 180;
+  display: flex; align-items: center; gap: 3px; padding: 4px;
+  max-width: calc(100vw - 16px);
+  border: 1px solid color-mix(in srgb, var(--border, rgba(0,0,0,.14)) 78%, transparent);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--card-solid, var(--bg, #fff)) 78%, transparent);
+  color: var(--text, #1d1d1f);
+  box-shadow: 0 10px 30px color-mix(in srgb, #000 10%, transparent), inset 0 1px 0 color-mix(in srgb, #fff 58%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(1.15);
+  backdrop-filter: blur(18px) saturate(1.15);
+  font-family: var(--font, ui-sans-serif, system-ui, sans-serif);
+  font-size: 12px; line-height: 1;
+}
+.mg-qbtn, .mg-qcaret {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  min-height: 30px; padding: 0 9px; border: 1px solid transparent; border-radius: 11px;
+  background: transparent; color: var(--text, #1d1d1f); font: inherit; font-weight: 600;
+  cursor: pointer; white-space: nowrap;
+  transition: background .16s ease, color .16s ease, border-color .16s ease;
+}
+.mg-qcaret { padding: 0 6px; min-width: 22px; margin-left: -3px; color: var(--muted, #6e6e73); }
+.mg-qbtn:hover, .mg-qbtn:focus-visible, .mg-qcaret:hover, .mg-qcaret:focus-visible {
+  background: color-mix(in srgb, var(--accent, #0a84ff) 12%, transparent);
+  border-color: color-mix(in srgb, var(--accent, #0a84ff) 28%, transparent);
+  color: var(--accent, #0a84ff); outline: none;
+}
+.mg-qico { font-size: 13px; font-weight: 700; color: var(--accent, #0a84ff); line-height: 1; }
+.mg-qwrap { position: relative; display: inline-flex; align-items: center; }
+.mg-qpop {
+  position: absolute; top: calc(100% + 10px); right: 0; z-index: 220; width: 224px;
+  max-height: min(68vh, 560px); overflow-y: auto; padding: 9px;
+  border: 1px solid color-mix(in srgb, var(--border, rgba(0,0,0,.14)) 80%, transparent);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--card-solid, var(--bg, #fff)) 92%, transparent);
+  color: var(--text, #1d1d1f);
+  box-shadow: 0 18px 46px color-mix(in srgb, #000 16%, transparent), inset 0 1px 0 color-mix(in srgb, #fff 55%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(1.1);
+  backdrop-filter: blur(18px) saturate(1.1);
+}
+.mg-qpop[hidden] { display: none !important; }
+.mg-qpop-themes { width: 268px; }
+.mg-qpop-title { padding: 3px 5px 7px; font-size: 11px; font-weight: 700; letter-spacing: .04em; color: var(--muted, #6e6e73); }
+.mg-qpop-group { padding: 7px 4px 4px; font-size: 10.5px; color: var(--faint, #86868b); }
+.mg-qtoggle, .mg-qitem, .mg-qtheme {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  width: 100%; min-height: 34px; padding: 6px 8px; border: 0; border-radius: 10px;
+  background: transparent; color: var(--text, #1d1d1f); font: inherit; font-size: 12px;
+  text-align: left; cursor: pointer;
+}
+.mg-qtoggle:hover, .mg-qitem:hover, .mg-qtheme:hover { background: color-mix(in srgb, var(--accent, #0a84ff) 11%, transparent); }
+.mg-qtoggle i {
+  width: 30px; height: 17px; flex: none; border-radius: 999px;
+  background: color-mix(in srgb, var(--muted, #6e6e73) 38%, transparent);
+  position: relative; transition: background .16s ease;
+}
+.mg-qtoggle i::after {
+  content: ''; position: absolute; top: 2px; left: 2px; width: 13px; height: 13px;
+  border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25);
+  transition: transform .16s ease;
+}
+.mg-qtoggle[aria-pressed="true"] i { background: var(--accent, #0a84ff); }
+.mg-qtoggle[aria-pressed="true"] i::after { transform: translateX(13px); }
+.mg-qitem b, .mg-qtheme b { visibility: hidden; color: var(--accent, #0a84ff); }
+.mg-qitem.active b, .mg-qtheme.active b { visibility: visible; }
+.mg-qthemes { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; }
+.mg-qtheme { justify-content: flex-start; gap: 6px; font-size: 11px; }
+.mg-qtheme .swatch { width: 12px; height: 12px; flex: none; margin: 0; }
+
+/* 鼠标聚焦氛围光 */
+.mg-pointer-glow {
+  position: fixed; inset: 0; z-index: 3; pointer-events: none;
+  background: radial-gradient(320px circle at var(--mg-px) var(--mg-py),
+    color-mix(in srgb, var(--accent, #0a84ff) 18%, transparent), transparent 68%);
+  opacity: .55; transition: opacity .2s ease;
+  mix-blend-mode: soft-light;
+}
+html.mg-fx-no-pointer .mg-pointer-glow,
+html.mg-fx-static-image .mg-pointer-glow { opacity: 0; }
+html.mg-fx-no-ambient .bg-layer,
+html.mg-fx-static-image .bg-layer { display: none !important; }
+html.mg-fx-no-particles .particle-canvas,
+html.mg-fx-static-image .particle-canvas { display: none !important; }
+
+/* 静态图片背景：不播放粒子与氛围光动画，使用静态抽象风景图 */
+html.mg-fx-static-image body.v2 {
+  background-color: var(--bg, #f5f5f7) !important;
+  background-image: url('../img/ambient-static.svg') !important;
+  background-size: cover !important;
+  background-position: center center !important;
+  background-attachment: fixed !important;
+  background-repeat: no-repeat !important;
+}
+html.mg-fx-static-image body.v2 .v2-shell,
+html.mg-fx-static-image body.v2 .post-content,
+html.mg-fx-static-image body.v2 .post-card {
+  --card: color-mix(in srgb, var(--bg, #fff) 74%, transparent);
+}
+
+@media (min-width: 1025px) {
+  body.has-quickbar .v2-main .site-main { padding-top: 4.3rem; }
+  body.sidebar-collapsed.has-quickbar .v2-main .site-main { padding-top: 5.4rem; }
+}
+@media (max-width: 1024px) {
+  .mg-quickbar { top: 64px; right: 8px; padding: 3px; gap: 1px; border-radius: 13px; }
+  .mg-qbtn { min-height: 28px; padding: 0 7px; gap: 4px; font-size: 11px; }
+  .mg-qbtn .mg-qlbl { display: none; }
+  .mg-qico { font-size: 14px; }
+  .mg-qcaret { min-height: 28px; padding: 0 4px; }
+  .mg-qpop { position: fixed; top: 108px; left: 8px; right: 8px; width: auto; max-height: 62vh; }
+  body.has-quickbar .v2-main .site-main { padding-top: 5.4rem; }
+}
+@media (max-width: 480px) {
+  .mg-quickbar { top: 60px; right: 6px; }
+  .mg-qpop { top: 102px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mg-pointer-glow { display: none !important; }
+  .mg-quickbar * { transition: none !important; }
+}
+html.mg-theme-switching .mg-quickbar * { transition: none !important; }

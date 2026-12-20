@@ -1,0 +1,46 @@
+<div class="mg-quickbar" id="mg-quickbar" role="toolbar" aria-label="外观与语言快捷控制">
+  <button type="button" class="mg-qbtn" data-mg-quick="font" title="切换字号" aria-label="切换字号">
+    <span class="mg-qico" aria-hidden="true">A</span><span class="mg-qlbl" data-mg-label="font">字号</span>
+  </button>
+  <div class="mg-qwrap">
+    <button type="button" class="mg-qbtn" data-mg-popbtn="effects" aria-haspopup="true" aria-expanded="false" title="动效与氛围设置">
+      <span class="mg-qico" aria-hidden="true">✦</span><span class="mg-qlbl" data-mg-label="effects">动效</span>
+    </button>
+    <div class="mg-qpop" data-mg-pop="effects" hidden>
+      <div class="mg-qpop-title" data-mg-label="effectsTitle">动效与氛围</div>
+      <button type="button" class="mg-qtoggle" data-mg-fx="ambient" aria-pressed="true"><span data-mg-label="ambient">主题氛围光</span><i aria-hidden="true"></i></button>
+      <button type="button" class="mg-qtoggle" data-mg-fx="pointer" aria-pressed="true"><span data-mg-label="pointer">鼠标聚焦氛围光</span><i aria-hidden="true"></i></button>
+      <button type="button" class="mg-qtoggle" data-mg-fx="particles" aria-pressed="true"><span data-mg-label="particles">动态粒子背景</span><i aria-hidden="true"></i></button>
+      <button type="button" class="mg-qtoggle" data-mg-fx="staticImage" aria-pressed="false"><span data-mg-label="staticImage">静态图片背景</span><i aria-hidden="true"></i></button>
+    </div>
+  </div>
+  <div class="mg-qwrap">
+    <button type="button" class="mg-qbtn" data-mg-popbtn="lang" aria-haspopup="true" aria-expanded="false" title="切换语言">
+      <span class="mg-qico" aria-hidden="true">文</span><span class="mg-qlbl" data-mg-label="lang">语言</span>
+    </button>
+    <div class="mg-qpop mg-qpop-list" data-mg-pop="lang" hidden>
+      <div class="mg-qpop-title" data-mg-label="langTitle">界面语言</div>
+      {% for lang in site.languages %}
+      <button type="button" class="mg-qitem" data-mg-lang="{{ lang.code }}"><span aria-hidden="true">{{ lang.flag }}</span><span>{{ lang.name }}</span><b aria-hidden="true">✓</b></button>
+      {% endfor %}
+    </div>
+  </div>
+  <div class="mg-qwrap mg-qwrap-theme">
+    <button type="button" class="mg-qbtn" data-mg-theme-toggle title="切换明暗主题" aria-label="切换明暗主题">
+      <span class="mg-qico" aria-hidden="true">◐</span><span class="mg-qlbl" data-mg-label="theme">主题</span>
+    </button>
+    <button type="button" class="mg-qcaret" data-mg-popbtn="theme" aria-label="选择主题" aria-haspopup="true" aria-expanded="false">▾</button>
+    <div class="mg-qpop mg-qpop-themes" data-mg-pop="theme" hidden>
+      <div class="mg-qpop-title" data-mg-label="themeTitle">主题与明暗</div>
+      {% assign theme_groups = site.themes | group_by: "group" %}
+      {% for g in theme_groups %}
+      <div class="mg-qpop-group">{{ g.name }}</div>
+      <div class="mg-qthemes">
+        {% for t in g.items %}
+        <button type="button" class="mg-qtheme" data-mg-theme="{{ t.id }}"><span class="swatch swatch-{{ t.id }}" aria-hidden="true"></span><span>{{ t.name }}</span><b aria-hidden="true">✓</b></button>
+        {% endfor %}
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+</div>

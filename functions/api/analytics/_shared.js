@@ -573,6 +573,7 @@ function prefDefaults() {
     lang: null,
     font: 17,
     particles: { speed: 1, size: 1, count: 0, color: 'accent', mode: 'dots' },
+    effects: { ambient: true, pointer: true, particles: true, staticImage: false },
     pager: {
       pageSize: 10,
       collapsed: false,
@@ -633,6 +634,13 @@ function sanitizePrefsPatch(base, patch) {
       if (typeof p.color === 'string' && /^(accent|rainbow|#[0-9a-fA-F]{6})$/.test(p.color)) out.particles.color = p.color;
     }
     if (p.mode !== undefined && (p.mode === 'dots' || p.mode === 'lines' || p.mode === 'feather' || p.mode === 'ink')) out.particles.mode = p.mode;
+  }
+  if (has('effects') && patch.effects && typeof patch.effects === 'object' && !Array.isArray(patch.effects)) {
+    const e = patch.effects;
+    if (!out.effects || typeof out.effects !== 'object') out.effects = prefDefaults().effects;
+    for (const key of ['ambient', 'pointer', 'particles', 'staticImage']) {
+      if (typeof e[key] === 'boolean') out.effects[key] = e[key];
+    }
   }
   if (has('pager') && patch.pager && typeof patch.pager === 'object' && !Array.isArray(patch.pager)) {
     const pg = patch.pager;

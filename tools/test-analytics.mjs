@@ -801,6 +801,7 @@ async function main() {
       const patch = {
         theme: 'sky', defaultTheme: 'ivory', lang: 'zh', font: 19,
         particles: { speed: 1.4, size: 1.2, count: 5000, color: 'rainbow', mode: 'ink' },
+        effects: { ambient: false, pointer: true, particles: true, staticImage: true },
         pager: { pageSize: 50, collapsed: true, autoHide: true, density: 'compact', fontSize: 0.9, buttonSize: 1.1, theme: 'dark' },
         bookmarks: ['/2026/12/13/style-test/', '/about/', '/about/'],
         tocHidden: true,
@@ -814,6 +815,7 @@ async function main() {
       assert.equal(res.json.prefs.lang, 'zh');
       assert.equal(res.json.prefs.font, 19);
       assert.deepEqual(res.json.prefs.particles, { speed: 1.4, size: 1.2, count: 5000, color: 'rainbow', mode: 'ink' });
+      assert.deepEqual(res.json.prefs.effects, { ambient: false, pointer: true, particles: true, staticImage: true });
       assert.equal(res.json.prefs.pager.pageSize, 50);
       assert.equal(res.json.prefs.pager.collapsed, true);
       assert.equal(res.json.prefs.pager.autoHide, true);

@@ -30,6 +30,7 @@
       lang: null,
       font: 17,
       particles: { speed: 1, size: 1, count: 0, color: 'accent', mode: 'dots' },
+      effects: { ambient: true, pointer: true, particles: true, staticImage: false },
       pager: {
         pageSize: 10,
         collapsed: false,
@@ -88,6 +89,14 @@
     });
     return out.slice(0, MAX_BOOKMARKS);
   }
+  function normalizeEffects(raw, base) {
+    var out = clone(base || defaults().effects);
+    if (!isObject(raw)) return out;
+    ['ambient', 'pointer', 'particles', 'staticImage'].forEach(function (key) {
+      if (typeof raw[key] === 'boolean') out[key] = raw[key];
+    });
+    return out;
+  }
   function normalizePager(raw, base) {
     var out = clone(base || defaults().pager);
     if (!isObject(raw)) return out;
@@ -111,6 +120,7 @@
     else if (typeof raw.lang === 'string' && LANGS.indexOf(raw.lang) >= 0) out.lang = raw.lang;
     if (FONTS.indexOf(Number(raw.font)) >= 0) out.font = Number(raw.font);
     out.particles = normalizeParticles(raw.particles, out.particles);
+    out.effects = normalizeEffects(raw.effects, out.effects);
     out.pager = normalizePager(raw.pager, out.pager);
     out.bookmarks = normalizeBookmarks(raw.bookmarks);
     if (typeof raw.tocHidden === 'boolean') out.tocHidden = raw.tocHidden;
