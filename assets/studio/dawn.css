@@ -44,9 +44,8 @@ html[data-theme="dark"]:not([data-theme-id]) {
   --warn: #e8b45a;
   --shadow: 0 22px 60px rgba(0, 0, 0, 0.55);
 }
-html[data-theme-id] {
-  --accent-ink: var(--accent-ink, #ffffff);
-}
+/* 博客主题的 accent-ink 由 themes.css 按主题分别定义（浅色主题白字、深色主题深字），
+   dawn.css 不得在这里用自引用 var 覆盖，否则计算为无效值导致 accent-ink 回退成正文色。 */
 
 * { -webkit-tap-highlight-color: transparent; }
 body { font-family: var(--font); background: var(--bg); letter-spacing: -0.003em; }
@@ -255,4 +254,27 @@ html[data-theme="dark"]:not([data-theme-id]) body { background: var(--bg); }
   .home-card, .a-card { border-radius: 14px; }
   .topbar { padding: 0 9px; }
   .ai-model-popover { width: min(340px, calc(100vw - 26px)); right: -6px; }
+}
+
+
+/* 博客主题：保留 themes.css 的卡片渐变与主题配色；Dawn 生效时仅保留全局中性动效/圆角 */
+html[data-theme-id] .btn.primary {
+  background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 72%, var(--accent-2, var(--accent))));
+  border-color: var(--accent);
+  color: var(--accent-ink) !important;
+}
+html[data-theme-id] .card,
+html[data-theme-id] .tt-card,
+html[data-theme-id] .res-card {
+  background: var(--th-card-bg, var(--panel));
+  color: var(--text);
+}
+html[data-theme-id] .sidebar {
+  background: var(--th-sidebar-bg, var(--panel)) !important;
+}
+html[data-theme-id] .topbar {
+  background: var(--th-topbar-bg, var(--panel)) !important;
+}
+html[data-theme-id] body {
+  background: var(--th-body-bg, var(--bg));
 }
