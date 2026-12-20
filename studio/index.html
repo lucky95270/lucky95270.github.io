@@ -548,7 +548,7 @@ layout: null
 <dialog class="dlg" id="dlg-settings">
   <form method="dialog" class="dlg-form" id="form-settings">
     <h2>设置</h2>
-    <label>GitHub Token<input id="set-gh-token" type="password" placeholder="ghp_ / github_pat_，需 repo 权限（仅当前标签页内存使用）"></label>
+    <label>GitHub Token<input id="set-gh-token" type="password" placeholder="留空保持当前登录；输入新的 ghp_ / github_pat_ 可替换（仅当前标签页 sessionStorage 保存）"></label>
     <p class="hint">媒体上传由服务端 Pages Functions 注入内部令牌，浏览器不保存媒体令牌，也无需在此填写。旧的浏览器媒体令牌会在打开 Studio 时自动清除。</p>
     <label>Studio 默认主题<select id="set-theme" class="select">
       <optgroup label="Studio 原有主题"><option value="dark">深色</option><option value="light">浅色</option></optgroup>

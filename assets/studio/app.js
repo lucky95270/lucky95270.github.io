@@ -5152,7 +5152,8 @@
     });
   }
   function openSettings() {
-    $('#set-gh-token').value = state.token || '';
+    // 不把 Token 预填进对话框 DOM：Token 只保存在当前标签页 sessionStorage / 内存，对话框留空表示保持当前登录。
+    if ($('#set-gh-token')) $('#set-gh-token').value = '';
     if ($('#set-upload-token')) $('#set-upload-token').value = '';
     $('#set-theme').value = localStorage.getItem(LS.theme) || 'light';
     $('#set-default-size').value = localStorage.getItem('studio_default_size') || 16;
@@ -6866,7 +6867,7 @@
       if (e.submitter && e.submitter.value === 'save') {
         var gh = $('#set-gh-token').value.trim();
         if (gh && gh !== state.token) { state.token = gh; try { sessionStorage.setItem('studio_gh_token_session', gh); localStorage.removeItem(LS.token); } catch (e) {} state.docs = []; hideLogin(); loadAll(); }
-        else if (!gh) { state.token = ''; try { localStorage.removeItem(LS.token); sessionStorage.removeItem('studio_gh_token_session'); } catch (e) {} showLogin(); }
+        // 留空表示保持当前登录（不把 Token 写回页面/本地存储）；退出登录仍使用侧栏「退出」按钮。
         applyTheme($('#set-theme').value);
         localStorage.setItem('studio_default_size', $('#set-default-size').value);
         localStorage.setItem('studio_default_leading', $('#set-default-leading').value);
