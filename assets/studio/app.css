@@ -2326,3 +2326,14 @@ body.ai-modal-open { overflow: hidden; }
 .nav-subgroup.collapsed .nav-subgroup-items { display: none; }
 .nav-subgroup.admin-hidden, .nav-item.admin-hidden { display: none !important; }
 .nav-subgroup-toggle { min-height: 30px; }
+
+/* Studio 首屏加载保护：配置与脚本就绪前显示加载骨架，避免折叠/切换时白屏 */
+html.studio-loading #app[data-state="loading"] #page-boot {
+  position: fixed; inset: 0; z-index: 180; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 8px; background: var(--bg); color: var(--muted);
+}
+html.studio-loading #app[data-state="loading"] #page-boot .page-boot-dot { width: 24px; height: 24px; border: 2px solid color-mix(in srgb, var(--accent) 30%, transparent); border-top-color: var(--accent); border-radius: 50%; animation: studio-boot-spin .8s linear infinite; }
+@keyframes studio-boot-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { html.studio-loading #app[data-state="loading"] #page-boot .page-boot-dot { animation: none; } }
+
+/* 超时兜底后不允许任何加载遮罩继续阻挡页面 */

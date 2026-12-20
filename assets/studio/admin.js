@@ -845,6 +845,7 @@
       root.innerHTML = '<div id="studio-admin-bar" class="studio-admin-bar" hidden></div><div id="studio-admin-content" class="studio-admin-content"></div>';
     }
     var contentRoot = root.querySelector('#studio-admin-content'); ctx.contentRoot = contentRoot;
+    try { document.documentElement.classList.remove('studio-loading'); if (window.__studioBootTimer) { clearTimeout(window.__studioBootTimer); window.__studioBootTimer = 0; } } catch (e) {}
     try {
       var ok = await ensureSession();
       if (seq !== renderSeq) return;

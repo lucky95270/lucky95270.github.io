@@ -26,6 +26,24 @@ layout: null
         }
       } catch (e) {}
     })();
+    /* Studio 首屏加载保护：应用未就绪前不显示空白骨架；超时也强制退出防止永久白屏 */
+    (function () {
+      try {
+        var root = document.documentElement;
+        // 首屏解析阶段 body 尚未建立，不能立即查询 #page-boot；加载提示在 DOMContentLoaded 时再更新。
+        root.classList.add('studio-loading');
+        window.__studioBootTimer = setTimeout(function () { root.classList.remove('studio-loading'); }, 5000);
+        document.addEventListener('DOMContentLoaded', function () {
+          try {
+            var boot = document.getElementById('page-boot');
+            if (boot && root.classList.contains('studio-loading')) {
+              var small = boot.querySelector('small');
+              if (small) small.textContent = '正在加载工作区…';
+            }
+          } catch (e) {}
+        }, { once: true });
+      } catch (e) {}
+    })();
   </script>
   <link rel="stylesheet" href="{{ '/assets/studio/app.css' | relative_url }}?v={{ site.time | date: '%s' }}">
   <link rel="stylesheet" href="{{ '/assets/studio/color-studio.css' | relative_url }}?v={{ site.time | date: '%s' }}">

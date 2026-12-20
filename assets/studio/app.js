@@ -448,12 +448,16 @@
   }
 
   // ---------- auth ----------
+  function endStudioLoading() {
+    try { document.documentElement.classList.remove('studio-loading'); if (window.__studioBootTimer) { clearTimeout(window.__studioBootTimer); window.__studioBootTimer = 0; } } catch (e) {}
+  }
   function showLogin() {
     var card = $('.login-card'); if (card) card.hidden = false;
     var pub = $('#studio-admin-public'); if (pub) pub.hidden = true;
     $('#login-layer').hidden = false; $('#app').setAttribute('data-state', 'login');
+    endStudioLoading();
   }
-  function hideLogin() { $('#login-layer').hidden = true; $('#app').setAttribute('data-state', 'ready'); }
+  function hideLogin() { $('#login-layer').hidden = true; $('#app').setAttribute('data-state', 'ready'); endStudioLoading(); }
   function firstAdminPath(me) {
     var paths = [];
     (function walk(list) { (list || []).forEach(function (m) { if (m.path) paths.push(m.path); if (m.children) walk(m.children); }); })((me && me.menus) || []);
@@ -465,7 +469,7 @@
     state.adminOnly = true; state.adminMe = me || null;
     var app = $('#app'); if (app) app.classList.add('admin-only');
     var who = $('#who'); if (who) who.textContent = (me && me.user && (me.user.name || me.user.nickname)) || (me && me.user && me.user.email) || '管理员';
-    hideLogin();
+    hideLogin(); endStudioLoading();
     if (window.StudioAdmin) StudioAdmin.setGithubToken(state.token || '');
     openAdminRoute(firstAdminPath(me));
   }
@@ -9684,6 +9688,7 @@
   // ---------- init ----------
   async function init() {
     refreshInit();
+    setTimeout(endStudioLoading, 0);
     applyTheme(localStorage.getItem(LS.theme) || 'light');
     $('#app').classList.toggle('sidebar-collapsed', state.sidebarCollapsed);
     $('#app').classList.toggle('hide-excerpt', state.hideExcerpt);
@@ -9707,7 +9712,7 @@
     }
     bindAdminLogin();
     var publicAuth = detectAdminPublicAuth();
-    if (publicAuth) { showAdminPublicAuth(publicAuth.mode, publicAuth.params); return; }
+    if (publicAuth) { showAdminPublicAuth(publicAuth.mode, publicAuth.params); endStudioLoading(); return; }
     if (!state.token) {
       if (window.StudioAdmin && StudioAdmin.resume) {
         try { var am = await StudioAdmin.resume(); if (am) { enterAdminOnly(am); return; } } catch (e) {}
@@ -9717,6 +9722,7 @@
     var ok = await verifyToken();
     if (!ok) { showLogin(); return; }
     hideLogin();
+    endStudioLoading();
     // 认证后立即渲染首页骨架，数据随后填充；不先显示「全部文章」。
     setView('home');
     chatConnectSync();
