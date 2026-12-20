@@ -101,6 +101,7 @@
     current: null,
     view: 'home',
     adminRoute: '/platform/overview',
+    adminQuery: '',
     adminOnly: false,
     adminMe: null,
     folder: 'all',
@@ -546,14 +547,17 @@
       var tree = await gh('/git/trees/' + BRANCH + '?recursive=1');
       var paths = (tree.tree || []).map(function (x) { return x.path; })
         .filter(function (p) { return /\.(md|markdown)$/i.test(p) && /^(_posts|_drafts)\//.test(p); });
-      var docs = [];
-      for (var i = 0; i < paths.length; i += 6) {
-        var chunk = paths.slice(i, i + 6);
-        var got = await Promise.all(chunk.map(async function (p) {
-          try { var f = await getFile(p); return docFromFile(p, f.text, f.sha); } catch (e) { return null; }
-        }));
-        got.filter(Boolean).forEach(function (d) { docs.push(d); });
-      }
+      var docs = new Array(paths.length);
+      var cursor = 0;
+      var workers = Math.min(8, Math.max(1, paths.length));
+      await Promise.all(Array.from({ length: workers }, async function () {
+        while (cursor < paths.length) {
+          var idx = cursor++;
+          var p = paths[idx];
+          try { var f = await getFile(p); docs[idx] = docFromFile(p, f.text, f.sha); } catch (e) { docs[idx] = null; }
+        }
+      }));
+      docs = docs.filter(Boolean);
       state.docs = docs;
       var ids = {};
       state.folders.forEach(function (f) { ids[f.id] = 1; });
@@ -796,6 +800,14 @@
     refreshSchedule();
   }
   function openActiveGroups() {
+    $$('.nav-subgroup').forEach(function (sg) {
+      var items = sg.querySelectorAll('[data-view]');
+      var active = Array.prototype.some.call(items, function (b) {
+        if (state.view === 'admin' && b.hasAttribute('data-admin-route')) return b.getAttribute('data-admin-route') === state.adminRoute;
+        return state.view !== 'admin' && !b.hasAttribute('data-admin-route') && b.getAttribute('data-view') === state.view;
+      });
+      if (active) sg.classList.remove('collapsed');
+    });
     $$('.nav-group').forEach(function (g) {
       var items = g.querySelectorAll('[data-view]');
       var active = Array.prototype.some.call(items, function (b) {
@@ -815,6 +827,7 @@
     path = String(path || '/platform/overview');
     if (path.charAt(0) !== '/') path = '/' + path;
     state.adminRoute = path.split('?')[0];
+    state.adminQuery = path.split('?')[1] || '';
     if (state.view === 'admin') {
       $('#crumb').textContent = (function () { var b = $$('#side-nav [data-admin-route]').filter(function (x) { return x.getAttribute('data-admin-route') === state.adminRoute; })[0]; return b ? b.textContent.replace(/^·\s*/, '').trim() : '管理后台'; })();
       $$('#side-nav .nav-item').forEach(function (b) { b.classList.toggle('active', b.hasAttribute('data-admin-route') && b.getAttribute('data-admin-route') === state.adminRoute); });
@@ -830,11 +843,13 @@
     StudioAdmin.setGithubToken(state.token || '');
     StudioAdmin.setNavigate(openAdminRoute);
     StudioAdmin.setOnMeChange(syncAdminNav);
-    StudioAdmin.render(state.adminRoute || (state.adminOnly ? '/tenant/dashboard' : '/platform/overview'), pane);
+    StudioAdmin.render((state.adminRoute || (state.adminOnly ? '/tenant/dashboard' : '/platform/overview')) + (state.adminQuery ? '?' + state.adminQuery : ''), pane);
   }
   function syncAdminNav(me) {
     state.adminMe = me || null;
-    if (!me) return;
+    var adminSearch = document.querySelector('[data-admin-nav-search]');
+    if (adminSearch) adminSearch.hidden = !me;
+    if (!me) { var ar = document.getElementById('admin-nav-results'); if (ar) { ar.hidden = true; ar.innerHTML = ''; } var aq = document.getElementById('admin-nav-q'); if (aq) aq.value = ''; return; }
     var allowed = {};
     (function walk(list) { (list || []).forEach(function (m) { if (m.path) allowed[m.path] = true; if (m.children) walk(m.children); }); })(me.menus || []);
     var canPlatformOverview = me.effectiveScope === 'platform' && !me.supportMode && !!(me.permissions && (me.permissions['*'] === 'platform' || me.permissions['platform.ops.view']));
@@ -845,10 +860,16 @@
       if (ok) b.removeAttribute('aria-hidden'); else b.setAttribute('aria-hidden', 'true');
     });
     $$('.admin-nav-group').forEach(function (g) {
+      $$('.nav-subgroup', g).forEach(function (sg) {
+        var subItems = Array.prototype.slice.call(sg.querySelectorAll('[data-admin-route]'));
+        var subAny = subItems.some(function (b) { return !b.classList.contains('admin-hidden'); });
+        sg.classList.toggle('admin-hidden', !subAny);
+      });
       var items = Array.prototype.slice.call(g.querySelectorAll('[data-admin-route]'));
       var any = items.some(function (b) { return !b.classList.contains('admin-hidden'); });
       g.classList.toggle('admin-hidden', !any);
     });
+    if (state.view === 'admin') openActiveGroups();
   }
   function setPane(pane) {
     state.mobilePane = pane;
@@ -5823,6 +5844,15 @@
   function onPageClick(e) {
     var h;
     if (handleDataUiClick(e)) { e.preventDefault(); return; }
+    var mpc = e.target.closest('[data-ai-model-popover]');
+    if (mpc) {
+      var wrap = mpc.closest('.ai-model-picker-wrap'); var panel = wrap && wrap.querySelector('[data-ai-model-panel]');
+      if (panel) { var opening = panel.hidden; closeChatModelPickers(); panel.hidden = !opening; mpc.setAttribute('aria-expanded', opening ? 'true' : 'false'); if (opening) { var q = panel.querySelector('[data-ai-model-search]'); if (q) { q.value = ''; $$('.ai-model-pick', panel).forEach(function (b) { b.style.display = ''; }); q.focus(); } } }
+      return;
+    }
+    var mpp = e.target.closest('[data-ai-model-pick]');
+    if (mpp) { selectChatModel(mpp.getAttribute('data-ai-model-pick')); return; }
+    if (!e.target.closest('.ai-model-picker-wrap')) closeChatModelPickers();
     if (e.target.closest('[data-refresh-now]') || e.target.closest('[data-tt-refresh-now]')) { refreshNow(false); return; }
     if (e.target.closest('[data-tt-add]')) { var ti = $('#tt-new'); var tv = Number(ti && ti.value); if (!(tv >= 1 && tv <= 86400)) { toast('周期需在 1–86400 秒之间', 'fail'); return; } if ((state.refresh.intervals || []).indexOf(tv) < 0) state.refresh.intervals.push(tv); state.refresh.intervals.sort(function (a, b) { return a - b; }); refreshSaveConfig(); refreshSchedule(); renderTimeTasksPage(); toast('已添加周期'); return; }
     if ((h = e.target.closest('[data-tt-remove]'))) { var rv = Number(h.getAttribute('data-tt-remove')); if ((state.refresh.intervals || []).length <= 1) { toast('至少保留一个周期', 'fail'); return; } state.refresh.intervals = state.refresh.intervals.filter(function (x) { return Number(x) !== rv; }); if (Number(state.refresh.defaultSec) === rv) state.refresh.defaultSec = state.refresh.intervals[0]; refreshSaveConfig(); refreshSchedule(); renderTimeTasksPage(); return; }
@@ -6081,6 +6111,11 @@
   }
   function onPageInput(e) {
     var t = e.target, id = t.id || '';
+    if (t.matches && t.matches('[data-ai-model-search]')) {
+      var panel = t.closest('[data-ai-model-panel]'); if (!panel) return;
+      filterChatModelPicks(panel, t.value);
+      return;
+    }
     if (state.aiProviderModal) {
       if (id === 'ai-provider-name' || id === 'ai-provider-base' || id === 'ai-provider-key' || id === 'ai-provider-headers' || id === 'ai-provider-query' || id === 'ai-provider-body') {
         aiProviderModalFieldsFromDom();
@@ -6150,12 +6185,14 @@
         sess.modelId = relayModels2[0].id; sess.reasoning = relayModels2[0].reasoning || 'auto'; chatPersist();
         var rr = $('#chat-reasoning'); if (rr) rr.value = sess.reasoning;
       }
+      paintChatModelPicker();
     }
     if (e.target.id === 'chat-model') {
       var s2 = chatActive(); s2.modelId = e.target.value;
       var mm = aiModels().find(function (m) { return m.id === e.target.value; });
       s2.reasoning = mm ? (mm.reasoning || 'auto') : 'auto'; chatPersist();
       var rsel = $('#chat-reasoning'); if (rsel) rsel.value = s2.reasoning;
+      paintChatModelPicker();
     }
     if (e.target.id === 'chat-reasoning') { var sr = chatActive(); sr.reasoning = e.target.value; chatPersist(); }
     if (e.target.id === 'chat-session-select') { abortChatStream(); var store = chatLoadStore(); store.active = e.target.value; chatPersist(); renderAIChatPage(); }
@@ -6270,6 +6307,40 @@
         localStorage.setItem('studio_nav_groups_v2', JSON.stringify(groupState));
       });
     });
+    var subState = {}; try { subState = JSON.parse(localStorage.getItem('studio_admin_subgroups_v1') || '{}'); } catch (e) {}
+    (function bindAdminNavSearch() {
+      var q = $('#admin-nav-q'); var out = $('#admin-nav-results'); if (!q || !out) return;
+      function run() {
+        var term = q.value.trim().toLowerCase();
+        if (!term) { out.hidden = true; out.innerHTML = ''; return; }
+        var items = $$('#side-nav [data-admin-route]').filter(function (b) { return !b.classList.contains('admin-hidden'); });
+        var hits = items.filter(function (b) { return b.textContent.toLowerCase().indexOf(term) >= 0 || (b.getAttribute('data-admin-route') || '').toLowerCase().indexOf(term) >= 0; }).slice(0, 12);
+        out.innerHTML = hits.length ? hits.map(function (b) {
+          var route = b.getAttribute('data-admin-route');
+          var group = (b.closest('.nav-subgroup') && b.closest('.nav-subgroup').querySelector('.nav-subgroup-toggle')) ? b.closest('.nav-subgroup').querySelector('.nav-subgroup-toggle').textContent.replace('▾', '').trim() : '';
+          return '<button type="button" class="admin-nav-result" data-admin-search-go="' + esc(route) + '"><span>' + esc(b.textContent.replace(/^·\s*/, '').trim()) + '</span><small>' + esc(group) + '</small></button>';
+        }).join('') : '<div class="admin-nav-empty">没有匹配的管理菜单</div>';
+        out.hidden = false;
+        $$('[data-admin-search-go]', out).forEach(function (b) { b.addEventListener('click', function () { q.value = ''; out.hidden = true; openAdminRoute(b.getAttribute('data-admin-search-go')); }); });
+      }
+      q.addEventListener('input', run);
+      q.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') { q.value = ''; out.hidden = true; }
+        if (e.key === 'Enter') { var first = out.querySelector('[data-admin-search-go]'); if (first) { e.preventDefault(); first.click(); } }
+      });
+    })();
+    $$('[data-admin-subtoggle]').forEach(function (b) {
+      var sg = b.closest('.nav-subgroup');
+      var label = b.textContent.trim();
+      var key = (b.closest('.nav-group') && b.closest('.nav-group').getAttribute('data-nav-group') || 'admin') + ':' + label;
+      var collapsed = subState[key] === undefined ? true : subState[key] !== false;
+      if (collapsed) sg.classList.add('collapsed');
+      b.addEventListener('click', function () {
+        sg.classList.toggle('collapsed');
+        subState[key] = sg.classList.contains('collapsed');
+        try { localStorage.setItem('studio_admin_subgroups_v1', JSON.stringify(subState)); } catch (e) {}
+      });
+    });
     (function bindTip() {
       var tip = document.getElementById('ui-tip'); if (!tip) return;
       var timer = null, current = null, lastX = 0, lastY = 0;
@@ -6307,6 +6378,17 @@
     $('#pagePane').addEventListener('change', onPageChange);
     $('#pagePane').addEventListener('input', onPageInput);
     document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && document.querySelector('.ai-model-popover:not([hidden])')) { closeChatModelPickers(); return; }
+      if (document.querySelector('.ai-model-popover:not([hidden])') && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+        var panel = document.querySelector('.ai-model-popover:not([hidden])'); var picks = $$('.ai-model-pick', panel).filter(function (b) { return b.style.display !== 'none'; });
+        if (picks.length) {
+          e.preventDefault();
+          var cur = picks.findIndex(function (b) { return b === document.activeElement; });
+          var nxt = cur < 0 ? (e.key === 'ArrowDown' ? 0 : picks.length - 1) : (cur + (e.key === 'ArrowDown' ? 1 : -1) + picks.length) % picks.length;
+          picks[nxt].focus();
+        }
+        return;
+      }
       if (!state.aiProviderModal || e.key !== 'Escape') return;
       if (state.aiProviderModal.picker) { state.aiProviderModal.picker = null; renderAIConfigPage(); e.preventDefault(); e.stopPropagation(); }
       else { closeAIProviderModal(); e.preventDefault(); e.stopPropagation(); }
@@ -8513,6 +8595,57 @@
   function chatModelOptions(models, selectedId) {
     return models.map(function (m) { return '<option value="' + esc(m.id) + '"' + (m.id === selectedId ? ' selected' : '') + '>' + esc(m.model) + '</option>'; }).join('');
   }
+  function chatModelPickerLabel(m) {
+    if (!m) return '尚未选择模型';
+    return (m.vendor ? m.vendor + ' · ' : '') + m.model;
+  }
+  function chatModelPickerHtml(allModels, currentId) {
+    var groups = {};
+    allModels.forEach(function (m) { var r = aiModelRelay(m); (groups[r] = groups[r] || []).push(m); });
+    var body = '';
+    Object.keys(groups).forEach(function (relayName) {
+      body += '<div class="ai-model-group" data-ai-model-group>' + esc(relayName) + '</div>';
+      groups[relayName].forEach(function (m) {
+        var active = m.id === currentId;
+        body += '<button type="button" class="ai-model-pick' + (active ? ' active' : '') + '" data-ai-model-pick="' + esc(m.id) + '" data-ai-model-search-text="' + esc((relayName + ' ' + (m.vendor || '') + ' ' + m.model + ' ' + (m.protocol || '')).toLowerCase()) + '">' +
+          '<span class="ai-model-pick-dot"></span><span class="ai-model-pick-main"><b>' + esc(m.model) + '</b><small>' + esc((m.vendor || relayName) + ' · ' + (m.protocol || 'chat') + (m.reasoning && m.reasoning !== 'auto' ? ' · 推理 ' + m.reasoning : '')) + '</small></span>' +
+          '<span class="ai-model-pick-check">✓</span></button>';
+      });
+    });
+    return '<div class="ai-model-picker-wrap">' +
+      '<button type="button" class="ai-model-picker-btn" data-ai-model-popover aria-haspopup="listbox" aria-expanded="false" title="切换模型">' +
+        '<span class="amp-dot"></span><span class="amp-name" data-ai-model-current>' + esc(chatModelPickerLabel(allModels.find(function (m) { return m.id === currentId; }))) + '</span><span class="amp-caret">▾</span>' +
+      '</button>' +
+      '<div class="ai-model-popover" data-ai-model-panel role="listbox" aria-label="选择模型" hidden>' +
+        '<input class="ai-model-search" data-ai-model-search type="search" placeholder="搜索模型 / 厂商 / 中转站…" autocomplete="off" spellcheck="false">' +
+        '<div class="ai-model-picks">' + (body || '<div class="ai-model-empty">暂无可用模型</div>') + '</div>' +
+        '<div class="ai-model-popover-foot"><span>' + allModels.length + ' 个可用模型</span><span>↑↓ 选择 · Esc 关闭</span></div>' +
+      '</div></div>';
+  }
+  function closeChatModelPickers() {
+    $$('.ai-model-popover').forEach(function (p) { p.hidden = true; });
+    $$('[data-ai-model-popover]').forEach(function (b) { b.setAttribute('aria-expanded', 'false'); });
+  }
+  function paintChatModelPicker() {
+    var btn = document.querySelector('[data-ai-model-popover]'); if (!btn) return;
+    var sel = document.getElementById('chat-model');
+    var m = aiModels().find(function (x) { return x.id === (sel && sel.value); });
+    var cur = btn.querySelector('[data-ai-model-current]'); if (cur) cur.textContent = chatModelPickerLabel(m);
+    $$('.ai-model-pick').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-ai-model-pick') === (sel && sel.value)); });
+  }
+  function selectChatModel(id) {
+    var sel = document.getElementById('chat-model'); if (!sel) return;
+    sel.value = id;
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+    paintChatModelPicker();
+    closeChatModelPickers();
+  }
+  function filterChatModelPicks(panel, query) {
+    if (!panel) return;
+    var term = String(query || '').trim().toLowerCase();
+    $$('.ai-model-pick', panel).forEach(function (b) { b.style.display = (!term || (b.getAttribute('data-ai-model-search-text') || '').indexOf(term) >= 0) ? '' : 'none'; });
+    $$('.ai-model-group', panel).forEach(function (g) { var n = g.nextElementSibling, any = false; while (n && n.classList.contains('ai-model-pick')) { if (n.style.display !== 'none') any = true; n = n.nextElementSibling; } g.style.display = any ? '' : 'none'; });
+  }
 
   function chatSessionById(id) { var st = chatLoadStore(); return st.sessions.find(function (s) { return s.id === id; }) || null; }
   function switchChatSession(id) {
@@ -9497,7 +9630,8 @@
           '<div id="chat-quote-bar" class="ai-quote-bar" hidden></div>' +
           '<div class="ai-composer-opts">' +
             '<select id="chat-relay" class="ai-mini-select" title="中转站">' + relays.map(function (r) { return '<option value="' + esc(r) + '"' + (r === relay ? ' selected' : '') + '>' + esc(r) + '</option>'; }).join('') + '</select>' +
-            '<select id="chat-model" class="ai-mini-select" title="模型">' + chatModelOptions(relayModels, modelId) + '</select>' +
+            chatModelPickerHtml(models, modelId) +
+            '<select id="chat-model" class="ai-mini-select" title="模型" style="display:none">' + chatModelOptions(relayModels, modelId) + '</select>' +
             '<select id="chat-reasoning" class="ai-mini-select" title="推理强调">' + chatReasoningOptions(chatReasoning) + '</select>' +
             '<button class="ai-stop-btn" data-ai-chat-stop type="button" hidden>停止</button>' +
           '</div>' +
