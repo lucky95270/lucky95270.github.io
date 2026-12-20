@@ -59,9 +59,9 @@ comments:
 
 ## 公开读者账号与私有用户存储
 
-- Studio 登录页新增独立的「读者账号 · 登录 / 注册」面板；公开账号接口 `/api/public/auth/*` 使用独立会话与 D1 迁移 `0004_public_auth.sql`，默认归属公开租户、不授予后台权限，支持限流、枚举防护、可选的 Turnstile 人机验证与 Resend 重置邮件。
-- 提供按 `tenant/user` 隔离的私有 GitHub 仓库目录存储助手（`functions/api/public-auth/_storage.js`），不与其他用户共用文件；生产读写端点尚未接入，部署环境变量与已知缺口见 [docs/public-auth.md](docs/public-auth.md)。
-- 测试：`node tools/test-public-auth.mjs`。
+- Studio 登录页新增独立的「读者账号 · 登录 / 注册」面板；公开账号接口 `/api/public/auth/*` 使用 HttpOnly Cookie + CSRF 独立会话，支持账号名或邮箱登录，D1 迁移 `0004_public_auth.sql` / `0005_public_accounts.sql`，默认归属公开租户、不授予后台权限，支持限流、枚举防护、可选的 Turnstile 人机验证与 Resend 重置邮件。
+- 提供按 `tenant/user` 隔离的私有 GitHub 仓库目录存储能力：存储助手 `functions/api/public-auth/_storage.js` 与受 Cookie 会话保护的 `/api/public/storage/*` 端点；不与其他用户共用文件。部署环境变量与接口见 [docs/public-auth.md](docs/public-auth.md) 和 [docs/user-storage-api.md](docs/user-storage-api.md)。
+- 测试：`node tools/test-public-auth.mjs`、`node tools/test-public-storage.mjs`。
 
 ## 本地预览
 

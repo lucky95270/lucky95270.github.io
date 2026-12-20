@@ -16,6 +16,7 @@
     tenant: null,
     expiresAt: 0,
     email: '',
+    identifier: '',
     resetToken: '',
     remoteConfig: null,
     configPromise: null,
@@ -25,11 +26,14 @@
   var turnstileLoader = null;
 
   var ERROR_TEXT = {
-    invalid_credentials: '邮箱或密码错误。',
+    invalid_credentials: '邮箱/账号名或密码错误。',
     invalid_email: '请输入有效的邮箱地址。',
+    invalid_username: '账号名需为 3-24 位字母、数字或下划线，且以字母或数字开头。',
+    username_reserved: '该账号名为系统保留，请更换。',
+    username_taken: '该账号名已被使用，请更换。',
     email_required: '请输入邮箱地址。',
     password_required: '请输入密码。',
-    email_password_required: '请输入邮箱和密码。',
+    email_password_required: '请输入邮箱或账号名和密码。',
     weak_password: '密码强度不足，请调整后重试。',
     invalid_or_expired_token: '重置链接无效或已过期，请重新获取。',
     token_required: '缺少重置令牌，请从邮件中的链接进入。',
@@ -343,7 +347,11 @@
     if (adminPub) adminPub.hidden = true;
     root.hidden = false;
     state.publicOpen = true;
-    if (options.email) state.email = options.email;
+    if (options.identifier) state.identifier = options.identifier;
+    if (options.email) {
+      state.email = options.email;
+      if (!state.identifier) state.identifier = options.email;
+    }
     if (mode === 'reset') {
       state.resetToken = options.token || '';
       replacePublicUrl('login');
@@ -416,7 +424,7 @@
     var body = tabs('login') +
       (notice ? '<div class="pa-notice" role="status">' + esc(notice) + '</div>' : '') +
       '<form id="pa-login-form" class="pa-form" novalidate>' +
-        '<label class="pa-field"><span>邮箱</span><input type="email" name="email" autocomplete="username" required value="' + esc(state.email) + '" placeholder="you@example.com"></label>' +
+        '<label class="pa-field"><span>邮箱或账号名</span><input type="text" name="identifier" autocomplete="username" required value="' + esc(state.identifier || state.email) + '" placeholder="you@example.com 或 reader_01"></label>' +
         '<label class="pa-field"><span>密码</span><input type="password" name="password" autocomplete="current-password" required placeholder="输入密码"></label>' +
         '<div class="pa-error" data-pa-error hidden></div>' +
         '<button class="btn primary block pa-submit" type="submit">登录公开账号</button>' +
@@ -430,14 +438,15 @@
     form.addEventListener('submit', async function (event) {
       event.preventDefault();
       if (isBusy(form)) return;
-      var email = String(form.elements.email.value || '').trim();
+      var identifier = String(form.elements.identifier.value || '').trim();
       var password = String(form.elements.password.value || '');
       setFormError(form, '');
-      if (!email || !password) { setFormError(form, '请输入邮箱和密码。'); return; }
+      if (!identifier || !password) { setFormError(form, '请输入邮箱或账号名和密码。'); return; }
       setBusy(form, true);
       try {
-        var result = await api('/login', { method: 'POST', body: { email: email, password: password } });
-        state.email = email;
+        var result = await api('/login', { method: 'POST', body: { identifier: identifier, password: password } });
+        state.identifier = identifier;
+        if (identifier.indexOf('@') >= 0) state.email = identifier;
         applySessionPayload(result);
         replacePublicUrl('account');
         await showAccount('', '登录状态未能保存，请检查浏览器是否允许跨站 Cookie。');
@@ -456,8 +465,10 @@
     var body = tabs('register') +
       (notice ? '<div class="pa-notice" role="status">' + esc(notice) + '</div>' : '') +
       '<form id="pa-register-form" class="pa-form" novalidate>' +
+        '<label class="pa-field"><span>账号名</span><input type="text" name="username" maxlength="24" autocomplete="username" required placeholder="3-24 位字母、数字或下划线"></label>' +
+        '<p class="pa-hint">账号名不区分大小写，注册后不可修改，可用于替代邮箱登录。</p>' +
         '<label class="pa-field"><span>昵称（可选）</span><input type="text" name="nickname" maxlength="40" autocomplete="nickname" placeholder="用于展示的昵称"></label>' +
-        '<label class="pa-field"><span>邮箱</span><input type="email" name="email" autocomplete="username" required value="' + esc(state.email) + '" placeholder="you@example.com"></label>' +
+        '<label class="pa-field"><span>邮箱</span><input type="email" name="email" autocomplete="email" required value="' + esc(state.email) + '" placeholder="you@example.com"></label>' +
         '<label class="pa-field"><span>密码</span><input type="password" name="password" autocomplete="new-password" required placeholder="设置强密码"></label>' +
         '<label class="pa-field"><span>确认密码</span><input type="password" name="confirm" autocomplete="new-password" required placeholder="再次输入密码"></label>' +
         policyMarkup() +
@@ -477,11 +488,14 @@
     form.addEventListener('submit', async function (event) {
       event.preventDefault();
       if (isBusy(form)) return;
+      var username = String(form.elements.username.value || '').trim();
       var email = String(form.elements.email.value || '').trim();
       var nickname = String(form.elements.nickname.value || '').trim();
       var password = String(form.elements.password.value || '');
       var confirm = String(form.elements.confirm.value || '');
       setFormError(form, '');
+      if (!username) { setFormError(form, '请输入账号名（3-24 位字母、数字或下划线）。'); return; }
+      if (!/^[A-Za-z0-9][A-Za-z0-9_]{2,23}$/.test(username)) { setFormError(form, '账号名需为 3-24 位字母、数字或下划线，且以字母或数字开头。'); return; }
       if (!email) { setFormError(form, '请输入邮箱地址。'); return; }
       if (!password) { setFormError(form, '请输入密码。'); return; }
       if (password !== confirm) { setFormError(form, '两次输入的密码不一致。'); return; }
@@ -495,10 +509,12 @@
           return;
         }
         var body = { email: email, password: password, nickname: nickname };
+        body.username = username;
         if (token) body.turnstileToken = token;
         var result = await api('/register', { method: 'POST', body: body });
         state.email = email;
-        renderLogin(result.message || '注册请求已受理，请使用邮箱和密码登录。');
+        state.identifier = username || email;
+        renderLogin(result.message || '注册请求已受理，请使用邮箱或账号名和密码登录。');
         replacePublicUrl('login');
       } catch (error) {
         resetTurnstile(form);
@@ -517,7 +533,7 @@
       ? '<div class="pa-success" role="status">' + esc(notice || '如果该邮箱已注册，重置请求已受理。') + '</div>' +
         '<button class="btn primary block pa-submit" type="button" data-pa-go="login">返回登录</button>'
       : '<form id="pa-forgot-form" class="pa-form" novalidate>' +
-          '<label class="pa-field"><span>注册邮箱</span><input type="email" name="email" autocomplete="username" required value="' + esc(state.email) + '" placeholder="you@example.com"></label>' +
+          '<label class="pa-field"><span>注册邮箱</span><input type="email" name="email" autocomplete="email" required value="' + esc(state.email || (state.identifier.indexOf('@') >= 0 ? state.identifier : '')) + '" placeholder="you@example.com"></label>' +
           '<p class="pa-hint">为避免泄露账号是否存在，无论邮箱是否注册都会返回相同提示。</p>' +
           '<div class="pa-turnstile-slot" data-pa-turnstile hidden></div>' +
           '<p class="pa-hint pa-verification-hint" data-pa-verification-hint hidden></p>' +
@@ -601,6 +617,7 @@
         var result = await api('/reset-password', { method: 'POST', body: { token: state.resetToken, password: password } });
         state.resetToken = '';
         state.email = '';
+        state.identifier = '';
         clearSessionState();
         replacePublicUrl('login');
         renderLogin(result.message || '密码已重置，请使用新密码登录。');
@@ -618,7 +635,7 @@
     clearTurnstileWidgets();
     var user = state.user || {};
     var tenant = state.tenant || {};
-    var displayName = user.nickname || String(user.email || '').split('@')[0] || '公开用户';
+    var displayName = user.nickname || user.username || String(user.email || '').split('@')[0] || '公开用户';
     var initial = Array.from(displayName)[0] || '读';
     var tenantLabel = tenant.name ? tenant.name + '（' + (tenant.id || '') + '）' : (user.tenantId || '—');
     var body = (notice ? '<div class="pa-notice" role="status">' + esc(notice) + '</div>' : '') +
@@ -627,6 +644,7 @@
         '<h3>' + esc(displayName) + '</h3>' +
         '<p class="pa-account-email">' + esc(user.email || '') + '</p>' +
         '<dl class="pa-meta">' +
+          '<div><dt>账号名</dt><dd>' + esc(user.username || '未设置') + '</dd></div>' +
           '<div><dt>租户</dt><dd>' + esc(tenantLabel) + '</dd></div>' +
           '<div><dt>角色</dt><dd>' + esc(user.roleId || '—') + '</dd></div>' +
           '<div><dt>会话有效期至</dt><dd>' + esc(formatTime(state.expiresAt || (user.session && user.session.expiresAt))) + '</dd></div>' +

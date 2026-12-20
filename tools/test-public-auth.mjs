@@ -10,6 +10,9 @@ import {
   verifyPassword,
   validatePassword,
   normalizeEmail,
+  normalizeUsername,
+  isReservedUsername,
+  validateUsername,
   DEFAULT_TENANT_ID,
   SESSION_COOKIE_NAME,
   CSRF_HEADER_NAME
@@ -229,12 +232,15 @@ async function callAdmin(method, endpoint, body, token, options = {}) {
 }
 
 async function register(email, password = STRONG_PASSWORD, nickname = '测试读者', options = {}) {
-  return callAuth('POST', '/register', { email, password, nickname }, undefined, options);
+  const body = { email, password, nickname };
+  if (Object.prototype.hasOwnProperty.call(options, 'username')) body.username = options.username;
+  return callAuth('POST', '/register', body, undefined, options);
 }
 
-async function login(email, password = STRONG_PASSWORD, options = {}) {
+async function login(identifier, password = STRONG_PASSWORD, options = {}) {
   const session = options.session || createSession();
-  const result = await callAuth('POST', '/login', { email, password }, session, options);
+  const body = options.field === 'identifier' ? { identifier, password } : { email: identifier, password };
+  const result = await callAuth('POST', '/login', body, session, options);
   result.session = session;
   return result;
 }
@@ -266,13 +272,14 @@ function latestResetToken(email) {
 
 await test('迁移可重复执行并写入默认租户与普通用户角色', async () => {
   applyMigration(db, '0004_public_auth.sql');
+  applyMigration(db, '0005_public_accounts.sql');
   const tenant = db.sqlite.prepare('SELECT id, slug, status FROM mt_tenants WHERE id=?').get(DEFAULT_TENANT_ID);
   assert(tenant && tenant.slug === 'default' && tenant.status === 'active', 'default tenant missing');
   const roles = db.sqlite.prepare("SELECT role_key, tenant_id, status FROM mt_roles WHERE tenant_id=? AND builtin=1 ORDER BY role_key").all(DEFAULT_TENANT_ID);
   assert(roles.some((r) => r.role_key === 'tenant_reader' && r.status === 'active'), 'tenant_reader missing');
   assert(roles.some((r) => r.role_key === 'tenant_admin' && r.status === 'active'), 'tenant_admin missing');
   const tables = db.sqlite.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((x) => x.name);
-  for (const name of ['public_sessions', 'public_password_resets', 'public_auth_rate_limits', 'public_auth_deliveries']) assert(tables.includes(name), name + ' missing');
+  for (const name of ['public_sessions', 'public_password_resets', 'public_auth_rate_limits', 'public_auth_deliveries', 'public_account_names']) assert(tables.includes(name), name + ' missing');
   const indexes = db.sqlite.prepare("SELECT name FROM sqlite_master WHERE type='index'").all().map((x) => x.name);
   assert(indexes.includes('idx_mt_tenant_users_tenant_email_lower'), 'lower(email) index missing');
 });
@@ -293,6 +300,8 @@ await test('密码强度策略、邮箱规范化与 PBKDF2 哈希格式', async 
   assert(sequential.failures.includes('common'), 'sequential password should be rejected');
   const accountInfo = validatePassword('VioletReader-92!', { email: 'violet.reader@example.test', nickname: 'VioletReader' });
   assert(accountInfo.failures.includes('account_info'), 'account info leak should be rejected');
+  const usernameInfo = validatePassword('Alice_Team-92!', { username: 'alice_team' });
+  assert(usernameInfo.failures.includes('account_info'), 'username in password should be rejected');
   const blank = validatePassword('        ');
   assert(blank.failures.includes('blank'), 'blank password should be rejected');
   const good = validatePassword(STRONG_PASSWORD, { email: 'reader@example.test', nickname: '读者' });
@@ -305,6 +314,20 @@ await test('密码强度策略、邮箱规范化与 PBKDF2 哈希格式', async 
   assert(await verifyPassword(STRONG_PASSWORD, hash1), 'hash should verify');
   assert(!(await verifyPassword('WrongPass#92', hash1)), 'wrong password should not verify');
   assert(!(await verifyPassword(STRONG_PASSWORD, 'plaintext-password')), 'invalid hash should fail closed');
+
+  const username = validateUsername('  Reader_01  ');
+  assert(username.ok && username.username === 'Reader_01' && username.usernameLower === 'reader_01', 'username normalization');
+  assertEqual(normalizeUsername('Reader_01'), 'Reader_01', 'normalizeUsername valid');
+  assertEqual(normalizeUsername('_reader'), '', 'normalizeUsername leading underscore rejected');
+  for (const invalid of ['ab', '_reader', 'reader-01', 'reader.name', 'a'.repeat(25), '张三']) {
+    const result = validateUsername(invalid);
+    assert(!result.ok && result.failures.includes('format'), 'invalid username accepted: ' + invalid);
+  }
+  for (const reserved of ['Admin', 'LUCKY_95270', 'studio', 'support']) {
+    assert(isReservedUsername(reserved), 'reserved username not detected: ' + reserved);
+    const result = validateUsername(reserved);
+    assert(!result.ok && result.failures.includes('reserved'), 'reserved username accepted: ' + reserved);
+  }
 });
 
 await test('注册强制默认租户、忽略客户端 tenantId、重复注册保持枚举安全', async () => {
@@ -343,6 +366,112 @@ await test('注册强制默认租户、忽略客户端 tenantId、重复注册�
 
   const other = await register('register.other@example.test');
   assertEqual(JSON.stringify(other.data), JSON.stringify(first.data), 'new and existing registration responses must match');
+});
+
+await test('账号名注册校验、大小写不敏感唯一性与邮箱/账号名登录', async () => {
+  const legacyEmail = 'legacy.reader@example.test';
+  const legacyPassword = 'Legacy#Pass92!';
+  const legacyTs = Date.now();
+  db.sqlite.prepare('INSERT INTO mt_tenant_users (id, tenant_id, nickname, email, password_hash, role_id, user_type, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)')
+    .run('legacy_public_reader_1', DEFAULT_TENANT_ID, '旧读者', legacyEmail, await hashPassword(legacyPassword), 'role_tenant_default_reader', 'reader', 'active', legacyTs, legacyTs);
+  const legacyLogin = await login(legacyEmail, legacyPassword);
+  assertEqual(legacyLogin.status, 200, 'legacy user email login');
+  assertEqual(legacyLogin.data.user.username, null, 'legacy user must have null username');
+  const legacyMe = await callAuth('GET', '/me', undefined, legacyLogin.session);
+  assertEqual(legacyMe.status, 200, 'legacy user me');
+  assertEqual(legacyMe.data.user.username, null, 'legacy me username');
+
+  const invalidUsernames = ['ab', '_reader', 'reader-01', 'reader.name', 'a'.repeat(25), '张三'];
+  for (const [index, invalid] of invalidUsernames.entries()) {
+    const email = `username.invalid.${index}@example.test`;
+    const response = await register(email, STRONG_PASSWORD, '非法账号名', { username: invalid });
+    assertEqual(response.status, 400, 'invalid username status: ' + invalid);
+    assertEqual(response.data.error, 'invalid_username', 'invalid username error: ' + invalid);
+    assert(!userByEmail(email), 'invalid username must not create user: ' + invalid);
+  }
+  const numericUsername = await register('username.invalid.number@example.test', STRONG_PASSWORD, '数字账号名', { username: 12345 });
+  assertEqual(numericUsername.data.error, 'invalid_username', 'non-string username must be rejected');
+
+  for (const reserved of ['Admin', 'LUCKY_95270', 'studio', 'support']) {
+    const email = `username.reserved.${reserved.toLowerCase()}@example.test`;
+    const response = await register(email, STRONG_PASSWORD, '保留账号名', { username: reserved });
+    assertEqual(response.status, 400, 'reserved username status: ' + reserved);
+    assertEqual(response.data.error, 'username_reserved', 'reserved username error: ' + reserved);
+    assert(!userByEmail(email), 'reserved username must not create user: ' + reserved);
+  }
+
+  const usernamePasswordConflict = await register('username.password@example.test', STRONG_PASSWORD, '密码冲突', { username: 'Harbor' });
+  assertEqual(usernamePasswordConflict.data.error, 'weak_password', 'username in password must fail policy');
+  assert(usernamePasswordConflict.data.failures.includes('account_info'), 'username password failure reason missing');
+
+  const noUsernameEmail = 'username.optional@example.test';
+  assertEqual((await register(noUsernameEmail, STRONG_PASSWORD, '无账号名')).status, 200, 'optional username register');
+  const noUsernameUser = userByEmail(noUsernameEmail);
+  assertEqual(db.sqlite.prepare('SELECT COUNT(*) AS c FROM public_account_names WHERE user_id=?').get(noUsernameUser.id).c, 0, 'optional username should not create mapping');
+  const noUsernameLogin = await login(noUsernameEmail);
+  assertEqual(noUsernameLogin.status, 200, 'email-only user login');
+  assertEqual(noUsernameLogin.data.user.username, null, 'email-only login username');
+
+  const email = 'username.owner@example.test';
+  const username = 'Reader_01';
+  const registered = await register(email, STRONG_PASSWORD, '账号名用户', { username });
+  assertEqual(registered.status, 200, 'username register status: ' + JSON.stringify(registered.data));
+  assert(!JSON.stringify(registered.data).includes(username), 'register response must stay generic');
+  const user = userByEmail(email);
+  const mapping = db.sqlite.prepare('SELECT * FROM public_account_names WHERE tenant_id=? AND user_id=?').get(DEFAULT_TENANT_ID, user.id);
+  assert(mapping, 'username mapping missing');
+  assertEqual(mapping.username, username, 'username display case');
+  assertEqual(mapping.username_lower, 'reader_01', 'username lower key');
+  let dbUniqueRejected = false;
+  try {
+    db.sqlite.prepare('INSERT INTO public_account_names (tenant_id, user_id, username, username_lower, created_at, updated_at) VALUES (?,?,?,?,?,?)')
+      .run(DEFAULT_TENANT_ID, 'duplicate_username_owner', 'READER_01', 'reader_01', Date.now(), Date.now());
+  } catch (error) {
+    dbUniqueRejected = /unique/i.test(String(error));
+  }
+  assert(dbUniqueRejected, 'public_account_names must enforce case-insensitive database uniqueness');
+
+  const duplicateUsernameEmail = 'username.other@example.test';
+  const duplicateUsername = await register(duplicateUsernameEmail, STRONG_PASSWORD, '另一用户', { username: 'rEaDeR_01' });
+  assertEqual(duplicateUsername.status, 409, 'duplicate username status');
+  assertEqual(duplicateUsername.data.error, 'username_taken', 'duplicate username error');
+  assert(!userByEmail(duplicateUsernameEmail), 'duplicate username must not create user');
+  assertEqual(db.sqlite.prepare('SELECT user_id FROM public_account_names WHERE username_lower=?').get('reader_01').user_id, user.id, 'duplicate username must keep original owner');
+
+  const duplicateEmail = await register(email, STRONG_PASSWORD, '覆盖昵称', { username: 'free_reader' });
+  const freshRegistration = await register('username.fresh@example.test');
+  assertEqual(duplicateEmail.status, 200, 'duplicate email with new username status');
+  assertEqual(JSON.stringify(duplicateEmail.data), JSON.stringify(freshRegistration.data), 'duplicate email response should remain generic');
+  assertEqual(db.sqlite.prepare('SELECT COUNT(*) AS c FROM public_account_names WHERE username_lower=?').get('free_reader').c, 0, 'duplicate email must not bind a new username');
+
+  const byUsername = await login('rEaDeR_01', STRONG_PASSWORD, { field: 'identifier' });
+  assertEqual(byUsername.status, 200, 'login by username should succeed: ' + JSON.stringify(byUsername.data));
+  assertEqual(byUsername.data.user.username, username, 'login response username');
+  assertEqual(byUsername.data.user.email, email, 'login response email');
+  const byUsernameMe = await callAuth('GET', '/me', undefined, byUsername.session);
+  assertEqual(byUsernameMe.status, 200, 'me after username login');
+  assertEqual(byUsernameMe.data.user.username, username, 'me response username');
+
+  const byLegacyEmailField = await callAuth('POST', '/login', { email: 'reader_01', password: STRONG_PASSWORD });
+  assertEqual(byLegacyEmailField.status, 200, 'legacy email field should accept username');
+  const byEmailOrUsername = await callAuth('POST', '/login', { emailOrUsername: 'READER_01', password: STRONG_PASSWORD });
+  assertEqual(byEmailOrUsername.status, 200, 'emailOrUsername field should accept username');
+  const byEmail = await login(email);
+  assertEqual(byEmail.status, 200, 'username user should still login by email');
+  assertEqual(byEmail.data.user.username, username, 'email login response username');
+
+  const unknownUsername = await login('reader_missing', STRONG_PASSWORD, { field: 'identifier' });
+  const wrongUsernamePassword = await login('reader_01', 'Wrong#Pass92!', { field: 'identifier' });
+  const unknownEmail = await login('reader.missing@example.test', STRONG_PASSWORD);
+  assertEqual(unknownUsername.status, 401, 'unknown username status');
+  assertEqual(wrongUsernamePassword.status, 401, 'wrong username password status');
+  assertEqual(unknownEmail.status, 401, 'unknown email status');
+  assertEqual(JSON.stringify(unknownUsername.data), JSON.stringify(wrongUsernamePassword.data), 'username credential errors must match');
+  assertEqual(JSON.stringify(unknownUsername.data), JSON.stringify(unknownEmail.data), 'email/username credential errors must match');
+  assertEqual(unknownUsername.data.error, 'invalid_credentials', 'username login error code');
+  const storedBuckets = db.sqlite.prepare('SELECT bucket FROM public_auth_rate_limits').all().map((row) => row.bucket)
+    .concat(db.sqlite.prepare('SELECT bucket FROM mt_login_attempts').all().map((row) => row.bucket));
+  assert(storedBuckets.every((bucket) => !/reader_01|reader_missing/i.test(bucket)), 'login buckets leaked raw username');
 });
 
 await test('Cookie 登录、me、CSRF 登出与公开/后台会话物理隔离', async () => {
@@ -452,6 +581,10 @@ await test('Studio 公开账号面板不存储会话令牌并携带 Cookie/CSRF 
   assert(source.includes('X-CSRF-Token'), 'public auth panel must send the CSRF header');
   assert(source.includes("api('/me')"), 'public auth panel must restore sessions through /me');
   assert(source.includes("api('/logout'"), 'public auth panel must revoke cookie sessions through /logout');
+  assert(source.includes('name="username"'), 'register form must include a username input');
+  assert(source.includes('name="identifier"'), 'login form must include an email-or-username input');
+  assert(source.includes('邮箱或账号名'), 'login form must explain that email or username is accepted');
+  assert(source.includes('body.username = username'), 'register request must send the optional username');
 });
 
 await test('登录失败锁定、成功清零与固定窗口限流', async () => {
@@ -856,7 +989,8 @@ await test('参数校验、方法/CORS/响应头、CORS 来源与未初始化状
   assert(Array.isArray(weak.data.failures) && weak.data.failures.includes('length'), 'weak register failures');
   assert(Array.isArray(weak.data.requirements) && weak.data.requirements.length >= 1, 'weak register requirements');
   assertEqual((await callAuth('POST', '/login', { email: 'x@example.test' })).data.error, 'email_password_required', 'login required');
-  assertEqual((await callAuth('POST', '/login', { email: 'bad', password: 'x' })).data.error, 'invalid_email', 'login invalid email');
+  assertEqual((await callAuth('POST', '/login', { email: 'bad@', password: 'x' })).data.error, 'invalid_email', 'login invalid email');
+  assertEqual((await callAuth('POST', '/login', { email: 'bad address', password: 'x' })).data.error, 'invalid_username', 'login invalid username');
   assertEqual((await callAuth('POST', '/forgot-password', {})).data.error, 'email_required', 'forgot required');
   assertEqual((await callAuth('POST', '/forgot-password', { email: 'bad' })).data.error, 'invalid_email', 'forgot invalid');
   assertEqual((await callAuth('POST', '/reset-password', { password: STRONG_PASSWORD })).data.error, 'token_required', 'reset token required');

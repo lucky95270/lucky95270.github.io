@@ -8,7 +8,7 @@
 - 兼容入口：`functions/api/public-auth/[[path]].js`（`/api/public-auth/*`）
 - 核心逻辑：`functions/api/public-auth/_core.js`
 - 私有存储助手：`functions/api/public-auth/_storage.js`
-- 数据迁移：`migrations/0004_public_auth.sql`
+- 数据迁移：`migrations/0004_public_auth.sql`、`migrations/0005_public_accounts.sql`
 - Studio 公开账号面板：`assets/studio/public-auth.js`、`assets/studio/public-auth.css`、`studio/index.html`
 - 回归测试：`tools/test-public-auth.mjs`
 
@@ -18,14 +18,23 @@
 
 ## 2. 数据库迁移
 
-`migrations/0004_public_auth.sql` 全部使用幂等语句，可重复执行：
+`migrations/0004_public_auth.sql` 与 `migrations/0005_public_accounts.sql` 全部使用幂等语句，可重复执行：
 
 - 新建 `public_sessions`：公开会话，独立于后台 `mt_sessions`；只保存会话 Cookie 令牌的 SHA-256 哈希。
 - 新建 `public_password_resets`：公开账号找回密码令牌；只保存令牌哈希并记录一次性使用时间。
-- 新建 `public_auth_rate_limits`：固定窗口限流计数；`bucket` 为带盐哈希，不保存原始 IP 或邮箱。
+- 新建 `public_auth_rate_limits`：固定窗口限流计数；`bucket` 为带盐哈希，不保存原始 IP、邮箱或账号名。
 - 新建 `public_auth_deliveries`：找回密码邮件投递审计（provider / status / error_code）；不保存令牌或重置链接。
 - 为 `mt_tenant_users (tenant_id, lower(email))` 增加查找索引。
 - 写入默认租户 `tenant_default`（slug `default`）及内置角色 `tenant_admin`、`tenant_reader`。
+
+`migrations/0005_public_accounts.sql` 新增独立表 `public_account_names`，不修改既有 `mt_tenant_users`：
+
+- `(tenant_id, user_id)` 为主键，每个公开用户最多绑定一个账号名；
+- `(tenant_id, username_lower)` 唯一，保证同一租户内账号名大小写不敏感唯一；
+- 保留注册时的显示大小写（`username`），同时保存小写查找键（`username_lower`）；
+- 旧用户或未填写账号名的新用户没有映射记录，仍可正常使用邮箱登录，`/me` / 登录响应中的 `username` 为 `null`。
+
+> 边界：当前用户删除采用软删除（`deleted_at`）。为避免账号名冒用，软删除用户的 `public_account_names` 映射不会自动释放；本版不提供在线回收，若确需释放需由管理员显式清理对应映射。
 
 应用方式：
 
@@ -33,10 +42,11 @@
 wrangler d1 migrations apply lucky95270-blog --remote
 ```
 
-也可直接执行单文件：
+也可按顺序直接执行单文件：
 
 ```bash
 wrangler d1 execute lucky95270-blog --remote --file=migrations/0004_public_auth.sql
+wrangler d1 execute lucky95270-blog --remote --file=migrations/0005_public_accounts.sql
 ```
 
 ## 3. 环境变量与 Secrets
@@ -62,8 +72,8 @@ wrangler d1 execute lucky95270-blog --remote --file=migrations/0004_public_auth.
 | --- | --- | --- |
 | `PUBLIC_AUTH_REGISTER_IP_LIMIT` / `PUBLIC_AUTH_REGISTER_WINDOW_SEC` | `5` / `3600` | 注册按 IP 固定窗口限流 |
 | `PUBLIC_AUTH_LOGIN_IP_LIMIT` / `PUBLIC_AUTH_LOGIN_WINDOW_SEC` | `30` / `900` | 登录按 IP 限流 |
-| `PUBLIC_AUTH_LOGIN_EMAIL_LIMIT` | `20` | 登录按邮箱哈希限流（与登录窗口共用） |
-| `PUBLIC_AUTH_LOGIN_FAIL_MAX` / `PUBLIC_AUTH_LOGIN_LOCK_SEC` | `5` / `300` | 同 IP+邮箱连续失败后的短时锁定 |
+| `PUBLIC_AUTH_LOGIN_EMAIL_LIMIT` | `20` | 登录按登录标识（邮箱或账号名）哈希限流（与登录窗口共用；保留旧变量名） |
+| `PUBLIC_AUTH_LOGIN_FAIL_MAX` / `PUBLIC_AUTH_LOGIN_LOCK_SEC` | `5` / `300` | 同 IP+登录标识（邮箱或账号名）连续失败后的短时锁定 |
 | `PUBLIC_AUTH_FORGOT_IP_LIMIT` / `PUBLIC_AUTH_FORGOT_WINDOW_SEC` | `5` / `900` | 找回密码按 IP 限流 |
 | `PUBLIC_AUTH_FORGOT_EMAIL_LIMIT` / `PUBLIC_AUTH_FORGOT_EMAIL_WINDOW_SEC` | `3` / `3600` | 找回密码按邮箱哈希限流，避免重置邮件刷量 |
 | `PUBLIC_AUTH_RESET_IP_LIMIT` / `PUBLIC_AUTH_RESET_WINDOW_SEC` | `10` / `900` | 重置密码按 IP 限流 |
@@ -145,7 +155,7 @@ wrangler pages secret put PUBLIC_AUTH_RESEND_API_KEY --project-name lucky95270-b
 | `GET` | `/` | 服务与端点清单 |
 | `GET` | `/config` | 返回公开验证配置与邮件投递状态（不含任何 Secret） |
 | `POST` | `/register` | 公开注册，强制归属服务端默认租户 |
-| `POST` | `/login` | 邮箱密码登录，设置公开 HttpOnly Cookie 会话（响应体不返回会话 token） |
+| `POST` | `/login` | 邮箱或账号名密码登录，设置公开 HttpOnly Cookie 会话（响应体不返回会话 token） |
 | `POST` | `/forgot-password` | 请求重置链接，响应不泄露邮箱是否存在 |
 | `POST` | `/reset-password` | 使用一次性令牌设置新密码 |
 | `GET` | `/me` | 通过 Cookie 获取当前公开账号与租户信息，并刷新 Cookie/CSRF 校验值 |
@@ -157,25 +167,33 @@ wrangler pages secret put PUBLIC_AUTH_RESEND_API_KEY --project-name lucky95270-b
 POST /api/public/auth/register
 Content-Type: application/json
 
-{"email":"reader@example.com","password":"Harbor#92Lamp","nickname":"读者","turnstileToken":"<Turnstile token>"}
+{"email":"reader@example.com","username":"reader_01","password":"Harbor#92Lamp","nickname":"读者","turnstileToken":"<Turnstile token>"}
 ```
 
 未启用人机验证时可省略 `turnstileToken`；`auto` 模式未配置 Turnstile 时服务端显式降级并在响应头标记 `degraded`，`required` 模式未配置时返回 `503 verification_unconfigured`。当前没有邮箱验证码（OTP）字段或流程。
 
+`username` 为可选字段：
+
+- 长度为 3-24 位，正则 `^[A-Za-z0-9][A-Za-z0-9_]{2,23}$`：必须以字母或数字开头，其余仅允许字母、数字、下划线；
+- 同一租户内大小写不敏感唯一，显示时保留注册填写的大小写；
+- 保留站名、系统名与管理类名称（大小写不敏感，且忽略下划线后的紧凑形式也会命中），例如 `admin`、`administrator`、`root`、`system`、`official`、`staff`、`support`、`help`、`contact`、`security`、`blog`、`studio`、`pages`、`github`、`lucky95270`、`lucky95270blog`、`weiguang`、`siliconlight` 等；
+- 格式错误返回 `400 invalid_username`，保留名称返回 `400 username_reserved`，已被占用（含并发注册触发唯一约束）返回 `409 username_taken`；
+- 省略或传空字符串表示不设置账号名；账号名与用户、角色写入同一 D1 batch，任一步失败整体回滚。
+
 成功响应（新增与已存在邮箱使用相同响应，防止枚举）：
 
 ```json
-{"ok":true,"message":"注册请求已受理；如该邮箱可用，请使用邮箱和密码登录。"}
+{"ok":true,"message":"注册请求已受理；如该邮箱可用，请使用邮箱或账号名和密码登录。"}
 ```
 
-客户端传入的 `tenantId` / `tenant_id` 会被忽略；用户固定写入默认租户，`role_id` 为 `tenant_reader`，`user_type` 为 `reader`。
+客户端传入的 `tenantId` / `tenant_id` 会被忽略；用户固定写入默认租户，`role_id` 为 `tenant_reader`，`user_type` 为 `reader`。重复邮箱注册仍返回上述通用成功响应，不会修改既有用户，也不会把本次提交的 `username` 绑定到既有邮箱。
 
 密码策略：
 
 - 长度 8-128 个字符，不能为空白；
 - 大写字母、小写字母、数字、符号至少包含 3 类；
 - 不能是常见密码、重复字符或包含 6 位连续字符；
-- 不能包含邮箱前缀（4 字符及以上）或昵称（4 字符及以上）。
+- 不能包含邮箱前缀、账号名或昵称（均为 4 字符及以上）。
 
 不满足时返回 `400 weak_password`，并附带 `failures` 与中文 `requirements`。
 
@@ -185,8 +203,10 @@ Content-Type: application/json
 POST /api/public/auth/login
 Content-Type: application/json
 
-{"email":"reader@example.com","password":"Harbor#92Lamp"}
+{"identifier":"reader_01","password":"Harbor#92Lamp"}
 ```
+
+登录标识优先读取 `identifier`，并兼容 `emailOrUsername`、`email`、`username` 字段。值包含 `@` 时按邮箱规范化并查找；否则按账号名（大小写不敏感）查找。旧用户没有账号名，仍使用邮箱登录。缺少标识或密码返回 `400 email_password_required`（保留旧错误码兼容）；疑似邮箱格式非法返回 `400 invalid_email`，账号名格式非法返回 `400 invalid_username`。
 
 成功响应：
 
@@ -198,6 +218,7 @@ Content-Type: application/json
     "id": "user-uuid",
     "tenantId": "tenant_default",
     "nickname": "读者",
+    "username": "reader_01",
     "email": "reader@example.com",
     "roleId": "role_tenant_default_reader",
     "userType": "reader",
@@ -206,6 +227,8 @@ Content-Type: application/json
   "tenant": {"id":"tenant_default","name":"硅上微光","slug":"default","status":"active"}
 }
 ```
+
+未设置账号名的旧用户响应中 `"username": null`；`GET /me` 返回相同字段。
 
 响应体不再返回 `token` / `tokenType`。成功登录通过响应头下发 HttpOnly Cookie 和会话绑定的 CSRF 校验值：
 
@@ -219,7 +242,7 @@ Access-Control-Allow-Credentials: true
 - Cookie 使用 `__Host-` 前缀：必须 `Secure`、`Path=/` 且不设置 `Domain`，保持 host-only；`SameSite=None` 用于 GitHub Pages 跨站调用 Pages 域名。
 - 浏览器无法通过脚本读取 HttpOnly Cookie 中的原始会话令牌；`public_sessions` 只保存它的 SHA-256 哈希。
 - `X-CSRF-Token` 由会话令牌与 `PUBLIC_AUTH_SALT` 通过 HMAC-SHA256 派生，不是会话令牌；它通过 `Access-Control-Expose-Headers` 暴露给允许来源，前端只保存在内存中，不写入 `sessionStorage` / `localStorage`。
-- 未知邮箱、错误密码、非活跃账号均返回相同的 `401 invalid_credentials`。登录后只写入 `public_sessions`，不会写入后台 `mt_sessions`。
+- 未知邮箱、未知账号名、错误密码、非活跃账号均返回相同的 `401 invalid_credentials`，且未知标识同样执行等长 PBKDF2 计算。登录后只写入 `public_sessions`，不会写入后台 `mt_sessions`。
 
 跨域前端调用时必须使用 `credentials: 'include'`。`GET /me` 使用 Cookie：
 
@@ -240,6 +263,8 @@ X-CSRF-Token: <会话绑定的 CSRF 校验值>
 缺少 CSRF 头返回 `403 csrf_required`，校验值不匹配返回 `403 csrf_invalid`，且不会撤销会话；成功登出会撤销 `public_sessions` 中对应会话并返回 `Set-Cookie: __Host-public_auth_session=; ...; Max-Age=0`。无 Cookie 或会话已失效时重复调用仍返回 `200` 并清除 Cookie。
 
 ### 4.4 找回与重置密码
+
+找回密码仍按注册邮箱发起；未设置账号名的旧用户同样可通过邮箱找回。
 
 ```http
 POST /api/public/auth/forgot-password
@@ -276,11 +301,12 @@ Content-Type: application/json
 
 - **租户归属**：默认租户由服务端环境变量/数据库决定，不信任客户端提交的租户字段。
 - **密码存储**：PBKDF2-SHA256，100,000 次迭代，16 字节随机盐，输出格式 `pbkdf2$100000$<salt>$<hash>`；比较使用常量时间实现。
-- **枚举防护**：注册、找回密码对存在/不存在邮箱返回一致内容；登录对未知邮箱也执行等长 PBKDF2 计算；错误凭据统一提示。
+- **枚举防护**：注册、找回密码对存在/不存在邮箱返回一致内容；登录对未知邮箱或未知账号名也执行等长 PBKDF2 计算；错误凭据统一提示。
+- **账号名安全**：账号名独立存于 `public_account_names`，数据库层按 `(tenant_id, username_lower)` 做大小写不敏感唯一约束；服务端校验格式与保留站名/系统名，并发注册失败时返回 `409 username_taken`。登录只按唯一账号名映射查用户，不信任客户端提交的租户字段。
 - **Cookie 会话**：原始公开会话令牌只写在 host-only 的 `__Host-public_auth_session` Cookie 中（`HttpOnly; Secure; SameSite=None; Path=/`），页面脚本不可读；数据库与重置令牌同样只保存 SHA-256 哈希，公开会话独立于后台会话表。
 - **跨域与 CSRF**：仅对允许来源返回精确 `Access-Control-Allow-Origin` 与 `Access-Control-Allow-Credentials: true`；Cookie 会话的写操作校验会话绑定的 `X-CSRF-Token`（缺失/错误返回 `403`），并叠加 Origin 白名单与 `application/json` 内容类型要求，降低登录/登出与其它写接口的 CSRF 风险。
 - **权限隔离**：公开注册读者（`user_type=reader` / `role_key=tenant_reader`）不能登录后台管理 API，也不能读取后台通知；后台通知接口要求对应管理权限。
-- **限流与锁定**：注册、登录、找回、重置均有固定窗口限流；登录额外按 IP+邮箱累计失败并短时锁定，超限返回 `Retry-After`。限流桶不存原始 IP/邮箱。
+- **限流与锁定**：注册、登录、找回、重置均有固定窗口限流；登录额外按 IP+登录标识（邮箱或账号名）累计失败并短时锁定，超限返回 `Retry-After`。限流桶只保存带盐哈希，不存原始 IP、邮箱或账号名。
 - **人机验证**：注册/找回支持 Cloudflare Turnstile 服务端校验，校验动作可绑定 `public_register` / `public_forgot`；缺失 token、校验失败与上游异常分别返回明确错误，不泄露 Secret 或 token。
 - **邮件投递**：Resend Key 仅保存在 Pages Secret 并放在请求头中；重置链接不进入响应、日志、通知表或投递审计表，只在内存中发送给邮件服务。
 - **状态复核**：`/me` 每次复核用户状态、租户状态、过期时间及撤销标记；封禁/删除用户或停用租户立即失效。
@@ -344,7 +370,7 @@ await userFiles.deleteFile('profile/account.json');
 - `?public_reset=<token>`（找回密码通知链接）
 - `#public-forgot`、`#public-register`、`#public-login`、`#public-reset=<token>`
 
-公开会话令牌只保存在服务端下发的 `HttpOnly` Cookie 中，前端不写入 `sessionStorage` / `localStorage`，也无法读取该 Cookie。跨域调用使用 `credentials: 'include'`；`/login` 与 `/me` 返回的 `X-CSRF-Token` 仅保存在面板内存中，面板登出调用 `/logout` 并附带该请求头，服务端撤销会话并清除 Cookie。页面刷新时面板通过 `/me` 恢复 Cookie 会话并更新“我的账号”入口；密码重置成功后服务端也会清除 Cookie 并同步清空面板状态。若浏览器阻止第三方 Cookie，需要允许 `lucky95270-blog.pages.dev` 的跨站 Cookie，否则 `/me` 会返回 `401`。公开账号面板与后台管理员邀请/重置链接（`admin_invite` / `admin_reset` / `admin_forgot`）互斥。
+注册表单要求填写「账号名」并做前端格式提示（服务端 API 为兼容旧集成仍接受省略账号名，旧账号可用邮箱登录）；登录表单支持输入「邮箱或账号名」，登录成功后“我的账号”视图展示 `username`（旧用户显示“未设置”）。公开会话令牌只保存在服务端下发的 `HttpOnly` Cookie 中，前端不写入 `sessionStorage` / `localStorage`，也无法读取该 Cookie。跨域调用使用 `credentials: 'include'`；`/login` 与 `/me` 返回的 `X-CSRF-Token` 仅保存在面板内存中，面板登出调用 `/logout` 并附带该请求头，服务端撤销会话并清除 Cookie。页面刷新时面板通过 `/me` 恢复 Cookie 会话并更新“我的账号”入口；密码重置成功后服务端也会清除 Cookie 并同步清空面板状态。若浏览器阻止第三方 Cookie，需要允许 `lucky95270-blog.pages.dev` 的跨站 Cookie，否则 `/me` 会返回 `401`。公开账号面板与后台管理员邀请/重置链接（`admin_invite` / `admin_reset` / `admin_forgot`）互斥。
 
 Studio 面板打开注册/找回表单时会读取 `GET /config`：服务端强制 Turnstile 时自动加载官方 explicit 组件并把 token 随请求提交；`degraded` / `misconfigured` 时在表单内显示明确提示。关闭面板或切换视图时会清理 Turnstile 组件，不修改 `app.js` 或既有主题逻辑。
 
@@ -356,4 +382,4 @@ node tools/test-admin.mjs
 node tools/test-analytics.mjs
 ```
 
-`tools/test-public-auth.mjs` 使用 `node:sqlite` 在进程内模拟 D1，覆盖迁移幂等、默认租户、密码策略、注册/登录/找回/重置、Cookie 属性与 token 不落响应、Cookie 会话下的 `/me` 与 CSRF 登出、枚举防护、限流锁定、公开读者与后台权限隔离、CORS credentials/响应头、状态复核、Turnstile 强制/降级/失败关闭与动作绑定、Resend 投递/失败记录/重置链接不落通知表、面板无 token 存储断言，以及私有仓库校验、CRUD、分支绑定、冲突与 `tenant/user` 隔离。
+`tools/test-public-auth.mjs` 使用 `node:sqlite` 在进程内模拟 D1，覆盖迁移幂等（含 `0005_public_accounts.sql`）、默认租户、密码策略、账号名格式/保留词/大小写不敏感唯一性、旧用户邮箱登录与邮箱/账号名登录、`/me` 返回 `username`、注册/登录/找回/重置、Cookie 属性与 token 不落响应、Cookie 会话下的 `/me` 与 CSRF 登出、枚举防护、限流锁定、公开读者与后台权限隔离、CORS credentials/响应头、状态复核、Turnstile 强制/降级/失败关闭与动作绑定、Resend 投递/失败记录/重置链接不落通知表、面板无 token 存储断言，以及私有仓库校验、CRUD、分支绑定、冲突与 `tenant/user` 隔离。

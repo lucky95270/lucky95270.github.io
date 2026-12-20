@@ -13,11 +13,12 @@
  * 安全要点：
  *   - 注册、登录、找回与重置统一归属服务端默认租户，不接受客户端 tenant_id；
  *   - 密码使用 PBKDF2-SHA256（100000 迭代 + 16 字节随机盐）存储；
+ *   - 注册支持可选的唯一账号名（大小写不敏感），登录同时支持邮箱或账号名；
  *   - 注册/找回/登录对未知账号与错误凭据返回一致响应，并执行等长密码哈希以降低枚举风险；
  *   - 公开会话与后台 mt_sessions 物理隔离，使用 HttpOnly + SameSite=None; Secure Cookie；
  *     public_sessions / public_password_resets 只保存令牌哈希；原始重置链接只在内存中交给邮件服务；
  *   - GitHub Pages 跨域调用 Pages 域名时返回精确 CORS 来源与 credentials，并通过会话绑定的 X-CSRF-Token 防护 CSRF；
- *   - 登录失败锁定 + IP/邮箱固定窗口限流，429 返回 Retry-After；
+ *   - 登录失败锁定 + IP/邮箱/账号名固定窗口限流，429 返回 Retry-After；
  *   - 注册/找回支持可选 Cloudflare Turnstile；未配置时按环境显式降级或失败关闭；
  *   - 找回密码通过 Resend 实际投递；未配置邮件服务时明确返回 email_unavailable，不把重置链接写入通知表；
  *   - 仅允许站点来源与本地调试来源，响应统一 no-store / nosniff / no-referrer。
@@ -38,6 +39,15 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
 const EMAIL_RE = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+const USERNAME_RE = /^[A-Za-z0-9][A-Za-z0-9_]{2,23}$/;
+const USERNAME_FORMAT_MESSAGE = '账号名需为 3-24 位字母、数字或下划线，且以字母或数字开头。';
+const USERNAME_RESERVED_MESSAGE = '该账号名为系统保留，请更换。';
+const RESERVED_USERNAMES = new Set([
+  'admin', 'administrator', 'root', 'system', 'sysadmin', 'moderator', 'official', 'staff',
+  'support', 'help', 'helpdesk', 'contact', 'security', 'owner', 'webmaster', 'postmaster',
+  'noreply', 'no_reply', 'mail', 'api', 'bot', 'guest', 'blog', 'studio', 'pages', 'github',
+  'githubpages', 'lucky95270', 'lucky95270blog', 'weiguang', 'guishangweiguang', 'siliconlight'
+]);
 const COMMON_PASSWORDS = new Set([
   '12345678', '123456789', '1234567890', 'password', 'password1', 'password12', 'password123',
   'qwerty', 'qwerty12', 'qwerty123', 'qwertyuiop', 'abc12345', 'abcdefgh', 'letmein1', 'welcome1',
@@ -49,7 +59,7 @@ const PASSWORD_REQUIREMENTS = [
   { code: 'blank', label: '不能为空白字符' },
   { code: 'character_mix', label: '至少包含大写字母、小写字母、数字、符号中的 3 类' },
   { code: 'common', label: '不能是常见密码或连续/重复字符' },
-  { code: 'account_info', label: '不能包含邮箱前缀或昵称' }
+  { code: 'account_info', label: '不能包含邮箱前缀、账号名或昵称' }
 ];
 const DUMMY_SALT = new Uint8Array([0x73, 0x69, 0x6c, 0x69, 0x63, 0x6f, 0x6e, 0x2d, 0x70, 0x75, 0x62, 0x6c, 0x69, 0x63, 0x2d, 0x31]);
 
@@ -261,6 +271,32 @@ function sanitizeNickname(value, email) {
   if (!cleaned) return fallback;
   return Array.from(cleaned).slice(0, 40).join('');
 }
+function normalizeUsername(value) {
+  if (typeof value !== 'string') return '';
+  const normalized = value.trim();
+  return USERNAME_RE.test(normalized) ? normalized : '';
+}
+function isReservedUsername(value) {
+  const lower = String(value == null ? '' : value).trim().toLowerCase();
+  return RESERVED_USERNAMES.has(lower) || RESERVED_USERNAMES.has(lower.replace(/_/g, ''));
+}
+function validateUsername(value) {
+  if (value != null && typeof value !== 'string') {
+    return { ok: false, optional: false, username: '', usernameLower: '', failures: ['format'] };
+  }
+  const raw = typeof value === 'string' ? value.trim() : '';
+  if (!raw) return { ok: true, optional: true, username: '', usernameLower: '', failures: [] };
+  const failures = [];
+  if (!USERNAME_RE.test(raw)) failures.push('format');
+  if (isReservedUsername(raw)) failures.push('reserved');
+  return {
+    ok: failures.length === 0,
+    optional: false,
+    username: raw,
+    usernameLower: raw.toLowerCase(),
+    failures
+  };
+}
 function hasSequentialRun(value) {
   const sequences = ['0123456789', 'abcdefghijklmnopqrstuvwxyz'];
   for (const seq of sequences) {
@@ -292,7 +328,8 @@ export function validatePassword(password, context = {}) {
   const email = String(context.email || '').toLowerCase();
   const local = email ? email.split('@')[0] : '';
   const nickname = String(context.nickname || '').trim().toLowerCase();
-  if ((local.length >= 4 && lower.includes(local)) || (nickname.length >= 4 && lower.includes(nickname))) failures.push('account_info');
+  const username = String(context.username || '').trim().toLowerCase();
+  if ((local.length >= 4 && lower.includes(local)) || (nickname.length >= 4 && lower.includes(nickname)) || (username.length >= 4 && lower.includes(username))) failures.push('account_info');
   const uniqueFailures = [...new Set(failures)];
   let score = 0;
   if (length >= 8) score += 1;
@@ -463,11 +500,24 @@ async function ensureReaderRole(db, tenantId) {
   if (!role || role.status !== 'active') fail(503, 'reader_role_unavailable');
   return role;
 }
+async function findPublicUserByIdentifier(db, tenantId, identifier) {
+  if (identifier.type === 'email') {
+    return first(db, `SELECT u.*, n.username
+      FROM mt_tenant_users u
+      LEFT JOIN public_account_names n ON n.tenant_id=u.tenant_id AND n.user_id=u.id
+      WHERE u.tenant_id=? AND lower(u.email)=? AND u.deleted_at IS NULL`, tenantId, identifier.email);
+  }
+  return first(db, `SELECT u.*, n.username
+    FROM public_account_names n
+    JOIN mt_tenant_users u ON u.id=n.user_id AND u.tenant_id=n.tenant_id
+    WHERE n.tenant_id=? AND n.username_lower=? AND u.deleted_at IS NULL`, tenantId, identifier.usernameLower);
+}
 function serializePublicUser(user) {
   return {
     id: user.id,
     tenantId: user.tenant_id,
     nickname: user.nickname,
+    username: user.username || null,
     email: user.email,
     roleId: user.role_id,
     userType: user.user_type,
@@ -711,9 +761,9 @@ async function deliverResetEmail(env, { email, link, ttlMinutes }) {
 }
 
 /* ---------------- handlers ---------------- */
-const REGISTER_MESSAGE = '注册请求已受理；如该邮箱可用，请使用邮箱和密码登录。';
+const REGISTER_MESSAGE = '注册请求已受理；如该邮箱可用，请使用邮箱或账号名和密码登录。';
 const FORGOT_MESSAGE = '如果该邮箱已注册，重置请求已受理。';
-const INVALID_CREDENTIALS_MESSAGE = '邮箱或密码错误';
+const INVALID_CREDENTIALS_MESSAGE = '邮箱/账号名或密码错误';
 
 async function handleRegister(request, env, db) {
   const body = await readJson(request);
@@ -724,7 +774,14 @@ async function handleRegister(request, env, db) {
   const password = String(body.password == null ? '' : body.password).slice(0, 512);
   if (!password) fail(400, 'password_required');
   const nickname = sanitizeNickname(body.nickname, email);
-  const policy = validatePassword(password, { email, nickname });
+  const usernamePolicy = validateUsername(body.username);
+  if (!usernamePolicy.ok) {
+    if (usernamePolicy.failures.includes('format')) fail(400, 'invalid_username', { message: USERNAME_FORMAT_MESSAGE });
+    fail(400, 'username_reserved', { message: USERNAME_RESERVED_MESSAGE });
+  }
+  const username = usernamePolicy.username;
+  const usernameLower = usernamePolicy.usernameLower;
+  const policy = validatePassword(password, { email, nickname, username });
   if (!policy.ok) throw weakPasswordError(policy);
 
   const ip = await ipHash(request, env);
@@ -735,21 +792,34 @@ async function handleRegister(request, env, db) {
   const role = await ensureReaderRole(db, tenant.id);
   const passwordHash = await hashPassword(password);
 
+  if (usernameLower) {
+    const claimed = await first(db, 'SELECT user_id FROM public_account_names WHERE tenant_id=? AND username_lower=?', tenant.id, usernameLower);
+    if (claimed) fail(409, 'username_taken', { message: '该账号名已被使用，请更换。' });
+  }
   const existing = await first(db, 'SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)=? AND deleted_at IS NULL', tenant.id, email);
   if (!existing) {
     const id = uuid();
     const ts = now();
     try {
-      await db.batch([
+      const statements = [
         db.prepare(`INSERT INTO mt_tenant_users (
           id, tenant_id, nickname, email, password_hash, role_id, user_type, status, must_change_password,
           tags_json, level_id, growth_value, remark, invited_by, created_at, updated_at
         ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(id, tenant.id, nickname, email, passwordHash, role.id, 'reader', 'active', 0, '[]', '', 0, '', '', ts, ts),
         db.prepare('INSERT OR IGNORE INTO mt_tenant_user_roles (user_id, role_id, created_at) VALUES (?,?,?)').bind(id, role.id, ts)
-      ]);
-      await writeAudit(db, { tenantId: tenant.id, userId: id, email, nickname, action: 'auth.public_register', ipHashValue: ip, after: { roleKey: 'tenant_reader' } });
+      ];
+      if (usernameLower) {
+        statements.push(db.prepare('INSERT INTO public_account_names (tenant_id, user_id, username, username_lower, created_at, updated_at) VALUES (?,?,?,?,?,?)')
+          .bind(tenant.id, id, username, usernameLower, ts, ts));
+      }
+      await db.batch(statements);
+      await writeAudit(db, { tenantId: tenant.id, userId: id, email, nickname, action: 'auth.public_register', ipHashValue: ip, after: { roleKey: 'tenant_reader', username: username || null } });
     } catch (e) {
-      if (!/unique|constraint/i.test(String(e))) throw e;
+      const message = String(e && e.message ? e.message : e);
+      if (/public_account_names/i.test(message)) fail(409, 'username_taken', { message: '该账号名已被使用，请更换。' });
+      if (!/unique|constraint/i.test(message)) throw e;
+      const existingAfter = await first(db, 'SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)=? AND deleted_at IS NULL', tenant.id, email);
+      if (!existingAfter) fail(409, 'username_taken', { message: '该账号名已被使用，请更换。' });
     }
   }
   return respond(request, env, 'POST', { ok: true, message: REGISTER_MESSAGE }, 200, verificationHeader(verification));
@@ -757,17 +827,30 @@ async function handleRegister(request, env, db) {
 
 async function handleLogin(request, env, db) {
   const body = await readJson(request);
-  const rawEmail = str(body.email, 300);
+  const rawIdentifier = str(
+    body.identifier != null ? body.identifier :
+      body.emailOrUsername != null ? body.emailOrUsername :
+        body.email != null ? body.email : body.username,
+    300
+  );
   const password = String(body.password == null ? '' : body.password).slice(0, 512);
-  if (!rawEmail || !password) fail(400, 'email_password_required');
-  const email = normalizeEmail(rawEmail);
-  if (!email) fail(400, 'invalid_email');
+  if (!rawIdentifier || !password) fail(400, 'email_password_required');
+  let identifier;
+  if (rawIdentifier.includes('@')) {
+    const email = normalizeEmail(rawIdentifier);
+    if (!email) fail(400, 'invalid_email');
+    identifier = { type: 'email', email, rateKey: email };
+  } else {
+    if (!USERNAME_RE.test(rawIdentifier)) fail(400, 'invalid_username', { message: '请输入有效的邮箱地址或 3-24 位账号名。' });
+    const usernameLower = rawIdentifier.toLowerCase();
+    identifier = { type: 'username', usernameLower, rateKey: 'username:' + usernameLower };
+  }
 
   const ip = await ipHash(request, env);
   await enforceRateLimit(db, env, 'login:ip', [ip], 'PUBLIC_AUTH_LOGIN_IP_LIMIT', 30, 'PUBLIC_AUTH_LOGIN_WINDOW_SEC', 900);
-  await enforceRateLimit(db, env, 'login:email', [await sha256Hex(email)], 'PUBLIC_AUTH_LOGIN_EMAIL_LIMIT', 20, 'PUBLIC_AUTH_LOGIN_WINDOW_SEC', 900);
+  await enforceRateLimit(db, env, 'login:identifier', [await sha256Hex(identifier.rateKey)], 'PUBLIC_AUTH_LOGIN_EMAIL_LIMIT', 20, 'PUBLIC_AUTH_LOGIN_WINDOW_SEC', 900);
 
-  const attemptBucket = 'pub-login:' + await sha256Hex('public-login:v1:' + ip + ':' + email);
+  const attemptBucket = 'pub-login:' + await sha256Hex('public-login:v1:' + ip + ':' + identifier.rateKey);
   const attempt = await first(db, 'SELECT * FROM mt_login_attempts WHERE bucket=?', attemptBucket);
   if (attempt && attempt.locked_until && Number(attempt.locked_until) > now()) {
     const retryAfter = Math.max(1, Math.ceil((Number(attempt.locked_until) - now()) / 1000));
@@ -776,7 +859,7 @@ async function handleLogin(request, env, db) {
 
   const tenant = await resolveDefaultTenant(db, env);
   assertTenantUsable(tenant);
-  const user = await first(db, 'SELECT * FROM mt_tenant_users WHERE tenant_id=? AND lower(email)=? AND deleted_at IS NULL', tenant.id, email);
+  const user = await findPublicUserByIdentifier(db, tenant.id, identifier);
   let passwordOk = false;
   if (user && user.password_hash) passwordOk = await verifyPassword(password, user.password_hash);
   else await dummyPasswordWork(password);
@@ -898,17 +981,18 @@ async function handleReset(request, env, db) {
 
   const tokenHash = await hashResetToken(rawToken);
   const ts = now();
-  const row = await first(db, `SELECT r.*, u.email, u.nickname, u.status AS user_status, u.deleted_at,
+  const row = await first(db, `SELECT r.*, u.email, u.nickname, n.username, u.status AS user_status, u.deleted_at,
       t.status AS tenant_status
     FROM public_password_resets r
     JOIN mt_tenant_users u ON u.id=r.user_id AND u.tenant_id=r.tenant_id
+    LEFT JOIN public_account_names n ON n.tenant_id=u.tenant_id AND n.user_id=u.id
     JOIN mt_tenants t ON t.id=r.tenant_id
     WHERE r.token_hash=? AND r.used_at IS NULL AND r.expires_at>?`, tokenHash, ts);
   if (!row) fail(400, 'invalid_or_expired_token', { message: '重置链接无效或已过期' });
   if (row.user_status !== 'active' || row.deleted_at || ['suspended', 'trashed', 'destroyed'].includes(row.tenant_status)) {
     fail(400, 'invalid_or_expired_token', { message: '重置链接无效或已过期' });
   }
-  const policy = validatePassword(password, { email: row.email, nickname: row.nickname });
+  const policy = validatePassword(password, { email: row.email, nickname: row.nickname, username: row.username });
   if (!policy.ok) throw weakPasswordError(policy);
 
   const passwordHash = await hashPassword(password);
@@ -931,11 +1015,12 @@ async function findPublicSessionByToken(db, token) {
   if (!token) return null;
   const tokenHash = await hashPublicSessionToken(token);
   const row = await first(db, `SELECT s.token_hash, s.tenant_id, s.user_id, s.expires_at, s.revoked_at, s.last_seen_at,
-      u.nickname, u.email, u.role_id, u.user_type, u.status AS user_status, u.must_change_password,
+      u.nickname, u.email, n.username, u.role_id, u.user_type, u.status AS user_status, u.must_change_password,
       u.last_login_at, u.created_at AS user_created_at, u.deleted_at,
       t.name AS tenant_name, t.slug AS tenant_slug, t.status AS tenant_status
     FROM public_sessions s
     JOIN mt_tenant_users u ON u.id=s.user_id AND u.tenant_id=s.tenant_id
+    LEFT JOIN public_account_names n ON n.tenant_id=u.tenant_id AND n.user_id=u.id
     JOIN mt_tenants t ON t.id=s.tenant_id
     WHERE s.token_hash=?`, tokenHash);
   if (!row || row.revoked_at || Number(row.expires_at) <= now() || row.user_status !== 'active' || row.deleted_at) return null;
@@ -969,6 +1054,7 @@ async function handleMe(request, env, db) {
       id: row.user_id,
       tenantId: row.tenant_id,
       nickname: row.nickname,
+      username: row.username || null,
       email: row.email,
       roleId: row.role_id,
       userType: row.user_type,
@@ -1064,6 +1150,9 @@ export {
   hashPassword,
   verifyPassword,
   normalizeEmail,
+  normalizeUsername,
+  isReservedUsername,
+  validateUsername,
   serializePublicUser,
   DEFAULT_TENANT_ID,
   DEFAULT_TENANT_SLUG,
