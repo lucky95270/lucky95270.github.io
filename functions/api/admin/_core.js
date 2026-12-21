@@ -1479,7 +1479,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
       else where.push('u.deleted_at IS NULL');
       const roleId = str(url.searchParams.get('roleId'), 80); if (roleId) { where.push('(u.role_id=? OR EXISTS (SELECT 1 FROM mt_tenant_user_roles ur WHERE ur.user_id=u.id AND ur.role_id=?))'); args.push(roleId, roleId); }
       const userType = str(url.searchParams.get('userType'), 30); if (userType) { where.push('u.user_type=?'); args.push(userType); }
-      const tag = str(url.searchParams.get('tag'), 60); if (tag) { where.push('u.tags_json LIKE ?'); args.push('%"' + tag + '"%'); }
+      const tag = str(url.searchParams.get('tag'), 60); if (tag) { where.push('EXISTS (SELECT 1 FROM mt_user_tag_links l JOIN mt_user_tags t ON t.id=l.tag_id WHERE l.tenant_id=u.tenant_id AND l.user_id=u.id AND t.name=?)'); args.push(tag); }
       const from = int(url.searchParams.get('from'), 0); if (from) { where.push('u.created_at>=?'); args.push(from); }
       const to = int(url.searchParams.get('to'), 0); if (to) { where.push('u.created_at<=?'); args.push(to); }
       const muted = url.searchParams.get('muted'); if (muted === '1') where.push('(u.muted_until IS NULL AND u.mute_reason<>\'\' OR u.muted_until>?)'), args.push(now());
