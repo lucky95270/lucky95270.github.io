@@ -101,16 +101,31 @@
     frame.setAttribute('data-cf-styled', '1');
   }
   function copyText(text, btn) {
-    var done = function () { if (btn) { var old = btn.textContent; btn.textContent = '已复制'; btn.classList.add('is-copied'); setTimeout(function(){ btn.textContent = old || '复制'; btn.classList.remove('is-copied'); }, 1400); } };
+    var restore = function (label, copied) {
+      if (!btn) return;
+      var old = btn.getAttribute('data-copy-label') || btn.textContent || '复制';
+      btn.setAttribute('data-copy-label', old);
+      btn.textContent = label; btn.classList.toggle('is-copied', copied);
+      clearTimeout(btn._copyResetTimer);
+      btn._copyResetTimer = setTimeout(function () { btn.textContent = old; btn.classList.remove('is-copied'); }, 1400);
+    };
+    var done = function () { restore('已复制', true); };
+    var failed = function () { restore('复制失败', false); };
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(done).catch(function () { fallback(text, done); });
-    } else fallback(text, done);
+      navigator.clipboard.writeText(text).then(done).catch(function () { fallback(text, done, failed); });
+    } else fallback(text, done, failed);
   }
-  function fallback(text, done) {
+  function fallback(text, done, failed) {
+    var ta = null;
     try {
-      var ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
-      document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta); done();
-    } catch (e) {}
+      ta = document.createElement('textarea');
+      ta.value = text; ta.setAttribute('readonly', '');
+      ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+      document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, ta.value.length);
+      var ok = !!document.execCommand('copy');
+      if (ok) done(); else if (failed) failed();
+    } catch (e) { if (failed) failed(); }
+    finally { if (ta && ta.parentNode) ta.parentNode.removeChild(ta); }
   }
   function ensureLineGutter(frame) {
     var body = frame.querySelector('pre.tm-code-body');
