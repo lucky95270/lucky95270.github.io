@@ -2133,6 +2133,70 @@
     $('#dlg-link').close();
     toast('链接已插入');
   }
+  function openTableTools() {
+    if (!state.tinymce || state.mode === 'markdown') { toast('表格行列编辑仅在富文本模式可用', 'fail'); return; }
+    var ed = state.tinymce;
+    var node = ed.selection.getNode();
+    var table = ed.dom.getParent(node, 'table');
+    if (!table && state.richSel) {
+      try { restoreRichSelection(); node = ed.selection.getNode(); table = ed.dom.getParent(node, 'table'); } catch (e) {}
+    }
+    if (!table) { toast('请先将光标放在表格内，再打开表格行列编辑', 'fail'); return; }
+    var cell = ed.dom.getParent(node, 'td,th') || table.querySelector('td,th');
+    var row = cell ? ed.dom.getParent(cell, 'tr') : (table.rows[0] || null);
+    var colIdx = (row && cell) ? Array.prototype.indexOf.call(row.cells, cell) : 0;
+    if (colIdx < 0) colIdx = 0;
+    var doc = table.ownerDocument;
+    function blankCell(tag) { var c = doc.createElement(tag || 'td'); c.innerHTML = '<br>'; return c; }
+    function finish(msg) { try { ed.undoManager.add(); ed.nodeChanged(); ed.focus(); } catch (e) {} setDirty(true); updateWordCount(); closeEdSheet(); toast(msg); }
+    function addRow(where) {
+      var refRow = (row && row.parentNode === table || (row && table.contains(row))) ? row : table.rows[table.rows.length - 1];
+      if (!refRow) return;
+      var nr = doc.createElement('tr'); var count = refRow.cells.length || 1;
+      for (var i = 0; i < count; i++) nr.appendChild(blankCell('td'));
+      if (where === 'above') refRow.parentNode.insertBefore(nr, refRow); else refRow.parentNode.insertBefore(nr, refRow.nextSibling);
+      finish('已插入行');
+    }
+    function addCol(where) {
+      var rows = Array.prototype.slice.call(table.rows);
+      if (!rows.length) return;
+      rows.forEach(function (r) {
+        var ref = r.cells[colIdx] || r.cells[r.cells.length - 1];
+        var nc = blankCell(ref && ref.tagName === 'TH' ? 'th' : 'td');
+        if (!ref) r.appendChild(nc);
+        else if (where === 'left') r.insertBefore(nc, ref);
+        else r.insertBefore(nc, ref.nextSibling);
+      });
+      finish('已插入列');
+    }
+    var html = '<p class="hint">当前表格：' + table.rows.length + ' 行 × ' + (table.rows[0] ? table.rows[0].cells.length : 0) + ' 列。操作以光标所在单元格为基准。</p>' +
+      '<div class="swatches" style="gap:7px">' +
+      '<button class="btn ghost" data-table-tool="row-above" type="button">上方插入行</button>' +
+      '<button class="btn ghost" data-table-tool="row-below" type="button">下方插入行</button>' +
+      '<button class="btn ghost" data-table-tool="col-left" type="button">左侧插入列</button>' +
+      '<button class="btn ghost" data-table-tool="col-right" type="button">右侧插入列</button>' +
+      '<button class="btn ghost" data-table-tool="row-del" type="button">删除当前行</button>' +
+      '<button class="btn ghost" data-table-tool="col-del" type="button">删除当前列</button>' +
+      '<button class="btn ghost danger" data-table-tool="table-del" type="button">删除整个表格</button>' +
+      '</div><p class="hint">插入列会同步扩展所有行；删除最后一列/最后一行会被阻止。</p>';
+    openEdSheet('表格行列编辑', html);
+    $('#ed-sheet-body').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-table-tool]'); if (!b) return;
+      var tool = b.getAttribute('data-table-tool');
+      if (tool === 'row-above' || tool === 'row-below') { if (table.rows.length >= 500) { toast('表格行数过多', 'fail'); return; } addRow(tool === 'row-above' ? 'above' : 'below'); }
+      else if (tool === 'col-left' || tool === 'col-right') { var cols = table.rows[0] ? table.rows[0].cells.length : 0; if (cols >= 100) { toast('表格列数过多', 'fail'); return; } addCol(tool === 'col-left' ? 'left' : 'right'); }
+      else if (tool === 'row-del') {
+        if (table.rows.length <= 1) { toast('至少保留一行', 'fail'); return; }
+        var r = row && table.contains(row) ? row : table.rows[table.rows.length - 1]; if (r) r.remove(); finish('已删除行');
+      } else if (tool === 'col-del') {
+        var rows = Array.prototype.slice.call(table.rows); var totalCols = rows[0] ? rows[0].cells.length : 0;
+        if (totalCols <= 1) { toast('至少保留一列', 'fail'); return; }
+        rows.forEach(function (rr) { if (rr.cells[colIdx]) rr.cells[colIdx].remove(); }); finish('已删除列');
+      } else if (tool === 'table-del') {
+        table.remove(); finish('已删除表格');
+      }
+    });
+  }
   function openInsertTable() {
     if (!state.current) return;
     mdRememberSelection();
@@ -4876,6 +4940,7 @@
       '<button class="btn ghost" data-insert="scene3d" type="button">3D 场景 / 数字孪生</button>' +
       '<button class="btn ghost" data-insert="codeblock" type="button">代码框</button>' +
       '<button class="btn ghost" data-insert="table" type="button">表格</button>' +
+      '<button class="btn ghost" data-insert="tabledit" type="button">表格行列编辑</button>' +
       '<button class="btn ghost" data-insert="link" type="button">软链接</button>' +
       '<button class="btn ghost" data-insert="quote" type="button">引用</button>' +
       '<button class="btn ghost" data-insert="annotation" type="button">批注</button>' +
@@ -4892,6 +4957,7 @@
       else if (kind === 'audio') { closeEdSheet(); rememberRichSelection(); openMediaPicker('insert', 'audio'); }
       else if (kind === 'codeblock') { closeEdSheet(); insertRichCode(); }
       else if (kind === 'table') { closeEdSheet(); openInsertTable(); }
+      else if (kind === 'tabledit') { closeEdSheet(); openTableTools(); }
       else if (kind === 'link') { closeEdSheet(); openLinkDialog(); }
       else if (kind === 'quote') { closeEdSheet(); applyRichFormat('quote'); }
       else if (kind === 'hr') { closeEdSheet(); richAction('hr'); }
@@ -8477,6 +8543,7 @@
         { label: '格式与插入面板', action: openFormatSheet },
         { label: '画板 / 手绘', action: function () { rememberRichSelection(); openWhiteboard(); } },
         { label: '3D 场景 / 数字孪生', action: function () { rememberRichSelection(); openScene3d(); } },
+        { label: '表格行列编辑', action: function () { openTableTools(); } },
         { label: '发布前检查', action: openPreflight },
         { label: state.mode === 'markdown' ? '切换到富文本' : '切换到 Markdown', action: function () { applyEditorMode(state.mode === 'markdown' ? 'wysiwyg' : 'markdown'); } },
         { label: '下载 Markdown', action: downloadCurrent },
