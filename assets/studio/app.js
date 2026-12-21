@@ -11199,7 +11199,7 @@
     dlg.className = 'dlg wide ai-chat-dialog';
     dlg.innerHTML = '<div class="dlg-form"><div class="ai-chat-dlg-head"><h2>搜索聊天</h2><button class="btn ghost" data-chat-dlg-close type="button">关闭</button></div>' +
       '<label>关键词<input id="chat-search-q" class="input" placeholder="输入关键词，可逐词模糊或整句精准" autocomplete="off"></label>' +
-      '<div class="cs-search-row"><select id="chat-search-mode" class="select"><option value="fuzzy">模糊搜索</option><option value="exact">精准搜索</option></select><select id="chat-search-dir" class="select"><option value="desc">正向 · 最新在前</option><option value="asc">反向 · 最早在前</option></select></div>' +
+      '<div class="cs-search-row"><select id="chat-search-mode" class="select" aria-label="搜索模式"><option value="fuzzy">模糊搜索</option><option value="exact">精准搜索</option></select><select id="chat-search-dir" class="select" aria-label="排序方向"><option value="desc">正向 · 最新在前</option><option value="asc">反向 · 最早在前</option></select></div>' +
       '<div class="cs-search-row"><label>从<input id="chat-search-from" class="input" type="datetime-local"></label><label>到<input id="chat-search-to" class="input" type="datetime-local"></label></div>' +
       '<div class="ai-chat-dlg-sub" id="chat-search-meta">输入关键词或时间开始搜索</div>' +
       '<div class="ai-search-results" id="chat-search-results"></div></div>';
@@ -11312,7 +11312,7 @@
       '<div class="cs-headline"><span>共 <b id="cs-total">0</b> 个会话</span><span id="cs-result">显示 0 / 0</span></div>' +
       '<div class="cs-search">' +
         '<input id="cs-q" class="input" placeholder="搜索标题或消息内容" autocomplete="off">' +
-        '<div class="cs-search-row"><select id="cs-mode" class="select"><option value="fuzzy">模糊搜索</option><option value="exact">精准搜索</option></select><select id="cs-dir" class="select"><option value="desc">正向 · 最新在前</option><option value="asc">反向 · 最早在前</option></select></div>' +
+        '<div class="cs-search-row"><select id="cs-mode" class="select" aria-label="搜索模式"><option value="fuzzy">模糊搜索</option><option value="exact">精准搜索</option></select><select id="cs-dir" class="select" aria-label="排序方向"><option value="desc">正向 · 最新在前</option><option value="asc">反向 · 最早在前</option></select></div>' +
         '<div class="cs-search-row"><label>从<input id="cs-from" class="input" type="datetime-local"></label><label>到<input id="cs-to" class="input" type="datetime-local"></label></div>' +
         '<div class="cs-search-foot"><span>时间按会话更新时间筛选</span><button class="btn ghost" data-cs-clear type="button">清除筛选</button></div>' +
       '</div>' +
