@@ -1476,20 +1476,20 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
           const tr = await first(db, "SELECT role_key FROM mt_roles WHERE id=? AND scope='tenant' AND tenant_id=?", u.role_id, tenantId);
           let disUpd;
           if (tr && tr.role_key === 'tenant_admin') {
-            disUpd = await run(db, "UPDATE mt_tenant_users SET status=?, updated_at=? WHERE id=? AND status=? AND (SELECT COUNT(*) FROM mt_tenant_users u JOIN mt_roles r ON r.id=u.role_id WHERE u.tenant_id=? AND u.status='active' AND u.deleted_at IS NULL AND r.scope='tenant' AND r.tenant_id=? AND r.role_key='tenant_admin') > 1", 'disabled', ts, id, u.status, tenantId, tenantId);
+            disUpd = await run(db, "UPDATE mt_tenant_users SET status=?, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL AND status=? AND (SELECT COUNT(*) FROM mt_tenant_users u JOIN mt_roles r ON r.id=u.role_id WHERE u.tenant_id=? AND u.status='active' AND u.deleted_at IS NULL AND r.scope='tenant' AND r.tenant_id=? AND r.role_key='tenant_admin') > 1", 'disabled', ts, id, tenantId, u.status, tenantId, tenantId);
             if (!disUpd || !disUpd.meta || Number(disUpd.meta.changes) !== 1) throw new Error('cannot_disable_last_admin');
           } else {
-            disUpd = await run(db, 'UPDATE mt_tenant_users SET status=?, updated_at=? WHERE id=? AND status=?', 'disabled', ts, id, u.status);
+            disUpd = await run(db, 'UPDATE mt_tenant_users SET status=?, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL AND status=?', 'disabled', ts, id, tenantId, u.status);
             if (!disUpd || !disUpd.meta || Number(disUpd.meta.changes) !== 1) throw new Error('user_state_changed');
           }
           await revokeSessions(db, 'tenant', id);
         }
         else if (action === 'enable') {
           if (u.status === 'banned') throw new Error('use_unban_action');
-          const enUpd = await run(db, 'UPDATE mt_tenant_users SET status=?, updated_at=? WHERE id=? AND status=?', 'active', ts, id, u.status);
+          const enUpd = await run(db, 'UPDATE mt_tenant_users SET status=?, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL AND status=?', 'active', ts, id, tenantId, u.status);
           if (!enUpd || !enUpd.meta || Number(enUpd.meta.changes) !== 1) throw new Error('user_state_changed');
         }
-        else if (action === 'mute') { if (id === auth.userId) throw new Error('cannot_mute_self'); const days = [1, 7, 30, 0].includes(int(body.durationDays, 7)) ? int(body.durationDays, 7) : 7; await run(db, 'UPDATE mt_tenant_users SET muted_until=?, mute_reason=?, updated_at=? WHERE id=?', days === 0 ? null : ts + days * 86400000, reason, ts, id); }
+        else if (action === 'mute') { if (id === auth.userId) throw new Error('cannot_mute_self'); const days = [1, 7, 30, 0].includes(int(body.durationDays, 7)) ? int(body.durationDays, 7) : 7; const muteUpd = await run(db, 'UPDATE mt_tenant_users SET muted_until=?, mute_reason=?, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL', days === 0 ? null : ts + days * 86400000, reason, ts, id, tenantId); if (!muteUpd || !muteUpd.meta || Number(muteUpd.meta.changes) !== 1) throw new Error('user_state_changed'); }
         else if (action === 'assign_role') {
           const role = await tenantRoleById(db, tenantId, body.roleId); if (!role) throw new Error('role_invalid');
           if (id === auth.userId && role.id !== u.role_id) throw new Error('cannot_change_own_role');
@@ -1503,17 +1503,17 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
           else if (!u.user_type || nextType === 'reader' || nextType === 'author') nextType = userTypeForRoleKey(role.role_key);
           let roleUpd;
           if (demoting) {
-            roleUpd = await run(db, "UPDATE mt_tenant_users SET role_id=?, user_type=?, updated_at=? WHERE id=? AND role_id=? AND status=? AND (SELECT COUNT(*) FROM mt_tenant_users u JOIN mt_roles r ON r.id=u.role_id WHERE u.tenant_id=? AND u.status='active' AND u.deleted_at IS NULL AND r.scope='tenant' AND r.tenant_id=? AND r.role_key='tenant_admin') > 1", role.id, nextType, ts, id, u.role_id, u.status, tenantId, tenantId);
+            roleUpd = await run(db, "UPDATE mt_tenant_users SET role_id=?, user_type=?, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL AND role_id=? AND status=? AND (SELECT COUNT(*) FROM mt_tenant_users u JOIN mt_roles r ON r.id=u.role_id WHERE u.tenant_id=? AND u.status='active' AND u.deleted_at IS NULL AND r.scope='tenant' AND r.tenant_id=? AND r.role_key='tenant_admin') > 1", role.id, nextType, ts, id, tenantId, u.role_id, u.status, tenantId, tenantId);
             if (!roleUpd || !roleUpd.meta || Number(roleUpd.meta.changes) !== 1) throw new Error('cannot_demote_last_admin');
           } else {
-            roleUpd = await run(db, 'UPDATE mt_tenant_users SET role_id=?, user_type=?, updated_at=? WHERE id=? AND role_id=? AND status=?', role.id, nextType, ts, id, u.role_id || '', u.status);
+            roleUpd = await run(db, 'UPDATE mt_tenant_users SET role_id=?, user_type=?, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL AND role_id=? AND status=?', role.id, nextType, ts, id, tenantId, u.role_id || '', u.status);
             if (!roleUpd || !roleUpd.meta || Number(roleUpd.meta.changes) !== 1) throw new Error('user_state_changed');
           }
           if (u.role_id && u.role_id !== role.id) await run(db, 'DELETE FROM mt_tenant_user_roles WHERE user_id=? AND role_id=?', id, u.role_id);
           await run(db, 'INSERT OR IGNORE INTO mt_tenant_user_roles (user_id, role_id, created_at) VALUES (?,?,?)', id, role.id, ts);
           if (u.role_id !== role.id || nextType !== u.user_type) await revokeSessions(db, 'tenant', id);
         }
-        else if (action === 'tag') { const tags = normalizeTags(body.tags); const cur = normalizeTags(safeJson(u.tags_json, [])); const next = normalizeTags(cur.concat(tags)); await run(db, 'UPDATE mt_tenant_users SET tags_json=?, updated_at=? WHERE id=?', JSON.stringify(next), ts, id); await syncUserTags(db, tenantId, id, next); }
+        else if (action === 'tag') { const tags = normalizeTags(body.tags); const cur = normalizeTags(safeJson(u.tags_json, [])); const next = normalizeTags(cur.concat(tags)); const tagUpd = await run(db, 'UPDATE mt_tenant_users SET tags_json=?, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL', JSON.stringify(next), ts, id, tenantId); if (!tagUpd || !tagUpd.meta || Number(tagUpd.meta.changes) !== 1) throw new Error('user_state_changed'); await syncUserTags(db, tenantId, id, next); }
         else throw new Error('unknown_action');
         changed++;
       } catch (e) { errors.push({ id, error: e.message }); }
