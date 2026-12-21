@@ -6724,9 +6724,14 @@
       var fresh = docFromFile(state.current.path, f.text, state.current.sha);
       Object.assign(state.current, fresh);
       $('#ed-title').value = String(state.current.title || ''); autosizeTitle();
+      $('#chip-date').textContent = state.current.date || '';
+      $('#chip-folder').textContent = state.current.draft ? '草稿' : folderName(state.current.folder);
+      $('#ed-path').textContent = state.current.path.replace(/^_posts\//, '').replace(/^_drafts\//, '草稿 · ');
       setEditorMarkdown(parsed.body || '');
       applyTypo(state.current.fm);
       setDirty(true);
+      renderList();
+      try { updateWordCount(); } catch (e) {}
       $('#dlg-history').close();
       toast('已载入历史版本，保存后生效');
     } catch (e) { toast('读取版本失败：' + e.message, 'fail'); }
