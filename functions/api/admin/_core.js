@@ -1341,11 +1341,11 @@ async function handleAnnouncements(request, env, db, seg, method, url, auth, sco
   const id = seg[0]; const row = await first(db, 'SELECT * FROM mt_announcements WHERE id=?', id); if (!row) fail(404, 'announcement_not_found');
   if (seg[1] === 'publish' && method === 'POST') {
     requirePerm(auth, 'platform.announcements.publish');
-    const body = await readJson(request); const status = ['draft', 'active', 'expired', 'archived'].includes(body.status) ? body.status : 'active';
+    const body = await readJson(request); const reason = requireReason(body); const status = ['draft', 'active', 'expired', 'archived'].includes(body.status) ? body.status : 'active';
     const startsAt = int(body.startsAt, 0) || null, endsAt = int(body.endsAt, 0) || null;
     if (startsAt && endsAt && endsAt <= startsAt) fail(400, 'invalid_time_range');
     await run(db, 'UPDATE mt_announcements SET status=?, starts_at=COALESCE(?, starts_at), ends_at=COALESCE(?, ends_at), updated_at=? WHERE id=?', status, startsAt, endsAt, now(), id);
-    await audit(db, auth, 'announcement.publish', 'announcement', id, row.title, requireReason(body), { status: row.status }, { status }, { ipHash: await ipHash(request, env) });
+    await audit(db, auth, 'announcement.publish', 'announcement', id, row.title, reason, { status: row.status }, { status }, { ipHash: await ipHash(request, env) });
     return respond(request, 'POST', { ok: true, status });
   }
   if (method === 'PATCH') {
