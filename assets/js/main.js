@@ -1050,8 +1050,20 @@
     if (overviewPromise) return overviewPromise;
     var cfg = window.MG_ANALYTICS || {};
     if (cfg.enabled === false) { overviewPromise = Promise.resolve(null); return overviewPromise; }
-    overviewPromise = fetch(analyticsUrl('/api/analytics/overview'), { cache: 'no-store' })
-      .then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });
+    var overviewController = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    var overviewTimer = null;
+    var overviewOpts = { cache: 'no-store' };
+    if (overviewController) {
+      overviewOpts.signal = overviewController.signal;
+      overviewTimer = setTimeout(function () { try { overviewController.abort(); } catch (e) {} }, 10000);
+    }
+    overviewPromise = fetch(analyticsUrl('/api/analytics/overview'), overviewOpts)
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .catch(function () { return null; })
+      .then(function (res) {
+        if (overviewTimer) { clearTimeout(overviewTimer); overviewTimer = null; }
+        return res;
+      });
     return overviewPromise;
   }
   function initCategories() {
