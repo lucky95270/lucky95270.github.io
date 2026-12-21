@@ -275,7 +275,7 @@ await test('角色成员管理与租户隔离', async () => {
   assert(afterBogus.status === 200 && !afterBogus.data.members.some((m) => m.id === tenantUserId), 'unknown member action must not add membership');
 });
 await test('权限授予防提权：低权限管理员不能临时授予未持有权限', async () => {
-  const roleRes = await call('POST', '/roles', { scope: 'tenant', name: '仅临时授权角色', permissions: [{ key: 'tenant.temp_grants.manage' }] }, tenantAdminToken);
+  const roleRes = await call('POST', '/roles', { scope: 'tenant', name: '仅临时授权角色', permissions: [{ key: 'tenant.temp_grants.manage' }, { key: 'tenant.roles.create' }, { key: 'tenant.roles.permissions' }] }, tenantAdminToken);
   assert(roleRes.status === 200 && roleRes.data.role && roleRes.data.role.id, 'low role create ' + JSON.stringify(roleRes.data));
   const lowRole = roleRes.data.role.id;
   const userRes = await call('POST', '/tenant/users', { email: 'lowpriv@test.example', nickname: '低权限用户', roleId: lowRole, userType: 'reader', password: 'LowPrivPass123!' }, tenantAdminToken);
@@ -287,6 +287,10 @@ await test('权限授予防提权：低权限管理员不能临时授予未持�
   assert(changed.status === 200, 'low user change initial password ' + JSON.stringify(changed.data));
   const bad = await call('POST', '/tenant/temp-grants', { userId: tenantUserId, permissionKey: 'tenant.security.manage', days: 1, reason: '提权测试' }, lowToken);
   assert(bad.status === 403 && bad.data.error === 'permission_denied', 'low user must not grant unheld permission ' + JSON.stringify(bad.data));
+  const badRole = await call('POST', '/roles', { scope: 'tenant', name: '提权角色', permissions: [{ key: 'tenant.security.manage' }] }, lowToken);
+  assert(badRole.status === 403 && badRole.data.error === 'permission_denied', 'low user must not create role with unheld permission ' + JSON.stringify(badRole.data));
+  const badPermPut = await call('PUT', '/roles/' + lowRole + '/permissions', { permissions: [{ key: 'tenant.security.manage' }], reason: '提权测试' }, lowToken);
+  assert(badPermPut.status === 403 && badPermPut.data.error === 'permission_denied', 'low user must not update role with unheld permission ' + JSON.stringify(badPermPut.data));
 });
 await test('平台租户停用/启用/移入回收站/恢复/导出/支持模式', async () => {
   const suspend = await call('POST', '/platform/tenants/' + tenantId + '/actions', { action: 'suspend', reason: '测试停用' }, ownerToken);

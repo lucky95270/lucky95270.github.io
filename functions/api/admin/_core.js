@@ -115,6 +115,14 @@ function tenantIdOf(auth) { return auth && auth.tenantId ? auth.tenantId : ''; }
 function requireTenant(auth) { if (!auth || !auth.tenantId) fail(403, 'tenant_required'); return auth.tenantId; }
 function hasPerm(auth, key) { return !!(auth && auth.permissions && (auth.permissions['*'] || auth.permissions[key])); }
 function requirePerm(auth, key) { if (!hasPerm(auth, key)) fail(403, 'permission_denied', { permission: key }); }
+function permissionScopeRank(scope) { return ({ self: 0, group: 1, category: 2, tenant: 3, platform: 4 })[scope] ?? 3; }
+function assertCanGrantPermission(auth, key, dataScope) {
+  const k = String(key || ''); if (!k) return;
+  const unrestricted = !!(auth && auth.permissions && auth.permissions['*']);
+  if (k === '*') { if (!unrestricted) fail(403, 'permission_denied', { permission: k }); return; }
+  if (!hasPerm(auth, k)) fail(403, 'permission_denied', { permission: k });
+  if (!unrestricted && permissionScopeRank(dataScope) > permissionScopeRank(auth.permissions[k])) fail(403, 'permission_scope_denied', { permission: k });
+}
 function requireReason(body, code = 'reason_required') { const r = str(body && body.reason, 500); if (!r) fail(400, code); return r; }
 const ADMIN_EMAIL_RE = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
 function validAdminEmail(v) {
@@ -1059,16 +1067,19 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
       let parent = ''; if (body.parentId) {
         const p = await first(db, 'SELECT * FROM mt_roles WHERE id=? AND scope=? AND tenant_id=?', body.parentId, scope, targetTenant); if (!p) fail(400, 'parent_invalid'); parent = p.id;
       }
-      const id = uuid(); const ts = now();
-      await run(db, 'INSERT INTO mt_roles (id, scope, tenant_id, name, role_key, builtin, parent_id, status, description, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)', id, scope, targetTenant, name, '', 0, parent, 'active', str(body.description, 500), ts, ts);
       const permList = Array.isArray(body.permissions) ? body.permissions : [];
+      const plannedPerms = [];
       for (const item of permList) {
         if (!item || typeof item !== 'object') continue;
         const key = str(item.key || item.permissionKey, 120); const allowed = await first(db, 'SELECT scope FROM mt_permissions WHERE permission_key=?', key);
         if (!allowed || allowed.scope !== scope) continue;
         const ds = ['self', 'group', 'category', 'tenant', 'platform'].includes(item.dataScope) ? item.dataScope : (scope === 'platform' ? 'platform' : 'tenant');
-        await run(db, 'INSERT OR IGNORE INTO mt_role_permissions (role_id, permission_key, data_scope) VALUES (?,?,?)', id, key, ds);
+        assertCanGrantPermission(auth, key, ds);
+        plannedPerms.push({ key, ds });
       }
+      const id = uuid(); const ts = now();
+      await run(db, 'INSERT INTO mt_roles (id, scope, tenant_id, name, role_key, builtin, parent_id, status, description, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)', id, scope, targetTenant, name, '', 0, parent, 'active', str(body.description, 500), ts, ts);
+      for (const p of plannedPerms) await run(db, 'INSERT OR IGNORE INTO mt_role_permissions (role_id, permission_key, data_scope) VALUES (?,?,?)', id, p.key, p.ds);
       await audit(db, auth, 'role.create', 'role', id, name, str(body.reason, 300), null, { scope, name }, { ipHash: await ipHash(request, env) });
       return respond(request, 'POST', { ok: true, role: (await roleList(db, scope, targetTenant, auth)).find((r) => r.id === id) });
     }
@@ -1088,13 +1099,16 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
       const body = await readJson(request); const items = Array.isArray(body.permissions) ? body.permissions : [];
       const valid = await all(db, 'SELECT permission_key FROM mt_permissions WHERE scope=?', role.scope); const validKeys = new Set(valid.map((x) => x.permission_key));
       const before = rolePermView(await collectRolePerms(db, [id], role.scope, {}));
-      const stmts = [db.prepare('DELETE FROM mt_role_permissions WHERE role_id=?').bind(id)];
+      const plannedPerms = [];
       for (const it of items) {
         if (!it || typeof it !== 'object') continue;
         const key = str(it.key || it.permissionKey, 120); if (!validKeys.has(key)) continue;
         const ds = ['self', 'group', 'category', 'tenant', 'platform'].includes(it.dataScope) ? it.dataScope : (role.scope === 'platform' ? 'platform' : 'tenant');
-        stmts.push(db.prepare('INSERT OR IGNORE INTO mt_role_permissions (role_id, permission_key, data_scope) VALUES (?,?,?)').bind(id, key, ds));
+        assertCanGrantPermission(auth, key, ds);
+        plannedPerms.push({ key, ds });
       }
+      const stmts = [db.prepare('DELETE FROM mt_role_permissions WHERE role_id=?').bind(id)];
+      for (const p of plannedPerms) stmts.push(db.prepare('INSERT OR IGNORE INTO mt_role_permissions (role_id, permission_key, data_scope) VALUES (?,?,?)').bind(id, p.key, p.ds));
       await db.batch(stmts);
       await audit(db, auth, 'role.permissions', 'role', id, role.name, str(body.reason, 300), before, rolePermView(await collectRolePerms(db, [id], role.scope, {})), { ipHash: await ipHash(request, env) });
       return respond(request, 'PUT', { ok: true });
@@ -1124,6 +1138,7 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
   if (seg[1] === 'actions' && method === 'POST') {
     requirePerm(auth, role.scope === 'platform' ? 'platform.roles.edit' : 'tenant.roles.toggle');
     if (['super_admin', 'tenant_admin'].includes(role.role_key)) fail(409, 'builtin_admin_role_locked');
+    await assertCanGrantRole(db, auth, role);
     const body = await readJson(request); const next = role.status === 'active' ? 'disabled' : 'active';
     await run(db, 'UPDATE mt_roles SET status=?, updated_at=? WHERE id=?', next, now(), id);
     if (next === 'disabled') {
@@ -1159,6 +1174,7 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
   if (!seg[1] && method === 'DELETE') {
     requirePerm(auth, role.scope === 'platform' ? 'platform.roles.delete' : 'tenant.roles.delete');
     if (role.builtin) fail(409, 'builtin_role_cannot_delete');
+    await assertCanGrantRole(db, auth, role);
     if (role.scope === 'tenant') {
       const members = await first(db, "SELECT COUNT(*) AS c FROM mt_tenant_users u WHERE u.tenant_id=? AND u.deleted_at IS NULL AND (u.role_id=? OR EXISTS (SELECT 1 FROM mt_tenant_user_roles ur WHERE ur.user_id=u.id AND ur.role_id=?))", role.tenant_id, id, id);
       if (Number(members?.c || 0) > 0) fail(409, 'role_has_members');
@@ -1304,6 +1320,7 @@ async function assertCanGrantRole(db, auth, role) {
     var key = keys[i];
     if (key === '*') { if (!unrestricted) fail(403, 'permission_denied'); }
     else if (!hasPerm(auth, key)) fail(403, 'permission_denied', { permission: key });
+    else if (!unrestricted && permissionScopeRank(perms[key]) > permissionScopeRank(auth.permissions[key])) fail(403, 'permission_scope_denied', { permission: key });
   }
 }
 async function defaultReaderRole(db, tenantId) {
