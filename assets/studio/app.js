@@ -11232,6 +11232,7 @@
 
   function openChatCodePanel() {
     var s = chatActive(), codes = chatCollectCode(s);
+    var codeSid = s.id;
     if (!codes.length) { toast('当前会话没有代码块'); return; }
     var dlg = document.createElement('dialog');
     dlg.className = 'dlg ai-chat-dialog';
@@ -11260,7 +11261,17 @@
     picks.forEach(function (x) { x.addEventListener('change', updateCount); });
     dlg.querySelectorAll('[data-code-pick-all]').forEach(function (b) { b.onclick = function () { var all = b.getAttribute('data-code-pick-all') === '1'; picks.forEach(function (x) { x.checked = !all; }); updateCount(); }; });
     dlg.querySelectorAll('[data-code-row-copy]').forEach(function (b) { b.onclick = function () { var c = codes.find(function (x) { return x.id === b.getAttribute('data-code-row-copy'); }); if (c) copyText(c.code); }; });
-    dlg.querySelectorAll('[data-code-row-jump]').forEach(function (b) { b.onclick = function () { var id = b.getAttribute('data-code-row-jump'); closeChatDialog(dlg); setTimeout(function () { scrollToChatCode(id); }, 50); }; });
+    dlg.querySelectorAll('[data-code-row-jump]').forEach(function (b) {
+      b.onclick = function () {
+        var id = b.getAttribute('data-code-row-jump');
+        var live = chatLoadStore().sessions.find(function (x) { return x.id === codeSid; });
+        var still = live && chatCollectCode(live).some(function (c) { return c.id === id; });
+        if (!still) { closeChatDialog(dlg); toast(live ? '目标代码块已不存在' : '原会话已不存在', 'fail'); renderAIChatPage(); return; }
+        closeChatDialog(dlg);
+        if (chatActive().id !== codeSid) switchChatSession(codeSid);
+        setTimeout(function () { scrollToChatCode(id); }, 50);
+      };
+    });
     dlg.querySelectorAll('[data-code-copy-selected]').forEach(function (b) { b.onclick = function () { var ids = picked(); if (!ids.length) { toast('先勾选代码块'); return; } copyText(chatCodesToMarkdown(codes.filter(function (c) { return ids.indexOf(c.id) >= 0; }))); toast('已复制 ' + ids.length + ' 个代码块'); }; });
     dlg.querySelectorAll('[data-code-copy-all]').forEach(function (b) { b.onclick = function () { copyText(chatCodesToMarkdown(codes)); toast('已复制 ' + codes.length + ' 个代码块'); }; });
     dlg.showModal();
