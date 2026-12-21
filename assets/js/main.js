@@ -604,7 +604,11 @@
     overlay.addEventListener('click', function (e) {
       if (e.target === overlay || e.target.classList.contains('lightbox-close')) closeLightbox();
     });
-    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeLightbox(); });
+    document.addEventListener('keydown', function (e) {
+      if (!overlay.classList.contains('show')) return;
+      if (e.key === 'Escape') { closeLightbox(); return; }
+      if (e.key === 'Tab') { e.preventDefault(); try { closeBtn.focus(); } catch (err) {} }
+    });
   }
 
   var toastTimer = null;
