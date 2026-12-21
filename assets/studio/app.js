@@ -8921,11 +8921,11 @@
       if (action !== 'save') return;
       var oldFolder = state.current ? state.current.folder : 'root';
       applyMetaForm();
-      await saveDoc(false);
+      var saved = await saveDoc(false);
+      if (!saved) return;
       if (state.current && targetFolder !== oldFolder) {
-        await moveDocs([state.current.path], targetFolder);
-        var moved = state.docs.filter(function (d) { return d.title === $('#ed-title').value && d.folder === targetFolder; })[0];
-        if (moved) openDoc(moved.path);
+        var moveResult = await moveDocs([state.current.path], targetFolder);
+        if (moveResult === false && state.current) state.current.folder = oldFolder;
       }
     });
     $('#form-move').addEventListener('submit', function (e) {
