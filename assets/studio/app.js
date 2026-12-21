@@ -11631,7 +11631,10 @@
     var head = $('#hist-tablehead'); if (head) head.innerHTML = aiHistHeadHtml();
     var pager = $('#hist-pager'); if (pager) { pager.innerHTML = aiHistPagerHtml(); pager.hidden = !pg.total; }
     var meta = $('#ai-hist-count'); if (meta) meta.textContent = pg.total + ' / ' + chatLoadStore().sessions.length;
-    var sel = $('#ai-hist-selected'); if (sel) sel.textContent = Object.keys(state.aiHistory.selected || {}).filter(function (k) { return state.aiHistory.selected[k]; }).length;
+    var selectedIds = aiHistSelectedIds();
+    var selectedMap = state.aiHistory.selected || Object.create(null);
+    Object.keys(selectedMap).forEach(function (k) { if (!selectedMap[k] || selectedIds.indexOf(k) < 0) delete selectedMap[k]; });
+    var sel = $('#ai-hist-selected'); if (sel) sel.textContent = selectedIds.length;
     var badge = $('#hist-filter-badge'); if (badge) { var f = state.aiHistory; var n = [f.quick, f.qTitle, f.qUser, f.qBot, f.createdFrom, f.createdTo, f.msgFrom, f.msgTo, f.tag, f.dirId, f.categoryId].filter(Boolean).length + (f.conditions || []).filter(function (c) { return c.value !== '' && c.value != null; }).length; badge.hidden = !n; badge.textContent = n ? ('已启用 ' + n + ' 项筛选') : ''; }
   }
   function aiHistConditionHtml(c) {
@@ -11679,7 +11682,11 @@
     aiHistRefresh();
   }
 
-  function aiHistSelectedIds() { return Object.keys(state.aiHistory.selected || {}).filter(function (k) { return state.aiHistory.selected[k]; }); }
+  function aiHistSelectedIds() {
+    var st = chatLoadStore(), sel = state.aiHistory.selected || {};
+    var alive = new Set(st.sessions.map(function (x) { return x.id; }));
+    return Object.keys(sel).filter(function (k) { return sel[k] && alive.has(k); });
+  }
   function aiHistApply(patch, opts) {
     var ids = aiHistSelectedIds();
     if (!ids.length) { toast('先勾选会话'); return false; }
