@@ -10668,6 +10668,7 @@
     if (!m) return;
     var st = chatMsgStats(m.content), fmt = chatMsgFormat(m.content);
     var dlg = document.createElement('dialog');
+    dlg.setAttribute('aria-label', '消息格式');
     dlg.className = 'dlg ai-chat-dialog';
     dlg.innerHTML = '<div class="dlg-form"><div class="ai-chat-dlg-head"><h2>消息格式</h2><button class="btn ghost" data-chat-dlg-close type="button">关闭</button></div>' +
       '<div class="ai-chat-dlg-sub">' + esc(fmt) + ' · ' + st.lines + ' 行 · ' + st.chars + ' 字符</div>' +
@@ -11158,6 +11159,7 @@
       else if (lastUser && !lastUser.answer) lastUser.answer = m.content;
     });
     var dlg = document.createElement('dialog');
+    dlg.setAttribute('aria-label', '对话跳转');
     dlg.className = 'dlg ai-chat-dialog';
     dlg.innerHTML = '<div class="dlg-form"><div class="ai-chat-dlg-head"><h2>对话跳转</h2><button class="btn ghost" data-chat-dlg-close type="button">关闭</button></div>' +
       '<div class="ai-chat-dlg-sub">当前会话共 ' + rounds.length + ' 轮，点击任意一轮直接跳过去</div>' +
@@ -11225,6 +11227,7 @@
   }
   function openChatSearch() {
     var dlg = document.createElement('dialog');
+    dlg.setAttribute('aria-label', '搜索聊天');
     dlg.className = 'dlg wide ai-chat-dialog';
     dlg.innerHTML = '<div class="dlg-form"><div class="ai-chat-dlg-head"><h2>搜索聊天</h2><button class="btn ghost" data-chat-dlg-close type="button">关闭</button></div>' +
       '<label>关键词<input id="chat-search-q" class="input" placeholder="输入关键词，可逐词模糊或整句精准" autocomplete="off"></label>' +
@@ -11284,6 +11287,7 @@
     var codeSid = s.id;
     if (!codes.length) { toast('当前会话没有代码块'); return; }
     var dlg = document.createElement('dialog');
+    dlg.setAttribute('aria-label', '代码块');
     dlg.className = 'dlg ai-chat-dialog';
     dlg.innerHTML = '<div class="dlg-form"><div class="ai-chat-dlg-head"><h2>代码块</h2><button class="btn ghost" data-chat-dlg-close type="button">关闭</button></div>' +
       '<div class="ai-chat-dlg-sub">共 ' + codes.length + ' 个代码块，可勾选后批量复制，或跳到某个代码块的行首</div>' +
@@ -11336,6 +11340,7 @@
   }
   function openChatSessions() {
     var dlg = document.createElement('dialog');
+    dlg.setAttribute('aria-label', '会话窗口');
     dlg.className = 'dlg wide ai-chat-dialog chat-sessions-dlg';
     dlg.innerHTML = '<div class="dlg-form"><div class="ai-chat-dlg-head"><h2>会话窗口</h2><button class="btn ghost" data-cs-close type="button">关闭</button></div>' +
       '<div class="cs-headline"><span>共 <b id="cs-total">0</b> 个会话</span><span id="cs-result">显示 0 / 0</span></div>' +
@@ -11453,6 +11458,7 @@
     var codeEl = block.querySelector('code'); if (!codeEl) return;
     var code = codeEl.textContent, langEl = block.querySelector('.ai-code-lang'), linesEl = block.querySelector('.ai-code-lines');
     var dlg = document.createElement('dialog');
+    dlg.setAttribute('aria-label', '代码全屏');
     dlg.className = 'dlg ai-fullscreen-dlg';
     dlg.innerHTML = '<div class="fullscreen-shell"><div class="fullscreen-head"><div class="fullscreen-title"><b>代码</b><small>' + esc(langEl ? langEl.textContent : '') + (linesEl ? ' · ' + esc(linesEl.textContent) : '') + '</small></div><div class="fullscreen-tools"><button class="btn ghost" data-fs-copy type="button">复制代码</button><button class="btn primary" data-fs-close type="button">退出全屏</button></div></div><div class="fullscreen-content"></div></div>';
     document.body.appendChild(dlg);
@@ -11471,6 +11477,7 @@
   function openMsgFullscreen(mid) {
     var s = chatActive(), m = s.messages.find(function (x) { return x.id === mid; }); if (!m) return;
     var dlg = document.createElement('dialog');
+    dlg.setAttribute('aria-label', '消息全屏');
     dlg.className = 'dlg ai-fullscreen-dlg';
     var fmt = chatMsgFormat(m.content), st = chatMsgStats(m.content);
     dlg.innerHTML = '<div class="fullscreen-shell"><div class="fullscreen-head"><div class="fullscreen-title"><b>' + (m.role === 'user' ? '我的输入' : 'AI 回复') + '</b><small>' + esc(chatFormatDateTime(m.at)) + ' · ' + fmt + ' · ' + st.lines + ' 行 · ' + st.chars + ' 字符</small></div><div class="fullscreen-tools"><button class="btn ghost" data-fs-copy type="button">复制全文</button><button class="btn primary" data-fs-close type="button">退出全屏</button></div></div><div class="fullscreen-content fullscreen-msg-body"></div></div>';
