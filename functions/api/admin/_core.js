@@ -1938,7 +1938,9 @@ async function handleTenantTempGrants(request, env, db, seg, method, url, auth) 
   if (seg.length === 1 && method === 'DELETE') {
     requirePerm(auth, 'tenant.temp_grants.manage'); const row = await first(db, 'SELECT * FROM mt_temp_grants WHERE id=? AND tenant_id=?', seg[0], tenantId); if (!row) fail(404, 'grant_not_found');
     if (row.revoked_at) fail(409, 'grant_already_revoked');
-    const body = await readJson(request).catch(() => ({})); await run(db, 'UPDATE mt_temp_grants SET revoked_at=? WHERE id=?', now(), row.id);
+    const body = await readJson(request).catch(() => ({}));
+    const tempUpd = await run(db, 'UPDATE mt_temp_grants SET revoked_at=? WHERE id=? AND tenant_id=? AND revoked_at IS NULL', now(), row.id, tenantId);
+    if (!tempUpd || !tempUpd.meta || Number(tempUpd.meta.changes) !== 1) fail(409, 'grant_already_revoked');
     await audit(db, auth, 'temp_grant.revoke', 'temp_grant', row.id, row.user_id, str(body.reason, 300), null, null, { ipHash: await ipHash(request, env) });
     return respond(request, 'DELETE', { ok: true });
   }
@@ -1960,7 +1962,9 @@ async function handleTenantSupportGrants(request, env, db, seg, method, url, aut
     return respond(request, 'POST', { ok: true, id });
   }
   if (seg.length === 1 && method === 'DELETE') {
-    requirePerm(auth, 'tenant.security.manage'); const row = await first(db, 'SELECT * FROM mt_support_grants WHERE id=? AND tenant_id=?', seg[0], tenantId); if (!row) fail(404, 'grant_not_found'); if (row.revoked_at) fail(409, 'grant_already_revoked'); await run(db, 'UPDATE mt_support_grants SET revoked_at=? WHERE id=?', now(), row.id);
+    requirePerm(auth, 'tenant.security.manage'); const row = await first(db, 'SELECT * FROM mt_support_grants WHERE id=? AND tenant_id=?', seg[0], tenantId); if (!row) fail(404, 'grant_not_found'); if (row.revoked_at) fail(409, 'grant_already_revoked');
+    const supportUpd = await run(db, 'UPDATE mt_support_grants SET revoked_at=? WHERE id=? AND tenant_id=? AND revoked_at IS NULL', now(), row.id, tenantId);
+    if (!supportUpd || !supportUpd.meta || Number(supportUpd.meta.changes) !== 1) fail(409, 'grant_already_revoked');
     await audit(db, auth, 'support_grant.revoke', 'support_grant', row.id, row.platform_user_id, '', null, null, { ipHash: await ipHash(request, env) });
     return respond(request, 'DELETE', { ok: true });
   }
