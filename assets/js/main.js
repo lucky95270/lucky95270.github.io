@@ -1513,6 +1513,7 @@
     frame.setAttribute('data-code-size', '14');
     frame.setAttribute('data-code-wrap', 'wrap');
     frame.setAttribute('data-code-line-numbers', '1');
+    frame.setAttribute('data-code-index', String(index));
     frame.setAttribute('data-code-cols', '2');
     frame.setAttribute('data-code-density', 'normal');
     frame.setAttribute('data-code-title', '1');
@@ -1585,6 +1586,20 @@
     window.addEventListener('mg-theme', function () {
       $$('.tm-code-frame[data-code-auto="1"]').forEach(function (frame) {
         frame.setAttribute('data-code-theme', codeFrameTheme());
+      });
+    });
+    window.addEventListener('mg-lang', function () {
+      var labels = [t('code.metaLanguage'), t('code.metaName'), t('code.metaLines'), t('code.metaChars')];
+      $$('.tm-code-frame').forEach(function (frame) {
+        var labelEls = $$('.tm-code-meta-label', frame);
+        labelEls.forEach(function (el, i) { if (labels[i]) el.textContent = labels[i]; });
+        var valueEls = $$('.tm-code-meta-value', frame);
+        var idx = frame.getAttribute('data-code-index');
+        if (valueEls[1] && idx) {
+          var nameValue = t('code.metaNameValue').replace('{n}', String(idx));
+          valueEls[1].textContent = nameValue;
+          valueEls[1].setAttribute('title', nameValue);
+        }
       });
     });
     try { window.dispatchEvent(new CustomEvent('mg:code-frames')); } catch (e) {}
