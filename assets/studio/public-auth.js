@@ -147,16 +147,24 @@
   }
   function paConfirm(title, message) {
     return new Promise(function (resolve) {
+      var previousFocus = document.activeElement;
       var dlg = document.createElement('dialog'); dlg.className = 'dlg';
       var form = document.createElement('form'); form.className = 'dlg-form';
-      var h = document.createElement('h2'); h.textContent = title || '确认';
+      var h = document.createElement('h2'); h.id = 'pa-confirm-title'; h.textContent = title || '确认';
+      dlg.setAttribute('aria-labelledby', h.id);
       var p = document.createElement('p'); p.textContent = message || '';
       var actions = document.createElement('div'); actions.className = 'dlg-actions';
       var cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'btn ghost'; cancel.textContent = '取消';
       var ok = document.createElement('button'); ok.type = 'button'; ok.className = 'btn danger'; ok.textContent = '确定';
       actions.appendChild(cancel); actions.appendChild(ok); form.appendChild(h); form.appendChild(p); form.appendChild(actions); dlg.appendChild(form); document.body.appendChild(dlg);
       var settled = false;
-      function close(v) { if (settled) return; settled = true; try { if (dlg.open) dlg.close(); } catch (e) {} dlg.remove(); resolve(v); }
+      function close(v) {
+        if (settled) return; settled = true;
+        try { if (dlg.open) dlg.close(); } catch (e) {}
+        dlg.remove();
+        if (previousFocus && previousFocus.isConnected && typeof previousFocus.focus === 'function') { try { previousFocus.focus(); } catch (e) {} }
+        resolve(v);
+      }
       cancel.addEventListener('click', function () { close(false); });
       ok.addEventListener('click', function () { close(true); });
       dlg.addEventListener('cancel', function (e) { e.preventDefault(); close(false); });

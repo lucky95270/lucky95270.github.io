@@ -630,6 +630,7 @@ await test('Studio 账号面板静态断言：storage 端点、CSRF、无 token 
   assert(source.includes("method: 'PUT'"), 'panel writes markdown with PUT');
   assert(source.includes("method: 'DELETE'"), 'panel deletes articles');
   assert(source.includes("paConfirm('删除文章'"), 'panel asks themed confirmation before delete');
+  assert(source.includes('pa-confirm-title') && source.includes('previousFocus.focus()'), 'themed confirmation must label dialog and restore focus');
   assert(source.includes("paConfirm('再次确认删除'"), 'delete requires two themed confirmations');
   assert(source.includes('downloadMarkdown'), 'panel supports .md export');
   assert(source.includes('new Blob('), 'export uses browser blob download');
