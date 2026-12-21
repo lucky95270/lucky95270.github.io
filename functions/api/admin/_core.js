@@ -1685,7 +1685,20 @@ async function handleTenantTags(request, env, db, seg, method, url, auth) {
   if (seg.length === 1 && method === 'DELETE') {
     requirePerm(auth, 'tenant.user_tags.manage'); const id = seg[0]; const body = await readJson(request).catch(() => ({})); const reason = str(body.reason, 300) || str(url.searchParams.get('reason'), 300);
     const tag = await first(db, 'SELECT * FROM mt_user_tags WHERE id=? AND tenant_id=?', id, tenantId);
-    if (tag) { await run(db, 'DELETE FROM mt_user_tag_links WHERE tenant_id=? AND tag_id=?', tenantId, id); await run(db, 'DELETE FROM mt_user_tags WHERE id=?', id); await audit(db, auth, 'tag.delete', 'tag', id, tag.name, reason, { name: tag.name }, null, { ipHash: await ipHash(request, env) }); return respond(request, 'DELETE', { ok: true }); }
+    if (tag) {
+      const linkedUsers = await all(db, 'SELECT u.id, u.tags_json FROM mt_tenant_users u JOIN mt_user_tag_links l ON l.user_id=u.id AND l.tenant_id=u.tenant_id WHERE l.tenant_id=? AND l.tag_id=? AND u.deleted_at IS NULL', tenantId, id);
+      for (const lu of linkedUsers) {
+        const currentTags = normalizeTags(safeJson(lu.tags_json, []));
+        const remaining = normalizeTags(currentTags.filter((t) => t !== tag.name));
+        if (JSON.stringify(remaining) !== JSON.stringify(currentTags)) {
+          await run(db, 'UPDATE mt_tenant_users SET tags_json=?, updated_at=? WHERE id=? AND tenant_id=?', JSON.stringify(remaining), now(), lu.id, tenantId);
+        }
+      }
+      await run(db, 'DELETE FROM mt_user_tag_links WHERE tenant_id=? AND tag_id=?', tenantId, id);
+      await run(db, 'DELETE FROM mt_user_tags WHERE id=?', id);
+      await audit(db, auth, 'tag.delete', 'tag', id, tag.name, reason, { name: tag.name }, null, { ipHash: await ipHash(request, env) });
+      return respond(request, 'DELETE', { ok: true });
+    }
     const level = await first(db, 'SELECT * FROM mt_levels WHERE id=? AND tenant_id=?', id, tenantId); if (!level) fail(404, 'tag_not_found');
     await run(db, 'UPDATE mt_tenant_users SET level_id=?, updated_at=? WHERE tenant_id=? AND level_id=?', '', now(), tenantId, id); await run(db, 'DELETE FROM mt_levels WHERE id=?', id); await audit(db, auth, 'level.delete', 'level', id, level.name, reason, { name: level.name }, null, { ipHash: await ipHash(request, env) });
     return respond(request, 'DELETE', { ok: true });
