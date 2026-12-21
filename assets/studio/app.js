@@ -174,12 +174,25 @@
   async function fetchWithTimeout(url, opts, ms) {
     var controller = new AbortController();
     var timer = setTimeout(function () { controller.abort(); }, ms || 30000);
+    var callerSignal = opts && opts.signal;
+    var abortedByCaller = false;
+    var onCallerAbort = function () { abortedByCaller = true; controller.abort(); };
+    if (callerSignal) {
+      if (callerSignal.aborted) { abortedByCaller = true; controller.abort(); }
+      else if (callerSignal.addEventListener) callerSignal.addEventListener('abort', onCallerAbort, { once: true });
+    }
     try {
       return await fetch(url, Object.assign({}, opts || {}, { signal: controller.signal }));
     } catch (e) {
-      if (e && e.name === 'AbortError') throw Object.assign(new Error('请求超时，请检查网络后重试'), { code: 'request_timeout' });
+      if (e && e.name === 'AbortError') {
+        if (abortedByCaller || (callerSignal && callerSignal.aborted)) throw Object.assign(new Error('请求已取消'), { code: 'request_aborted' });
+        throw Object.assign(new Error('请求超时，请检查网络后重试'), { code: 'request_timeout' });
+      }
       throw e;
-    } finally { clearTimeout(timer); }
+    } finally {
+      clearTimeout(timer);
+      if (callerSignal && callerSignal.removeEventListener) callerSignal.removeEventListener('abort', onCallerAbort);
+    }
   }
   function localArray(key) {
     try { var a = JSON.parse(localStorage.getItem(key) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; }
