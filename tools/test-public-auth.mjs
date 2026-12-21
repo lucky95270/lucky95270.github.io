@@ -645,6 +645,20 @@ await test('公开账号修改密码接口按用户限流', async () => {
   assert(Number(second.data.retryAfter) >= 1, 'change password rate limit retryAfter');
 });
 
+await test('公开账号 /me 返回真实角色名称', async () => {
+  const email = 'role.name@example.test';
+  const reg = await register(email, STRONG_PASSWORD, '角色名称用户');
+  assertEqual(reg.status, 200, 'register role name user');
+  const logged = await login(email, STRONG_PASSWORD);
+  assertEqual(logged.status, 200, 'login role name user');
+  const me = await callAuth('GET', '/me', undefined, logged.session);
+  assertEqual(me.status, 200, 'me role name');
+  const user = userByEmail(email);
+  const role = db.sqlite.prepare('SELECT name FROM mt_roles WHERE id=? AND tenant_id=?').get(user.role_id, user.tenant_id);
+  assert(role && role.name, 'role fixture missing');
+  assertEqual(me.data.user.roleName, role.name, '/me must return actual role name');
+});
+
 await test('Studio 公开账号面板不存储会话令牌并携带 Cookie/CSRF 凭据', async () => {
   const source = readFileSync(path.join(ROOT, 'assets/studio/public-auth.js'), 'utf8');
   assert(!source.includes('sessionStorage'), 'public auth panel must not use sessionStorage');

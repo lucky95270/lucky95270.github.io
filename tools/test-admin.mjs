@@ -1847,6 +1847,7 @@ await test('用户导出遵循当前搜索与禁言筛选', async () => {
   assert(byQ.status === 200 && byQ.data.includes('导出筛选甲' + stamp) && !byQ.data.includes('导出筛选乙' + stamp), 'user export must apply q filter');
   const byMuted = await call('GET', '/tenant/users/export?reason=' + encodeURIComponent('用户禁言导出') + '&muted=1&q=' + encodeURIComponent(stamp), undefined, adminTok);
   assert(byMuted.status === 200 && byMuted.data.includes('导出筛选乙' + stamp) && !byMuted.data.includes('导出筛选甲' + stamp), 'user export must apply muted filter');
+  assert(byMuted.data.includes('禁言原因') && byMuted.data.includes('禁言至') && byMuted.data.includes('封禁原因') && byMuted.data.includes('等级') && byMuted.data.includes('最近活跃') && byMuted.data.includes('备注') && byMuted.data.includes('导出筛选禁言测试'), 'user export must include mute/ban/level/remark columns');
 });
 await test('支持授权支持按平台管理员邮箱授权且列表返回邮箱', async () => {
   const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
@@ -1885,7 +1886,7 @@ await test('公告分页返回总数/页数且删除审计保留原因', async (
 });
 await test('后台前端错误码映射覆盖全部后端错误码', async () => {
   const adminSrc = await readFile(path.join(ROOT, 'assets/studio/admin.js'), 'utf8');
-  const mapMatch = adminSrc.match(/var map = \{([\s\S]*?)\};/);
+  const mapMatch = adminSrc.match(/function errMsg\(e\) \{[\s\S]*?var map = \{([\s\S]*?)\};/);
   assert(mapMatch, 'admin errMsg map not found');
   const mapped = new Set(Array.from(mapMatch[1].matchAll(/([a-z0-9_]+):\s*'/g)).map((m) => m[1]));
   const backendSrc = (await readFile(path.join(ROOT, 'functions/api/admin/_core.js'), 'utf8')) + (await readFile(path.join(ROOT, 'functions/api/admin/_resources.js'), 'utf8'));
@@ -2076,6 +2077,37 @@ await test('套餐与平台管理员删除审计保留操作原因', async () =>
   assert(delAdmin.status === 200, 'delete platform admin failed ' + JSON.stringify(delAdmin.data));
   const adminAudit = sqlite.prepare("SELECT reason FROM mt_audit_logs WHERE action='platform_admin.delete' AND object_id=?").get(aid);
   assert(adminAudit && adminAudit.reason === '删除管理员原因测试', 'platform admin delete audit must keep reason');
+});
+await test('文章批量审核写入与单篇一致的审核元数据', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  assert(adminLogin.status === 200 && adminLogin.data.token, 'tenant admin login failed');
+  const adminTok = adminLogin.data.token;
+  const me = await call('GET', '/auth/me', undefined, adminTok);
+  assert(me.status === 200 && me.data.userId, 'tenant admin me failed');
+  const adminId = me.data.userId;
+  const stamp = Date.now().toString(36);
+  async function createSubmitted(suffix) {
+    const cr = await call('POST', '/records/articles', { title: '批量审核文章' + suffix + stamp, body: '内容', status: 'draft', reason: '创建批量审核文章' }, adminTok);
+    assert(cr.status === 200 && cr.data.record && cr.data.record.id, 'create article failed ' + JSON.stringify(cr.data));
+    const id = cr.data.record.id;
+    const sub = await call('POST', '/records/articles/' + id + '/actions', { action: 'submit', reason: '提交审核' }, adminTok);
+    assert(sub.status === 200, 'submit article failed ' + JSON.stringify(sub.data));
+    return id;
+  }
+  const id1 = await createSubmitted('A');
+  const approve = await call('POST', '/records/articles/batch', { ids: [id1], action: 'approve', reason: '批量审核通过' }, adminTok);
+  assert(approve.status === 200 && approve.data.changed === 1, 'batch approve failed ' + JSON.stringify(approve.data));
+  const r1 = await call('GET', '/records/articles/' + id1, undefined, adminTok);
+  assert(r1.status === 200 && r1.data.record.data.reviewedBy === adminId && r1.data.record.data.reviewedAt, 'batch approve must set reviewer metadata');
+  const id2 = await createSubmitted('B');
+  const reject = await call('POST', '/records/articles/batch', { ids: [id2], action: 'reject', reason: '批量驳回原因测试' }, adminTok);
+  assert(reject.status === 200 && reject.data.changed === 1, 'batch reject failed ' + JSON.stringify(reject.data));
+  const r2 = await call('GET', '/records/articles/' + id2, undefined, adminTok);
+  assert(r2.status === 200 && r2.data.record.status === 'draft' && r2.data.record.data.rejectReason === '批量驳回原因测试' && r2.data.record.data.reviewedBy === adminId, 'batch reject must set reason and reviewer metadata');
+  const offline = await call('POST', '/records/articles/batch', { ids: [id1], action: 'offline', reason: '批量下线原因测试' }, adminTok);
+  assert(offline.status === 200 && offline.data.changed === 1, 'batch offline failed ' + JSON.stringify(offline.data));
+  const r3 = await call('GET', '/records/articles/' + id1, undefined, adminTok);
+  assert(r3.status === 200 && r3.data.record.data.offlineReason === '批量下线原因测试', 'batch offline must set offlineReason');
 });
 await test('平台重置租户管理员密码同时作废其公开密码重置令牌', async () => {
   const adminRow = sqlite.prepare("SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)='admin@test.example' AND deleted_at IS NULL").get(tenantId);

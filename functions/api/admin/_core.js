@@ -1820,10 +1820,10 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
   if (seg[0] === 'export' && method === 'GET') {
     requirePerm(auth, 'tenant.users.export'); const reason = str(url.searchParams.get('reason'), 300); if (!reason) fail(400, 'reason_required');
     const { whereSql, args } = buildTenantUserWhere(url, tenantId);
-    const users = await all(db, "SELECT u.*, r.name AS role_name FROM mt_tenant_users u LEFT JOIN mt_roles r ON r.id=u.role_id AND r.scope='tenant' AND r.tenant_id=u.tenant_id " + whereSql + ' ORDER BY u.created_at DESC', ...args);
-    const rows = users.map((u) => ({ 用户ID: u.id, 昵称: u.nickname, 邮箱: u.email, 手机号: u.phone || '', 登录账号: u.login_name || '', 角色: u.role_name || '', 类型: u.user_type, 状态: u.status, 标签: safeJson(u.tags_json, []).join(' '), 最近登录: u.last_login_at ? new Date(u.last_login_at).toISOString() : '', 注册时间: new Date(u.created_at).toISOString() }));
+    const users = await all(db, "SELECT u.*, r.name AS role_name, l.name AS level_name FROM mt_tenant_users u LEFT JOIN mt_roles r ON r.id=u.role_id AND r.scope='tenant' AND r.tenant_id=u.tenant_id LEFT JOIN mt_levels l ON l.id=u.level_id AND l.tenant_id=u.tenant_id " + whereSql + ' ORDER BY u.created_at DESC', ...args);
+    const rows = users.map((u) => ({ 用户ID: u.id, 昵称: u.nickname, 邮箱: u.email, 手机号: u.phone || '', 登录账号: u.login_name || '', 角色: u.role_name || '', 等级: u.level_name || '', 类型: u.user_type, 状态: u.status, 标签: safeJson(u.tags_json, []).join(' '), 成长值: u.growth_value == null ? 0 : u.growth_value, 禁言至: u.muted_until ? new Date(u.muted_until).toISOString() : '', 禁言原因: u.mute_reason || '', 封禁原因: u.ban_reason || '', 最近登录: u.last_login_at ? new Date(u.last_login_at).toISOString() : '', 最近活跃: u.last_active_at ? new Date(u.last_active_at).toISOString() : '', 备注: u.remark || '', 注册时间: new Date(u.created_at).toISOString() }));
     await audit(db, auth, 'user.export', 'tenant_user', '', '用户列表导出', reason, null, { count: rows.length }, { ipHash: await ipHash(request, env) });
-    return textResponse(request, 'GET', '\ufeff' + csv(rows, ['用户ID', '昵称', '邮箱', '手机号', '登录账号', '角色', '类型', '状态', '标签', '最近登录', '注册时间']), 'text/csv; charset=utf-8', 'tenant-users.csv');
+    return textResponse(request, 'GET', '\ufeff' + csv(rows, ['用户ID', '昵称', '邮箱', '手机号', '登录账号', '角色', '等级', '类型', '状态', '标签', '成长值', '禁言至', '禁言原因', '封禁原因', '最近登录', '最近活跃', '备注', '注册时间']), 'text/csv; charset=utf-8', 'tenant-users.csv');
   }
   if (seg[0] === 'batch' && method === 'POST') {
     requirePerm(auth, 'tenant.users.batch'); const body = await readJson(request); const ids = Array.isArray(body.ids) ? body.ids.map((x) => str(x, 80)).slice(0, 500) : []; if (!ids.length) fail(400, 'ids_required');
@@ -2558,10 +2558,10 @@ async function handleRecords(request, env, db, seg, method, url, auth, resource)
     for (const id of ids) {
       const row = await first(db, 'SELECT * FROM mt_records WHERE id=? AND scope=? AND tenant_id=? AND resource=? AND deleted_at IS NULL', id, 'tenant', tenantId, 'articles'); if (!row) { errors.push({ id, error: 'not_found' }); continue; }
       const data = safeJson(row.data_json, {}); let status = row.status; let allowed = true;
-      if (action === 'approve') { if (row.status !== 'pending_review') allowed = false; else status = 'published'; }
-      else if (action === 'offline') { if (row.status !== 'published') allowed = false; else status = 'offline'; }
-      else if (action === 'trash') { if (row.status === 'trash') allowed = false; else status = 'trash'; }
-      else if (action === 'reject') { if (row.status !== 'pending_review') allowed = false; else { status = 'draft'; data.rejectReason = reason; } }
+      if (action === 'approve') { if (row.status !== 'pending_review') allowed = false; else { status = 'published'; data.reviewedBy = auth.userId; data.reviewedAt = ts; } }
+      else if (action === 'offline') { if (row.status !== 'published') allowed = false; else { status = 'offline'; data.offlineReason = reason; } }
+      else if (action === 'trash') { if (row.status === 'trash') allowed = false; else { status = 'trash'; data.trashReason = reason; } }
+      else if (action === 'reject') { if (row.status !== 'pending_review') allowed = false; else { status = 'draft'; data.rejectReason = reason; data.reviewedBy = auth.userId; data.reviewedAt = ts; } }
       else allowed = false;
       if (!allowed) { errors.push({ id, error: 'state_not_allowed' }); continue; }
       if (status === 'published' && !data.publishedAt) data.publishedAt = ts;
@@ -2610,8 +2610,8 @@ async function handleRecords(request, env, db, seg, method, url, auth, resource)
     if (!map[action]) fail(400, 'unknown_action'); perm = map[action]; requirePerm(auth, perm);
     if (['reject', 'offline', 'trash', 'delete'].includes(action)) { requireR = true; reason = requireReason(body); }
     if (action === 'submit') { if (row.status !== 'draft') fail(409, 'state_not_allowed'); status = 'pending_review'; data.submittedAt = now(); }
-    else if (action === 'approve') { if (row.status !== 'pending_review') fail(409, 'state_not_allowed'); status = 'published'; data.publishedAt = data.publishedAt || now(); data.reviewedBy = auth.userId; }
-    else if (action === 'reject') { if (row.status !== 'pending_review') fail(409, 'state_not_allowed'); status = 'draft'; data.rejectReason = reason; }
+    else if (action === 'approve') { if (row.status !== 'pending_review') fail(409, 'state_not_allowed'); status = 'published'; data.publishedAt = data.publishedAt || now(); data.reviewedBy = auth.userId; data.reviewedAt = now(); }
+    else if (action === 'reject') { if (row.status !== 'pending_review') fail(409, 'state_not_allowed'); status = 'draft'; data.rejectReason = reason; data.reviewedBy = auth.userId; data.reviewedAt = now(); }
     else if (action === 'offline') { if (row.status !== 'published') fail(409, 'state_not_allowed'); status = 'offline'; data.offlineReason = reason; }
     else if (action === 'trash') { if (row.status === 'trash') fail(409, 'state_not_allowed'); status = 'trash'; data.trashReason = reason; }
     else if (action === 'restore') { if (row.status !== 'trash') fail(409, 'state_not_allowed'); status = 'draft'; }
