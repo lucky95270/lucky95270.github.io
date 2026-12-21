@@ -302,6 +302,10 @@ await test('平台租户停用/启用/移入回收站/恢复/导出/支持模式
   sqlite.prepare("UPDATE mt_tenants SET status='expired' WHERE id=?").run(tenantId);
   const enableExpired = await call('POST', '/platform/tenants/' + tenantId + '/actions', { action: 'enable', reason: '测试过期启用' }, ownerToken);
   assert(enableExpired.status === 409, 'expired tenant cannot be enabled ' + JSON.stringify(enableExpired.data));
+  sqlite.prepare("UPDATE mt_tenants SET status='trashed', deleted_at=?, expires_at=? WHERE id=?").run(Date.now(), Date.now() - 1000, tenantId);
+  const restoreExpired = await call('POST', '/platform/tenants/' + tenantId + '/actions', { action: 'restore', reason: '测试过期恢复' }, ownerToken);
+  assert(restoreExpired.status === 200 && restoreExpired.data.status === 'expired', 'expired tenant restore must stay expired ' + JSON.stringify(restoreExpired.data));
+  sqlite.prepare("UPDATE mt_tenants SET status='active', deleted_at=NULL, expires_at=? WHERE id=?").run(Date.now() + 30 * 86400000, tenantId);
   sqlite.prepare("UPDATE mt_tenants SET status='active' WHERE id=?").run(tenantId);
   const exp = await call('GET', '/platform/tenants/export?reason=测试导出', undefined, ownerToken);
   assert(exp.status === 200 && typeof exp.data === 'string' && exp.data.includes('测试租户'), 'export');

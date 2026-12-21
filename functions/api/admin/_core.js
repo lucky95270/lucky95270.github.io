@@ -792,9 +792,10 @@ async function handlePlatformTenants(request, env, db, seg, method, url) {
       if (!auth.isSuper) fail(403, 'super_admin_required');
       requirePerm(auth, 'platform.tenants.trash');
       if (tenant.status !== 'trashed') fail(409, 'tenant_not_trashed');
-      await run(db, 'UPDATE mt_tenants SET status=?, deleted_at=NULL, updated_at=? WHERE id=?', 'active', now(), id);
-      await audit(db, auth, 'tenant.restore', 'tenant', id, tenant.name, reason, { status: 'trashed' }, { status: 'active' }, { ipHash: ip });
-      return respond(request, 'POST', { ok: true, status: 'active' });
+      const restoredStatus = tenant.expires_at && Number(tenant.expires_at) <= now() ? 'expired' : 'active';
+      await run(db, 'UPDATE mt_tenants SET status=?, deleted_at=NULL, updated_at=? WHERE id=?', restoredStatus, now(), id);
+      await audit(db, auth, 'tenant.restore', 'tenant', id, tenant.name, reason, { status: 'trashed' }, { status: restoredStatus }, { ipHash: ip });
+      return respond(request, 'POST', { ok: true, status: restoredStatus });
     }
     if (action === 'destroy') {
       if (!auth.isSuper) fail(403, 'super_admin_required');
