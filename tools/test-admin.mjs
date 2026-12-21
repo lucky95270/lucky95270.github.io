@@ -1831,6 +1831,40 @@ await test('撤销支持授权审计保留操作原因', async () => {
   const auditRow = sqlite.prepare("SELECT reason FROM mt_audit_logs WHERE action='support_grant.revoke' AND object_id=?").get(gid);
   assert(auditRow && auditRow.reason === '撤销支持授权原因测试', 'support grant revoke audit must keep reason');
 });
+await test('用户导出遵循当前搜索与禁言筛选', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  assert(adminLogin.status === 200 && adminLogin.data.token, 'tenant admin login failed');
+  const adminTok = adminLogin.data.token;
+  const roles = await call('GET', '/roles?scope=tenant', undefined, adminTok);
+  const workerRole = (roles.data.roles || []).find((r) => r.roleKey && !['tenant_reader', 'tenant_admin'].includes(r.roleKey));
+  const stamp = Date.now().toString(36);
+  const a = await call('POST', '/tenant/users', { email: 'export-a-' + stamp + '@test.example', nickname: '导出筛选甲' + stamp, roleId: workerRole.id, password: 'ExportA123!' }, adminTok);
+  const b = await call('POST', '/tenant/users', { email: 'export-b-' + stamp + '@test.example', nickname: '导出筛选乙' + stamp, roleId: workerRole.id, password: 'ExportB123!' }, adminTok);
+  assert(a.status === 200 && b.status === 200, 'create export users failed');
+  const mute = await call('POST', '/tenant/users/' + b.data.user.id + '/actions', { action: 'mute', durationDays: 7, reason: '导出筛选禁言测试' }, adminTok);
+  assert(mute.status === 200, 'mute export user failed');
+  const byQ = await call('GET', '/tenant/users/export?reason=' + encodeURIComponent('用户搜索导出') + '&q=' + encodeURIComponent('导出筛选甲' + stamp), undefined, adminTok);
+  assert(byQ.status === 200 && byQ.data.includes('导出筛选甲' + stamp) && !byQ.data.includes('导出筛选乙' + stamp), 'user export must apply q filter');
+  const byMuted = await call('GET', '/tenant/users/export?reason=' + encodeURIComponent('用户禁言导出') + '&muted=1&q=' + encodeURIComponent(stamp), undefined, adminTok);
+  assert(byMuted.status === 200 && byMuted.data.includes('导出筛选乙' + stamp) && !byMuted.data.includes('导出筛选甲' + stamp), 'user export must apply muted filter');
+});
+await test('支持授权支持按平台管理员邮箱授权且列表返回邮箱', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  assert(adminLogin.status === 200 && adminLogin.data.token, 'tenant admin login failed');
+  const adminTok = adminLogin.data.token;
+  const created = await call('POST', '/tenant/support-grants', { platformEmail: 'owner@example.test', hours: 2, reason: '邮箱授权测试' }, adminTok);
+  assert(created.status === 200 && created.data.id, 'support grant by email failed ' + JSON.stringify(created.data));
+  const gid = created.data.id;
+  const list = await call('GET', '/tenant/support-grants', undefined, adminTok);
+  const row = (list.data.grants || []).find((g) => g.id === gid);
+  assert(row && row.platformEmail === 'owner@example.test' && row.reason === '邮箱授权测试', 'support grant list must show email and reason');
+  const bad = await call('POST', '/tenant/support-grants', { platformEmail: 'no-such@example.test', hours: 2, reason: '不存在邮箱' }, adminTok);
+  assert(bad.status === 400 && bad.data.error === 'platform_user_invalid', 'unknown platform email must be rejected');
+  const revoke = await call('DELETE', '/tenant/support-grants/' + gid, { reason: '撤销邮箱授权测试' }, adminTok);
+  assert(revoke.status === 200, 'revoke email support grant failed');
+  const auditRow = sqlite.prepare("SELECT reason FROM mt_audit_logs WHERE action='support_grant.revoke' AND object_id=?").get(gid);
+  assert(auditRow && auditRow.reason === '撤销邮箱授权测试', 'revoke email support grant audit reason');
+});
 await test('平台重置租户管理员密码同时作废其公开密码重置令牌', async () => {
   const adminRow = sqlite.prepare("SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)='admin@test.example' AND deleted_at IS NULL").get(tenantId);
   assert(adminRow && adminRow.id, 'tenant admin row missing');

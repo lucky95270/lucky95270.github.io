@@ -834,6 +834,10 @@ await test('前端静态断言：app.js/admin.js 无浏览器 GitHub Token 存�
   assert(admin.includes('data-user-action="unmute"') && admin.includes("action === 'unmute'"), 'user list must expose unmute action');
   assert(admin.includes('data-record-action="schedule"') && admin.includes('定时发布 · '), 'article UI must expose schedule action');
   assert(admin.includes('function currentStatus()') && admin.includes('当前视图固定状态：'), 'fixed status pages must lock status filter');
+  assert(admin.includes("download('/tenant/users/export?' + qs.toString()") && admin.includes("var eq = new URLSearchParams(); if (q.q) eq.set('q', q.q);"), 'user and tenant exports must carry active filters');
+  assert(admin.includes('id="u-muted"') && admin.includes('仅禁言中') && !admin.includes("['pending', '待接受']"), 'user filters must expose muted filter without invalid pending option');
+  assert(admin.includes('id="a-sg-create"') && admin.includes('data-sg-revoke') && admin.includes('platformEmail'), 'tenant security page must manage support grants');
+  assert(admin.includes('Object.keys(articleCounts).reduce'), 'dashboard article quota usage must include all non-deleted article statuses');
 
   assert(!githubFn.includes("request.headers.get('X-GitHub-Token')"), 'GitHub proxy reads browser token header');
   assert(!aiFn.includes("request.headers.get('Authorization')"), 'AI proxy reads browser Authorization');

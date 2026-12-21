@@ -1787,12 +1787,25 @@ async function ensureTenantUserProfileColumns(db) {
   }
   _tenantUserProfileReady.set(db, 1);
 }
+function buildTenantUserWhere(url, tenantId) {
+  const where = ['u.tenant_id=?', 'u.deleted_at IS NULL']; const args = [tenantId];
+  const q = str(url.searchParams.get('q'), 100); if (q) { where.push('(u.nickname LIKE ? OR u.email LIKE ? OR u.id LIKE ? OR COALESCE(u.phone,\'\') LIKE ? OR COALESCE(u.login_name,\'\') LIKE ?)'); const l = '%' + q + '%'; args.push(l, l, l, l, l); }
+  const status = str(url.searchParams.get('status'), 30); if (status) { where.push('u.status=?'); args.push(status); }
+  const roleId = str(url.searchParams.get('roleId'), 80); if (roleId) { where.push('(u.role_id=? OR EXISTS (SELECT 1 FROM mt_tenant_user_roles ur WHERE ur.user_id=u.id AND ur.role_id=?) OR EXISTS (SELECT 1 FROM mt_temp_grants g WHERE g.tenant_id=u.tenant_id AND g.user_id=u.id AND g.role_id=? AND g.revoked_at IS NULL AND g.expires_at>?))'); args.push(roleId, roleId, roleId, now()); }
+  const userType = str(url.searchParams.get('userType'), 30); if (userType) { where.push('u.user_type=?'); args.push(userType); }
+  const tag = str(url.searchParams.get('tag'), 60); if (tag) { where.push('EXISTS (SELECT 1 FROM mt_user_tag_links l JOIN mt_user_tags t ON t.id=l.tag_id WHERE l.tenant_id=u.tenant_id AND l.user_id=u.id AND t.name=?)'); args.push(tag); }
+  const from = int(url.searchParams.get('from'), 0); if (from) { where.push('u.created_at>=?'); args.push(from); }
+  const to = int(url.searchParams.get('to'), 0); if (to) { where.push('u.created_at<=?'); args.push(to); }
+  const muted = url.searchParams.get('muted'); if (muted === '1') { where.push('(u.muted_until IS NULL AND u.mute_reason<>\'\' OR u.muted_until>?)'); args.push(now()); }
+  return { whereSql: 'WHERE ' + where.join(' AND '), args };
+}
 async function handleTenantUsers(request, env, db, seg, method, url, auth) {
   await ensureTenantUserProfileColumns(db);
   const tenantId = requireTenant(auth);
   if (seg[0] === 'export' && method === 'GET') {
     requirePerm(auth, 'tenant.users.export'); const reason = str(url.searchParams.get('reason'), 300); if (!reason) fail(400, 'reason_required');
-    const users = await all(db, "SELECT u.*, r.name AS role_name FROM mt_tenant_users u LEFT JOIN mt_roles r ON r.id=u.role_id AND r.scope='tenant' AND r.tenant_id=u.tenant_id WHERE u.tenant_id=? AND u.deleted_at IS NULL ORDER BY u.created_at DESC", tenantId);
+    const { whereSql, args } = buildTenantUserWhere(url, tenantId);
+    const users = await all(db, "SELECT u.*, r.name AS role_name FROM mt_tenant_users u LEFT JOIN mt_roles r ON r.id=u.role_id AND r.scope='tenant' AND r.tenant_id=u.tenant_id " + whereSql + ' ORDER BY u.created_at DESC', ...args);
     const rows = users.map((u) => ({ 用户ID: u.id, 昵称: u.nickname, 邮箱: u.email, 手机号: u.phone || '', 登录账号: u.login_name || '', 角色: u.role_name || '', 类型: u.user_type, 状态: u.status, 标签: safeJson(u.tags_json, []).join(' '), 最近登录: u.last_login_at ? new Date(u.last_login_at).toISOString() : '', 注册时间: new Date(u.created_at).toISOString() }));
     await audit(db, auth, 'user.export', 'tenant_user', '', '用户列表导出', reason, null, { count: rows.length }, { ipHash: await ipHash(request, env) });
     return textResponse(request, 'GET', '\ufeff' + csv(rows, ['用户ID', '昵称', '邮箱', '手机号', '登录账号', '角色', '类型', '状态', '标签', '最近登录', '注册时间']), 'text/csv; charset=utf-8', 'tenant-users.csv');
@@ -1859,16 +1872,8 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
   }
   if (!seg.length) {
     if (method === 'GET') {
-      requirePerm(auth, 'tenant.users.view'); const { page, pageSize, offset } = pageParams(url, 20); const where = ['u.tenant_id=?', 'u.deleted_at IS NULL']; const args = [tenantId];
-      const q = str(url.searchParams.get('q'), 100); if (q) { where.push('(u.nickname LIKE ? OR u.email LIKE ? OR u.id LIKE ? OR COALESCE(u.phone,\'\') LIKE ? OR COALESCE(u.login_name,\'\') LIKE ?)'); const l = '%' + q + '%'; args.push(l, l, l, l, l); }
-      const status = str(url.searchParams.get('status'), 30); if (status) { where.push('u.status=?'); args.push(status); }
-      const roleId = str(url.searchParams.get('roleId'), 80); if (roleId) { where.push('(u.role_id=? OR EXISTS (SELECT 1 FROM mt_tenant_user_roles ur WHERE ur.user_id=u.id AND ur.role_id=?) OR EXISTS (SELECT 1 FROM mt_temp_grants g WHERE g.tenant_id=u.tenant_id AND g.user_id=u.id AND g.role_id=? AND g.revoked_at IS NULL AND g.expires_at>?))'); args.push(roleId, roleId, roleId, now()); }
-      const userType = str(url.searchParams.get('userType'), 30); if (userType) { where.push('u.user_type=?'); args.push(userType); }
-      const tag = str(url.searchParams.get('tag'), 60); if (tag) { where.push('EXISTS (SELECT 1 FROM mt_user_tag_links l JOIN mt_user_tags t ON t.id=l.tag_id WHERE l.tenant_id=u.tenant_id AND l.user_id=u.id AND t.name=?)'); args.push(tag); }
-      const from = int(url.searchParams.get('from'), 0); if (from) { where.push('u.created_at>=?'); args.push(from); }
-      const to = int(url.searchParams.get('to'), 0); if (to) { where.push('u.created_at<=?'); args.push(to); }
-      const muted = url.searchParams.get('muted'); if (muted === '1') where.push('(u.muted_until IS NULL AND u.mute_reason<>\'\' OR u.muted_until>?)'), args.push(now());
-      const whereSql = 'WHERE ' + where.join(' AND ');
+      requirePerm(auth, 'tenant.users.view'); const { page, pageSize, offset } = pageParams(url, 20);
+      const { whereSql, args } = buildTenantUserWhere(url, tenantId);
       const total = Number((await first(db, 'SELECT COUNT(*) AS c FROM mt_tenant_users u ' + whereSql, ...args))?.c || 0);
       const rows = await all(db, "SELECT u.*, r.name AS role_name FROM mt_tenant_users u LEFT JOIN mt_roles r ON r.id=u.role_id AND r.scope='tenant' AND r.tenant_id=u.tenant_id " + whereSql + ' ORDER BY COALESCE(u.last_active_at, u.created_at) DESC LIMIT ? OFFSET ?', ...args, pageSize, offset);
       return respond(request, 'GET', { ok: true, users: rows.map(serializeTenantUser), total, page, pageSize, pages: Math.max(1, Math.ceil(total / pageSize)) });
@@ -2447,11 +2452,17 @@ async function handleTenantTempGrants(request, env, db, seg, method, url, auth) 
 async function handleTenantSupportGrants(request, env, db, seg, method, url, auth) {
    const tenantId = requireTenant(auth);
   if (!seg.length && method === 'GET') {
-    requirePerm(auth, 'tenant.security.view'); const rows = await all(db, 'SELECT g.*, p.name AS platform_name, p.email AS platform_email FROM mt_support_grants g LEFT JOIN mt_platform_users p ON p.id=g.platform_user_id WHERE g.tenant_id=? ORDER BY g.created_at DESC', tenantId);
+    if (!hasPerm(auth, 'tenant.security.view') && !hasPerm(auth, 'tenant.security.manage')) fail(403, 'permission_denied', { permission: 'tenant.security.view' });
+    const rows = await all(db, 'SELECT g.*, p.name AS platform_name, p.email AS platform_email FROM mt_support_grants g LEFT JOIN mt_platform_users p ON p.id=g.platform_user_id WHERE g.tenant_id=? ORDER BY g.created_at DESC', tenantId);
     return respond(request, 'GET', { ok: true, grants: rows.map((g) => ({ id: g.id, platformUserId: g.platform_user_id, platformName: g.platform_name || '', platformEmail: g.platform_email || '', reason: g.reason, expiresAt: g.expires_at, revokedAt: g.revoked_at, createdAt: g.created_at })) });
   }
   if (method === 'POST') {
-    requirePerm(auth, 'tenant.security.manage'); const body = await readJson(request); const p = await first(db, 'SELECT id FROM mt_platform_users WHERE id=? AND status=?', str(body.platformUserId, 80), 'active'); if (!p) fail(400, 'platform_user_invalid'); const reason = requireReason(body); const hours = Math.max(1, Math.min(72, int(body.hours, 1))); const ts = now(); const expiresAt = ts + hours * 3600000;
+    requirePerm(auth, 'tenant.security.manage'); const body = await readJson(request);
+    const platformEmail = str(body.platformEmail, 200).toLowerCase();
+    const p = platformEmail
+      ? await first(db, 'SELECT id FROM mt_platform_users WHERE lower(email)=? AND status=?', platformEmail, 'active')
+      : await first(db, 'SELECT id FROM mt_platform_users WHERE id=? AND status=?', str(body.platformUserId, 80), 'active');
+    if (!p) fail(400, 'platform_user_invalid'); const reason = requireReason(body); const hours = Math.max(1, Math.min(72, int(body.hours, 1))); const ts = now(); const expiresAt = ts + hours * 3600000;
     const id = uuid();
     const sgIns = await run(db, "INSERT INTO mt_support_grants (id, tenant_id, platform_user_id, reason, granted_by, expires_at, created_at) SELECT ?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM mt_support_grants WHERE tenant_id=? AND platform_user_id=? AND revoked_at IS NULL AND expires_at>?)", id, tenantId, p.id, reason, auth.userId, expiresAt, ts, tenantId, p.id, ts);
     if (!sgIns || !sgIns.meta || Number(sgIns.meta.changes) !== 1) fail(409, 'grant_exists');
