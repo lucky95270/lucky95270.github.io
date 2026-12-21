@@ -1551,7 +1551,22 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
       requirePerm(auth, 'tenant.users.ban');
       if (action === 'ban' && id === auth.userId) fail(400, 'cannot_ban_self');
       const next = action === 'ban' ? 'banned' : 'active';
-      await run(db, 'UPDATE mt_tenant_users SET status=?, ban_reason=?, updated_at=? WHERE id=?', next, action === 'ban' ? reason : '', ts, id); if (next === 'banned') await revokeSessions(db, 'tenant', id);
+      let banUpd;
+      if (action === 'ban') {
+        const targetRole = await first(db, "SELECT role_key FROM mt_roles WHERE id=? AND scope='tenant' AND tenant_id=?", row.role_id || '', tenantId);
+        if (targetRole && targetRole.role_key === 'tenant_admin') {
+          banUpd = await run(db, "UPDATE mt_tenant_users SET status=?, ban_reason=?, updated_at=? WHERE id=? AND status=? AND (SELECT COUNT(*) FROM mt_tenant_users u JOIN mt_roles r ON r.id=u.role_id WHERE u.tenant_id=? AND u.status='active' AND u.deleted_at IS NULL AND r.scope='tenant' AND r.tenant_id=? AND r.role_key='tenant_admin') > 1", next, reason, ts, id, row.status, tenantId, tenantId);
+          if (!banUpd || !banUpd.meta || Number(banUpd.meta.changes) !== 1) fail(409, 'cannot_ban_last_admin');
+        } else {
+          banUpd = await run(db, 'UPDATE mt_tenant_users SET status=?, ban_reason=?, updated_at=? WHERE id=? AND status=?', next, reason, ts, id, row.status);
+          if (!banUpd || !banUpd.meta || Number(banUpd.meta.changes) !== 1) fail(409, 'user_state_changed');
+        }
+        await revokeSessions(db, 'tenant', id);
+      } else {
+        if (row.status !== 'banned') fail(409, 'state_not_allowed');
+        banUpd = await run(db, 'UPDATE mt_tenant_users SET status=?, ban_reason=?, updated_at=? WHERE id=? AND status=?', next, '', ts, id, row.status);
+        if (!banUpd || !banUpd.meta || Number(banUpd.meta.changes) !== 1) fail(409, 'user_state_changed');
+      }
       await queueNotification(db, { scope: 'tenant', tenantId, userId: id, type: 'account_' + action, title: action === 'ban' ? '账号已被封禁' : '账号已解封', body: action === 'ban' ? '原因：' + reason : '您的账号已恢复' });
       await audit(db, auth, 'user.' + action, 'tenant_user', id, row.nickname, reason, before, { status: next, banReason: action === 'ban' ? reason : '' }, { ipHash: ip });
       return respond(request, 'POST', { ok: true, status: next });
