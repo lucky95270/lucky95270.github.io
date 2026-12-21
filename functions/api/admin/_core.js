@@ -370,6 +370,10 @@ async function issueSession(db, { userType, userId, tenantId = '', supportMode =
 }
 async function revokeSessions(db, userType, userId) {
   await run(db, 'UPDATE mt_sessions SET revoked_at=? WHERE user_type=? AND user_id=? AND revoked_at IS NULL', now(), userType, userId);
+  if (userType === 'tenant') {
+    // 同一租户用户也可能拥有公开账号会话；封禁/停用/改密/角色变更时必须一并吊销，避免恢复后旧会话复活。
+    await run(db, 'UPDATE public_sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL', now(), userId);
+  }
 }
 
 /* ---------------- users / tenants ---------------- */
@@ -827,6 +831,7 @@ async function handlePlatformTenants(request, env, db, seg, method, url) {
       if (next === 'suspended') {
         await run(db, 'UPDATE mt_sessions SET revoked_at=? WHERE user_type=? AND user_id IN (SELECT id FROM mt_tenant_users WHERE tenant_id=?) AND revoked_at IS NULL', now(), 'tenant', id);
         await run(db, "UPDATE mt_sessions SET revoked_at=? WHERE user_type='platform' AND support_mode=1 AND support_tenant_id=? AND revoked_at IS NULL", now(), id);
+        await run(db, 'UPDATE public_sessions SET revoked_at=? WHERE tenant_id=? AND revoked_at IS NULL', now(), id);
       }
       await audit(db, auth, 'tenant.' + action, 'tenant', id, tenant.name, reason, { status: tenant.status }, { status: next }, { ipHash: ip });
       await queueNotification(db, { scope: 'platform', tenantId: id, type: 'tenant_status', title: '租户状态变更', body: tenant.name + '：' + action + '，原因：' + reason });
@@ -840,6 +845,7 @@ async function handlePlatformTenants(request, env, db, seg, method, url) {
       await run(db, 'UPDATE mt_tenants SET status=?, deleted_at=?, updated_at=? WHERE id=?', 'trashed', now(), now(), id);
       await run(db, 'UPDATE mt_sessions SET revoked_at=? WHERE user_type=? AND user_id IN (SELECT id FROM mt_tenant_users WHERE tenant_id=?) AND revoked_at IS NULL', now(), 'tenant', id);
       await run(db, "UPDATE mt_sessions SET revoked_at=? WHERE user_type='platform' AND support_mode=1 AND support_tenant_id=? AND revoked_at IS NULL", now(), id);
+      await run(db, 'UPDATE public_sessions SET revoked_at=? WHERE tenant_id=? AND revoked_at IS NULL', now(), id);
       await audit(db, auth, 'tenant.trash', 'tenant', id, tenant.name, reason, { status: tenant.status }, { status: 'trashed' }, { ipHash: ip });
       return respond(request, 'POST', { ok: true, status: 'trashed', retainUntil: now() + 30 * 86400000 });
     }
