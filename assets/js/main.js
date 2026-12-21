@@ -331,10 +331,17 @@
   function searchQueryParam() {
     try { return new URLSearchParams(location.search).get('q') || ''; } catch (e) { return ''; }
   }
+  function setSearchExpanded(open) {
+    $$('[data-search-open]').forEach(function (btn) {
+      btn.setAttribute('aria-expanded', String(!!open));
+      if (searchOverlay && searchOverlay.id) btn.setAttribute('aria-controls', searchOverlay.id);
+    });
+  }
   function openSearch(initialQuery) {
     if (!searchOverlay) return;
     if (searchOverlay.hidden) searchReturnFocus = document.activeElement || null;
     searchOverlay.hidden = false;
+    setSearchExpanded(true);
     var input = searchInput();
     var q = typeof initialQuery === 'string' ? initialQuery : searchQueryParam();
     if (input) input.value = q;
@@ -351,6 +358,7 @@
   function closeSearch() {
     if (!searchOverlay || searchOverlay.hidden) return;
     searchOverlay.hidden = true;
+    setSearchExpanded(false);
     var target = searchReturnFocus;
     searchReturnFocus = null;
     if (target && typeof target.focus === 'function') { try { target.focus(); } catch (e) {} }
@@ -762,6 +770,7 @@
 
   function initSearch() {
     if (!searchOverlay) return;
+    setSearchExpanded(!searchOverlay.hidden);
     $$('[data-search-open]').forEach(function (btn) { btn.addEventListener('click', function () { openSearch(''); }); });
     $$('[data-search-close]', searchOverlay).forEach(function (btn) { btn.addEventListener('click', closeSearch); });
     var input = searchInput();
