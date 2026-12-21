@@ -745,13 +745,16 @@ async function handleAuth(request, env, db, seg, method) {
     if (newP.length < 8) fail(400, 'password_too_short');
     assertPasswordPolicy(newP);
     if (newP === oldP) fail(400, 'password_reuse', { message: '新密码不能与当前密码相同' });
+    const nextPwdHash = await hashPassword(newP);
+    let pwdUpd;
     if (auth.userType === 'platform') {
       if (!(await verifyPassword(oldP, auth.user.password_hash))) fail(401, 'old_password_invalid');
-      await run(db, 'UPDATE mt_platform_users SET password_hash=?, must_change_password=0, updated_at=? WHERE id=?', await hashPassword(newP), now(), auth.userId);
+      pwdUpd = await run(db, 'UPDATE mt_platform_users SET password_hash=?, must_change_password=0, updated_at=? WHERE id=? AND status=? AND password_hash=?', nextPwdHash, now(), auth.userId, 'active', auth.user.password_hash);
     } else {
       if (!(await verifyPassword(oldP, auth.user.password_hash))) fail(401, 'old_password_invalid');
-      await run(db, 'UPDATE mt_tenant_users SET password_hash=?, must_change_password=0, updated_at=? WHERE id=?', await hashPassword(newP), now(), auth.userId);
+      pwdUpd = await run(db, 'UPDATE mt_tenant_users SET password_hash=?, must_change_password=0, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL AND status=? AND password_hash=?', nextPwdHash, now(), auth.userId, auth.tenantId, 'active', auth.user.password_hash);
     }
+    if (!pwdUpd || !pwdUpd.meta || Number(pwdUpd.meta.changes) !== 1) fail(409, 'password_changed');
     // 修改密码后撤销其它会话，仅保留当前会话；避免旧会话继续有效。
     await run(db, 'UPDATE mt_sessions SET revoked_at=? WHERE user_type=? AND user_id=? AND token_hash<>? AND revoked_at IS NULL', now(), auth.userType, auth.userId, auth.tokenHash || '');
     await audit(db, auth, 'auth.change_password', auth.userType + '_user', auth.userId, auth.user.name || auth.user.nickname, '', null, null);
