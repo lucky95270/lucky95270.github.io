@@ -1029,6 +1029,7 @@ async function handlePlatformTenants(request, env, db, seg, method, url) {
       const adminPwdUpd = await run(db, 'UPDATE mt_tenant_users SET password_hash=?, must_change_password=1, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL AND status=?', adminPwd, now(), admin.id, id, 'active');
       if (!adminPwdUpd || !adminPwdUpd.meta || Number(adminPwdUpd.meta.changes) !== 1) fail(409, 'tenant_admin_state_changed');
       await revokeSessions(db, 'tenant', admin.id);
+      await invalidatePublicPasswordResets(db, id, admin.id);
       await queueNotification(db, { scope: 'tenant', tenantId: id, userId: admin.id, email: admin.email, channel: 'email', type: 'password_reset', title: '管理员密码已重置', body: '您的租户管理员密码已被平台重置，首次登录必须修改密码' });
       await audit(db, auth, 'tenant.reset_admin_password', 'tenant_user', admin.id, admin.nickname, reason, null, { userId: admin.id }, { ipHash: ip });
       return respond(request, 'POST', { ok: true, temporaryPassword: pwd, adminEmail: admin.email });
@@ -1270,17 +1271,26 @@ async function handlePlatformAdmins(request, env, db, seg, method, url, auth) {
     const nextName = body.name !== undefined ? str(body.name, 80) : row.name;
     if (!nextName) fail(400, 'name_required');
     const nextPhone = body.phone !== undefined ? str(body.phone, 40) : row.phone;
+    const nextEmail = body.email !== undefined ? str(body.email, 200).toLowerCase() : row.email;
+    if (body.email !== undefined && !validAdminEmail(nextEmail)) fail(400, 'invalid_email');
+    if (nextEmail !== row.email && await first(db, 'SELECT id FROM mt_platform_users WHERE lower(email)=? AND id<>?', nextEmail, id)) fail(409, 'email_exists');
     const demotingSuper = !!(role && currentRole && currentRole.role_key === 'super_admin' && role.role_key !== 'super_admin');
     let adminEditUpd;
-    if (demotingSuper) {
-      adminEditUpd = await run(db, "UPDATE mt_platform_users SET name=?, phone=?, role_id=?, updated_at=? WHERE id=? AND role_id=? AND updated_at=? AND (SELECT COUNT(*) FROM mt_platform_users p JOIN mt_roles r ON r.id=p.role_id WHERE r.role_key='super_admin' AND p.status='active') > 1", nextName, nextPhone, role.id, now(), id, row.role_id, row.updated_at);
-      if (!adminEditUpd || !adminEditUpd.meta || Number(adminEditUpd.meta.changes) !== 1) fail(400, 'cannot_demote_last_super_admin');
-    } else {
-      adminEditUpd = await run(db, 'UPDATE mt_platform_users SET name=?, phone=?, role_id=?, updated_at=? WHERE id=? AND role_id=? AND updated_at=?', nextName, nextPhone, role ? role.id : row.role_id, now(), id, row.role_id, row.updated_at);
-      if (!adminEditUpd || !adminEditUpd.meta || Number(adminEditUpd.meta.changes) !== 1) fail(409, 'admin_role_changed');
+    try {
+      if (demotingSuper) {
+        adminEditUpd = await run(db, "UPDATE mt_platform_users SET name=?, email=?, phone=?, role_id=?, updated_at=? WHERE id=? AND role_id=? AND updated_at=? AND (SELECT COUNT(*) FROM mt_platform_users p JOIN mt_roles r ON r.id=p.role_id WHERE r.role_key='super_admin' AND p.status='active') > 1", nextName, nextEmail, nextPhone, role.id, now(), id, row.role_id, row.updated_at);
+        if (!adminEditUpd || !adminEditUpd.meta || Number(adminEditUpd.meta.changes) !== 1) fail(400, 'cannot_demote_last_super_admin');
+      } else {
+        adminEditUpd = await run(db, 'UPDATE mt_platform_users SET name=?, email=?, phone=?, role_id=?, updated_at=? WHERE id=? AND role_id=? AND updated_at=?', nextName, nextEmail, nextPhone, role ? role.id : row.role_id, now(), id, row.role_id, row.updated_at);
+        if (!adminEditUpd || !adminEditUpd.meta || Number(adminEditUpd.meta.changes) !== 1) fail(409, 'admin_role_changed');
+      }
+    } catch (e) {
+      if (e instanceof HttpError) throw e;
+      if (/unique|constraint/i.test(String(e && e.message ? e.message : e))) fail(409, 'email_exists');
+      throw e;
     }
     if (role && role.id !== row.role_id) await revokeSessions(db, 'platform', id);
-    await audit(db, auth, 'platform_admin.edit', 'platform_user', id, row.name, str(body.reason, 300), { name: row.name, roleId: row.role_id }, { roleId: role ? role.id : row.role_id }, { ipHash: await ipHash(request, env) });
+    await audit(db, auth, 'platform_admin.edit', 'platform_user', id, row.name, str(body.reason, 300), { name: row.name, email: row.email, roleId: row.role_id }, { email: nextEmail, roleId: role ? role.id : row.role_id }, { ipHash: await ipHash(request, env) });
     return respond(request, 'PATCH', { ok: true, admin: serializePlatformAdmin(await first(db, 'SELECT p.*, r.name AS role_name FROM mt_platform_users p LEFT JOIN mt_roles r ON r.id=p.role_id WHERE p.id=?', id)) });
   }
   if (method === 'DELETE') {
@@ -1888,7 +1898,10 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
         userUpd = await run(db, 'UPDATE mt_tenant_users SET status=?, updated_at=? WHERE id=? AND tenant_id=? AND status=? AND deleted_at IS NULL', next, ts, id, tenantId, row.status);
         if (!userUpd || !userUpd.meta || Number(userUpd.meta.changes) !== 1) fail(409, 'user_state_changed');
       }
-      if (next !== 'active') await revokeSessions(db, 'tenant', id);
+      if (next !== 'active') {
+        await revokeSessions(db, 'tenant', id);
+        await invalidatePublicPasswordResets(db, tenantId, id);
+      }
       await audit(db, auth, 'user.' + (action === 'unban' ? 'unban' : action), 'tenant_user', id, row.nickname, reason, before, { status: next }, { ipHash: ip });
       return respond(request, 'POST', { ok: true, status: next });
     }
@@ -1924,6 +1937,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
           if (!banUpd || !banUpd.meta || Number(banUpd.meta.changes) !== 1) fail(409, 'user_state_changed');
         }
         await revokeSessions(db, 'tenant', id);
+        await invalidatePublicPasswordResets(db, tenantId, id);
       } else {
         if (row.status !== 'banned') fail(409, 'state_not_allowed');
         banUpd = await run(db, 'UPDATE mt_tenant_users SET status=?, ban_reason=?, updated_at=? WHERE id=? AND tenant_id=? AND status=? AND deleted_at IS NULL', next, '', ts, id, tenantId, row.status);

@@ -466,14 +466,14 @@
       ], data.admins || [], '暂无管理员');
     var byId = {}; (data.admins || []).forEach(function (a) { byId[a.id] = a; });
     async function openAdminForm(a) {
-      var adminFields = [{ key: 'name', label: '姓名', required: true }, { key: 'email', label: '邮箱', type: 'email', required: !a, hint: a ? '邮箱创建后不可修改' : '' }, { key: 'phone', label: '手机号' }, { key: 'roleId', label: '角色', type: 'select', options: roleOptions(roles), required: true }];
+      var adminFields = [{ key: 'name', label: '姓名', required: true }, { key: 'email', label: '邮箱', type: 'email', required: true, hint: '用于登录与通知，可随时修改' }, { key: 'phone', label: '手机号' }, { key: 'roleId', label: '角色', type: 'select', options: roleOptions(roles), required: true }];
       if (!a) adminFields.push({ key: 'password', label: '初始密码（留空自动生成）', type: 'password', hint: '至少 8 位，包含大小写字母、数字、符号中的三类' });
       var r = await openForm({
         title: a ? '编辑管理员 · ' + a.name : '新增平台管理员',
         fields: adminFields,
         values: a ? { name: a.name, email: a.email, phone: a.phone || '', roleId: a.roleId } : {},
         submitLabel: '保存',
-        onSubmit: function (d) { if (a) { delete d.email; return api('/platform/admins/' + a.id, { method: 'PATCH', body: { name: d.name, phone: d.phone, roleId: d.roleId } }); } return api('/platform/admins', { method: 'POST', body: d }); }
+        onSubmit: function (d) { if (a) return api('/platform/admins/' + a.id, { method: 'PATCH', body: { name: d.name, email: d.email, phone: d.phone, roleId: d.roleId } }); return api('/platform/admins', { method: 'POST', body: d }); }
       });
       if (r) { if (r.temporaryPassword) openInfo('管理员创建成功', '<p>初始密码仅显示一次：</p><div class="a-invite-link a-mono">' + esc(r.temporaryPassword) + '</div>'); renderRoute('/platform/admins', root); }
     }

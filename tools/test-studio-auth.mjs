@@ -754,6 +754,16 @@ await test('GitHub/AI/Media 代理拒绝缺少 Origin 的写请求', async () =>
   assertEqual(ghGet.status, 401, 'GET without Origin remains allowed before session check');
 });
 
+await test('Studio 会话端点拒绝缺少 Origin 的 POST 写请求', async () => {
+  const logout = await handleStudioSession(studioRequest('/api/studio/session/logout', { method: 'POST', origin: null, cookie: '__Host-studio_github_session=x' }), env);
+  assertEqual(logout.status, 403, 'studio logout missing origin status');
+  assertEqual((await logout.json()).error, 'forbidden_origin', 'studio logout missing origin error');
+  const tokenImport = await handleStudioSession(studioRequest('/api/studio/session/token', { method: 'POST', origin: null, body: { token: 'x' } }), env);
+  assertEqual(tokenImport.status, 403, 'studio token import missing origin status');
+  const me = await handleStudioSession(studioRequest('/api/studio/session/me', { origin: null }), env);
+  assertEqual(me.status, 401, 'GET me without Origin remains allowed before session check');
+});
+
 await test('前端静态断言：app.js/admin.js 无浏览器 GitHub Token 存储、请求头与 hash 解析', async () => {
   const app = await readFile(path.join(ROOT, 'assets/studio/app.js'), 'utf8');
   const admin = await readFile(path.join(ROOT, 'assets/studio/admin.js'), 'utf8');

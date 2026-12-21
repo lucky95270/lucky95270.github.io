@@ -2,6 +2,7 @@
   --a-bg: var(--bg);
   --a-panel: var(--panel);
   --a-panel-2: var(--panel-2);
+  --a-card-2: var(--a-panel-2);
   --a-text: var(--text);
   --a-muted: var(--muted);
   --a-faint: var(--faint);
@@ -105,7 +106,7 @@
 .a-empty { padding: 36px 16px; text-align: center; color: var(--a-muted); }
 .a-error { padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--a-danger) 35%, var(--a-border)); border-radius: 10px; background: color-mix(in srgb, var(--a-danger) 8%, var(--a-panel)); color: var(--a-danger); margin-bottom: 12px; white-space: pre-wrap; }
 .a-modal-back { position: fixed; inset: 0; z-index: 400; background: rgba(8, 12, 22, .55); display: grid; place-items: center; padding: 18px; backdrop-filter: blur(4px); }
-.a-modal { width: min(700px, 100%); max-height: min(88vh, 900px); display: flex; flex-direction: column; background: var(--a-panel); border: 1px solid var(--a-border); border-radius: 16px; box-shadow: var(--a-shadow); overflow: hidden; }
+.a-modal { width: min(700px, 100%); max-height: min(88vh, 900px); display: flex; flex-direction: column; background: var(--a-panel); border: 1px solid var(--a-border); border-radius: 16px; box-shadow: var(--a-shadow); overflow: hidden; box-sizing: border-box; }
 .a-modal.wide { width: min(1040px, 100%); }
 .a-modal-head { padding: 14px 18px; border-bottom: 1px solid var(--a-border); display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .a-modal-head h2 { margin: 0; font-size: 16px; }
@@ -262,6 +263,7 @@ body.a-modal-open { overflow: hidden; }
 html:is([data-theme-id="lume"], [data-theme-id="lume-dark"]) .studio-admin-content {
   --a-panel: var(--panel);
   --a-panel-2: var(--panel-2);
+  --a-card-2: var(--panel-2);
   --a-border: var(--lume-line, var(--line));
   --a-shadow: 0 18px 48px rgba(28, 47, 73, .14);
 }
@@ -429,7 +431,7 @@ html:is([data-theme-id="lume"], [data-theme-id="lume-dark"]) .a-toast.fail { col
   .a-topbar { padding: 10px 12px; }
   .a-content { padding: 14px 12px 40px; }
   .a-side { width: 232px; }
-  .a-modal { width: calc(100vw - 16px); max-height: calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+  .a-modal, .a-modal.wide { width: 100%; max-width: 100%; max-height: calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
   .a-modal-head { padding: 12px 14px; }
   .a-modal-body { padding: 14px; padding-bottom: calc(18px + env(safe-area-inset-bottom)); }
   .a-modal-foot { padding: 12px 14px calc(12px + env(safe-area-inset-bottom)); }
