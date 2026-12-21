@@ -7138,6 +7138,7 @@
   }
   async function toggleStar() {
     if (!state.current) return;
+    if (state.saving) { toast('正在保存，请稍候再切换星标', 'fail'); return; }
     var oldFm = Object.assign({}, state.current.fm || {});
     var fm = Object.assign({}, oldFm);
     if (fm.starred) delete fm.starred; else fm.starred = true;
