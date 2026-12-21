@@ -8983,6 +8983,10 @@
       var targetFolder = $('#meta-folder').value;
       $('#dlg-meta').close();
       if (action !== 'save') return;
+      if (state.current && state.current.fmError) {
+        toast('文档 front matter 解析失败，已阻止修改元数据以避免覆盖原 YAML，请先修复格式', 'fail');
+        return;
+      }
       var oldFolder = state.current ? state.current.folder : 'root';
       applyMetaForm();
       var saved = await saveDoc(false);
