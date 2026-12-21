@@ -304,6 +304,15 @@ async function loadAuth(db, request, env) {
     if (session.support_mode && session.support_tenant_id) {
       // 平台支持模式：会话进入租户上下文，但仍记录平台操作者
       tenantId = session.support_tenant_id; effectiveScope = 'tenant';
+      tenant = await first(db, 'SELECT * FROM mt_tenants WHERE id=?', tenantId);
+      if (!tenant || ['trashed', 'destroyed', 'suspended'].includes(tenant.status)) return null;
+      // 支持授权可能已过期/被撤销；非超管的完整支持会话必须每次请求重新确认有效授权。
+      const supportRole = await first(db, 'SELECT role_key FROM mt_roles WHERE id=?', user.role_id);
+      const platformSuper = !!(supportRole && supportRole.role_key === 'super_admin');
+      if (!platformSuper && !session.support_limited) {
+        const supportGrant = await first(db, 'SELECT id FROM mt_support_grants WHERE tenant_id=? AND platform_user_id=? AND revoked_at IS NULL AND expires_at>?', tenantId, user.id, now());
+        if (!supportGrant) return null;
+      }
     }
   } else {
     user = await first(db, 'SELECT * FROM mt_tenant_users WHERE id=?', session.user_id);
