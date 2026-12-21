@@ -5000,7 +5000,13 @@
       fig.setAttribute('data-flipx', sx === -1 ? '1' : '0'); fig.setAttribute('data-flipy', sy === -1 ? '1' : '0');
       var alt = $('#img-alt').value; img.setAttribute('alt', alt); fig.setAttribute('data-alt', alt);
       fig.setAttribute('data-posx', $('#img-posx').value); fig.setAttribute('data-posy', $('#img-posy').value);
-      var cap = $('#img-caption').value; var fc = fig.querySelector('figcaption'); if (fc) fc.textContent = cap; else { fc = document.createElement('figcaption'); fc.textContent = cap; fig.appendChild(fc); }
+      var cap = $('#img-caption').value; var fc = fig.querySelector('figcaption');
+      if (cap) {
+        if (!fc) { fc = document.createElement('figcaption'); fig.appendChild(fc); }
+        fc.textContent = cap;
+      } else if (fc && fc.parentNode) {
+        fc.parentNode.removeChild(fc);
+      }
       setDirty(true);
     }
     ['img-width','img-opacity','img-border','img-border-color','img-bg','img-aspect','img-posx','img-posy','img-alt','img-rotate','img-flipx','img-flipy','img-caption'].forEach(function (id) {
