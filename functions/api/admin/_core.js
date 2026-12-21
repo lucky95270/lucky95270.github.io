@@ -1056,7 +1056,12 @@ async function handlePlatformAdmins(request, env, db, seg, method, url, auth) {
       const role = await first(db, 'SELECT * FROM mt_roles WHERE id=? AND scope=?', str(body.roleId, 80), 'platform'); if (!role) fail(400, 'role_invalid');
       const pwd = str(body.password, 200) || strongPassword(); const id = uuid(); const ts = now();
       if (body.password) assertPasswordPolicy(pwd);
-      await run(db, 'INSERT INTO mt_platform_users (id, name, email, phone, password_hash, role_id, status, must_change_password, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)', id, name, email, str(body.phone, 40), await hashPassword(pwd), role.id, 'active', 1, auth.userId, ts, ts);
+      try {
+        await run(db, 'INSERT INTO mt_platform_users (id, name, email, phone, password_hash, role_id, status, must_change_password, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)', id, name, email, str(body.phone, 40), await hashPassword(pwd), role.id, 'active', 1, auth.userId, ts, ts);
+      } catch (e) {
+        if (/unique|constraint/i.test(String(e && e.message ? e.message : e))) fail(409, 'email_exists');
+        throw e;
+      }
       await audit(db, auth, 'platform_admin.create', 'platform_user', id, name, str(body.reason, 300), null, { email, roleId: role.id }, { ipHash: await ipHash(request, env) });
       await queueNotification(db, { scope: 'platform', userId: id, email, channel: 'email', type: 'admin_created', title: '平台管理员账号已创建', body: '初始密码已生成，请首次登录后修改' });
       return respond(request, 'POST', { ok: true, admin: serializePlatformAdmin(await first(db, 'SELECT p.*, r.name AS role_name FROM mt_platform_users p LEFT JOIN mt_roles r ON r.id=p.role_id WHERE p.id=?', id)), temporaryPassword: pwd });
@@ -1547,7 +1552,12 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
       let userType = normalizeUserType(body.userType, '');
       if (!userType || (userType === 'reader' && role.role_key !== 'tenant_reader')) userType = userTypeForRoleKey(role.role_key);
       const levelId = await assertTenantLevel(db, tenantId, str(body.levelId, 80));
-      await run(db, 'INSERT INTO mt_tenant_users (id, tenant_id, nickname, email, password_hash, role_id, user_type, status, must_change_password, tags_json, level_id, growth_value, remark, invited_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', id, tenantId, nickname, email, await hashPassword(pwd), role.id, userType, 'active', 1, JSON.stringify(tags), levelId, Math.max(0, int(body.growthValue, 0)), str(body.remark, 500), auth.userId, ts, ts);
+      try {
+        await run(db, 'INSERT INTO mt_tenant_users (id, tenant_id, nickname, email, password_hash, role_id, user_type, status, must_change_password, tags_json, level_id, growth_value, remark, invited_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', id, tenantId, nickname, email, await hashPassword(pwd), role.id, userType, 'active', 1, JSON.stringify(tags), levelId, Math.max(0, int(body.growthValue, 0)), str(body.remark, 500), auth.userId, ts, ts);
+      } catch (e) {
+        if (/unique|constraint/i.test(String(e && e.message ? e.message : e))) fail(409, 'email_exists');
+        throw e;
+      }
       await run(db, 'INSERT OR IGNORE INTO mt_tenant_user_roles (user_id, role_id, created_at) VALUES (?,?,?)', id, role.id, ts); await syncUserTags(db, tenantId, id, tags);
       await audit(db, auth, 'user.create', 'tenant_user', id, nickname, str(body.reason, 300), null, { email, roleId: role.id }, { ipHash: await ipHash(request, env) });
       await queueNotification(db, { scope: 'tenant', tenantId, userId: id, email, channel: 'email', type: 'user_created', title: '账号已创建', body: '管理员已为您创建账号，首次登录必须修改密码' });
@@ -1779,14 +1789,24 @@ async function handleTenantTags(request, env, db, seg, method, url, auth) {
     if (type === 'level') {
       if (await first(db, 'SELECT id FROM mt_levels WHERE tenant_id=? AND name=?', tenantId, name)) fail(409, 'level_exists');
       const levelPrivileges = Array.isArray(body.privileges) ? body.privileges.map((x) => str(x, 120)).filter(Boolean).slice(0, 50) : [];
-      await run(db, 'INSERT INTO mt_levels (id, tenant_id, name, min_growth, privileges_json, created_at, updated_at) VALUES (?,?,?,?,?,?,?)', id, tenantId, name, Math.max(0, int(body.minGrowth, 0)), JSON.stringify(levelPrivileges), ts, ts);
+      try {
+        await run(db, 'INSERT INTO mt_levels (id, tenant_id, name, min_growth, privileges_json, created_at, updated_at) VALUES (?,?,?,?,?,?,?)', id, tenantId, name, Math.max(0, int(body.minGrowth, 0)), JSON.stringify(levelPrivileges), ts, ts);
+      } catch (e) {
+        if (/unique|constraint/i.test(String(e && e.message ? e.message : e))) fail(409, 'level_exists');
+        throw e;
+      }
       await audit(db, auth, 'level.create', 'level', id, name, str(body.reason, 300), null, { name }, { ipHash: await ipHash(request, env) });
       return respond(request, 'POST', { ok: true, id, type: 'level' });
     }
     if (await first(db, 'SELECT id FROM mt_user_tags WHERE tenant_id=? AND name=?', tenantId, name)) fail(409, 'tag_exists');
     const tagKind = ['manual', 'auto'].includes(body.kind) ? body.kind : 'manual';
     const tagRule = body.rule && typeof body.rule === 'object' && !Array.isArray(body.rule) ? body.rule : {};
-    await run(db, 'INSERT INTO mt_user_tags (id, tenant_id, name, kind, rule_json, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)', id, tenantId, name, tagKind, JSON.stringify(tagRule), 'active', ts, ts);
+    try {
+      await run(db, 'INSERT INTO mt_user_tags (id, tenant_id, name, kind, rule_json, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)', id, tenantId, name, tagKind, JSON.stringify(tagRule), 'active', ts, ts);
+    } catch (e) {
+      if (/unique|constraint/i.test(String(e && e.message ? e.message : e))) fail(409, 'tag_exists');
+      throw e;
+    }
     await audit(db, auth, 'tag.create', 'tag', id, name, str(body.reason, 300), null, { name }, { ipHash: await ipHash(request, env) });
     return respond(request, 'POST', { ok: true, id, type: 'tag' });
   }
