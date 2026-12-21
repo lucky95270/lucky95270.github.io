@@ -142,6 +142,8 @@ await test('租户邀请链接与接受邀请', async () => {
   assert(String(inv.data.invites[0].url || '').startsWith('/studio/?admin_invite='), 'invite url should use studio entry: ' + inv.data.invites[0].url);
   const acc = await call('POST', '/auth/accept-invite', { token: inv.data.invites[0].token, password: 'InvitePass123!', nickname: '受邀用户' });
   assert(acc.status === 200 && acc.data.ok, 'accept invite ' + JSON.stringify(acc.data));
+  const invitedLogin = await call('POST', '/auth/login', { email: 'invite@test.example', password: 'InvitePass123!' });
+  assert(invitedLogin.status === 200 && invitedLogin.data.token, 'invited role user must be able to login, not be stuck as reader: ' + JSON.stringify(invitedLogin.data));
 });
 await test('文章状态机与租户隔离（越权访问另一租户）', async () => {
   const create = await call('POST', '/records/articles', { title: '状态机测试文章', status: 'draft', body: 'hello' }, tenantAdminToken);
@@ -208,7 +210,7 @@ await test('权限授予防提权：低权限管理员不能临时授予未持�
   const roleRes = await call('POST', '/roles', { scope: 'tenant', name: '仅临时授权角色', permissions: [{ key: 'tenant.temp_grants.manage' }] }, tenantAdminToken);
   assert(roleRes.status === 200 && roleRes.data.role && roleRes.data.role.id, 'low role create ' + JSON.stringify(roleRes.data));
   const lowRole = roleRes.data.role.id;
-  const userRes = await call('POST', '/tenant/users', { email: 'lowpriv@test.example', nickname: '低权限用户', roleId: lowRole, userType: 'operator', password: 'LowPrivPass123!' }, tenantAdminToken);
+  const userRes = await call('POST', '/tenant/users', { email: 'lowpriv@test.example', nickname: '低权限用户', roleId: lowRole, userType: 'reader', password: 'LowPrivPass123!' }, tenantAdminToken);
   assert(userRes.status === 200 && userRes.data.user && userRes.data.user.id, 'low user create ' + JSON.stringify(userRes.data));
   const loginRes = await call('POST', '/auth/login', { email: 'lowpriv@test.example', password: 'LowPrivPass123!' });
   assert(loginRes.status === 200 && loginRes.data.token, 'low user login ' + JSON.stringify(loginRes.data));

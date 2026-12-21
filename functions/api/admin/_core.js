@@ -282,7 +282,7 @@ async function loadAuth(db, request, env) {
     }
   } else {
     user = await first(db, 'SELECT * FROM mt_tenant_users WHERE id=?', session.user_id);
-    if (!user || user.status === 'deleted') return null;
+    if (!user || user.status === 'deleted' || user.user_type === 'reader') return null;
     tenantId = user.tenant_id;
     if (!tenantId) return null;
     tenant = await first(db, 'SELECT * FROM mt_tenants WHERE id=?', tenantId);
@@ -599,9 +599,11 @@ async function handleAuth(request, env, db, seg, method) {
     const tenant = await first(db, 'SELECT * FROM mt_tenants WHERE id=?', inv.tenant_id);
     if (!tenant || ['trashed', 'destroyed', 'suspended'].includes(tenant.status)) fail(403, 'tenant_unavailable');
     const invitedRoleId = inv.role_id || '';
+    let invitedUserType = 'reader';
     if (invitedRoleId) {
-      const invitedRole = await first(db, 'SELECT id FROM mt_roles WHERE id=? AND scope=? AND tenant_id=? AND status=?', invitedRoleId, 'tenant', inv.tenant_id, 'active');
+      const invitedRole = await first(db, 'SELECT id, role_key FROM mt_roles WHERE id=? AND scope=? AND tenant_id=? AND status=?', invitedRoleId, 'tenant', inv.tenant_id, 'active');
       if (!invitedRole) fail(400, 'invite_role_invalid');
+      invitedUserType = userTypeForRoleKey(invitedRole.role_key);
     }
     const claimedTs = now();
     const claimed = await run(db, 'UPDATE mt_invites SET status=?, accepted_at=? WHERE id=? AND status=? AND expires_at>?', 'accepted', claimedTs, inv.id, 'pending', claimedTs);
@@ -611,11 +613,11 @@ async function handleAuth(request, env, db, seg, method) {
     if (!u) {
       const id = uuid();
       await run(db, 'INSERT INTO mt_tenant_users (id, tenant_id, nickname, email, password_hash, role_id, user_type, status, must_change_password, invited_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
-        id, inv.tenant_id, nickname || inv.email.split('@')[0], inv.email.toLowerCase(), ph, invitedRoleId, 'reader', 'active', 0, inv.invited_by, ts, ts);
+        id, inv.tenant_id, nickname || inv.email.split('@')[0], inv.email.toLowerCase(), ph, invitedRoleId, invitedUserType, 'active', 0, inv.invited_by, ts, ts);
       u = await first(db, 'SELECT * FROM mt_tenant_users WHERE id=?', id);
     } else {
       if (invitedRoleId && invitedRoleId !== u.role_id) await run(db, 'DELETE FROM mt_tenant_user_roles WHERE user_id=? AND role_id=?', u.id, u.role_id);
-      await run(db, 'UPDATE mt_tenant_users SET nickname=?, password_hash=?, role_id=?, status=?, updated_at=? WHERE id=?', nickname || u.nickname, ph, invitedRoleId || u.role_id, 'active', ts, u.id);
+      await run(db, 'UPDATE mt_tenant_users SET nickname=?, password_hash=?, role_id=?, user_type=?, status=?, updated_at=? WHERE id=?', nickname || u.nickname, ph, invitedRoleId || u.role_id, invitedRoleId ? invitedUserType : (u.user_type || 'reader'), 'active', ts, u.id);
       u = await first(db, 'SELECT * FROM mt_tenant_users WHERE id=?', u.id);
     }
     if (invitedRoleId) {
@@ -1258,6 +1260,12 @@ function serializeTenantUser(u) {
   return { id: u.id, tenantId: u.tenant_id, nickname: u.nickname, email: u.email, roleId: u.role_id, roleName: u.role_name || '', userType: u.user_type, status: u.status, mustChangePassword: !!u.must_change_password, mutedUntil: u.muted_until, muteReason: u.mute_reason, banReason: u.ban_reason, tags: safeJson(u.tags_json, []), levelId: u.level_id, growthValue: u.growth_value, remark: u.remark, lastLoginAt: u.last_login_at, lastActiveAt: u.last_active_at, createdAt: u.created_at, updatedAt: u.updated_at, deletedAt: u.deleted_at };
 }
 async function tenantRoleById(db, tenantId, roleId) { return first(db, "SELECT * FROM mt_roles WHERE id=? AND scope='tenant' AND tenant_id=? AND status='active'", roleId, tenantId); }
+function userTypeForRoleKey(roleKey) {
+  const rk = String(roleKey || '');
+  if (rk === 'tenant_reader') return 'reader';
+  if (rk === 'tenant_admin') return 'admin';
+  return 'author';
+}
 async function assertCanGrantRole(db, auth, role) {
   if (!role) return;
   var perms = await collectRolePerms(db, [role.id], role.scope || 'tenant', {});
@@ -1359,7 +1367,8 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
       const pwd = str(body.password, 200) || strongPassword(); const id = uuid(); const ts = now();
       if (body.password) assertPasswordPolicy(pwd);
       const tags = normalizeTags(body.tags);
-      const userType = normalizeUserType(body.userType, 'reader');
+      let userType = normalizeUserType(body.userType, '');
+      if (!userType || (userType === 'reader' && role.role_key !== 'tenant_reader')) userType = userTypeForRoleKey(role.role_key);
       const levelId = await assertTenantLevel(db, tenantId, str(body.levelId, 80));
       await run(db, 'INSERT INTO mt_tenant_users (id, tenant_id, nickname, email, password_hash, role_id, user_type, status, must_change_password, tags_json, level_id, growth_value, remark, invited_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', id, tenantId, nickname, email, await hashPassword(pwd), role.id, userType, 'active', 1, JSON.stringify(tags), levelId, Math.max(0, int(body.growthValue, 0)), str(body.remark, 500), auth.userId, ts, ts);
       await run(db, 'INSERT OR IGNORE INTO mt_tenant_user_roles (user_id, role_id, created_at) VALUES (?,?,?)', id, role.id, ts); await syncUserTags(db, tenantId, id, tags);
@@ -1435,7 +1444,12 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
       roleId = role.id;
     }
     const tags = body.tags !== undefined ? normalizeTags(body.tags) : safeJson(row.tags_json, []);
-    const nextUserType = body.userType !== undefined ? normalizeUserType(body.userType, row.user_type || 'reader') : row.user_type;
+    const roleChanged = body.roleId !== undefined && roleId !== row.role_id;
+    let nextUserType = body.userType !== undefined ? normalizeUserType(body.userType, row.user_type || 'reader') : (row.user_type || 'reader');
+    const roleForType = await first(db, 'SELECT role_key FROM mt_roles WHERE id=? AND scope=? AND tenant_id=?', roleId || '', 'tenant', tenantId);
+    const roleKeyNow = roleForType ? String(roleForType.role_key || '') : '';
+    if (roleKeyNow === 'tenant_reader') nextUserType = 'reader';
+    else if (!body.userType || nextUserType === 'reader' || (roleChanged && nextUserType === 'author')) nextUserType = userTypeForRoleKey(roleKeyNow);
     const nextLevelId = body.levelId !== undefined ? await assertTenantLevel(db, tenantId, str(body.levelId, 80)) : row.level_id;
     if (body.nickname !== undefined && !str(body.nickname, 80)) fail(400, 'nickname_required');
     if (body.password) {
@@ -1448,6 +1462,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
       await run(db, 'INSERT OR IGNORE INTO mt_tenant_user_roles (user_id, role_id, created_at) VALUES (?,?,?)', id, roleId, now());
     }
     if (body.tags !== undefined) await syncUserTags(db, tenantId, id, tags);
+    if (roleId !== row.role_id || nextUserType !== row.user_type) await revokeSessions(db, 'tenant', id);
     if (body.password) {
       await run(db, 'UPDATE mt_tenant_users SET password_hash=?, must_change_password=1, updated_at=? WHERE id=?', await hashPassword(str(body.password, 200)), now(), id);
       await revokeSessions(db, 'tenant', id);
