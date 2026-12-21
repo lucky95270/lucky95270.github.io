@@ -1211,9 +1211,10 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
         assertCanGrantPermission(auth, key, ds);
         plannedPerms.push({ key, ds });
       }
-      const stmts = [db.prepare('DELETE FROM mt_role_permissions WHERE role_id=?').bind(id)];
-      for (const p of plannedPerms) stmts.push(db.prepare('INSERT OR IGNORE INTO mt_role_permissions (role_id, permission_key, data_scope) VALUES (?,?,?)').bind(id, p.key, p.ds));
+      const stmts = [db.prepare('DELETE FROM mt_role_permissions WHERE role_id=? AND EXISTS (SELECT 1 FROM mt_roles WHERE id=? AND scope=? AND tenant_id=?)').bind(id, id, role.scope, role.tenant_id)];
+      for (const p of plannedPerms) stmts.push(db.prepare('INSERT OR IGNORE INTO mt_role_permissions (role_id, permission_key, data_scope) SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM mt_roles WHERE id=? AND scope=? AND tenant_id=?)').bind(id, p.key, p.ds, id, role.scope, role.tenant_id));
       await db.batch(stmts);
+      const roleStill = await first(db, 'SELECT id FROM mt_roles WHERE id=?', id); if (!roleStill) fail(404, 'role_not_found');
       await audit(db, auth, 'role.permissions', 'role', id, role.name, str(body.reason, 300), before, rolePermView(await collectRolePerms(db, [id], role.scope, {})), { ipHash: await ipHash(request, env) });
       return respond(request, 'PUT', { ok: true });
     }
@@ -1273,7 +1274,8 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
         cur = await first(db, 'SELECT * FROM mt_roles WHERE id=?', cur.parent_id);
       }
     }
-    await run(db, 'UPDATE mt_roles SET name=?, parent_id=?, description=?, updated_at=? WHERE id=?', name, parent, body.description !== undefined ? str(body.description, 500) : role.description, now(), id);
+    const roleEditUpd = await run(db, 'UPDATE mt_roles SET name=?, parent_id=?, description=?, updated_at=? WHERE id=? AND scope=? AND tenant_id=? AND updated_at=?', name, parent, body.description !== undefined ? str(body.description, 500) : role.description, now(), id, role.scope, role.tenant_id, role.updated_at);
+    if (!roleEditUpd || !roleEditUpd.meta || Number(roleEditUpd.meta.changes) !== 1) fail(409, 'role_changed');
     await audit(db, auth, 'role.edit', 'role', id, name, str(body.reason, 300), { name: role.name, parentId: role.parent_id }, { name, parentId: parent }, { ipHash: await ipHash(request, env) });
     return respond(request, 'PATCH', { ok: true });
   }
@@ -1289,7 +1291,9 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
       if (Number(members?.c || 0) > 0) fail(409, 'role_has_members');
     }
     const kids = await first(db, 'SELECT COUNT(*) AS c FROM mt_roles WHERE parent_id=?', id); if (Number(kids?.c || 0) > 0) fail(409, 'role_has_children');
-    await run(db, 'DELETE FROM mt_role_permissions WHERE role_id=?', id); await run(db, 'DELETE FROM mt_roles WHERE id=?', id);
+    const roleDel = await run(db, 'DELETE FROM mt_roles WHERE id=? AND builtin=0', id);
+    if (!roleDel || !roleDel.meta || Number(roleDel.meta.changes) !== 1) fail(404, 'role_not_found');
+    await run(db, 'DELETE FROM mt_role_permissions WHERE role_id=?', id);
     await audit(db, auth, 'role.delete', 'role', id, role.name, '', null, null, { ipHash: await ipHash(request, env) });
     return respond(request, 'DELETE', { ok: true });
   }
