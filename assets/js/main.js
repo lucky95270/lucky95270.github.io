@@ -153,13 +153,25 @@
       }
     } catch (err) {}
   }
+  function closeAllDropdowns(except) {
+    $$('.dropdown.open').forEach(function (d) {
+      if (d === except) return;
+      d.classList.remove('open');
+      var b = $('[aria-haspopup]', d); if (b) b.setAttribute('aria-expanded', 'false');
+    });
+    $$('.nav-item.open').forEach(function (i) {
+      if (i === except) return;
+      i.classList.remove('open');
+      var b = $('.nav-trigger', i); if (b) b.setAttribute('aria-expanded', 'false');
+    });
+  }
   function initDropdowns() {
     $$('.dropdown [aria-haspopup]').forEach(function (btn) {
       btn.addEventListener('click', function (e) {
         e.stopPropagation();
         var dd = btn.closest('.dropdown');
         var open = dd.classList.contains('open');
-        $$('.dropdown.open').forEach(function (d) { if (d !== dd) { d.classList.remove('open'); $('[aria-haspopup]', d).setAttribute('aria-expanded', 'false'); } });
+        closeAllDropdowns(dd);
         dd.classList.toggle('open', !open);
         btn.setAttribute('aria-expanded', String(!open));
         placeDropdownMenu(dd);
@@ -170,20 +182,19 @@
         e.stopPropagation();
         var item = btn.closest('.nav-item');
         var open = item.classList.contains('open');
-        $$('.nav-item.open').forEach(function (i) { i.classList.remove('open'); });
+        closeAllDropdowns(item);
         item.classList.toggle('open', !open);
         btn.setAttribute('aria-expanded', String(!open));
       });
     });
     document.addEventListener('click', function (e) {
       if (e.target && e.target.closest && e.target.closest('.dropdown')) return;
-      $$('.dropdown.open').forEach(function (d) { d.classList.remove('open'); $('[aria-haspopup]', d).setAttribute('aria-expanded', 'false'); });
-      $$('.nav-item.open').forEach(function (i) { i.classList.remove('open'); });
+      closeAllDropdowns();
     });
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') {
         var hadLayer = $$('.dropdown.open, .nav-item.open').length > 0 || !searchOverlay.hidden;
-        $$('.dropdown.open, .nav-item.open').forEach(function (d) { d.classList.remove('open'); });
+        closeAllDropdowns();
         if (!searchOverlay.hidden) closeSearch();
         if (hadLayer) { e.preventDefault(); e.stopImmediatePropagation(); }
       }
@@ -1659,7 +1670,7 @@
     updateReadingLabels();
     root.classList.remove('mg-prefs-loading', 'mg-theme-hint');
   }
-  function closeMenus() { $$('.dropdown.open, .nav-item.open').forEach(function (d) { d.classList.remove('open'); }); }
+  function closeMenus() { closeAllDropdowns(); }
 
   // 右上角常驻快捷设置复用同一套主题/语言/字号逻辑。
   window.MG_UI = { applyTheme: applyTheme, switchLang: switchLang, applyFont: applyFont };
