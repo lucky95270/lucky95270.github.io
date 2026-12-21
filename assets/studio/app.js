@@ -6999,7 +6999,7 @@
       } finally {
         hidden.forEach(function (h) { h[0].style.display = h[1]; });
       }
-      if (selOk) success();
+      if (selOk) { success(); return; }
     }
     if (navigator.clipboard && navigator.clipboard.writeText) {
       var settled = false;
@@ -7010,47 +7010,66 @@
     } else if (!selOk) textFallback();
   }
   function execCopySelection(el) {
+    var sel = window.getSelection(), old = null;
     try {
-      var sel = window.getSelection();
-      var old = sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
+      if (!sel) return false;
+      old = sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
       var range = document.createRange(); range.selectNodeContents(el);
       sel.removeAllRanges(); sel.addRange(range);
-      var ok = document.execCommand('copy');
-      sel.removeAllRanges();
-      if (old) sel.addRange(old);
-      return !!ok;
+      return !!document.execCommand('copy');
     } catch (e) { return false; }
+    finally {
+      if (sel) {
+        try {
+          sel.removeAllRanges();
+          if (old && old.startContainer && old.startContainer.isConnected) sel.addRange(old);
+        } catch (e) {}
+      }
+    }
   }
   function execCopyTextarea(text) {
+    var host = document.querySelector('dialog[open]') || document.body;
+    var prev = document.activeElement;
+    var ta = null;
     try {
-      var host = document.querySelector('dialog[open]') || document.body;
-      var ta = document.createElement('textarea');
+      ta = document.createElement('textarea');
       ta.value = text;
       ta.setAttribute('readonly', 'readonly');
       ta.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;padding:0;border:0;outline:none;opacity:0.01;font-size:16px;background:transparent;color:transparent;z-index:2147483647;';
       host.appendChild(ta);
       ta.focus(); ta.select();
       if (ta.setSelectionRange) ta.setSelectionRange(0, text.length);
-      var ok = document.execCommand('copy');
-      host.removeChild(ta);
-      return !!ok;
+      return !!document.execCommand('copy');
     } catch (e) { return false; }
+    finally {
+      if (ta && ta.parentNode) ta.parentNode.removeChild(ta);
+      if (prev && prev.focus && prev.isConnected && prev !== document.body) { try { prev.focus({ preventScroll: true }); } catch (e) {} }
+    }
   }
   function execCopyEditable(text) {
+    var host = document.querySelector('dialog[open]') || document.body;
+    var div = null, sel = window.getSelection(), old = null;
     try {
-      var host = document.querySelector('dialog[open]') || document.body;
-      var div = document.createElement('div');
+      if (sel && sel.rangeCount) old = sel.getRangeAt(0).cloneRange();
+      div = document.createElement('div');
       div.contentEditable = 'true';
       div.setAttribute('aria-hidden', 'true');
       div.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;padding:0;border:0;outline:none;opacity:0.01;overflow:hidden;z-index:2147483647;';
       div.textContent = text;
       host.appendChild(div);
       var range = document.createRange(); range.selectNodeContents(div);
-      var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range);
-      var ok = document.execCommand('copy');
-      sel.removeAllRanges(); host.removeChild(div);
-      return !!ok;
+      if (sel) { sel.removeAllRanges(); sel.addRange(range); }
+      return !!document.execCommand('copy');
     } catch (e) { return false; }
+    finally {
+      if (div && div.parentNode) div.parentNode.removeChild(div);
+      if (sel) {
+        try {
+          sel.removeAllRanges();
+          if (old && old.startContainer && old.startContainer.isConnected) sel.addRange(old);
+        } catch (e) {}
+      }
+    }
   }
   function articleUrl(doc) {
     var slug = (doc.path || '').split('/').pop().replace(/^\d{4}-\d{2}-\d{2}-/, '').replace(/\.md$/, '');
