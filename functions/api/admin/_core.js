@@ -1132,10 +1132,10 @@ async function handlePlatformAdmins(request, env, db, seg, method, url, auth) {
     const demotingSuper = !!(role && currentRole && currentRole.role_key === 'super_admin' && role.role_key !== 'super_admin');
     let adminEditUpd;
     if (demotingSuper) {
-      adminEditUpd = await run(db, "UPDATE mt_platform_users SET name=?, phone=?, role_id=?, updated_at=? WHERE id=? AND role_id=? AND (SELECT COUNT(*) FROM mt_platform_users p JOIN mt_roles r ON r.id=p.role_id WHERE r.role_key='super_admin' AND p.status='active') > 1", nextName, nextPhone, role.id, now(), id, row.role_id);
+      adminEditUpd = await run(db, "UPDATE mt_platform_users SET name=?, phone=?, role_id=?, updated_at=? WHERE id=? AND role_id=? AND updated_at=? AND (SELECT COUNT(*) FROM mt_platform_users p JOIN mt_roles r ON r.id=p.role_id WHERE r.role_key='super_admin' AND p.status='active') > 1", nextName, nextPhone, role.id, now(), id, row.role_id, row.updated_at);
       if (!adminEditUpd || !adminEditUpd.meta || Number(adminEditUpd.meta.changes) !== 1) fail(400, 'cannot_demote_last_super_admin');
     } else {
-      adminEditUpd = await run(db, 'UPDATE mt_platform_users SET name=?, phone=?, role_id=?, updated_at=? WHERE id=? AND role_id=?', nextName, nextPhone, role ? role.id : row.role_id, now(), id, row.role_id);
+      adminEditUpd = await run(db, 'UPDATE mt_platform_users SET name=?, phone=?, role_id=?, updated_at=? WHERE id=? AND role_id=? AND updated_at=?', nextName, nextPhone, role ? role.id : row.role_id, now(), id, row.role_id, row.updated_at);
       if (!adminEditUpd || !adminEditUpd.meta || Number(adminEditUpd.meta.changes) !== 1) fail(409, 'admin_role_changed');
     }
     if (role && role.id !== row.role_id) await revokeSessions(db, 'platform', id);
