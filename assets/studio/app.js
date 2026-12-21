@@ -11169,9 +11169,16 @@
     dlg.addEventListener('click', function (e) { if (e.target === dlg) closeChatDialog(dlg); });
     dlg.querySelectorAll('[data-chat-dlg-close]').forEach(function (b) { b.onclick = function () { closeChatDialog(dlg); }; });
     var input = dlg.querySelector('#chat-search-q'), mode = dlg.querySelector('#chat-search-mode'), dir = dlg.querySelector('#chat-search-dir'), fromEl = dlg.querySelector('#chat-search-from'), toEl = dlg.querySelector('#chat-search-to'), results = dlg.querySelector('#chat-search-results'), meta = dlg.querySelector('#chat-search-meta');
+    var runTimer = null;
+    function scheduleRun() {
+      clearTimeout(runTimer);
+      runTimer = setTimeout(function () { runTimer = null; if (!dlg.isConnected) return; run(); }, 120);
+    }
+    dlg.addEventListener('close', function () { clearTimeout(runTimer); runTimer = null; });
     var totalMsgs = 0;
     chatLoadStore().sessions.forEach(function (s) { totalMsgs += s.messages.length; });
     function run() {
+      if (!dlg.isConnected) return;
       var q = input.value.trim();
       var from = chatDateTimeBoundary(fromEl.value, false);
       var to = chatDateTimeBoundary(toEl.value, true);
@@ -11198,8 +11205,8 @@
         };
       });
     }
-    input.addEventListener('input', debounce(run, 120));
-    [mode, dir, fromEl, toEl].forEach(function (el) { el.addEventListener('change', run); if (el === fromEl || el === toEl) el.addEventListener('input', debounce(run, 120)); });
+    input.addEventListener('input', scheduleRun);
+    [mode, dir, fromEl, toEl].forEach(function (el) { el.addEventListener('change', run); if (el === fromEl || el === toEl) el.addEventListener('input', scheduleRun); });
     dlg.showModal(); setTimeout(function () { input.focus(); }, 60);
     run();
   }
@@ -11266,6 +11273,12 @@
     dlg.querySelectorAll('[data-cs-close]').forEach(function (b) { b.onclick = function () { closeChatDialog(dlg); }; });
     var q = dlg.querySelector('#cs-q'), mode = dlg.querySelector('#cs-mode'), dir = dlg.querySelector('#cs-dir'), from = dlg.querySelector('#cs-from'), to = dlg.querySelector('#cs-to');
     var list = dlg.querySelector('#cs-list'), meta = dlg.querySelector('#cs-result'), totalEl = dlg.querySelector('#cs-total');
+    var renderTimer = null;
+    function scheduleRender() {
+      clearTimeout(renderTimer);
+      renderTimer = setTimeout(function () { renderTimer = null; if (!dlg.isConnected) return; render(); }, 160);
+    }
+    dlg.addEventListener('close', function () { clearTimeout(renderTimer); renderTimer = null; });
     function filters() {
       var f = chatDateTimeBoundary(from.value, false);
       var t = chatDateTimeBoundary(to.value, true);
@@ -11291,6 +11304,7 @@
       return esc(String(msgs[msgs.length - 1].content).replace(/\s+/g, ' ').slice(0, 160));
     }
     function render() {
+      if (!dlg.isConnected) return;
       var store = chatLoadStore(), a = filters();
       totalEl.textContent = store.sessions.length;
       var arr = store.sessions.filter(function (s) { return matches(s, a); }).sort(function (x, y) { return a.dir === 'asc' ? (x.updatedAt || 0) - (y.updatedAt || 0) : (y.updatedAt || 0) - (x.updatedAt || 0); });
@@ -11326,9 +11340,8 @@
         row.onclick = function (e) { if (e.target.closest('button')) return; openTarget(e); };
       });
     }
-    var deb = debounce(render, 160);
-    q.addEventListener('input', deb);
-    [mode, dir, from, to].forEach(function (el) { el.addEventListener('change', render); if (el === from || el === to) el.addEventListener('input', deb); });
+    q.addEventListener('input', scheduleRender);
+    [mode, dir, from, to].forEach(function (el) { el.addEventListener('change', render); if (el === from || el === to) el.addEventListener('input', scheduleRender); });
     dlg.querySelector('[data-cs-clear]').onclick = function () { q.value = ''; mode.value = 'fuzzy'; dir.value = 'desc'; from.value = ''; to.value = ''; render(); };
     dlg.showModal(); render();
   }
