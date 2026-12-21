@@ -381,7 +381,7 @@ layout: null
         <div class="ed-body" id="ed-body">
           <div class="ed-main">
             <div class="ed-title-row">
-              <textarea id="ed-title" class="ed-title" rows="1" placeholder="无标题文档" autocomplete="off"></textarea>
+              <textarea id="ed-title" class="ed-title" rows="1" placeholder="无标题文档" autocomplete="off" aria-label="文章标题"></textarea>
             </div>
             <div class="ed-meta">
               <button class="chip" id="chip-folder" type="button">未分类</button>
@@ -448,10 +448,10 @@ layout: null
               <button class="eq-btn" id="md-find-close" type="button" title="关闭">×</button>
             </div>
             <div class="editor-host" id="editor-host">
-              <div class="rich-wrap" id="rich-wrap"><textarea id="rich-input"></textarea></div>
+              <div class="rich-wrap" id="rich-wrap"><textarea id="rich-input" aria-label="富文本编辑器内容" placeholder="开始写作…"></textarea></div>
               <div class="editor-loading" id="editor-loading" hidden>编辑器加载中…</div>
               <div class="md-editor" id="md-editor" hidden>
-                <textarea id="md-input" class="md-input" spellcheck="false" placeholder="Markdown…"></textarea>
+                <textarea id="md-input" class="md-input" spellcheck="false" placeholder="Markdown…" aria-label="Markdown 编辑区"></textarea>
                 <div id="md-preview" class="md-preview prose"></div>
               </div>
             </div>
@@ -706,7 +706,7 @@ layout: null
   <div class="dlg-form">
     <h2>AI 写作助手</h2>
     <div class="row" style="margin-bottom:10px">
-      <select id="ai-action" class="select" style="width:auto">
+      <select id="ai-action" class="select" style="width:auto" aria-label="AI 写作操作">
         <option value="summary">总结全文</option>
         <option value="polish">润色选中/全文</option>
         <option value="continue">续写</option>
