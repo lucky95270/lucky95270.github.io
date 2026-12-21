@@ -1691,6 +1691,22 @@ await test('仅有 manage 权限的设置管理员可读取当前设置并保存
   const put = await call('PUT', '/settings', { scope: 'tenant', key: 'security', value: { requireAudit: false }, reason: 'manage-only 设置保存测试', expectedUpdatedAt: version }, login.data.token);
   assert(put.status === 200 && put.data.ok, 'manage-only user must save security setting ' + JSON.stringify(put.data));
 });
+await test('菜单目录包含系统中心/配额/权限/菜单入口并支持存量数据库补全', async () => {
+  const collectPaths = (nodes, out) => { (nodes || []).forEach((n) => { if (n.path) out.push(n.path); collectPaths(n.children, out); }); return out; };
+  const ownerMe = await call('GET', '/auth/me', undefined, ownerToken);
+  assert(ownerMe.status === 200, 'owner me failed');
+  const ownerPaths = collectPaths(ownerMe.data.menus, []);
+  for (const p of ['/platform/system', '/platform/quotas', '/platform/permissions', '/platform/menus']) assert(ownerPaths.includes(p), 'owner menu missing ' + p);
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  assert(adminLogin.status === 200 && adminLogin.data.token, 'tenant admin login failed');
+  const tenantMe = await call('GET', '/auth/me', undefined, adminLogin.data.token);
+  const tenantPaths = collectPaths(tenantMe.data.menus, []);
+  for (const p of ['/tenant/system', '/tenant/quotas']) assert(tenantPaths.includes(p), 'tenant menu missing ' + p);
+  sqlite.prepare("DELETE FROM mt_menus WHERE id='menu_p_quotas'").run();
+  assert(!sqlite.prepare("SELECT id FROM mt_menus WHERE id='menu_p_quotas'").get(), 'fixture delete menu failed');
+  await ensureSeed(env.ANALYTICS_DB, env, true);
+  assert(sqlite.prepare("SELECT id FROM mt_menus WHERE id='menu_p_quotas'").get(), 'ensureSeed must restore missing menu on existing database');
+});
 await test('平台重置租户管理员密码同时作废其公开密码重置令牌', async () => {
   const adminRow = sqlite.prepare("SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)='admin@test.example' AND deleted_at IS NULL").get(tenantId);
   assert(adminRow && adminRow.id, 'tenant admin row missing');

@@ -276,7 +276,7 @@
     if (route === '/platform/plans') return { any: ['platform.plans.view'] };
     if (route === '/platform/admins') return { any: ['platform.admins.view'] };
     if (route === '/platform/roles') return { any: ['platform.roles.view'] };
-    if (route === '/platform/announcements') return { any: ['platform.announcements.publish', 'platform.announcements.view'] };
+    if (route === '/platform/announcements') return { any: ['platform.announcements.view'] };
     if (route === '/platform/audit') return { any: ['platform.audit.view'] };
     if (route === '/platform/security') return { any: ['platform.security.view', 'platform.security.manage'] };
     if (route === '/platform/system') return { any: ['platform.ops.view', 'platform.roles.view', 'platform.security.view', 'platform.plans.view', 'platform.tenants.view'] };
@@ -284,19 +284,20 @@
     if (route === '/platform/menus') return { any: ['platform.roles.view'] };
     if (route === '/platform/quotas') return { any: ['platform.plans.view', 'platform.tenants.view'] };
     if (route === '/platform/ops') return { any: ['platform.ops.view'] };
-    if (route === '/platform/risk') return { any: ['platform.risk.view', 'platform.risk.manage'] };
-    if (route === '/platform/plugins') return { any: ['platform.plugins.view', 'platform.plugins.manage'] };
-    if (route === '/platform/packs' || route === '/platform/orders' || route === '/platform/refunds' || route === '/platform/invoices' || route === '/platform/coupons' || route === '/platform/trial-rules') return { any: ['platform.billing.view', 'platform.billing.manage'] };
+    if (route === '/platform/risk') return { any: ['platform.risk.view'] };
+    if (route === '/platform/plugins') return { any: ['platform.plugins.view'] };
+    if (route === '/platform/packs' || route === '/platform/orders' || route === '/platform/refunds' || route === '/platform/invoices' || route === '/platform/coupons' || route === '/platform/trial-rules') return { any: ['platform.billing.view'] };
     if (route === '/tenant/dashboard' || route === '/tenant/stats') return { any: ['tenant.dashboard.view', 'tenant.stats.view'] };
     if (route === '/tenant/audit') return { any: ['tenant.audit.view'] };
     if (route === '/tenant/users') return { any: ['tenant.users.view'] };
     if (route === '/tenant/user-tags' || route === '/tenant/levels') return { any: ['tenant.user_tags.view'] };
-    if (route === '/tenant/blacklists') return { any: ['tenant.blacklists.view', 'tenant.blacklists.manage'] };
-    if (route === '/tenant/realname') return { any: ['tenant.realname.view', 'tenant.realname.manage'] };
-    if (route === '/tenant/appeals') return { any: ['tenant.appeals.view', 'tenant.appeals.manage'] };
+    if (route === '/tenant/blacklists') return { any: ['tenant.blacklists.view'] };
+    if (route === '/tenant/realname') return { any: ['tenant.realname.view'] };
+    if (route === '/tenant/appeals') return { any: ['tenant.appeals.view'] };
     if (route === '/tenant/roles') return { any: ['tenant.roles.view'] };
     if (route === '/tenant/permissions') return { any: ['tenant.roles.view'] };
-    if (route === '/tenant/temp-grants') return { any: ['tenant.temp_grants.view', 'tenant.temp_grants.manage'] };
+    if (route === '/tenant/temp-grants') return { any: ['tenant.temp_grants.view'] };
+    if (route === '/tenant/subscription') return { any: ['tenant.subscription.view'] };
     if (route === '/tenant/menus') return { any: ['tenant.menus.view'] };
     if (route === '/tenant/system') return { any: ['tenant.dashboard.view', 'tenant.site.view', 'tenant.security.view', 'tenant.roles.view', 'tenant.menus.view', 'tenant.users.view', 'tenant.subscription.manage'] };
     if (route === '/tenant/quotas') return { any: ['tenant.dashboard.view', 'tenant.stats.view'] };
@@ -826,7 +827,9 @@
   }
   async function renderAppeals(root) {
     var data = await api('/tenant/appeals');
-    root.innerHTML = pageHead('用户申诉处理', '维护/解除账号封禁、内容删除申诉；结果同步通知用户') + tableHtml([{ label: '用户', html: function (r) { return '<b>' + esc(r.user || '—') + '</b><div class="a-faint">' + esc(r.email || '') + '</div>'; } }, { label: '类型', key: 'kind' }, { label: '申诉理由', html: function (r) { return '<div style="max-width:280px;white-space:pre-wrap">' + esc(r.reason) + '</div>'; } }, { label: '状态', html: function (r) { return badge(r.status); } }, { label: '操作', html: function (r) { return r.status === 'pending' && can('tenant.appeals.manage') ? '<button class="a-btn a-btn-sm" data-appeal="accept" data-id="' + esc(r.id) + '">支持申诉</button> <button class="a-btn a-btn-sm a-btn-danger" data-appeal="reject" data-id="' + esc(r.id) + '">维持处理</button>' : '—'; } }], data.appeals || [], '暂无申诉');
+    var appealList = data.appeals || []; var appealById = {}; appealList.forEach(function (a) { appealById[a.id] = a; });
+    root.innerHTML = pageHead('用户申诉处理', '维护/解除账号封禁、内容删除申诉；结果同步通知用户') + tableHtml([{ label: '用户', html: function (r) { return '<b>' + esc(r.user || '—') + '</b><div class="a-faint">' + esc(r.email || '') + '</div>'; } }, { label: '类型', key: 'kind' }, { label: '申诉理由', html: function (r) { return '<div style="max-width:280px;white-space:pre-wrap">' + esc(r.reason) + '</div>'; } }, { label: '证据', html: function (r) { return (r.evidence && r.evidence.length) ? '<button class="a-btn a-btn-sm" type="button" data-appeal-view="' + esc(r.id) + '">查看证据</button>' : '—'; } }, { label: '状态', html: function (r) { return badge(r.status); } }, { label: '操作', html: function (r) { return r.status === 'pending' && can('tenant.appeals.manage') ? '<button class="a-btn a-btn-sm" data-appeal="accept" data-id="' + esc(r.id) + '">支持申诉</button> <button class="a-btn a-btn-sm a-btn-danger" data-appeal="reject" data-id="' + esc(r.id) + '">维持处理</button>' : '—'; } }], appealList, '暂无申诉');
+    $$('[data-appeal-view]', root).forEach(function (b) { b.addEventListener('click', function () { var a = appealById[b.getAttribute('data-appeal-view')]; if (!a) return; openInfo('申诉证据 · ' + (a.kind || ''), '<div class="a-detail-grid"><div class="a-kv"><span>用户</span><b>' + esc(a.user || '—') + '</b></div><div class="a-kv"><span>类型</span><b>' + esc(a.kind || '—') + '</b></div><div class="a-kv"><span>目标ID</span><b class="a-mono">' + esc(a.targetId || '—') + '</b></div><div class="a-kv"><span>状态</span><b>' + badge(a.status) + '</b></div></div><h3>申诉理由</h3><pre class="a-json">' + esc(a.reason || '') + '</pre><h3>证据</h3><pre class="a-json">' + jsonText(a.evidence || []) + '</pre>', true); }); });
     $$('[data-appeal]', root).forEach(function (b) { b.addEventListener('click', async function () { var action = b.getAttribute('data-appeal'); var r = await promptAction(action === 'accept' ? '支持申诉' : '维持处理', '处理结果会通知用户并写入审计日志。', { danger: action === 'reject', submitLabel: '确认', onConfirm: function (x) { return api('/tenant/appeals', { method: 'POST', body: { id: b.getAttribute('data-id'), action: action, reason: x.reason } }); } }); if (r) { toast('已处理'); renderRoute('/tenant/appeals', root); } }); });
   }
   async function renderTempGrants(root) {
@@ -893,20 +896,21 @@
     $$('[data-ann-del]', root).forEach(function (b) { b.addEventListener('click', async function () { var r = await promptAction('删除公告', '删除后租户端不再显示。', { danger: true, submitLabel: '删除', onConfirm: function (x) { return api('/platform/announcements/' + b.getAttribute('data-ann-del'), { method: 'DELETE', body: { reason: x.reason } }); } }); if (r) { toast('已删除'); renderRoute('/platform/announcements', root); } }); });
   }
   async function renderAudit(root) {
-    var q = state.query || new URLSearchParams(); var qs = new URLSearchParams(); ['scope', 'tenantId', 'q', 'from', 'to'].forEach(function (k) { if (q.get(k)) qs.set(k, q.get(k)); });
+    var q = state.query || new URLSearchParams(); var isPlatformAudit = !!(state.me && state.me.effectiveScope === 'platform' && !state.me.supportMode); var auditFilterKeys = isPlatformAudit ? ['scope', 'tenantId', 'q', 'from', 'to'] : ['q'];
+    var qs = new URLSearchParams(); auditFilterKeys.forEach(function (k) { if (q.get(k)) qs.set(k, q.get(k)); });
     var aPage = Math.max(1, Number(q.get('page')) || 1); var aSize = Number(q.get('pageSize')) || 20; if ([10, 20, 50, 100].indexOf(aSize) < 0) aSize = 20;
     qs.set('page', String(aPage)); qs.set('pageSize', String(aSize));
     var data = await api('/audit-logs?' + qs.toString());
     if (aPage > Number(data.pages || 1)) { aPage = Math.max(1, Number(data.pages) || 1); qs.set('page', String(aPage)); data = await api('/audit-logs?' + qs.toString()); }
     var logs = data.logs || []; var aTotal = Number(data.total) || 0, aPages = Math.max(1, Number(data.pages) || 1);
     var auditExport = state.me && state.me.effectiveScope === 'platform' ? can('platform.audit.export') : can('tenant.audit.export');
-    root.innerHTML = pageHead('审计日志', '共 ' + aTotal + ' 条 · 只读不可修改、不可删除', auditExport ? '<button class="a-btn" id="a-export-audit">导出 CSV</button>' : '') + '<div class="a-card"><div class="a-toolbar"><input class="a-input a-inline" id="au-q" aria-label="搜索审计操作、对象、操作人或原因" placeholder="操作 / 对象 / 操作人 / 原因" value="' + esc(q.get('q') || '') + '"><select class="a-select a-inline" id="au-scope" aria-label="按审计范围筛选">' + selectOpts([['', '当前范围'], ['platform', '平台级'], ['tenant', '租户级']], q.get('scope') || '') + '</select><button class="a-btn" id="au-search">筛选</button></div>' + tableHtml([{ label: '时间', html: function (r) { return esc(fmtTime(r.createdAt)); } }, { label: '范围', html: function (r) { return badge(r.scope); } }, { label: '操作人', key: 'actorName' }, { label: '操作', key: 'action' }, { label: '对象', html: function (r) { return esc(r.objectType + ':' + r.objectId) + '<div class="a-faint">' + esc(r.objectLabel || '') + '</div>'; } }, { label: '原因', key: 'reason' }, { label: '详情', html: function (r) { return '<button class="a-btn a-btn-sm" data-audit-view="' + esc(r.id) + '">查看</button>'; } }], logs, '暂无审计日志') +
+    root.innerHTML = pageHead('审计日志', '共 ' + aTotal + ' 条 · 只读不可修改、不可删除', auditExport ? '<button class="a-btn" id="a-export-audit">导出 CSV</button>' : '') + '<div class="a-card"><div class="a-toolbar"><input class="a-input a-inline" id="au-q" aria-label="搜索审计操作、对象、操作人或原因" placeholder="操作 / 对象 / 操作人 / 原因" value="' + esc(q.get('q') || '') + '">' + (isPlatformAudit ? '<select class="a-select a-inline" id="au-scope" aria-label="按审计范围筛选">' + selectOpts([['', '当前范围'], ['platform', '平台级'], ['tenant', '租户级']], q.get('scope') || '') + '</select>' : '') + '<button class="a-btn" id="au-search">筛选</button></div>' + tableHtml([{ label: '时间', html: function (r) { return esc(fmtTime(r.createdAt)); } }, { label: '范围', html: function (r) { return badge(r.scope); } }, { label: '操作人', key: 'actorName' }, { label: '操作', key: 'action' }, { label: '对象', html: function (r) { return esc(r.objectType + ':' + r.objectId) + '<div class="a-faint">' + esc(r.objectLabel || '') + '</div>'; } }, { label: '原因', key: 'reason' }, { label: '详情', html: function (r) { return '<button class="a-btn a-btn-sm" data-audit-view="' + esc(r.id) + '">查看</button>'; } }], logs, '暂无审计日志') +
       '<div class="a-pager" data-audit-pager><span class="a-pager-info">共 <b>' + aTotal + '</b> 条 · 第 <b>' + aPage + '</b> / ' + aPages + ' 页</span><span class="a-pager-gap"></span>' +
       '<select class="a-select a-inline" id="au-page-size">' + selectOpts([[10, '10 条/页'], [20, '20 条/页'], [50, '50 条/页'], [100, '100 条/页']], aSize) + '</select>' +
       '<button class="a-btn a-btn-sm" id="au-prev"' + (aPage <= 1 ? ' disabled' : '') + '>上一页</button><button class="a-btn a-btn-sm" id="au-next"' + (aPage >= aPages ? ' disabled' : '') + '>下一页</button>' +
       '<input class="a-input a-inline" id="au-jump" type="number" min="1" max="' + aPages + '" value="' + aPage + '" aria-label="跳转页码"><button class="a-btn a-btn-sm" id="au-jump-go">跳转</button></div></div>';
-    function auditGo(nq) { var s = new URLSearchParams(); ['scope', 'tenantId', 'q', 'from', 'to'].forEach(function (k) { var v = (nq && nq[k] !== undefined) ? nq[k] : q.get(k); if (v) s.set(k, v); }); s.set('page', String((nq && nq.page) || 1)); s.set('pageSize', String((nq && nq.pageSize) || aSize)); navigate(state.route.split('?')[0] + '?' + s.toString()); }
-    $('#au-search').addEventListener('click', function () { var s = new URLSearchParams(); var nq = { q: $('#au-q').value.trim(), scope: $('#au-scope').value }; Object.keys(nq).forEach(function (k) { if (nq[k]) s.set(k, nq[k]); }); s.set('page', '1'); s.set('pageSize', String(aSize)); navigate(state.route.split('?')[0] + '?' + s.toString()); });
+    function auditGo(nq) { var s = new URLSearchParams(); auditFilterKeys.forEach(function (k) { var v = (nq && nq[k] !== undefined) ? nq[k] : q.get(k); if (v) s.set(k, v); }); s.set('page', String((nq && nq.page) || 1)); s.set('pageSize', String((nq && nq.pageSize) || aSize)); navigate(state.route.split('?')[0] + '?' + s.toString()); }
+    $('#au-search').addEventListener('click', function () { var nq = { q: $('#au-q').value.trim(), page: 1 }; if (isPlatformAudit) nq.scope = $('#au-scope') ? $('#au-scope').value : ''; auditGo(nq); });
     $('#au-page-size').addEventListener('change', function () { auditGo({ pageSize: Number(this.value), page: 1 }); });
     $('#au-prev').addEventListener('click', function () { if (aPage > 1) auditGo({ page: aPage - 1 }); });
     $('#au-next').addEventListener('click', function () { if (aPage < aPages) auditGo({ page: aPage + 1 }); });
@@ -1052,18 +1056,37 @@
     if (r) { toast('已保存'); renderRoute(state.route, root); }
   }
   async function renderSubscription(root) {
-    var d = await api('/overview'); var t = d.tenant || {}; var plans = (await api('/tenant/plans')).plans || []; var recs = (await api('/records/subscription?pageSize=50')).records || [];
+    var plans = (await api('/tenant/plans')).plans || [];
+    var t = {};
+    if (canAny(['tenant.dashboard.view', 'tenant.stats.view'])) { try { t = (await api('/overview')).tenant || {}; } catch (e) {} }
+    if (!t || !t.id) {
+      try { await refreshSession(); } catch (e) {}
+      var mt = (state.me && state.me.tenant) || {};
+      var planInfo = plans.filter(function (p) { return p.id === mt.planId; })[0];
+      t = Object.assign({}, mt, { planName: planInfo ? planInfo.name : (mt.planId || '—') });
+    }
+    var recs = [];
+    if (can('tenant.subscription.view')) { try { recs = (await api('/records/subscription?pageSize=50')).records || []; } catch (e) {} }
     var canManage = can('tenant.subscription.manage');
     root.innerHTML = pageHead('订阅与账单', '当前套餐、到期时间、升级/续费/取消订阅与账单记录', canManage ? '<button class="a-btn a-btn-primary" id="a-sub-upgrade">升级套餐</button><button class="a-btn" id="a-sub-renew">续费</button>' : '') +
-      '<div class="a-card"><h2>当前套餐</h2><div class="a-detail-grid"><div class="a-kv"><span>套餐</span><b>' + esc(t.planName || '—') + '</b></div><div class="a-kv"><span>状态</span><b>' + badge(t.status) + '</b></div><div class="a-kv"><span>到期时间</span><b>' + esc(fmtTime(t.expiresAt)) + '</b></div><div class="a-kv"><span>试用结束</span><b>' + esc(fmtTime(t.trialEndsAt)) + '</b></div><div class="a-kv"><span>自动续费/取消</span><b>' + (t.cancelAtPeriodEnd ? '已设置到期后取消' : '正常') + '</b></div><div class="a-kv"><span>配额</span><b class="a-json">' + jsonText(t.quotas) + '</b></div></div>' +
+      '<div class="a-card"><h2>当前套餐</h2><div class="a-detail-grid"><div class="a-kv"><span>套餐</span><b>' + esc(t.planName || t.planId || '—') + '</b></div><div class="a-kv"><span>状态</span><b>' + badge(t.status) + '</b></div><div class="a-kv"><span>到期时间</span><b>' + esc(fmtTime(t.expiresAt)) + '</b></div><div class="a-kv"><span>试用结束</span><b>' + esc(fmtTime(t.trialEndsAt)) + '</b></div><div class="a-kv"><span>自动续费/取消</span><b>' + (t.cancelAtPeriodEnd ? '已设置到期后取消' : '正常') + '</b></div><div class="a-kv"><span>配额</span><b class="a-json">' + jsonText(t.quotas) + '</b></div></div>' +
       (canManage ? '<div class="a-actions" style="margin-top:12px">' + (t.cancelAtPeriodEnd ? '<button class="a-btn" id="a-sub-resume">恢复订阅</button>' : '<button class="a-btn a-btn-danger" id="a-sub-cancel">取消订阅</button>') + '</div>' : '') +
       '<p class="a-muted" style="margin-top:10px">支付渠道未配置时，套餐变更通过后台直接生效并写入账单与审计日志。</p></div>' +
       '<div class="a-card"><h2>账单记录</h2>' + tableHtml([{ label: '名称', key: 'name' }, { label: '类型', html: function (r) { return esc(r.data.type || '—'); } }, { label: '金额（分）', html: function (r) { return esc(r.data.amountCents || 0); } }, { label: '状态', html: function (r) { return badge(r.status); } }, { label: '时间', html: function (r) { return esc(fmtTime(r.createdAt)); } }], recs, '暂无账单记录') + '</div>';
-    function openChange(isRenew) { openForm({ title: isRenew ? '续费当前套餐' : '升级套餐', fields: [{ key: 'planId', label: '目标套餐', type: 'select', options: plans.map(function (p) { return [p.id, p.name + ' · ¥' + (p.priceMonthCents / 100) + '/月']; }), required: true }, { key: 'months', label: '时长（月）', type: 'number', default: 1, required: true }, { key: 'reason', label: '操作原因', type: 'textarea', required: true }], submitLabel: '确认变更', onSubmit: function (x) { return api('/tenant/subscription/actions', { method: 'POST', body: { action: isRenew ? 'renew' : 'upgrade', planId: x.planId, months: x.months, reason: x.reason } }); } }).then(function (r) { if (r) { toast('套餐已更新'); renderRoute('/tenant/subscription', root); refreshAdminBar(); } }); }
+    function openChange(isRenew) {
+      var fields = [];
+      if (!isRenew) fields.push({ key: 'planId', label: '目标套餐', type: 'select', options: plans.map(function (p) { return [p.id, p.name + ' · ¥' + (p.priceMonthCents / 100) + '/月']; }), required: true });
+      fields.push({ key: 'months', label: '时长（月）', type: 'number', default: 1, required: true }, { key: 'reason', label: '操作原因', type: 'textarea', required: true });
+      openForm({ title: isRenew ? '续费当前套餐' : '升级套餐', fields: fields, submitLabel: '确认变更', onSubmit: function (x) {
+        var body = { action: isRenew ? 'renew' : 'upgrade', months: x.months, reason: x.reason };
+        if (!isRenew) body.planId = x.planId;
+        return api('/tenant/subscription/actions', { method: 'POST', body: body });
+      } }).then(async function (r) { if (r) { toast('套餐已更新'); try { await refreshSession(); } catch (e) {} renderRoute('/tenant/subscription', root); refreshAdminBar(); } });
+    }
     if ($('#a-sub-upgrade') && can('tenant.subscription.manage')) $('#a-sub-upgrade').addEventListener('click', function () { openChange(false); });
     if ($('#a-sub-renew') && can('tenant.subscription.manage')) $('#a-sub-renew').addEventListener('click', function () { openChange(true); });
-    if ($('#a-sub-cancel')) $('#a-sub-cancel').addEventListener('click', async function () { var r = await promptAction('取消订阅', '付费订阅取消后当前周期结束时降级；试用期取消即时失效。', { danger: true, submitLabel: '确认取消', onConfirm: function (x) { return api('/tenant/subscription/actions', { method: 'POST', body: { action: 'cancel', reason: x.reason } }); } }); if (r) { toast('已更新'); renderRoute('/tenant/subscription', root); refreshAdminBar(); } });
-    if ($('#a-sub-resume')) $('#a-sub-resume').addEventListener('click', async function () { var r = await promptAction('恢复订阅', '取消到期后降级的设置将被清除。', { submitLabel: '确认', onConfirm: function (x) { return api('/tenant/subscription/actions', { method: 'POST', body: { action: 'resume', reason: x.reason } }); } }); if (r) { toast('已恢复'); renderRoute('/tenant/subscription', root); } });
+    if ($('#a-sub-cancel')) $('#a-sub-cancel').addEventListener('click', async function () { var r = await promptAction('取消订阅', '付费订阅取消后当前周期结束时降级；试用期取消即时失效。', { danger: true, submitLabel: '确认取消', onConfirm: function (x) { return api('/tenant/subscription/actions', { method: 'POST', body: { action: 'cancel', reason: x.reason } }); } }); if (r) { toast('已更新'); try { await refreshSession(); } catch (e) {} renderRoute('/tenant/subscription', root); refreshAdminBar(); } });
+    if ($('#a-sub-resume')) $('#a-sub-resume').addEventListener('click', async function () { var r = await promptAction('恢复订阅', '取消到期后降级的设置将被清除。', { submitLabel: '确认', onConfirm: function (x) { return api('/tenant/subscription/actions', { method: 'POST', body: { action: 'resume', reason: x.reason } }); } }); if (r) { toast('已恢复'); try { await refreshSession(); } catch (e) {} renderRoute('/tenant/subscription', root); } });
   }
 
   async function renderPlatformOps(root) {

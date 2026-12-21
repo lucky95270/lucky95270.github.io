@@ -142,6 +142,8 @@ export const MENUS = [
   ['p_roles_group','','platform','平台角色与权限','◎','','',30],
   ['p_admins','p_roles_group','platform','平台管理员','·','/platform/admins','platform.admins.view',31],
   ['p_roles_list','p_roles_group','platform','平台角色配置','·','/platform/roles','platform.roles.view',32],
+  ['p_roles_menus','p_roles_group','platform','平台菜单管理','·','/platform/menus','platform.roles.view',33],
+  ['p_roles_permissions','p_roles_group','platform','平台权限矩阵','·','/platform/permissions','platform.roles.view',34],
   ['p_ops','','platform','平台运营与风控','◉','','',40],
   ['p_risk','p_ops','platform','全局内容风控','·','/platform/risk','platform.risk.view',41],
   ['p_announcements','p_ops','platform','平台公告与通知','·','/platform/announcements','platform.announcements.view',42],
@@ -150,6 +152,8 @@ export const MENUS = [
   ['p_security','p_system','platform','全局安全配置','·','/platform/security','platform.security.view',51],
   ['p_ops_monitor','p_system','platform','运维监控','·','/platform/ops','platform.ops.view',52],
   ['p_audit','p_system','platform','全局审计日志','·','/platform/audit','platform.audit.view',53],
+  ['p_system_hub','p_system','platform','平台系统管理中心','⚙','/platform/system','',54],
+  ['p_quotas','p_system','platform','配额管理中心','·','/platform/quotas','platform.plans.view',55],
 
   ['t_dashboard','','tenant','仪表盘','⌂','/tenant/dashboard','tenant.dashboard.view',100],
   ['t_users_group','','tenant','用户全生命周期','◎','','',110],
@@ -184,6 +188,8 @@ export const MENUS = [
   ['t_site_seo','t_site_group','tenant','内容与 SEO 设置','·','/tenant/seo','tenant.seo.view',163],
   ['t_site_integrations','t_site_group','tenant','第三方服务','·','/tenant/integrations','tenant.integrations.view',164],
   ['t_site_backups','t_site_group','tenant','数据备份与恢复','·','/tenant/backups','tenant.backups.view',165],
+  ['t_system_hub','t_site_group','tenant','租户系统管理中心','⚙','/tenant/system','tenant.dashboard.view',166],
+  ['t_quotas','t_site_group','tenant','配额与用量','·','/tenant/quotas','tenant.dashboard.view',167],
   ['t_analytics_group','','tenant','数据统计与分析','▥','','',170],
   ['t_stats','t_analytics_group','tenant','数据统计','·','/tenant/stats','tenant.stats.view',171],
   ['t_audit','t_analytics_group','tenant','租户操作日志','·','/tenant/audit','tenant.audit.view',172]

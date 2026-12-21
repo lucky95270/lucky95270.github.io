@@ -201,20 +201,15 @@ function assertPasswordPolicy(password) {
 
 /* ---------------- seed ---------------- */
 let seedCache = null;
-export async function ensureSeed(db, env) {
+export async function ensureSeed(db, env, force = false) {
   // cache per isolate; lightweight and idempotent
-  if (seedCache) return;
+  if (seedCache && !force) return;
   try {
-    const permCount = Number((await first(db, 'SELECT COUNT(*) AS c FROM mt_permissions'))?.c || 0);
-    if (!permCount) {
-      const stmts = PERMISSIONS.map((x) => db.prepare('INSERT OR IGNORE INTO mt_permissions (permission_key, scope, module, label, description, http_method, api_path, is_high_risk, sort_order) VALUES (?,?,?,?,?,?,?,?,?)').bind(x.key, x.scope, x.module, x.label, x.description, x.httpMethod, x.apiPath, x.highRisk ? 1 : 0, x.sort));
-      for (let i = 0; i < stmts.length; i += 40) await db.batch(stmts.slice(i, i + 40));
-    }
-    const menuCount = Number((await first(db, 'SELECT COUNT(*) AS c FROM mt_menus'))?.c || 0);
-    if (!menuCount) {
-      const stmts = MENUS.map((m) => db.prepare('INSERT OR IGNORE INTO mt_menus (id, parent_id, scope, menu_key, label, icon, path, permission_key, sort_order, visible, status) VALUES (?,?,?,?,?,?,?,?,?,1,\'active\')').bind('menu_' + m.key, m.parent ? 'menu_' + m.parent : '', m.scope, m.key, m.label, m.icon, m.path, m.permission, m.sort));
-      for (let i = 0; i < stmts.length; i += 40) await db.batch(stmts.slice(i, i + 40));
-    }
+    // 权限与菜单目录增量补全：已部署数据库不会因已有数据而跳过新增目录项（INSERT OR IGNORE 不覆盖人工修改）。
+    const permStmts = PERMISSIONS.map((x) => db.prepare('INSERT OR IGNORE INTO mt_permissions (permission_key, scope, module, label, description, http_method, api_path, is_high_risk, sort_order) VALUES (?,?,?,?,?,?,?,?,?)').bind(x.key, x.scope, x.module, x.label, x.description, x.httpMethod, x.apiPath, x.highRisk ? 1 : 0, x.sort));
+    for (let i = 0; i < permStmts.length; i += 40) await db.batch(permStmts.slice(i, i + 40));
+    const menuStmts = MENUS.map((m) => db.prepare('INSERT OR IGNORE INTO mt_menus (id, parent_id, scope, menu_key, label, icon, path, permission_key, sort_order, visible, status) VALUES (?,?,?,?,?,?,?,?,?,1,\'active\')').bind('menu_' + m.key, m.parent ? 'menu_' + m.parent : '', m.scope, m.key, m.label, m.icon, m.path, m.permission, m.sort));
+    for (let i = 0; i < menuStmts.length; i += 40) await db.batch(menuStmts.slice(i, i + 40));
     // platform built-in roles
     for (const t of PLATFORM_ROLE_TEMPLATES) {
       let role = await first(db, "SELECT * FROM mt_roles WHERE scope='platform' AND tenant_id='' AND role_key=?", t.key);
