@@ -16,7 +16,7 @@ import {
 } from '../functions/api/studio/_core.js';
 import { onRequest as githubProxy, githubPathAllowed } from '../functions/api/github/[[path]].js';
 import { onRequest as aiProxy } from '../functions/api/ai/[[path]].js';
-import { mediaPathAllowed } from '../functions/api/media/[[path]].js';
+import { mediaPathAllowed, mediaForwardRequestHeaders, mediaCopyResponseHeaders } from '../functions/api/media/[[path]].js';
 import { handleAdmin } from '../functions/api/admin/_core.js';
 
 const ROOT = path.resolve(new URL('..', import.meta.url).pathname);
@@ -705,6 +705,38 @@ await test('媒体代理路径白名单：只允许 Studio 使用的四个端点
   assertEqual(mediaPathAllowed('/admin'), false, 'unknown media endpoint rejected');
   assertEqual(mediaPathAllowed('/../upload'), false, 'media parent traversal rejected');
   assertEqual(mediaPathAllowed(''), false, 'empty media path rejected');
+});
+
+await test('媒体代理转发 Range 请求并保留 206 响应头', async () => {
+  const getReq = new Request('https://lucky95270-blog.pages.dev/api/media/object?key=a.mp4', {
+    method: 'GET',
+    headers: { Range: 'bytes=100-199', 'If-Range': '"etag1"' }
+  });
+  const forwarded = mediaForwardRequestHeaders({ Authorization: 'Bearer server', 'User-Agent': 'x' }, getReq);
+  assertEqual(forwarded.Range, 'bytes=100-199', 'Range forwarded');
+  assertEqual(forwarded['If-Range'], '"etag1"', 'If-Range forwarded');
+  assertEqual(forwarded.Authorization, 'Bearer server', 'server auth preserved');
+  const postReq = new Request('https://lucky95270-blog.pages.dev/api/media/upload', { method: 'POST', headers: { Range: 'bytes=0-1' } });
+  const postHeaders = mediaForwardRequestHeaders({}, postReq);
+  assert(!('Range' in postHeaders), 'Range must not be forwarded for POST');
+  const upstream = new Response('abcd', {
+    status: 206,
+    headers: {
+      'Content-Type': 'video/mp4',
+      'Content-Length': '4',
+      'Content-Range': 'bytes 100-199/1000',
+      'Accept-Ranges': 'bytes',
+      ETag: '"etag1"',
+      'Last-Modified': 'Wed, 21 Oct 2015 07:28:00 GMT'
+    }
+  });
+  const out = new Headers();
+  mediaCopyResponseHeaders(out, upstream);
+  assertEqual(out.get('Content-Length'), '4', 'Content-Length preserved');
+  assertEqual(out.get('Content-Range'), 'bytes 100-199/1000', 'Content-Range preserved');
+  assertEqual(out.get('Accept-Ranges'), 'bytes', 'Accept-Ranges preserved');
+  assertEqual(out.get('ETag'), '"etag1"', 'ETag preserved');
+  assertEqual(out.get('Last-Modified'), 'Wed, 21 Oct 2015 07:28:00 GMT', 'Last-Modified preserved');
 });
 
 await test('前端静态断言：app.js/admin.js 无浏览器 GitHub Token 存储、请求头与 hash 解析', async () => {

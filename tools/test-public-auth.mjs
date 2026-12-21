@@ -640,6 +640,24 @@ await test('登录失败锁定、成功清零与固定窗口限流', async () =>
   assertEqual((await login(saltEmail, password, { env: saltEnvB, ip: saltIp })).status, 401, 'different salt should use a different hashed bucket');
 });
 
+await test('并发登录失败计数原子化且不触发 500', async () => {
+  const email = 'concurrent-lock@example.test';
+  const password = 'Concurrent#92Lock';
+  await register(email, password, '并发锁用户');
+  const raceEnv = makeEnv(db, {
+    PUBLIC_AUTH_LOGIN_FAIL_MAX: '3',
+    PUBLIC_AUTH_LOGIN_LOCK_SEC: '60',
+    PUBLIC_AUTH_LOGIN_IP_LIMIT: '100',
+    PUBLIC_AUTH_LOGIN_EMAIL_LIMIT: '100'
+  });
+  const ip = '198.51.100.222';
+  const attempts = await Promise.all([0, 1, 2, 3, 4].map(() => login(email, 'Wrong#Pass92!', { env: raceEnv, ip })));
+  assert(attempts.every((r) => r.status === 401 || r.status === 429), 'concurrent failures must return 401/429 only, got ' + JSON.stringify(attempts.map((r) => r.status)));
+  const locked = await login(email, password, { env: raceEnv, ip });
+  assertEqual(locked.status, 429, 'account must be locked after concurrent failures');
+  assertEqual(locked.data.error, 'too_many_attempts', 'concurrent lock error code');
+});
+
 await test('注册/找回限流与枚举防护响应保持一致', async () => {
   const registerEnv = makeEnv(db, { PUBLIC_AUTH_REGISTER_IP_LIMIT: '2', PUBLIC_AUTH_REGISTER_WINDOW_SEC: '60' });
   const ip = '198.51.100.150';
@@ -1109,6 +1127,15 @@ await test('封禁用户、停用租户与公开会话状态复核', async () =>
   assertEqual(suspendedRegister.status, 503, 'suspended tenant register');
   const suspendedForgot = await callAuth('POST', '/forgot-password', { email });
   assertEqual(suspendedForgot.status, 200, 'suspended tenant forgot remains generic');
+  db.sqlite.prepare("UPDATE mt_tenants SET status='expired' WHERE id=?").run(DEFAULT_TENANT_ID);
+  assertEqual((await callAuth('GET', '/me', undefined, logged.session)).status, 401, 'expired tenant session');
+  const expiredLogin = await login(email, password);
+  assertEqual(expiredLogin.status, 503, 'expired tenant login');
+  assertEqual(expiredLogin.data.error, 'service_unavailable', 'expired tenant login code');
+  const expiredRegister = await register('expired.new@example.test', password);
+  assertEqual(expiredRegister.status, 503, 'expired tenant register');
+  const expiredForgot = await callAuth('POST', '/forgot-password', { email });
+  assertEqual(expiredForgot.status, 200, 'expired tenant forgot remains generic');
   db.sqlite.prepare("UPDATE mt_tenants SET status='active' WHERE id=?").run(DEFAULT_TENANT_ID);
 });
 

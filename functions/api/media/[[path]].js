@@ -7,12 +7,36 @@ const ALLOWED_METHODS = ['GET', 'HEAD', 'POST', 'DELETE'];
 export function mediaPathAllowed(path) {
   return ['/list', '/upload', '/move', '/object'].includes(String(path || ''));
 }
+export function mediaForwardRequestHeaders(baseHeaders, request) {
+  const out = Object.assign({}, baseHeaders || {});
+  if (['GET', 'HEAD'].includes(request.method)) {
+    const range = request.headers.get('Range');
+    const ifRange = request.headers.get('If-Range');
+    if (range) out.Range = range;
+    if (ifRange) out['If-Range'] = ifRange;
+  }
+  return out;
+}
+export function mediaCopyResponseHeaders(out, upstream) {
+  ['Content-Range', 'Accept-Ranges', 'ETag', 'Last-Modified'].forEach((name) => {
+    const value = upstream.headers.get(name);
+    if (value) out.set(name, value);
+  });
+  // 只对 206 / 媒体二进制透传 Content-Length，避免上游 JSON 被自动解压后长度不一致导致响应截断。
+  const contentType = String(upstream.headers.get('Content-Type') || '').toLowerCase();
+  if (upstream.status === 206 || /^(video|audio|image)\//.test(contentType) || /pdf|zip|octet-stream/.test(contentType)) {
+    const length = upstream.headers.get('Content-Length');
+    if (length) out.set('Content-Length', length);
+  }
+  return out;
+}
 
 function cors(request) {
   const origin = request.headers.get('Origin') || '';
   const headers = {
     'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization, Accept',
+    'Access-Control-Expose-Headers': 'Content-Length, Content-Range, Accept-Ranges, ETag, Last-Modified',
     'Access-Control-Max-Age': '86400',
     Vary: 'Origin',
   };
@@ -77,7 +101,7 @@ export async function onRequest(context) {
   const onClientAbort = function () { controller.abort(); };
   try { request.signal.addEventListener('abort', onClientAbort, { once: true }); } catch (e) {}
   if (request.signal && request.signal.aborted) controller.abort();
-  const init = { method: request.method, headers, redirect: 'manual', signal: controller.signal };
+  const init = { method: request.method, headers: mediaForwardRequestHeaders(headers, request), redirect: 'manual', signal: controller.signal };
   if (!['GET', 'HEAD'].includes(request.method)) init.body = request.body;
   try {
     const upstream = await fetch(target, init);
@@ -88,6 +112,7 @@ export async function onRequest(context) {
     out.set('X-Content-Type-Options', 'nosniff');
     out.set('Content-Security-Policy', "default-src 'none'; sandbox");
     out.set('Referrer-Policy', 'no-referrer');
+    mediaCopyResponseHeaders(out, upstream);
     return new Response(upstream.body, { status: upstream.status, headers: out });
   } catch (e) {
     if (request.signal && request.signal.aborted) {

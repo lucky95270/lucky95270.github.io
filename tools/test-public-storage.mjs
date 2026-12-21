@@ -331,6 +331,8 @@ await test('缺少/无效/过期/撤销/封禁会话与 Bearer 均被拒绝', as
 
   db.sqlite.prepare("UPDATE mt_tenants SET status='suspended' WHERE id='tenant_b'").run();
   assertEqual((await callStorage(fake, 'GET', '/list', undefined, carol)).status, 401, 'suspended tenant');
+  db.sqlite.prepare("UPDATE mt_tenants SET status='expired' WHERE id='tenant_b'").run();
+  assertEqual((await callStorage(fake, 'GET', '/list', undefined, carol)).status, 401, 'expired tenant');
   db.sqlite.prepare("UPDATE mt_tenants SET status='active' WHERE id='tenant_b'").run();
 });
 

@@ -134,7 +134,7 @@ export async function requirePublicStorageSession(db, request) {
   if (!row) fail(401, 'unauthorized');
   if (row.revoked_at || Number(row.expires_at) <= now()) fail(401, 'unauthorized');
   if (row.user_status !== 'active' || row.deleted_at) fail(401, 'unauthorized');
-  if (['suspended', 'trashed', 'destroyed'].includes(row.tenant_status)) fail(401, 'unauthorized');
+  if (['suspended', 'trashed', 'destroyed', 'expired'].includes(row.tenant_status)) fail(401, 'unauthorized');
   if (!row.last_seen_at || now() - Number(row.last_seen_at) > 5 * 60 * 1000) {
     try { await run(db, 'UPDATE public_sessions SET last_seen_at=? WHERE token_hash=?', now(), tokenHash); } catch (e) {}
   }

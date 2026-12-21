@@ -819,6 +819,8 @@ async function handleAuth(request, env, db, seg, method) {
     if (!pwdUpd || !pwdUpd.meta || Number(pwdUpd.meta.changes) !== 1) fail(409, 'password_changed');
     // 修改密码后撤销其它会话，仅保留当前会话；避免旧会话继续有效。
     await run(db, 'UPDATE mt_sessions SET revoked_at=? WHERE user_type=? AND user_id=? AND token_hash<>? AND revoked_at IS NULL', now(), auth.userType, auth.userId, auth.tokenHash || '');
+    // 租户用户可能同时拥有读者端公开会话；后台改密后必须一并撤销，避免改密前泄露的公开会话继续访问私有存储。
+    if (auth.userType !== 'platform') await run(db, 'UPDATE public_sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL', now(), auth.userId);
     await audit(db, auth, 'auth.change_password', auth.userType + '_user', auth.userId, auth.user.name || auth.user.nickname, '', null, null);
     return respond(request, 'POST', { ok: true });
   }

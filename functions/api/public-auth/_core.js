@@ -456,15 +456,10 @@ async function enforceRateLimit(db, env, scope, parts, limitKey, fallbackLimit, 
 }
 async function recordLoginFailure(db, bucket, maxFailures, lockMs) {
   const ts = now();
-  const row = await first(db, 'SELECT * FROM mt_login_attempts WHERE bucket=?', bucket);
-  const lockExpired = row && row.locked_until && Number(row.locked_until) <= ts;
-  const failures = (!row || lockExpired) ? 1 : Number(row.failures || 0) + 1;
-  const lockedUntil = failures >= maxFailures ? ts + lockMs : null;
-  if (row) {
-    await run(db, 'UPDATE mt_login_attempts SET failures=?, locked_until=?, updated_at=? WHERE bucket=?', failures, lockedUntil, ts, bucket);
-  } else {
-    await run(db, 'INSERT INTO mt_login_attempts (bucket, failures, first_at, locked_until, updated_at) VALUES (?,?,?,?,?)', bucket, failures, ts, lockedUntil, ts);
-  }
+  const lockUntil = ts + lockMs;
+  // 原子 UPSERT：并发失败登录不能因先查后插触发主键冲突 500，也不能漏记次数绕过锁定。
+  await run(db, "INSERT INTO mt_login_attempts (bucket, failures, first_at, locked_until, updated_at) VALUES (?,1,?,NULL,?) ON CONFLICT(bucket) DO UPDATE SET failures=CASE WHEN mt_login_attempts.locked_until IS NOT NULL AND mt_login_attempts.locked_until <= ? THEN 1 ELSE mt_login_attempts.failures + 1 END, first_at=CASE WHEN mt_login_attempts.locked_until IS NOT NULL AND mt_login_attempts.locked_until <= ? THEN ? ELSE mt_login_attempts.first_at END, locked_until=CASE WHEN (CASE WHEN mt_login_attempts.locked_until IS NOT NULL AND mt_login_attempts.locked_until <= ? THEN 1 ELSE mt_login_attempts.failures + 1 END) >= ? THEN ? ELSE NULL END, updated_at=?",
+    bucket, ts, ts, ts, ts, ts, ts, maxFailures, lockUntil, ts);
 }
 async function clearLoginFailures(db, bucket) {
   try { await run(db, 'DELETE FROM mt_login_attempts WHERE bucket=?', bucket); } catch (e) {}
@@ -472,7 +467,7 @@ async function clearLoginFailures(db, bucket) {
 
 /* ---------------- default tenant / users ---------------- */
 function tenantUsable(tenant) {
-  return !!tenant && !['suspended', 'trashed', 'destroyed'].includes(tenant.status);
+  return !!tenant && !['suspended', 'trashed', 'destroyed', 'expired'].includes(tenant.status);
 }
 function assertTenantUsable(tenant) {
   if (!tenantUsable(tenant)) fail(503, 'service_unavailable', { message: '公开账号服务暂不可用' });
@@ -1006,7 +1001,7 @@ async function handleReset(request, env, db) {
     JOIN mt_tenants t ON t.id=r.tenant_id
     WHERE r.token_hash=? AND r.used_at IS NULL AND r.expires_at>?`, tokenHash, ts);
   if (!row) fail(400, 'invalid_or_expired_token', { message: '重置链接无效或已过期' });
-  if (row.user_status !== 'active' || row.deleted_at || ['suspended', 'trashed', 'destroyed'].includes(row.tenant_status)) {
+  if (row.user_status !== 'active' || row.deleted_at || ['suspended', 'trashed', 'destroyed', 'expired'].includes(row.tenant_status)) {
     fail(400, 'invalid_or_expired_token', { message: '重置链接无效或已过期' });
   }
   const policy = validatePassword(password, { email: row.email, nickname: row.nickname, username: row.username });
@@ -1041,7 +1036,7 @@ async function findPublicSessionByToken(db, token) {
     JOIN mt_tenants t ON t.id=s.tenant_id
     WHERE s.token_hash=?`, tokenHash);
   if (!row || row.revoked_at || Number(row.expires_at) <= now() || row.user_status !== 'active' || row.deleted_at) return null;
-  if (['suspended', 'trashed', 'destroyed'].includes(row.tenant_status)) return null;
+  if (['suspended', 'trashed', 'destroyed', 'expired'].includes(row.tenant_status)) return null;
   return { row, token, tokenHash };
 }
 
