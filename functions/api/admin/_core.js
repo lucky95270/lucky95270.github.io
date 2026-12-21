@@ -1790,7 +1790,8 @@ async function handleTenantRealname(request, env, db, seg, method, url, auth) {
     requirePerm(auth, 'tenant.realname.manage'); const reason = requireReason(body); const row = await first(db, 'SELECT * FROM mt_realname_requests WHERE id=? AND tenant_id=?', id, tenantId); if (!row) fail(404, 'request_not_found');
     if (row.status !== 'pending') fail(409, 'request_not_pending');
     const next = body.action === 'approve' ? 'approved' : 'rejected'; if (!['approve', 'reject'].includes(str(body.action, 20))) fail(400, 'unknown_action');
-    await run(db, 'UPDATE mt_realname_requests SET status=?, reason=?, reviewed_by=?, reviewed_at=? WHERE id=?', next, reason, auth.userId, now(), row.id);
+    const rnUpdate = await run(db, 'UPDATE mt_realname_requests SET status=?, reason=?, reviewed_by=?, reviewed_at=? WHERE id=? AND status=?', next, reason, auth.userId, now(), row.id, 'pending');
+    if (!rnUpdate || !rnUpdate.meta || Number(rnUpdate.meta.changes) !== 1) fail(409, 'request_not_pending');
     await queueNotification(db, { scope: 'tenant', tenantId, userId: row.user_id, type: 'realname_' + next, title: '实名认证' + (next === 'approved' ? '已通过' : '被驳回'), body: reason });
     await audit(db, auth, 'realname.' + next, 'realname', row.id, row.real_name, reason, { status: row.status }, { status: next }, { ipHash: await ipHash(request, env) });
     return respond(request, 'POST', { ok: true, status: next });
@@ -1816,7 +1817,8 @@ async function handleTenantAppeals(request, env, db, seg, method, url, auth) {
     requirePerm(auth, 'tenant.appeals.manage'); const id = str(body.id, 80); const row = await first(db, 'SELECT * FROM mt_appeals WHERE id=? AND tenant_id=?', id, tenantId); if (!row) fail(404, 'appeal_not_found');
     if (row.status !== 'pending') fail(409, 'appeal_not_pending');
     const action = str(body.action, 20); if (!['maintain', 'uphold', 'overturn', 'accept', 'reject'].includes(action)) fail(400, 'unknown_action'); const next = ['overturn', 'accept'].includes(action) ? 'approved' : 'rejected'; const reason = requireReason(body);
-    await run(db, 'UPDATE mt_appeals SET status=?, resolution=?, handled_by=?, resolved_at=? WHERE id=?', next, reason, auth.userId, now(), row.id);
+    const apUpdate = await run(db, 'UPDATE mt_appeals SET status=?, resolution=?, handled_by=?, resolved_at=? WHERE id=? AND status=?', next, reason, auth.userId, now(), row.id, 'pending');
+    if (!apUpdate || !apUpdate.meta || Number(apUpdate.meta.changes) !== 1) fail(409, 'appeal_not_pending');
     if (next === 'approved' && row.kind === 'account') { try { await run(db, "UPDATE mt_tenant_users SET status=?, ban_reason=?, updated_at=? WHERE id=? AND tenant_id=? AND status='banned' AND deleted_at IS NULL", 'active', '', now(), row.user_id, tenantId); } catch (e) {} }
     await queueNotification(db, { scope: 'tenant', tenantId, userId: row.user_id, type: 'appeal_' + next, title: '申诉处理结果', body: reason });
     await audit(db, auth, 'appeal.' + next, 'appeal', row.id, row.user_id, reason, { status: row.status }, { status: next }, { ipHash: await ipHash(request, env) });
