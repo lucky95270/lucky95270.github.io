@@ -1363,8 +1363,16 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
       if (Number(members?.c || 0) > 0) fail(409, 'role_has_members');
     }
     const kids = await first(db, 'SELECT COUNT(*) AS c FROM mt_roles WHERE parent_id=?', id); if (Number(kids?.c || 0) > 0) fail(409, 'role_has_children');
-    const roleDel = await run(db, 'DELETE FROM mt_roles WHERE id=? AND builtin=0', id);
-    if (!roleDel || !roleDel.meta || Number(roleDel.meta.changes) !== 1) fail(404, 'role_not_found');
+    const roleDelSql = role.scope === 'tenant'
+      ? "DELETE FROM mt_roles WHERE id=? AND builtin=0 AND NOT EXISTS (SELECT 1 FROM mt_roles WHERE parent_id=?) AND NOT EXISTS (SELECT 1 FROM mt_tenant_users u WHERE u.tenant_id=? AND u.deleted_at IS NULL AND (u.role_id=? OR EXISTS (SELECT 1 FROM mt_tenant_user_roles ur WHERE ur.user_id=u.id AND ur.role_id=?)))"
+      : 'DELETE FROM mt_roles WHERE id=? AND builtin=0 AND NOT EXISTS (SELECT 1 FROM mt_roles WHERE parent_id=?) AND NOT EXISTS (SELECT 1 FROM mt_platform_users WHERE role_id=?)';
+    const roleDelArgs = role.scope === 'tenant' ? [id, id, role.tenant_id, id, id] : [id, id, id];
+    const roleDel = await run(db, roleDelSql, ...roleDelArgs);
+    if (!roleDel || !roleDel.meta || Number(roleDel.meta.changes) !== 1) {
+      const roleStill = await first(db, 'SELECT id FROM mt_roles WHERE id=?', id); if (!roleStill) fail(404, 'role_not_found');
+      const kidsNow = await first(db, 'SELECT COUNT(*) AS c FROM mt_roles WHERE parent_id=?', id); if (Number(kidsNow?.c || 0) > 0) fail(409, 'role_has_children');
+      fail(409, 'role_has_members');
+    }
     await run(db, 'DELETE FROM mt_role_permissions WHERE role_id=?', id);
     await audit(db, auth, 'role.delete', 'role', id, role.name, '', null, null, { ipHash: await ipHash(request, env) });
     return respond(request, 'DELETE', { ok: true });
