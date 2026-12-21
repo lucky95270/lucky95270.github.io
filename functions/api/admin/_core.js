@@ -495,7 +495,7 @@ async function handleAuth(request, env, db, seg, method) {
     const loginRole = await first(db, 'SELECT role_key FROM mt_roles WHERE id=? AND scope=?', u.role_id || '', 'tenant');
     if (loginRole && loginRole.role_key === 'tenant_reader') { await loginLimitFail(db, limiterKey); fail(401, 'invalid_credentials'); }
     if (!(await verifyPassword(password, u.password_hash))) { await loginLimitFail(db, limiterKey); fail(401, 'invalid_credentials'); }
-    if (u.status !== 'active' && u.status !== 'pending') {
+    if (u.status !== 'active') {
       if (u.status === 'banned') fail(403, 'account_banned');
       if (u.status === 'disabled') fail(403, 'account_disabled');
       fail(403, 'account_not_active');
