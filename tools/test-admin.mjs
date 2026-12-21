@@ -199,6 +199,12 @@ await test('角色成员管理与租户隔离', async () => {
   assert(add.status === 200, 'member add ' + JSON.stringify(add.data));
   const members = await call('GET', '/roles/' + tenantRoleId + '/members', undefined, tenantAdminToken);
   assert(members.status === 200 && members.data.members.some((m) => m.id === tenantUserId), 'member list');
+  const extraRole = await call('POST', '/roles', { scope: 'tenant', name: '附加角色筛选测试', permissions: [] }, tenantAdminToken);
+  assert(extraRole.status === 200 && extraRole.data.role && extraRole.data.role.id, 'extra role create ' + JSON.stringify(extraRole.data));
+  const addExtra = await call('POST', '/roles/' + extraRole.data.role.id + '/members', { userId: tenantUserId, action: 'add', reason: '附加角色测试' }, tenantAdminToken);
+  assert(addExtra.status === 200, 'extra role member add ' + JSON.stringify(addExtra.data));
+  const filteredByRole = await call('GET', '/tenant/users?roleId=' + extraRole.data.role.id, undefined, tenantAdminToken);
+  assert(filteredByRole.status === 200 && filteredByRole.data.users.some((u) => u.id === tenantUserId), 'user list role filter must include extra-role members');
   const rem = await call('POST', '/roles/' + tenantRoleId + '/members', { userId: tenantUserId, action: 'remove', reason: '测试移除' }, tenantAdminToken);
   assert(rem.status === 200, 'member remove');
   const bogus = await call('POST', '/roles/' + tenantRoleId + '/members', { userId: tenantUserId, action: 'promote-everything', reason: '测试未知操作' }, tenantAdminToken);

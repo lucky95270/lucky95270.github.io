@@ -1345,7 +1345,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
       const q = str(url.searchParams.get('q'), 100); if (q) { where.push('(u.nickname LIKE ? OR u.email LIKE ? OR u.id LIKE ?)'); const l = '%' + q + '%'; args.push(l, l, l); }
       const status = str(url.searchParams.get('status'), 30); if (status) { where.push('u.status=?'); args.push(status); }
       else where.push('u.deleted_at IS NULL');
-      const roleId = str(url.searchParams.get('roleId'), 80); if (roleId) { where.push('u.role_id=?'); args.push(roleId); }
+      const roleId = str(url.searchParams.get('roleId'), 80); if (roleId) { where.push('(u.role_id=? OR EXISTS (SELECT 1 FROM mt_tenant_user_roles ur WHERE ur.user_id=u.id AND ur.role_id=?))'); args.push(roleId, roleId); }
       const userType = str(url.searchParams.get('userType'), 30); if (userType) { where.push('u.user_type=?'); args.push(userType); }
       const tag = str(url.searchParams.get('tag'), 60); if (tag) { where.push('u.tags_json LIKE ?'); args.push('%"' + tag + '"%'); }
       const from = int(url.searchParams.get('from'), 0); if (from) { where.push('u.created_at>=?'); args.push(from); }
