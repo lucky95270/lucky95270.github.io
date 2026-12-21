@@ -6163,6 +6163,7 @@
     for (var i = 0; i < files.length; i++) {
       var file = files[i];
       if (!/\.(md|markdown|txt|html|htm|docx|xlsx|pptx)$/i.test(file.name)) continue;
+      if (Number(file.size) > 25 * 1024 * 1024) { failedCount++; continue; }
       try {
         var ext = (file.name.match(/\.([^.]+)$/) || ['', ''])[1].toLowerCase();
         var baseTitle = file.name.replace(/\.[^.]+$/, '').replace(/^\d{4}-\d{2}-\d{2}-/, '') || '导入文档';
