@@ -1838,7 +1838,7 @@ async function handleTenantTempGrants(request, env, db, seg, method, url, auth) 
     if (body.permissionKey) {
       const p = await first(db, "SELECT permission_key FROM mt_permissions WHERE permission_key=? AND scope='tenant'", str(body.permissionKey, 120));
       if (!p) fail(400, 'permission_invalid');
-      if (!hasPerm(auth, p.permission_key)) fail(403, 'permission_denied', { permission: p.permission_key });
+      assertCanGrantPermission(auth, p.permission_key, 'tenant');
       permissionKey = p.permission_key;
     }
     if (!roleId && !permissionKey) fail(400, 'role_or_permission_required');
