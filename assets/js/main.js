@@ -566,20 +566,45 @@
     if (!imgs.length) return;
     var overlay = document.createElement('div');
     overlay.className = 'lightbox';
-    overlay.innerHTML = '<img alt="" data-lb-img><button type="button" class="lightbox-close" aria-label="关闭">×</button>';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.setAttribute('aria-label', '图片预览');
+    overlay.setAttribute('aria-hidden', 'true');
+    overlay.innerHTML = '<img alt="" data-lb-img><button type="button" class="lightbox-close" aria-label="关闭图片预览">×</button>';
     document.body.appendChild(overlay);
     var lbImg = overlay.querySelector('[data-lb-img]');
+    var closeBtn = overlay.querySelector('.lightbox-close');
+    var lastFocus = null;
+    function closeLightbox() {
+      if (!overlay.classList.contains('show')) return;
+      overlay.classList.remove('show');
+      overlay.setAttribute('aria-hidden', 'true');
+      if (lastFocus && typeof lastFocus.focus === 'function') { try { lastFocus.focus(); } catch (e) {} }
+      lastFocus = null;
+    }
+    function openLightbox(img) {
+      lbImg.src = img.src;
+      lbImg.alt = img.alt || '';
+      lastFocus = document.activeElement;
+      overlay.classList.add('show');
+      overlay.setAttribute('aria-hidden', 'false');
+      try { closeBtn.focus(); } catch (e) {}
+    }
     imgs.forEach(function (img) {
-      img.addEventListener('click', function () {
-        lbImg.src = img.src;
-        lbImg.alt = img.alt || '';
-        overlay.classList.add('show');
-      });
+      img.addEventListener('click', function () { openLightbox(img); });
+      if (!img.closest('a')) {
+        img.tabIndex = 0;
+        img.setAttribute('role', 'button');
+        img.setAttribute('aria-label', img.alt ? ('放大查看图片：' + img.alt) : '放大查看图片');
+        img.addEventListener('keydown', function (e) {
+          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openLightbox(img); }
+        });
+      }
     });
     overlay.addEventListener('click', function (e) {
-      if (e.target === overlay || e.target.classList.contains('lightbox-close')) overlay.classList.remove('show');
+      if (e.target === overlay || e.target.classList.contains('lightbox-close')) closeLightbox();
     });
-    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') overlay.classList.remove('show'); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeLightbox(); });
   }
 
   var toastTimer = null;
