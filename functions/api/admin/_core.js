@@ -905,7 +905,8 @@ async function handlePlatformTenants(request, env, db, seg, method, url) {
     if (action === 'enter') {
       requirePerm(auth, 'platform.tenants.enter');
       if (['trashed', 'destroyed', 'suspended'].includes(tenant.status)) fail(409, 'tenant_unavailable');
-      let full = auth.isSuper;
+      const actorRole = await first(db, 'SELECT role_key FROM mt_roles WHERE id=?', (auth.user && auth.user.role_id) || '');
+      let full = !!(actorRole && actorRole.role_key === 'super_admin');
       if (!full) {
         const grant = await first(db, 'SELECT id FROM mt_support_grants WHERE tenant_id=? AND platform_user_id=? AND revoked_at IS NULL AND expires_at>?', id, auth.userId, now());
         full = !!grant;
