@@ -7497,7 +7497,7 @@
     toast('代码样式已应用，保存后同步到文章');
   }
   function renderDatalists() {
-    var cats = {}, tags = {};
+    var cats = Object.create(null), tags = Object.create(null);
     state.docs.forEach(function (d) {
       (d.categories || []).forEach(function (c) { cats[c] = 1; });
       (d.tags || []).forEach(function (t) { tags[t] = 1; });
@@ -7510,6 +7510,7 @@
     if (!state.current) return;
     if (state.saving) { toast('正在保存，请稍候再创建副本', 'fail'); return; }
     var doc = state.current;
+    if (doc.fmError) { toast('文档 front matter 解析失败，已阻止创建副本以避免丢失原元数据，请先修复 YAML 格式', 'fail'); return; }
     var base = doc.path.split('/').pop().replace(/\.md$/, '') + '-copy.md';
     var dir = (doc.draft ? '_drafts/' : ('_posts/' + (doc.folder === 'root' ? '' : doc.folder + '/')));
     var target = dir + base;
