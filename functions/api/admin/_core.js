@@ -1661,6 +1661,16 @@ async function handleTenantTags(request, env, db, seg, method, url, auth) {
       const nextStatus = body.status !== undefined ? (['active', 'disabled'].includes(body.status) ? body.status : tag.status) : tag.status;
       const nextRule = body.rule !== undefined && body.rule && typeof body.rule === 'object' && !Array.isArray(body.rule) ? JSON.stringify(body.rule) : tag.rule_json;
       await run(db, 'UPDATE mt_user_tags SET name=?, kind=?, rule_json=?, status=?, updated_at=? WHERE id=?', nextName, nextKind, nextRule, nextStatus, now(), id);
+      if (nextName !== tag.name) {
+        const linkedUsers = await all(db, 'SELECT u.id, u.tags_json FROM mt_tenant_users u JOIN mt_user_tag_links l ON l.user_id=u.id AND l.tenant_id=u.tenant_id WHERE l.tenant_id=? AND l.tag_id=? AND u.deleted_at IS NULL', tenantId, id);
+        for (const lu of linkedUsers) {
+          const currentTags = normalizeTags(safeJson(lu.tags_json, []));
+          const renamed = normalizeTags(currentTags.map((t) => (t === tag.name ? nextName : t)));
+          if (JSON.stringify(renamed) !== JSON.stringify(currentTags)) {
+            await run(db, 'UPDATE mt_tenant_users SET tags_json=?, updated_at=? WHERE id=? AND tenant_id=?', JSON.stringify(renamed), now(), lu.id, tenantId);
+          }
+        }
+      }
       await audit(db, auth, 'tag.edit', 'tag', id, tag.name, str(body.reason, 300), { name: tag.name }, { name: nextName }, { ipHash: await ipHash(request, env) }); return respond(request, 'PATCH', { ok: true });
     }
     const level = await first(db, 'SELECT * FROM mt_levels WHERE id=? AND tenant_id=?', id, tenantId); if (!level) fail(404, 'tag_not_found');
