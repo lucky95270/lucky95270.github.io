@@ -8031,7 +8031,7 @@
       paintChatModelPicker();
     }
     if (e.target.id === 'chat-reasoning') { var sr = chatActive(); sr.reasoning = e.target.value; chatPersist(); }
-    if (e.target.id === 'chat-session-select') { abortChatStream(); var store = chatLoadStore(); store.active = e.target.value; chatPersist(); renderAIChatPage(); }
+    if (e.target.id === 'chat-session-select') { switchChatSession(e.target.value); return; }
   }
   function applyMenuVisibility() {
     var hidden = []; try { hidden = JSON.parse(localStorage.getItem('studio_menu_hidden') || '[]'); } catch (e) {}
@@ -10885,10 +10885,10 @@
 
   function chatSessionById(id) { var st = chatLoadStore(); return st.sessions.find(function (s) { return s.id === id; }) || null; }
   function switchChatSession(id) {
-    abortChatStream();
-    state.chatQuote = null;
     var st = chatLoadStore();
     if (!st.sessions.some(function (s) { return s.id === id; })) return;
+    abortChatStream();
+    state.chatQuote = null;
     st.active = id; chatPersist();
     if (state.view === 'ai-chat') renderAIChatPage(); else setView('ai-chat');
     updateChatControls();

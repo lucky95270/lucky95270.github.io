@@ -86,6 +86,20 @@ await test('平台管理员新增、角色与强制下线', async () => {
   const fl = await call('POST', '/platform/admins/' + id + '/actions', { action: 'force_logout', reason: 'test' }, ownerToken);
   assert(fl.status === 200, 'force logout');
 });
+await test('平台管理员角色变更防提权', async () => {
+  const lowRole = await call('POST', '/roles', { scope: 'platform', name: '低权限管理员编辑', permissions: [{ key: 'platform.admins.view' }, { key: 'platform.admins.edit' }] }, ownerToken);
+  assert(lowRole.status === 200 && lowRole.data.role && lowRole.data.role.id, 'low role ' + JSON.stringify(lowRole.data));
+  const highRole = await call('POST', '/roles', { scope: 'platform', name: '高权限平台安全角色', permissions: [{ key: 'platform.security.manage' }] }, ownerToken);
+  assert(highRole.status === 200 && highRole.data.role && highRole.data.role.id, 'high role ' + JSON.stringify(highRole.data));
+  const adm = await call('POST', '/platform/admins', { name: '低权限平台管理员', email: 'lowplatform@test.example', password: 'LowPlatform123!', roleId: lowRole.data.role.id }, ownerToken);
+  assert(adm.status === 200 && adm.data.admin && adm.data.admin.id, 'low admin create ' + JSON.stringify(adm.data));
+  const login = await call('POST', '/auth/login', { email: 'lowplatform@test.example', password: 'LowPlatform123!' });
+  assert(login.status === 200 && login.data.token, 'low admin login ' + JSON.stringify(login.data));
+  const changed = await call('POST', '/auth/change-password', { oldPassword: 'LowPlatform123!', newPassword: 'LowPlatform456!' }, login.data.token);
+  assert(changed.status === 200, 'low admin change password ' + JSON.stringify(changed.data));
+  const escalate = await call('PATCH', '/platform/admins/' + adm.data.admin.id, { roleId: highRole.data.role.id, reason: '提权测试' }, login.data.token);
+  assert(escalate.status === 403, 'platform admin must not grant higher role ' + JSON.stringify(escalate.data));
+});
 await test('平台/租户角色与权限矩阵', async () => {
   const roles = await call('GET', '/roles?scope=platform', undefined, ownerToken);
   assert(roles.status === 200 && roles.data.roles.some((r) => r.roleKey === 'super_admin'), 'platform roles');

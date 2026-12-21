@@ -986,10 +986,12 @@ async function handlePlatformAdmins(request, env, db, seg, method, url, auth) {
     const currentRole = await first(db, 'SELECT role_key FROM mt_roles WHERE id=?', row.role_id);
     if (currentRole && currentRole.role_key === 'super_admin' && !auth.isSuper) fail(403, 'super_admin_required');
     if (role && (role.role_key === 'super_admin' || (currentRole && currentRole.role_key === 'super_admin')) && !auth.isSuper) fail(403, 'super_admin_required');
+    if (role) await assertCanGrantRole(db, auth, role);
     if (role && role.role_key !== 'super_admin' && row.id === auth.userId && (await first(db, 'SELECT role_key FROM mt_roles WHERE id=?', row.role_id))?.role_key === 'super_admin') {
       if (superCount <= 1) fail(400, 'cannot_demote_last_super_admin');
     }
     await run(db, 'UPDATE mt_platform_users SET name=?, phone=?, role_id=?, updated_at=? WHERE id=?', body.name !== undefined ? str(body.name, 80) : row.name, body.phone !== undefined ? str(body.phone, 40) : row.phone, role ? role.id : row.role_id, now(), id);
+    if (role && role.id !== row.role_id) await revokeSessions(db, 'platform', id);
     await audit(db, auth, 'platform_admin.edit', 'platform_user', id, row.name, str(body.reason, 300), { name: row.name, roleId: row.role_id }, { roleId: role ? role.id : row.role_id }, { ipHash: await ipHash(request, env) });
     return respond(request, 'PATCH', { ok: true, admin: serializePlatformAdmin(await first(db, 'SELECT p.*, r.name AS role_name FROM mt_platform_users p LEFT JOIN mt_roles r ON r.id=p.role_id WHERE p.id=?', id)) });
   }
