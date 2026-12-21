@@ -9110,7 +9110,7 @@
 
   // ---------- page views: home / projects / management ----------
   function tagStats() {
-    var map = {};
+    var map = Object.create(null);
     state.docs.forEach(function (d) { if (d.draft) return; (d.tags || []).forEach(function (t) { map[t] = (map[t] || 0) + 1; }); });
     return Object.keys(map).sort(function (a, b) { return map[b] - map[a]; }).map(function (t) { return { name: t, count: map[t] }; });
   }
@@ -11722,7 +11722,7 @@
     function allOptions() {
       if (isDir) return aiHistAllDirs();
       if (isCat) return st.categories.map(function (c) { return { id: c.id, name: c.name, path: aiCategoryPath(c.id) || c.name, parentId: c.parentId || '' }; });
-      var set = {};
+      var set = Object.create(null);
       st.sessions.forEach(function (s) { (s.tags || []).forEach(function (t) { set[t] = 1; }); });
       return Object.keys(set).sort().map(function (t) { return { id: t, name: t, path: t }; });
     }
@@ -11935,7 +11935,7 @@
   function renderAITrashPage() {
     var st = chatLoadStore(), items = (st.trash || []).slice().sort(function (a, b) { return Number(b.deletedAt || 0) - Number(a.deletedAt || 0); });
     var selected = state.aiTrashSelected || Object.create(null);
-    var validIds = {}; items.forEach(function (x) { validIds[x.id] = true; });
+    var validIds = Object.create(null); items.forEach(function (x) { validIds[x.id] = true; });
     Object.keys(selected).forEach(function (id) { if (!validIds[id]) delete selected[id]; });
     state.aiTrashSelected = selected;
     $('#pagePane').innerHTML = pageHead('回收站', '删除的会话和单条消息会先进入这里，可恢复或彻底删除') +
