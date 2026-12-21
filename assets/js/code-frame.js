@@ -226,11 +226,20 @@
     });
     if (window.ResizeObserver) { try { new ResizeObserver(function () { renderLineNumbers(frame); }).observe(body); } catch (e) {} }
   }
-  function boot() {
-    Array.prototype.forEach.call(document.querySelectorAll('.tm-code-frame'), init);
-    var timer = null;
-    window.addEventListener('resize', function () { clearTimeout(timer); timer = setTimeout(function () { Array.prototype.forEach.call(document.querySelectorAll('.tm-code-frame'), renderLineNumbers); }, 150); });
+  var globalListenersBound = false;
+  var resizeTimer = null;
+  function bindGlobalListeners() {
+    if (globalListenersBound) return;
+    globalListenersBound = true;
+    window.addEventListener('resize', function () {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(function () { Array.prototype.forEach.call(document.querySelectorAll('.tm-code-frame'), renderLineNumbers); }, 150);
+    });
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { Array.prototype.forEach.call(document.querySelectorAll('.tm-code-frame'), renderLineNumbers); });
+  }
+  function boot() {
+    bindGlobalListeners();
+    Array.prototype.forEach.call(document.querySelectorAll('.tm-code-frame'), init);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
   window.addEventListener('mg:code-frames', boot);
