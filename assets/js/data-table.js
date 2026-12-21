@@ -53,7 +53,7 @@
       });
       search.addEventListener('input', filterRows);
       exportBtn.addEventListener('click', function () {
-        function csvCell(v) { var s = String(v == null ? '' : v); return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }
+        function csvCell(v) { var s = String(v == null ? '' : v); if (/^[=+\-@\t\r]/.test(s.replace(/^\s+/, ''))) s = "'" + s; return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }
         var out = [];
         var headRow = Array.prototype.map.call(head.cells, function (c) { return csvCell(c.textContent); }).join(',');
         out.push(headRow);
