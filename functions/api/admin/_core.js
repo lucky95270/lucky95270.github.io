@@ -669,12 +669,18 @@ async function handleAuth(request, env, db, seg, method) {
     const ts = claimedTs; const ph = await hashPassword(password);
     if (!u) {
       const id = uuid();
-      await run(db, 'INSERT INTO mt_tenant_users (id, tenant_id, nickname, email, password_hash, role_id, user_type, status, must_change_password, invited_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
-        id, inv.tenant_id, nickname || inv.email.split('@')[0], inv.email.toLowerCase(), ph, invitedRoleId, invitedUserType, 'active', 0, inv.invited_by, ts, ts);
+      try {
+        await run(db, 'INSERT INTO mt_tenant_users (id, tenant_id, nickname, email, password_hash, role_id, user_type, status, must_change_password, invited_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+          id, inv.tenant_id, nickname || inv.email.split('@')[0], inv.email.toLowerCase(), ph, invitedRoleId, invitedUserType, 'active', 0, inv.invited_by, ts, ts);
+      } catch (e) {
+        if (/unique|constraint/i.test(String(e && e.message ? e.message : e))) fail(409, 'email_exists');
+        throw e;
+      }
       u = await first(db, 'SELECT * FROM mt_tenant_users WHERE id=?', id);
     } else {
       if (invitedRoleId && invitedRoleId !== u.role_id) await run(db, 'DELETE FROM mt_tenant_user_roles WHERE user_id=? AND role_id=?', u.id, u.role_id);
-      await run(db, 'UPDATE mt_tenant_users SET nickname=?, password_hash=?, role_id=?, user_type=?, status=?, must_change_password=0, updated_at=? WHERE id=?', nickname || u.nickname, ph, invitedRoleId || u.role_id, invitedRoleId ? invitedUserType : (u.user_type || 'reader'), 'active', ts, u.id);
+      const inviteUserUpd = await run(db, 'UPDATE mt_tenant_users SET nickname=?, password_hash=?, role_id=?, user_type=?, status=?, must_change_password=0, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL', nickname || u.nickname, ph, invitedRoleId || u.role_id, invitedRoleId ? invitedUserType : (u.user_type || 'reader'), 'active', ts, u.id, inv.tenant_id);
+      if (!inviteUserUpd || !inviteUserUpd.meta || Number(inviteUserUpd.meta.changes) !== 1) fail(409, 'user_state_changed');
       u = await first(db, 'SELECT * FROM mt_tenant_users WHERE id=?', u.id);
     }
     if (invitedRoleId) {
@@ -1723,7 +1729,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
       delUpd = await run(db, "UPDATE mt_tenant_users SET deleted_at=?, status=?, email=?, password_hash=?, updated_at=? WHERE id=? AND deleted_at IS NULL AND status=? AND (SELECT COUNT(*) FROM mt_tenant_users u JOIN mt_roles r ON r.id=u.role_id WHERE u.tenant_id=? AND u.status='active' AND u.deleted_at IS NULL AND r.scope='tenant' AND r.tenant_id=? AND r.role_key='tenant_admin') > 1", now(), 'deleted', 'deleted.' + id + '.' + row.email, '', now(), id, row.status, tenantId, tenantId);
       if (!delUpd || !delUpd.meta || Number(delUpd.meta.changes) !== 1) fail(409, 'cannot_delete_last_admin');
     } else {
-      delUpd = await run(db, 'UPDATE mt_tenant_users SET deleted_at=?, status=?, email=?, password_hash=?, updated_at=? WHERE id=? AND deleted_at IS NULL', now(), 'deleted', 'deleted.' + id + '.' + row.email, '', now(), id);
+      delUpd = await run(db, 'UPDATE mt_tenant_users SET deleted_at=?, status=?, email=?, password_hash=?, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL AND status=?', now(), 'deleted', 'deleted.' + id + '.' + row.email, '', now(), id, tenantId, row.status);
       if (!delUpd || !delUpd.meta || Number(delUpd.meta.changes) !== 1) fail(409, 'user_state_changed');
     }
     await revokeSessions(db, 'tenant', id);
