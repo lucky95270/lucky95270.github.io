@@ -207,7 +207,8 @@
       if (p.y < 0 || p.y > H) p.y = Math.random() * H;
     }
   }
-  function resize() {
+  var resizeRafId = 0;
+  function applyResize() {
     W = window.innerWidth;
     H = window.innerHeight;
     canvas.width = Math.floor(W * dpr);
@@ -216,6 +217,14 @@
     canvas.style.height = H + 'px';
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     syncCount();
+  }
+  function resize() {
+    if (resizeRafId) return;
+    var raf = window.requestAnimationFrame || function (cb) { return setTimeout(cb, 16); };
+    resizeRafId = raf(function () {
+      resizeRafId = 0;
+      applyResize();
+    });
   }
   function applySettings(raw) {
     settings = normalizeSettings(raw);
