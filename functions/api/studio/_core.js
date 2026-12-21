@@ -279,15 +279,19 @@ function normalizeGithubUser(gh) {
 }
 async function fetchGithubUser(token) {
   let response;
+  const controller = new AbortController();
+  const timer = setTimeout(function () { controller.abort(); }, 10000);
   try {
     response = await fetch('https://api.github.com/user', {
       headers: {
         Authorization: 'Bearer ' + token,
         'User-Agent': 'blog-studio-session',
         Accept: 'application/vnd.github+json'
-      }
+      },
+      signal: controller.signal
     });
   } catch (e) { fail(502, 'github_unavailable'); }
+  finally { clearTimeout(timer); }
   if (!response.ok) {
     if (response.status === 401 || response.status === 403) fail(401, 'github_token_invalid');
     fail(502, 'github_unavailable');
