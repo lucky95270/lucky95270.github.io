@@ -25,6 +25,7 @@
     if (typeof D[lang] === 'object' && D[lang] && Object.keys(D[lang]).length > 0) {
       // 基础 i18n 已提供该语言；先返回并尝试补充 JSON（失败也不影响界面）
       markBase(lang);
+      if (pending[lang]) return Promise.resolve(D[lang]);
       var done = Promise.resolve(D[lang]);
       var url = base.replace(/\/?$/, '/') + encodeURIComponent(lang) + '.json';
       var extraCtrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
@@ -35,10 +36,12 @@
         if (extraTimer) clearTimeout(extraTimer);
         Object.keys(data || {}).forEach(function (k) { if (D[lang][k] === undefined) D[lang][k] = data[k]; });
         loaded[lang] = true;
+        delete pending[lang];
         try { window.dispatchEvent(new CustomEvent('mg-i18n-extra', { detail: { lang: lang } })); } catch (e) {}
         return D[lang];
       }).catch(function () {
         if (extraTimer) clearTimeout(extraTimer);
+        delete pending[lang];
         return D[lang];
       });
       pending[lang] = extra;
