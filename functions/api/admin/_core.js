@@ -648,12 +648,14 @@ async function handleAuth(request, env, db, seg, method) {
       u = await first(db, 'SELECT * FROM mt_tenant_users WHERE id=?', id);
     } else {
       if (invitedRoleId && invitedRoleId !== u.role_id) await run(db, 'DELETE FROM mt_tenant_user_roles WHERE user_id=? AND role_id=?', u.id, u.role_id);
-      await run(db, 'UPDATE mt_tenant_users SET nickname=?, password_hash=?, role_id=?, user_type=?, status=?, updated_at=? WHERE id=?', nickname || u.nickname, ph, invitedRoleId || u.role_id, invitedRoleId ? invitedUserType : (u.user_type || 'reader'), 'active', ts, u.id);
+      await run(db, 'UPDATE mt_tenant_users SET nickname=?, password_hash=?, role_id=?, user_type=?, status=?, must_change_password=0, updated_at=? WHERE id=?', nickname || u.nickname, ph, invitedRoleId || u.role_id, invitedRoleId ? invitedUserType : (u.user_type || 'reader'), 'active', ts, u.id);
       u = await first(db, 'SELECT * FROM mt_tenant_users WHERE id=?', u.id);
     }
     if (invitedRoleId) {
       await run(db, 'INSERT OR IGNORE INTO mt_tenant_user_roles (user_id, role_id, created_at) VALUES (?,?,?)', u.id, invitedRoleId, ts);
     }
+    // 邀请接受会重设密码并可能变更角色/用户类型，必须吊销该账号此前所有会话，避免旧会话继续有效。
+    await revokeSessions(db, 'tenant', u.id);
     const token = await issueSession(db, { userType: 'tenant', userId: u.id, tenantId: inv.tenant_id, request, env });
     await audit(db, { userType: 'tenant', userId: u.id, user: u, tenantId: inv.tenant_id, tenant, effectiveScope: 'tenant' }, 'auth.accept_invite', 'tenant_user', u.id, u.nickname, '', null, null, { ipHash: await ipHash(request, env), tenantId: inv.tenant_id });
     return respond(request, 'POST', { ok: true, token, userType: 'tenant' });

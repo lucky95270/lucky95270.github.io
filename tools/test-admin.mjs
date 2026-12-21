@@ -190,6 +190,18 @@ await test('租户邀请链接与接受邀请', async () => {
   assert(bannedAction.status === 200, 'ban pre-created user ' + JSON.stringify(bannedAction.data));
   const acceptBanned = await call('POST', '/auth/accept-invite', { token: invOld.data.invites[0].token, password: 'InvitePass123!', nickname: '不应解封' });
   assert(acceptBanned.status === 403 && acceptBanned.data.error === 'account_unavailable', 'invite acceptance must not reactivate banned user ' + JSON.stringify(acceptBanned.data));
+  const invExisting = await call('POST', '/tenant/invites', { email: 'invite-existing@test.example', roleId: tenantRoleId }, tenantAdminToken);
+  assert(invExisting.status === 200 && invExisting.data.invites[0].token, 'existing invite ' + JSON.stringify(invExisting.data));
+  const existingUser = await call('POST', '/tenant/users', { email: 'invite-existing@test.example', nickname: '已有账号', roleId: tenantRoleId, password: 'ExistingPass123!' }, tenantAdminToken);
+  assert(existingUser.status === 200 && existingUser.data.user, 'existing user create ' + JSON.stringify(existingUser.data));
+  const existingLogin = await call('POST', '/auth/login', { email: 'invite-existing@test.example', password: 'ExistingPass123!' });
+  assert(existingLogin.status === 200 && existingLogin.data.token, 'existing login ' + JSON.stringify(existingLogin.data));
+  const existingAccept = await call('POST', '/auth/accept-invite', { token: invExisting.data.invites[0].token, password: 'NewInvitePass123!', nickname: '已有账号接受邀请' });
+  assert(existingAccept.status === 200 && existingAccept.data.token, 'existing accept ' + JSON.stringify(existingAccept.data));
+  const oldSession = await call('GET', '/auth/me', undefined, existingLogin.data.token);
+  assert(oldSession.status === 401, 'old session must be revoked after invite accept ' + JSON.stringify(oldSession.data));
+  const newSession = await call('GET', '/auth/me', undefined, existingAccept.data.token);
+  assert(newSession.status === 200 && newSession.data.user && newSession.data.user.mustChangePassword === false, 'new invite session should not force password change ' + JSON.stringify(newSession.data));
 });
 await test('文章状态机与租户隔离（越权访问另一租户）', async () => {
   const create = await call('POST', '/records/articles', { title: '状态机测试文章', status: 'draft', body: 'hello' }, tenantAdminToken);
