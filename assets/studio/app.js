@@ -11015,7 +11015,7 @@
         return;
       }
       var hits = chatSearchResults(q, mode.value, from, to, dir.value);
-      meta.textContent = hits.length ? ('找到 ' + hits.length + ' 条匹配 / 共 ' + totalMsgs + ' 条消息') : ('没有找到匹配内容 / 共 ' + totalMsgs + ' 条消息');
+      meta.textContent = hits.length ? ('找到 ' + hits.length + ' 条匹配 / 共 ' + totalMsgs + ' 条消息' + (hits.length > 150 ? '（仅显示前 150 条）' : '')) : ('没有找到匹配内容 / 共 ' + totalMsgs + ' 条消息');
       results.innerHTML = hits.length ? hits.slice(0, 150).map(function (h) {
         var snippet = q ? chatSnippet(h.content, q.split(/\s+/)[0]) : esc(String(h.content).replace(/\s+/g, ' ').slice(0, 120));
         return '<button class="ai-search-item" data-chat-search-sid="' + esc(h.sid) + '" data-chat-search-mid="' + esc(h.mid) + '" type="button"><div class="ai-search-item-top"><span>' + esc(h.title) + '</span><small>' + esc(chatFormatDateTime(h.at)) + '</small></div><div class="ai-search-item-text">' + snippet + '</div><div class="ai-search-item-top"><span>' + (h.role === 'user' ? '我' : 'AI') + ' · 第 ' + h.round + ' 轮</span><small></small></div></button>';
