@@ -11005,7 +11005,7 @@
       '<div class="ai-chat-dlg-sub">共 ' + codes.length + ' 个代码块，可勾选后批量复制，或跳到某个代码块的行首</div>' +
       '<div class="ai-code-panel-list">' + codes.map(function (c, i) {
         var first = String(c.code || '').split('\n')[0].slice(0, 64);
-        return '<div class="ai-code-pick-row"><input type="checkbox" data-code-pick="' + esc(c.id) + '"><div class="ai-code-pick-main"><div class="ai-code-pick-top"><b>' + esc(c.lang.label) + '</b><small>第 ' + (i + 1) + ' 个 · ' + chatCodeLineCount(c.code) + ' 行</small></div><code>' + esc(first || '（空代码块）') + '</code></div><div class="ai-code-pick-actions"><button data-code-row-copy="' + esc(c.id) + '" type="button">复制</button><button data-code-row-jump="' + esc(c.id) + '" type="button">行首</button></div></div>';
+        return '<div class="ai-code-pick-row"><input type="checkbox" data-code-pick="' + esc(c.id) + '" aria-label="选择第 ' + (i + 1) + ' 个代码块"><div class="ai-code-pick-main"><div class="ai-code-pick-top"><b>' + esc(c.lang.label) + '</b><small>第 ' + (i + 1) + ' 个 · ' + chatCodeLineCount(c.code) + ' 行</small></div><code>' + esc(first || '（空代码块）') + '</code></div><div class="ai-code-pick-actions"><button data-code-row-copy="' + esc(c.id) + '" type="button">复制</button><button data-code-row-jump="' + esc(c.id) + '" type="button">行首</button></div></div>';
       }).join('') + '</div>' +
       '<div class="dlg-actions ai-code-panel-actions"><button class="btn ghost" data-code-pick-all type="button">全选</button><button class="btn ghost" data-code-copy-selected type="button">复制选中 <b id="ai-code-picked-count">0</b></button><button class="btn primary" data-code-copy-all type="button">复制全部</button></div></div>';
     document.body.appendChild(dlg);
@@ -11014,9 +11014,17 @@
     dlg.querySelectorAll('[data-chat-dlg-close]').forEach(function (b) { b.onclick = function () { closeChatDialog(dlg); }; });
     var picks = dlg.querySelectorAll('[data-code-pick]');
     function picked() { return Array.prototype.filter.call(picks, function (x) { return x.checked; }).map(function (x) { return x.getAttribute('data-code-pick'); }); }
-    function updateCount() { var n = dlg.querySelector('#ai-code-picked-count'); if (n) n.textContent = picked().length; }
+    function updateCount() {
+      var ids = picked(), n = dlg.querySelector('#ai-code-picked-count'); if (n) n.textContent = ids.length;
+      var allBtn = dlg.querySelector('[data-code-pick-all]');
+      if (allBtn) {
+        var allPicked = picks.length > 0 && ids.length === picks.length;
+        allBtn.setAttribute('data-code-pick-all', allPicked ? '1' : '');
+        allBtn.textContent = allPicked ? '取消全选' : '全选';
+      }
+    }
     picks.forEach(function (x) { x.addEventListener('change', updateCount); });
-    dlg.querySelectorAll('[data-code-pick-all]').forEach(function (b) { b.onclick = function () { var all = b.getAttribute('data-code-pick-all') === '1'; picks.forEach(function (x) { x.checked = !all; }); b.setAttribute('data-code-pick-all', all ? '' : '1'); updateCount(); }; });
+    dlg.querySelectorAll('[data-code-pick-all]').forEach(function (b) { b.onclick = function () { var all = b.getAttribute('data-code-pick-all') === '1'; picks.forEach(function (x) { x.checked = !all; }); updateCount(); }; });
     dlg.querySelectorAll('[data-code-row-copy]').forEach(function (b) { b.onclick = function () { var c = codes.find(function (x) { return x.id === b.getAttribute('data-code-row-copy'); }); if (c) copyText(c.code); }; });
     dlg.querySelectorAll('[data-code-row-jump]').forEach(function (b) { b.onclick = function () { var id = b.getAttribute('data-code-row-jump'); closeChatDialog(dlg); setTimeout(function () { scrollToChatCode(id); }, 50); }; });
     dlg.querySelectorAll('[data-code-copy-selected]').forEach(function (b) { b.onclick = function () { var ids = picked(); if (!ids.length) { toast('先勾选代码块'); return; } copyText(chatCodesToMarkdown(codes.filter(function (c) { return ids.indexOf(c.id) >= 0; }))); toast('已复制 ' + ids.length + ' 个代码块'); }; });
