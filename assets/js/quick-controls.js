@@ -93,7 +93,12 @@
     });
   });
   document.addEventListener('click', function (e) { if (!e.target.closest('.mg-quickbar')) closePops(); });
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closePops(); });
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    var hasOpen = Array.prototype.some.call(bar.querySelectorAll('[data-mg-pop]'), function (p) { return !p.hidden; });
+    if (hasOpen) { e.preventDefault(); e.stopImmediatePropagation(); }
+    closePops();
+  });
 
   function applyFont(size) {
     size = String(size);
