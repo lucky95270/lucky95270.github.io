@@ -1393,13 +1393,15 @@ async function handleAnnouncements(request, env, db, seg, method, url, auth, sco
     const nextStarts = body.startsAt !== undefined ? (int(body.startsAt, 0) || null) : row.starts_at;
     const nextEnds = body.endsAt !== undefined ? (int(body.endsAt, 0) || null) : row.ends_at;
     if (nextStarts && nextEnds && nextEnds <= nextStarts) fail(400, 'invalid_time_range');
-    await run(db, 'UPDATE mt_announcements SET title=?, content=?, target_type=?, target_ids_json=?, status=?, starts_at=?, ends_at=?, updated_at=? WHERE id=?', nextTitle, body.content !== undefined ? str(body.content, 10000) : row.content, body.targetType !== undefined ? str(body.targetType, 20) : row.target_type, body.targetIds !== undefined ? JSON.stringify(Array.isArray(body.targetIds) ? body.targetIds.map((x) => str(x, 80)).slice(0, 200) : []) : row.target_ids_json, nextStatus, nextStarts, nextEnds, now(), id);
+    const annUpd = await run(db, 'UPDATE mt_announcements SET title=?, content=?, target_type=?, target_ids_json=?, status=?, starts_at=?, ends_at=?, updated_at=? WHERE id=? AND updated_at=?', nextTitle, body.content !== undefined ? str(body.content, 10000) : row.content, body.targetType !== undefined ? str(body.targetType, 20) : row.target_type, body.targetIds !== undefined ? JSON.stringify(Array.isArray(body.targetIds) ? body.targetIds.map((x) => str(x, 80)).slice(0, 200) : []) : row.target_ids_json, nextStatus, nextStarts, nextEnds, now(), id, row.updated_at);
+    if (!annUpd || !annUpd.meta || Number(annUpd.meta.changes) !== 1) fail(409, 'announcement_changed');
     await audit(db, auth, 'announcement.edit', 'announcement', id, row.title, str(body.reason, 300), { title: row.title }, body, { ipHash: await ipHash(request, env) });
     return respond(request, 'PATCH', { ok: true });
   }
   if (method === 'DELETE') {
     requirePerm(auth, 'platform.announcements.publish');
-    await run(db, 'DELETE FROM mt_announcements WHERE id=?', id);
+    const annDel = await run(db, 'DELETE FROM mt_announcements WHERE id=?', id);
+    if (!annDel || !annDel.meta || Number(annDel.meta.changes) !== 1) fail(404, 'announcement_not_found');
     await audit(db, auth, 'announcement.delete', 'announcement', id, row.title, '', null, null, { ipHash: await ipHash(request, env) });
     return respond(request, 'DELETE', { ok: true });
   }
