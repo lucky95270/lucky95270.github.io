@@ -110,6 +110,8 @@ await test('平台管理员角色变更防提权', async () => {
   assert(lowRole.status === 200 && lowRole.data.role && lowRole.data.role.id, 'low role ' + JSON.stringify(lowRole.data));
   const highRole = await call('POST', '/roles', { scope: 'platform', name: '高权限平台安全角色', permissions: [{ key: 'platform.security.manage' }] }, ownerToken);
   assert(highRole.status === 200 && highRole.data.role && highRole.data.role.id, 'high role ' + JSON.stringify(highRole.data));
+  const highAdm = await call('POST', '/platform/admins', { name: '高权限平台管理员', email: 'highplatform@test.example', password: 'HighPlatform123!', roleId: highRole.data.role.id }, ownerToken);
+  assert(highAdm.status === 200 && highAdm.data.admin && highAdm.data.admin.id, 'high admin create ' + JSON.stringify(highAdm.data));
   const adm = await call('POST', '/platform/admins', { name: '低权限平台管理员', email: 'lowplatform@test.example', password: 'LowPlatform123!', roleId: lowRole.data.role.id }, ownerToken);
   assert(adm.status === 200 && adm.data.admin && adm.data.admin.id, 'low admin create ' + JSON.stringify(adm.data));
   const login = await call('POST', '/auth/login', { email: 'lowplatform@test.example', password: 'LowPlatform123!' });
@@ -123,6 +125,8 @@ await test('平台管理员角色变更防提权', async () => {
   assert(resetOwner.status === 403 && resetOwner.data.error === 'super_admin_required', 'non-super must not reset super admin password ' + JSON.stringify(resetOwner.data));
   const toggleOwner = await call('POST', '/platform/admins/p_owner/actions', { action: 'toggle', reason: '越权禁用超管' }, login.data.token);
   assert(toggleOwner.status === 403 && toggleOwner.data.error === 'super_admin_required', 'non-super must not toggle super admin ' + JSON.stringify(toggleOwner.data));
+  const resetHigher = await call('POST', '/platform/admins/' + highAdm.data.admin.id + '/actions', { action: 'reset_password', reason: '跨权限重置密码' }, login.data.token);
+  assert(resetHigher.status === 403 && resetHigher.data.error === 'permission_denied', 'low admin must not reset higher-permission admin ' + JSON.stringify(resetHigher.data));
 });
 await test('平台/租户角色与权限矩阵', async () => {
   const roles = await call('GET', '/roles?scope=platform', undefined, ownerToken);

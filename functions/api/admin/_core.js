@@ -1024,17 +1024,19 @@ async function handlePlatformAdmins(request, env, db, seg, method, url, auth) {
   const id = seg[0]; const row = await first(db, 'SELECT * FROM mt_platform_users WHERE id=?', id); if (!row) fail(404, 'admin_not_found');
   const superCount = Number((await first(db, "SELECT COUNT(*) AS c FROM mt_platform_users p JOIN mt_roles r ON r.id=p.role_id WHERE r.role_key='super_admin' AND p.status='active'"))?.c || 0);
   if (seg[1] === 'actions' && method === 'POST') {
-    const targetRole = await first(db, 'SELECT role_key FROM mt_roles WHERE id=?', row.role_id);
+    const targetRole = await first(db, 'SELECT * FROM mt_roles WHERE id=?', row.role_id);
     if (targetRole && targetRole.role_key === 'super_admin' && !auth.isSuper) fail(403, 'super_admin_required');
     const body = await readJson(request); const action = str(body.action, 30); const reason = requireReason(body);
     if (action === 'reset_password') {
       requirePerm(auth, 'platform.admins.reset_password');
+      if (targetRole) await assertCanGrantRole(db, auth, targetRole);
       const pwd = strongPassword(); await run(db, 'UPDATE mt_platform_users SET password_hash=?, must_change_password=1, updated_at=? WHERE id=?', await hashPassword(pwd), now(), id); await revokeSessions(db, 'platform', id);
       await audit(db, auth, 'platform_admin.reset_password', 'platform_user', id, row.name, reason, null, { id }, { ipHash: await ipHash(request, env) });
       return respond(request, 'POST', { ok: true, temporaryPassword: pwd });
     }
     if (action === 'toggle') {
       requirePerm(auth, 'platform.admins.toggle');
+      if (targetRole) await assertCanGrantRole(db, auth, targetRole);
       const role = await first(db, 'SELECT * FROM mt_roles WHERE id=?', row.role_id);
       const disabling = row.status === 'active';
       if (disabling && id === auth.userId) fail(400, 'cannot_disable_self');
@@ -1045,7 +1047,9 @@ async function handlePlatformAdmins(request, env, db, seg, method, url, auth) {
       return respond(request, 'POST', { ok: true, status: next });
     }
     if (action === 'force_logout') {
-      requirePerm(auth, 'platform.admins.force_logout'); await revokeSessions(db, 'platform', id);
+      requirePerm(auth, 'platform.admins.force_logout');
+      if (targetRole) await assertCanGrantRole(db, auth, targetRole);
+      await revokeSessions(db, 'platform', id);
       await audit(db, auth, 'platform_admin.force_logout', 'platform_user', id, row.name, reason, null, null, { ipHash: await ipHash(request, env) });
       return respond(request, 'POST', { ok: true });
     }
