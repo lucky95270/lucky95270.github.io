@@ -831,6 +831,9 @@ await test('前端静态断言：app.js/admin.js 无浏览器 GitHub Token 存�
   assert(admin.includes("perm: 'tenant.subscription.view'") && admin.includes("route: '/tenant/audit'") && admin.includes("route: '/tenant/backups'"), 'system hub cards must match routes and expose audit/backups');
   assert(admin.includes("adminFields.push({ key: 'reason', label: '操作原因'") && admin.includes("hint: '留空自动生成，首次登录强制修改' }, { key: 'reason'") && admin.includes("{ key: 'features', label: '功能权限集（JSON 数组）', type: 'textarea' }, { key: 'reason'"), 'tenant/plan/admin forms must collect audit reason');
   assert(admin.includes('descendants[x.id]'), 'role edit parent select must exclude descendants');
+  assert(admin.includes('data-user-action="unmute"') && admin.includes("action === 'unmute'"), 'user list must expose unmute action');
+  assert(admin.includes('data-record-action="schedule"') && admin.includes('定时发布 · '), 'article UI must expose schedule action');
+  assert(admin.includes('function currentStatus()') && admin.includes('当前视图固定状态：'), 'fixed status pages must lock status filter');
 
   assert(!githubFn.includes("request.headers.get('X-GitHub-Token')"), 'GitHub proxy reads browser token header');
   assert(!aiFn.includes("request.headers.get('Authorization')"), 'AI proxy reads browser Authorization');

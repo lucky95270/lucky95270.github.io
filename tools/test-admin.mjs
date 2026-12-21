@@ -1803,6 +1803,34 @@ await test('/auth/me 角色列表过滤已停用与跨范围角色', async () =>
   assert(me.status === 200, 'role status user me failed');
   assert(!(me.data.roles || []).some((r) => r.id === drid), 'auth/me must not list disabled role');
 });
+await test('记录导出遵循当前 q/status 筛选条件', async () => {
+  const stamp = Date.now().toString(36);
+  const a = await call('POST', '/records/packs', { name: '导出筛选A' + stamp, type: 'storage', status: 'active', reason: '创建筛选包A' }, ownerToken);
+  const b = await call('POST', '/records/packs', { name: '导出筛选B' + stamp, type: 'sms', status: 'inactive', reason: '创建筛选包B' }, ownerToken);
+  assert(a.status === 200 && b.status === 200, 'create packs failed ' + JSON.stringify(a.data) + JSON.stringify(b.data));
+  const byStatus = await call('GET', '/records/packs/export?reason=' + encodeURIComponent('筛选导出') + '&status=active', undefined, ownerToken);
+  assert(byStatus.status === 200 && typeof byStatus.data === 'string', 'export by status failed');
+  assert(byStatus.data.includes('导出筛选A' + stamp) && !byStatus.data.includes('导出筛选B' + stamp), 'export must filter by status and exclude inactive pack');
+  const byQ = await call('GET', '/records/packs/export?reason=' + encodeURIComponent('关键字导出') + '&q=' + encodeURIComponent('导出筛选A' + stamp), undefined, ownerToken);
+  assert(byQ.status === 200 && byQ.data.includes('导出筛选A' + stamp) && !byQ.data.includes('导出筛选B' + stamp), 'export must filter by q and exclude other pack');
+});
+await test('撤销支持授权审计保留操作原因', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  assert(adminLogin.status === 200 && adminLogin.data.token, 'tenant admin login failed');
+  const adminTok = adminLogin.data.token;
+  const list = await call('GET', '/tenant/support-grants', undefined, adminTok);
+  let active = (list.data.grants || []).find((g) => g.platformUserId === 'p_owner' && !g.revokedAt && g.expiresAt > Date.now());
+  if (!active) {
+    const grant = await call('POST', '/tenant/support-grants', { platformUserId: 'p_owner', hours: 1, reason: '创建待撤销支持授权' }, adminTok);
+    assert(grant.status === 200 && grant.data.id, 'create support grant failed ' + JSON.stringify(grant.data));
+    active = { id: grant.data.id };
+  }
+  const gid = active.id;
+  const revoke = await call('DELETE', '/tenant/support-grants/' + gid, { reason: '撤销支持授权原因测试' }, adminTok);
+  assert(revoke.status === 200, 'revoke support grant failed ' + JSON.stringify(revoke.data));
+  const auditRow = sqlite.prepare("SELECT reason FROM mt_audit_logs WHERE action='support_grant.revoke' AND object_id=?").get(gid);
+  assert(auditRow && auditRow.reason === '撤销支持授权原因测试', 'support grant revoke audit must keep reason');
+});
 await test('平台重置租户管理员密码同时作废其公开密码重置令牌', async () => {
   const adminRow = sqlite.prepare("SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)='admin@test.example' AND deleted_at IS NULL").get(tenantId);
   assert(adminRow && adminRow.id, 'tenant admin row missing');

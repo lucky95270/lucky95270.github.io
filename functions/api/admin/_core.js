@@ -2460,9 +2460,10 @@ async function handleTenantSupportGrants(request, env, db, seg, method, url, aut
   }
   if (seg.length === 1 && method === 'DELETE') {
     requirePerm(auth, 'tenant.security.manage'); const row = await first(db, 'SELECT * FROM mt_support_grants WHERE id=? AND tenant_id=?', seg[0], tenantId); if (!row) fail(404, 'grant_not_found'); if (row.revoked_at) fail(409, 'grant_already_revoked');
+    const supportBody = await readJson(request).catch(() => ({}));
     const supportUpd = await run(db, 'UPDATE mt_support_grants SET revoked_at=? WHERE id=? AND tenant_id=? AND revoked_at IS NULL', now(), row.id, tenantId);
     if (!supportUpd || !supportUpd.meta || Number(supportUpd.meta.changes) !== 1) fail(409, 'grant_already_revoked');
-    await audit(db, auth, 'support_grant.revoke', 'support_grant', row.id, row.platform_user_id, '', null, null, { ipHash: await ipHash(request, env) });
+    await audit(db, auth, 'support_grant.revoke', 'support_grant', row.id, row.platform_user_id, str(supportBody.reason, 300), null, null, { ipHash: await ipHash(request, env) });
     return respond(request, 'DELETE', { ok: true });
   }
   fail(405, 'method_not_allowed');
@@ -2483,7 +2484,10 @@ async function handleRecords(request, env, db, seg, method, url, auth, resource)
   const tenantId = cfg.scope === 'tenant' ? auth.tenantId : '';
   if (seg[0] === 'export' && method === 'GET') {
     if (!cfg.export) fail(404, 'export_not_supported'); requirePerm(auth, cfg.export); const reason = str(url.searchParams.get('reason'), 300); if (!reason) fail(400, 'reason_required');
-    const rows = await all(db, 'SELECT * FROM mt_records WHERE scope=? AND tenant_id=? AND resource=? AND deleted_at IS NULL ORDER BY updated_at DESC', cfg.scope, tenantId, resource);
+    const where = ['scope=?', 'tenant_id=?', 'resource=?', 'deleted_at IS NULL']; const args = [cfg.scope, tenantId, resource];
+    const q = str(url.searchParams.get('q'), 100); if (q) { where.push('(name LIKE ? OR data_json LIKE ? OR status LIKE ?)'); const l = '%' + q + '%'; args.push(l, l, l); }
+    const status = str(url.searchParams.get('status'), 40); if (status) { where.push('status=?'); args.push(status); }
+    const rows = await all(db, 'SELECT * FROM mt_records WHERE ' + where.join(' AND ') + ' ORDER BY updated_at DESC', ...args);
     const list = rows.map(recordRow); const keys = Array.from(new Set(list.reduce((a, r) => a.concat(Object.keys(r.data || {})), [])));
     const headers = ['ID', '名称', '状态'].concat(keys.map((k) => k));
     const csvRows = list.map((r) => Object.assign({ ID: r.id, 名称: r.name, 状态: r.status }, r.data || {}));
