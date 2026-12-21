@@ -152,6 +152,29 @@ function errorResponse(request, methods, status, code, extraHeaders = {}) {
  * 请求校验
  * ------------------------------------------------------------------ */
 
+async function readTextLimited(request, maxBytes) {
+  if (!request.body) return { text: '' };
+  const reader = request.body.getReader();
+  const chunks = []; let total = 0;
+  try {
+    while (true) {
+      const part = await reader.read();
+      if (part.done) break;
+      if (!part.value) continue;
+      total += part.value.byteLength;
+      if (total > maxBytes) {
+        try { await reader.cancel(); } catch (e) {}
+        return { fail: [413, 'payload_too_large'] };
+      }
+      chunks.push(part.value);
+    }
+  } catch (err) {
+    return { fail: [400, 'invalid_body'] };
+  } finally { try { reader.releaseLock(); } catch (e2) {} }
+  const out = new Uint8Array(total); let offset = 0;
+  for (const chunk of chunks) { out.set(chunk, offset); offset += chunk.byteLength; }
+  return { text: new TextDecoder().decode(out) };
+}
 async function readJsonBody(request, maxBytes = MAX_BODY_BYTES, allowTextPlain = false) {
   const contentType = (request.headers.get('Content-Type') || '').toLowerCase();
   if (!contentType.startsWith('application/json') && !(allowTextPlain && contentType.startsWith('text/plain'))) {
@@ -161,15 +184,9 @@ async function readJsonBody(request, maxBytes = MAX_BODY_BYTES, allowTextPlain =
   if (Number.isFinite(declared) && declared > maxBytes) {
     return { fail: [413, 'payload_too_large'] };
   }
-  let text;
-  try {
-    text = await request.text();
-  } catch (err) {
-    return { fail: [400, 'invalid_body'] };
-  }
-  if (encoder.encode(text).length > maxBytes) {
-    return { fail: [413, 'payload_too_large'] };
-  }
+  const bodyRead = await readTextLimited(request, maxBytes);
+  if (bodyRead.fail) return { fail: bodyRead.fail };
+  const text = bodyRead.text;
   if (!text.trim()) {
     return { fail: [400, 'invalid_json'] };
   }
