@@ -1551,7 +1551,11 @@
       });
       function apply(v, persist) {
         target.classList.toggle('view-list', v === 'list');
-        $$('[data-view]', group).forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-view') === v); });
+        $$('[data-view]', group).forEach(function (b) {
+          var active = b.getAttribute('data-view') === v;
+          b.classList.toggle('active', active);
+          b.setAttribute('aria-pressed', String(active));
+        });
         if (persist !== false) {
           var patch = { viewModes: {} };
           patch.viewModes[name] = v === 'list' ? 'list' : 'grid';
@@ -1569,6 +1573,7 @@
       body.classList.toggle('toc-hidden', hidden);
       btn.textContent = hidden ? '显示目录' : '目录';
       btn.classList.toggle('active', !hidden);
+      btn.setAttribute('aria-expanded', String(!hidden));
       if (persist !== false) prefSet({ tocHidden: !!hidden });
     };
     var saved = prefGet().tocHidden === true;
