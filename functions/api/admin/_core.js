@@ -1050,13 +1050,12 @@ async function handlePlatformPlans(request, env, db, seg, method, url, auth) {
     const nextQuotas = body.quotas !== undefined ? JSON.stringify(body.quotas && typeof body.quotas === 'object' && !Array.isArray(body.quotas) ? body.quotas : {}) : plan.quotas_json;
     const nextBenefits = body.benefits !== undefined ? JSON.stringify(Array.isArray(body.benefits) ? body.benefits : []) : plan.benefits_json;
     const nextTrialDays = body.trialDays !== undefined ? Math.max(0, Math.min(3650, int(body.trialDays, plan.trial_days))) : plan.trial_days;
-    const planStmts = [db.prepare('UPDATE mt_plans SET name=?, version_key=?, description=?, price_month_cents=?, price_year_cents=?, features_json=?, quotas_json=?, benefits_json=?, trial_days=?, is_default_trial=?, status=?, updated_at=? WHERE id=?').bind(
+    const planUpd = await run(db, 'UPDATE mt_plans SET name=?, version_key=?, description=?, price_month_cents=?, price_year_cents=?, features_json=?, quotas_json=?, benefits_json=?, trial_days=?, is_default_trial=?, status=?, updated_at=? WHERE id=? AND updated_at=?',
       name, body.versionKey !== undefined ? str(body.versionKey, 40) : plan.version_key, body.description !== undefined ? str(body.description, 500) : plan.description,
       body.priceMonthCents !== undefined ? Math.max(0, int(body.priceMonthCents, 0)) : plan.price_month_cents, body.priceYearCents !== undefined ? Math.max(0, int(body.priceYearCents, 0)) : plan.price_year_cents,
-      nextFeatures, nextQuotas, nextBenefits,
-      nextTrialDays, isDefault, nextStatus, now(), id)];
-    if (isDefault) planStmts.push(db.prepare('UPDATE mt_plans SET is_default_trial=0 WHERE id<>?').bind(id));
-    await db.batch(planStmts);
+      nextFeatures, nextQuotas, nextBenefits, nextTrialDays, isDefault, nextStatus, now(), id, plan.updated_at);
+    if (!planUpd || !planUpd.meta || Number(planUpd.meta.changes) !== 1) fail(409, 'plan_changed');
+    if (isDefault) await run(db, 'UPDATE mt_plans SET is_default_trial=0 WHERE id<>?', id);
     await audit(db, auth, 'plan.edit', 'plan', id, name, str(body.reason, 300), before, serializePlan(await first(db, 'SELECT * FROM mt_plans WHERE id=?', id)), { ipHash: await ipHash(request, env) });
     return respond(request, 'PATCH', { ok: true, plan: serializePlan(await first(db, 'SELECT * FROM mt_plans WHERE id=?', id)) });
   }
