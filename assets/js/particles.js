@@ -9,10 +9,25 @@
   'use strict';
   var canvas = document.getElementById('particle-canvas');
   if (!canvas) return;
-  var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var reduceMq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  var reduce = !!(reduceMq && reduceMq.matches);
+  var initialized = false;
   var ctx = canvas.getContext && canvas.getContext('2d');
   if (!ctx) return;
-  if (reduce) { canvas.style.display = 'none'; return; }
+  function applyReduceMotion() { canvas.style.display = reduce ? 'none' : ''; }
+  applyReduceMotion();
+  if (reduceMq) {
+    var onReduceChange = function () {
+      reduce = !!reduceMq.matches;
+      applyReduceMotion();
+      if (reduce) { try { release(); } catch (e) {} }
+      else if (!initialized) { try { window.location.reload(); } catch (e) {} }
+      else { lastFrameAt = 0; }
+    };
+    if (reduceMq.addEventListener) reduceMq.addEventListener('change', onReduceChange);
+    else if (reduceMq.addListener) reduceMq.addListener(onReduceChange);
+  }
+  if (reduce) return;
 
   var TAU = Math.PI * 2;
   var PALETTE = ['#ff6b6b', '#ffa94d', '#ffd43b', '#69db7c', '#38d9a9', '#4dabf7', '#9775fa', '#f783ac'];
@@ -335,7 +350,7 @@
 
   function step(ts) {
     requestAnimationFrame(step);
-    if (document.hidden) return;
+    if (document.hidden || reduce) return;
     var frameNow = (typeof ts === 'number') ? ts : nowMs();
     var n = particles.length;
     var mode = settings.mode;
@@ -442,6 +457,7 @@
   }
 
   function init() {
+    initialized = true;
     loadSettings();
     readColors();
     resize();
