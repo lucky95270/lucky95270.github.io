@@ -961,6 +961,7 @@ async function handlePlatformTenants(request, env, db, seg, method, url) {
         const grant = await first(db, 'SELECT id FROM mt_support_grants WHERE tenant_id=? AND platform_user_id=? AND revoked_at IS NULL AND expires_at>?', id, auth.userId, now());
         full = !!grant;
       }
+      await run(db, "UPDATE mt_sessions SET revoked_at=? WHERE user_type='platform' AND support_mode=1 AND support_tenant_id=? AND user_id=? AND revoked_at IS NULL", now(), id, auth.userId);
       const supportToken = await issueSession(db, { userType: 'platform', userId: auth.userId, tenantId: '', supportMode: true, supportTenantId: id, supportLimited: !full, request, env });
       await audit(db, auth, 'tenant.support_enter', 'tenant', id, tenant.name, reason, null, { supportLimited: !full }, { ipHash: ip, tenantId: id, scope: 'platform' });
       if (!full) {
