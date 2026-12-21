@@ -213,6 +213,14 @@ await test('租户订阅升级与到期取消标记', async () => {
   assert(resume.status === 200 && resume.data.cancelAtPeriodEnd === false, 'resume');
   const resumeAgain = await call('POST', '/tenant/subscription/actions', { action: 'resume', reason: '重复恢复' }, tenantAdminToken);
   assert(resumeAgain.status === 409, 'resume when not canceled should fail ' + JSON.stringify(resumeAgain.data));
+  const sg = await call('POST', '/tenant/support-grants', { platformUserId: 'p_owner', hours: 1, reason: '支持授权测试' }, tenantAdminToken);
+  assert(sg.status === 200, 'support grant create ' + JSON.stringify(sg.data));
+  const sgDup = await call('POST', '/tenant/support-grants', { platformUserId: 'p_owner', hours: 1, reason: '重复支持授权' }, tenantAdminToken);
+  assert(sgDup.status === 409, 'duplicate support grant should fail ' + JSON.stringify(sgDup.data));
+  const sgRevoke = await call('DELETE', '/tenant/support-grants/' + sg.data.id, { reason: '撤销' }, tenantAdminToken);
+  assert(sgRevoke.status === 200, 'support grant revoke ' + JSON.stringify(sgRevoke.data));
+  const sgRevokeAgain = await call('DELETE', '/tenant/support-grants/' + sg.data.id, { reason: '重复撤销' }, tenantAdminToken);
+  assert(sgRevokeAgain.status === 409, 'duplicate support revoke should fail ' + JSON.stringify(sgRevokeAgain.data));
 });
 await test('角色成员管理与租户隔离', async () => {
   const add = await call('POST', '/roles/' + tenantRoleId + '/members', { userId: tenantUserId, action: 'add', reason: '测试加入角色' }, tenantAdminToken);

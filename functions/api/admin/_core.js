@@ -1728,13 +1728,15 @@ async function handleTenantSupportGrants(request, env, db, seg, method, url, aut
     return respond(request, 'GET', { ok: true, grants: rows.map((g) => ({ id: g.id, platformUserId: g.platform_user_id, platformName: g.platform_name || '', platformEmail: g.platform_email || '', reason: g.reason, expiresAt: g.expires_at, revokedAt: g.revoked_at, createdAt: g.created_at })) });
   }
   if (method === 'POST') {
-    requirePerm(auth, 'tenant.security.manage'); const body = await readJson(request); const p = await first(db, 'SELECT id FROM mt_platform_users WHERE id=? AND status=?', str(body.platformUserId, 80), 'active'); if (!p) fail(400, 'platform_user_invalid'); const reason = requireReason(body); const hours = Math.max(1, Math.min(72, int(body.hours, 1))); const id = uuid();
-    await run(db, 'INSERT INTO mt_support_grants (id, tenant_id, platform_user_id, reason, granted_by, expires_at, created_at) VALUES (?,?,?,?,?,?,?)', id, tenantId, p.id, reason, auth.userId, now() + hours * 3600000, now());
-    await audit(db, auth, 'support_grant.create', 'support_grant', id, p.id, reason, null, { expiresAt: now() + hours * 3600000 }, { ipHash: await ipHash(request, env) });
+    requirePerm(auth, 'tenant.security.manage'); const body = await readJson(request); const p = await first(db, 'SELECT id FROM mt_platform_users WHERE id=? AND status=?', str(body.platformUserId, 80), 'active'); if (!p) fail(400, 'platform_user_invalid'); const reason = requireReason(body); const hours = Math.max(1, Math.min(72, int(body.hours, 1))); const ts = now(); const expiresAt = ts + hours * 3600000;
+    if (await first(db, 'SELECT id FROM mt_support_grants WHERE tenant_id=? AND platform_user_id=? AND revoked_at IS NULL AND expires_at>?', tenantId, p.id, ts)) fail(409, 'grant_exists');
+    const id = uuid();
+    await run(db, 'INSERT INTO mt_support_grants (id, tenant_id, platform_user_id, reason, granted_by, expires_at, created_at) VALUES (?,?,?,?,?,?,?)', id, tenantId, p.id, reason, auth.userId, expiresAt, ts);
+    await audit(db, auth, 'support_grant.create', 'support_grant', id, p.id, reason, null, { expiresAt }, { ipHash: await ipHash(request, env) });
     return respond(request, 'POST', { ok: true, id });
   }
   if (seg.length === 1 && method === 'DELETE') {
-    requirePerm(auth, 'tenant.security.manage'); const row = await first(db, 'SELECT * FROM mt_support_grants WHERE id=? AND tenant_id=?', seg[0], tenantId); if (!row) fail(404, 'grant_not_found'); await run(db, 'UPDATE mt_support_grants SET revoked_at=? WHERE id=?', now(), row.id);
+    requirePerm(auth, 'tenant.security.manage'); const row = await first(db, 'SELECT * FROM mt_support_grants WHERE id=? AND tenant_id=?', seg[0], tenantId); if (!row) fail(404, 'grant_not_found'); if (row.revoked_at) fail(409, 'grant_already_revoked'); await run(db, 'UPDATE mt_support_grants SET revoked_at=? WHERE id=?', now(), row.id);
     await audit(db, auth, 'support_grant.revoke', 'support_grant', row.id, row.platform_user_id, '', null, null, { ipHash: await ipHash(request, env) });
     return respond(request, 'DELETE', { ok: true });
   }
