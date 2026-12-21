@@ -1795,7 +1795,8 @@ async function handleTenantTags(request, env, db, seg, method, url, auth) {
       const nextKind = body.kind !== undefined ? (['manual', 'auto'].includes(body.kind) ? body.kind : tag.kind) : tag.kind;
       const nextStatus = body.status !== undefined ? (['active', 'disabled'].includes(body.status) ? body.status : tag.status) : tag.status;
       const nextRule = body.rule !== undefined && body.rule && typeof body.rule === 'object' && !Array.isArray(body.rule) ? JSON.stringify(body.rule) : tag.rule_json;
-      await run(db, 'UPDATE mt_user_tags SET name=?, kind=?, rule_json=?, status=?, updated_at=? WHERE id=?', nextName, nextKind, nextRule, nextStatus, now(), id);
+      const tagUpd = await run(db, 'UPDATE mt_user_tags SET name=?, kind=?, rule_json=?, status=?, updated_at=? WHERE id=? AND tenant_id=? AND updated_at=?', nextName, nextKind, nextRule, nextStatus, now(), id, tenantId, tag.updated_at);
+      if (!tagUpd || !tagUpd.meta || Number(tagUpd.meta.changes) !== 1) fail(409, 'tag_changed');
       if (nextName !== tag.name) {
         const linkedUsers = await all(db, 'SELECT u.id, u.tags_json FROM mt_tenant_users u JOIN mt_user_tag_links l ON l.user_id=u.id AND l.tenant_id=u.tenant_id WHERE l.tenant_id=? AND l.tag_id=? AND u.deleted_at IS NULL', tenantId, id);
         for (const lu of linkedUsers) {
@@ -1813,7 +1814,8 @@ async function handleTenantTags(request, env, db, seg, method, url, auth) {
     if (levelName !== level.name && await first(db, 'SELECT id FROM mt_levels WHERE tenant_id=? AND name=? AND id<>?', tenantId, levelName, id)) fail(409, 'level_exists');
     let levelPrivileges = level.privileges_json;
     if (body.privileges !== undefined) { if (!Array.isArray(body.privileges)) fail(400, 'invalid_privileges'); levelPrivileges = JSON.stringify(body.privileges.map((x) => str(x, 120)).filter(Boolean).slice(0, 50)); }
-    await run(db, 'UPDATE mt_levels SET name=?, min_growth=?, privileges_json=?, updated_at=? WHERE id=?', levelName, body.minGrowth !== undefined ? Math.max(0, int(body.minGrowth, level.min_growth)) : level.min_growth, levelPrivileges, now(), id);
+    const levelUpd = await run(db, 'UPDATE mt_levels SET name=?, min_growth=?, privileges_json=?, updated_at=? WHERE id=? AND tenant_id=? AND updated_at=?', levelName, body.minGrowth !== undefined ? Math.max(0, int(body.minGrowth, level.min_growth)) : level.min_growth, levelPrivileges, now(), id, tenantId, level.updated_at);
+    if (!levelUpd || !levelUpd.meta || Number(levelUpd.meta.changes) !== 1) fail(409, 'level_changed');
     await audit(db, auth, 'level.edit', 'level', id, level.name, str(body.reason, 300), { name: level.name }, { name: body.name || level.name }, { ipHash: await ipHash(request, env) });
     return respond(request, 'PATCH', { ok: true });
   }
@@ -1821,6 +1823,8 @@ async function handleTenantTags(request, env, db, seg, method, url, auth) {
     requirePerm(auth, 'tenant.user_tags.manage'); const id = seg[0]; const body = await readJson(request).catch(() => ({})); const reason = str(body.reason, 300) || str(url.searchParams.get('reason'), 300);
     const tag = await first(db, 'SELECT * FROM mt_user_tags WHERE id=? AND tenant_id=?', id, tenantId);
     if (tag) {
+      const tagDel = await run(db, 'DELETE FROM mt_user_tags WHERE id=? AND tenant_id=?', id, tenantId);
+      if (!tagDel || !tagDel.meta || Number(tagDel.meta.changes) !== 1) fail(404, 'tag_not_found');
       const linkedUsers = await all(db, 'SELECT u.id, u.tags_json FROM mt_tenant_users u JOIN mt_user_tag_links l ON l.user_id=u.id AND l.tenant_id=u.tenant_id WHERE l.tenant_id=? AND l.tag_id=? AND u.deleted_at IS NULL', tenantId, id);
       for (const lu of linkedUsers) {
         const currentTags = normalizeTags(safeJson(lu.tags_json, []));
@@ -1830,12 +1834,13 @@ async function handleTenantTags(request, env, db, seg, method, url, auth) {
         }
       }
       await run(db, 'DELETE FROM mt_user_tag_links WHERE tenant_id=? AND tag_id=?', tenantId, id);
-      await run(db, 'DELETE FROM mt_user_tags WHERE id=?', id);
       await audit(db, auth, 'tag.delete', 'tag', id, tag.name, reason, { name: tag.name }, null, { ipHash: await ipHash(request, env) });
       return respond(request, 'DELETE', { ok: true });
     }
     const level = await first(db, 'SELECT * FROM mt_levels WHERE id=? AND tenant_id=?', id, tenantId); if (!level) fail(404, 'tag_not_found');
-    await run(db, 'UPDATE mt_tenant_users SET level_id=?, updated_at=? WHERE tenant_id=? AND level_id=?', '', now(), tenantId, id); await run(db, 'DELETE FROM mt_levels WHERE id=?', id); await audit(db, auth, 'level.delete', 'level', id, level.name, reason, { name: level.name }, null, { ipHash: await ipHash(request, env) });
+    const levelDel = await run(db, 'DELETE FROM mt_levels WHERE id=? AND tenant_id=?', id, tenantId);
+    if (!levelDel || !levelDel.meta || Number(levelDel.meta.changes) !== 1) fail(404, 'tag_not_found');
+    await run(db, 'UPDATE mt_tenant_users SET level_id=?, updated_at=? WHERE tenant_id=? AND level_id=?', '', now(), tenantId, id); await audit(db, auth, 'level.delete', 'level', id, level.name, reason, { name: level.name }, null, { ipHash: await ipHash(request, env) });
     return respond(request, 'DELETE', { ok: true });
   }
   fail(405, 'method_not_allowed');
