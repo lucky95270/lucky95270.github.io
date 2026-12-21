@@ -9182,8 +9182,9 @@
         var findBar = $('#md-findbar');
         if (findBar && !findBar.hidden) { e.preventDefault(); closeFindBar(); return; }
         if (document.body.classList.contains('chat-fullscreen')) { e.preventDefault(); toggleChatFullscreen(false); return; }
+        if ($('#app').classList.contains('focus-mode')) { e.preventDefault(); toggleFocus(false); return; }
         if (typing) return; // 输入框/可编辑区内的 Esc 不改变全局布局状态
-        closeSidebar(); if ($('#app').classList.contains('focus-mode')) toggleFocus(false);
+        closeSidebar();
       }
       else if (!mod && !typing && !document.querySelector('dialog[open]') && e.key.toLowerCase() === 'n') { e.preventDefault(); openNew(); }
     });
