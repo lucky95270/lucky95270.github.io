@@ -10613,7 +10613,7 @@
     if (st.tombstones.indexOf(s.id) < 0) st.tombstones.push(s.id);
     if (!st.sessions.length) { var ns = chatMakeSession(); st.sessions.push(ns); st.active = ns.id; }
     else if (st.active === s.id) st.active = st.sessions[0].id;
-    abortChatStream();
+    if (state.aiStream && state.aiStream.sessionId === s.id) abortChatStream();
     chatReleaseLease(s.id);
     chatPersist();
   }
@@ -10720,7 +10720,6 @@
     var s = chatActive();
     confirmAction('删除当前对话', '确定删除「' + (s.title || '新对话') + '」及其全部消息？删除后会进入回收站，可恢复。').then(function (ok) {
       if (!ok) return;
-      if (state.aiStream && state.aiStream.sessionId === s.id) abortChatStream();
       chatTrashSession(s);
       renderAIChatPage(); updateChatControls(); toast('已移入回收站');
     });
@@ -11120,10 +11119,10 @@
           e.stopPropagation();
           confirmAction('删除会话', '确定删除「' + (row.querySelector('.cs-title b').textContent || '该会话') + '」？').then(function (ok) {
             if (!ok) return;
-            if (state.aiStream && state.aiStream.sessionId === id) abortChatStream();
+            var wasActive = !!(state.aiSessions && state.aiSessions.active === id);
             var sdel = chatLoadStore().sessions.find(function (x) { return x.id === id; });
             if (sdel) chatTrashSession(sdel);
-            if (state.aiSessions && state.aiSessions.active === id) { renderAIChatPage(); updateChatControls(); }
+            if (wasActive) { renderAIChatPage(); updateChatControls(); }
             render();
           });
         };
