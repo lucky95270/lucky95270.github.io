@@ -41,7 +41,11 @@
   }
   function syncFontChips() {
     var cur = Number(prefGet().font || 17);
-    bar.querySelectorAll('[data-mg-all-font]').forEach(function (b) { b.classList.toggle('active', Number(b.getAttribute('data-mg-all-font')) === cur); });
+    bar.querySelectorAll('[data-mg-all-font]').forEach(function (b) {
+      var active = Number(b.getAttribute('data-mg-all-font')) === cur;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-pressed', String(active));
+    });
   }
   function applyEffects() {
     root.classList.toggle('mg-fx-no-ambient', !effects.ambient);
@@ -129,7 +133,11 @@
   }
   function syncLang() {
     var lang = root.getAttribute('data-lang') || 'zh';
-    bar.querySelectorAll('[data-mg-lang]').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-mg-lang') === lang); });
+    bar.querySelectorAll('[data-mg-lang]').forEach(function (b) {
+      var active = b.getAttribute('data-mg-lang') === lang;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-pressed', String(active));
+    });
     applyLabels();
   }
   bar.querySelectorAll('[data-mg-lang]').forEach(function (b) {
@@ -139,9 +147,17 @@
   function syncTheme() {
     var th = currentTheme();
     if (DARK[th]) lastDark = th; else lastLight = th;
-    bar.querySelectorAll('[data-mg-theme]').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-mg-theme') === th); });
+    bar.querySelectorAll('[data-mg-theme]').forEach(function (b) {
+      var active = b.getAttribute('data-mg-theme') === th;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-pressed', String(active));
+    });
     var toggle = bar.querySelector('[data-mg-theme-toggle]');
-    if (toggle) toggle.setAttribute('title', (DARK[th] ? '切换到浅色主题' : '切换到深色主题') + ' · ' + th);
+    if (toggle) {
+      var toggleLabel = (DARK[th] ? '切换到浅色主题' : '切换到深色主题') + ' · ' + th;
+      toggle.setAttribute('title', toggleLabel);
+      toggle.setAttribute('aria-label', toggleLabel);
+    }
   }
   function chooseTheme(id) {
     if (window.MG_UI && typeof window.MG_UI.applyTheme === 'function') {
