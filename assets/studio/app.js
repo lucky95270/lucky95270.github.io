@@ -11383,8 +11383,26 @@
     if (f === 'tag') { var has = (s.tags || []).some(function (t) { return String(t).toLowerCase() === String(val).toLowerCase(); }); return op === 'is_not' ? !has : has; }
     if (f === 'dir') { var want = aiDirIds(val); var hasDir = !!want[s.dirId]; return op === 'is_not' ? !hasDir : hasDir; }
     if (f === 'category') { var eq = !!val && s.categoryId === val; return op === 'is_not' ? !eq : eq; }
-    if (f === 'sessionCreated') { var t = Number(s.createdAt) || 0, v = val ? new Date(val).getTime() : 0; if (!v) return true; return op === 'before' ? t <= v : t >= v; }
-    if (f === 'messageAt') { var from = 0, to = 0; if (val) { from = new Date(val).getTime(); to = from + 86399999; } return aiHistMsgTimes(s, from, to); }
+    if (f === 'sessionCreated') {
+      if (!val) return true;
+      var ct = Number(s.createdAt) || 0, cv = new Date(val).getTime();
+      if (!isFinite(cv)) return true;
+      if (op === 'before') return ct <= cv;
+      if (op === 'after') return ct >= cv;
+      var cd = new Date(val), cds = new Date(cd.getFullYear(), cd.getMonth(), cd.getDate()).getTime(), cde = cds + 86399999;
+      if (op === 'is_not') return ct < cds || ct > cde;
+      return ct >= cds && ct <= cde;
+    }
+    if (f === 'messageAt') {
+      if (!val) return true;
+      var mv = new Date(val).getTime(); if (!isFinite(mv)) return true;
+      var msgs = s.messages || [];
+      if (op === 'before') return msgs.some(function (m) { return Number(m.at || 0) <= mv; });
+      if (op === 'after') return msgs.some(function (m) { return Number(m.at || 0) >= mv; });
+      var md = new Date(val), mds = new Date(md.getFullYear(), md.getMonth(), md.getDate()).getTime(), mde = mds + 86399999;
+      var hasInDay = msgs.some(function (m) { var at = Number(m.at || 0); return at >= mds && at <= mde; });
+      return op === 'is_not' ? !hasInDay : hasInDay;
+    }
     return true;
   }
   function aiHistMatches(s) {
@@ -11398,10 +11416,10 @@
     if (f.dirId && !aiDirIds(f.dirId)[s.dirId]) return false;
     if (f.categoryId && !aiCategoryIds(f.categoryId)[s.categoryId]) return false;
     if (f.tag && !(s.tags || []).some(function (t) { return String(t).toLowerCase() === f.tag.toLowerCase(); })) return false;
-    var cf = f.createdFrom ? new Date(f.createdFrom + 'T00:00').getTime() : 0, ct = f.createdTo ? new Date(f.createdTo + 'T23:59:59').getTime() : 0;
+    var cf = f.createdFrom ? new Date(f.createdFrom + 'T00:00').getTime() : 0, ct = f.createdTo ? new Date(f.createdTo + 'T23:59:59.999').getTime() : 0;
     if (cf && Number(s.createdAt || 0) < cf) return false;
     if (ct && Number(s.createdAt || 0) > ct) return false;
-    var mf = f.msgFrom ? new Date(f.msgFrom + 'T00:00').getTime() : 0, mt = f.msgTo ? new Date(f.msgTo + 'T23:59:59').getTime() : 0;
+    var mf = f.msgFrom ? new Date(f.msgFrom + 'T00:00').getTime() : 0, mt = f.msgTo ? new Date(f.msgTo + 'T23:59:59.999').getTime() : 0;
     if ((mf || mt) && !aiHistMsgTimes(s, mf, mt)) return false;
     var conds = (f.conditions || []).filter(function (c) { return c.field && c.value !== '' && c.value != null; });
     var vals = quick.concat(conds.map(function (c) { return aiHistConditionMatch(s, c); }));
