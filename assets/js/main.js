@@ -665,9 +665,9 @@
       document.body.classList.toggle('post-fullscreen', on);
       if (btn) {
         btn.setAttribute('aria-pressed', String(on));
-        btn.textContent = on ? '退出全屏' : '全屏阅读';
+        btn.textContent = on ? t('ui.exitFullscreen') : t('ui.fullscreenRead');
       }
-      if (exitBtn) exitBtn.setAttribute('aria-hidden', String(!on));
+      if (exitBtn) { exitBtn.setAttribute('aria-hidden', String(!on)); exitBtn.textContent = t('ui.exitFullscreen'); }
       if (!on) { zoom = 1; applyZoom(); }
     }
     if (btn) btn.addEventListener('click', function () { setFullscreen(!document.body.classList.contains('post-fullscreen')); });
@@ -678,6 +678,11 @@
       if (e.key !== 'Escape' || !document.body.classList.contains('post-fullscreen')) return;
       if (document.querySelector('.lightbox.show, .mg-qpop:not([hidden]), .mg-qpop:not([hidden])')) return;
       setFullscreen(false);
+    });
+    window.addEventListener('mg-lang', function () {
+      var on = document.body.classList.contains('post-fullscreen');
+      if (btn) btn.textContent = on ? t('ui.exitFullscreen') : t('ui.fullscreenRead');
+      if (exitBtn) exitBtn.textContent = t('ui.exitFullscreen');
     });
     setFullscreen(false);
     applyZoom();
@@ -691,9 +696,9 @@
     overlay.className = 'lightbox';
     overlay.setAttribute('role', 'dialog');
     overlay.setAttribute('aria-modal', 'true');
-    overlay.setAttribute('aria-label', '图片预览');
+    overlay.setAttribute('aria-label', t('ui.imagePreview'));
     overlay.setAttribute('aria-hidden', 'true');
-    overlay.innerHTML = '<img alt="" data-lb-img><button type="button" class="lightbox-close" aria-label="关闭图片预览">×</button>';
+    overlay.innerHTML = '<img alt="" data-lb-img><button type="button" class="lightbox-close" aria-label="' + escapeHtml(t('ui.closeImagePreview')) + '">×</button>';
     document.body.appendChild(overlay);
     var lbImg = overlay.querySelector('[data-lb-img]');
     var closeBtn = overlay.querySelector('.lightbox-close');
@@ -713,15 +718,22 @@
       overlay.setAttribute('aria-hidden', 'false');
       try { closeBtn.focus(); } catch (e) {}
     }
+    function imageZoomLabel(img) { return t('ui.zoomImage') + (img.alt ? ': ' + img.alt : ''); }
+    function refreshLightboxLabels() {
+      overlay.setAttribute('aria-label', t('ui.imagePreview'));
+      if (closeBtn) closeBtn.setAttribute('aria-label', t('ui.closeImagePreview'));
+      imgs.forEach(function (img) { img.setAttribute('aria-label', imageZoomLabel(img)); });
+    }
     imgs.forEach(function (img) {
       img.addEventListener('click', function () { openLightbox(img); });
       img.tabIndex = 0;
       img.setAttribute('role', 'button');
-      img.setAttribute('aria-label', img.alt ? ('放大查看图片：' + img.alt) : '放大查看图片');
+      img.setAttribute('aria-label', imageZoomLabel(img));
       img.addEventListener('keydown', function (e) {
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openLightbox(img); }
       });
     });
+    window.addEventListener('mg-lang', refreshLightboxLabels);
     overlay.addEventListener('click', function (e) {
       if (e.target === overlay || e.target.classList.contains('lightbox-close')) closeLightbox();
     });
@@ -1673,7 +1685,7 @@
     if (!btn || !body) return;
     var apply = function (hidden, persist) {
       body.classList.toggle('toc-hidden', hidden);
-      btn.textContent = hidden ? '显示目录' : '目录';
+      btn.textContent = hidden ? t('ui.tocShow') : t('ui.toc');
       btn.classList.toggle('active', !hidden);
       btn.setAttribute('aria-expanded', String(!hidden));
       if (persist !== false) prefSet({ tocHidden: !!hidden });
@@ -1681,6 +1693,7 @@
     var saved = prefGet().tocHidden === true;
     apply(saved, false);
     btn.addEventListener('click', function () { apply(!body.classList.contains('toc-hidden')); });
+    window.addEventListener('mg-lang', function () { apply(body.classList.contains('toc-hidden'), false); });
   }
 
   function initProjectFilter() {
