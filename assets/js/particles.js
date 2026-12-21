@@ -20,9 +20,15 @@
     var onReduceChange = function () {
       reduce = !!reduceMq.matches;
       applyReduceMotion();
-      if (reduce) { try { release(); } catch (e) {} }
+      if (reduce) {
+        try { release(); } catch (e) {}
+        if (rafId) { try { cancelAnimationFrame(rafId); } catch (e) {} rafId = 0; }
+      }
       else if (!initialized) { try { window.location.reload(); } catch (e) {} }
-      else { lastFrameAt = 0; }
+      else {
+        lastFrameAt = 0;
+        if (!rafId && !document.hidden) rafId = requestAnimationFrame(step);
+      }
     };
     if (reduceMq.addEventListener) reduceMq.addEventListener('change', onReduceChange);
     else if (reduceMq.addListener) reduceMq.addListener(onReduceChange);
@@ -43,6 +49,7 @@
   var settings = normalizeSettings(null);
   var lastFrameAt = 0;
   var drawCount = 0;
+  var rafId = 0;
   var spriteCache = {};
   var colors = { base: '#c08a5a', rainbow: false };
 
@@ -349,8 +356,8 @@
   }
 
   function step(ts) {
-    requestAnimationFrame(step);
-    if (document.hidden || reduce) return;
+    if (document.hidden || reduce) { rafId = 0; return; }
+    rafId = requestAnimationFrame(step);
     var frameNow = (typeof ts === 'number') ? ts : nowMs();
     var n = particles.length;
     var mode = settings.mode;
@@ -469,10 +476,18 @@
     window.addEventListener('blur', release);
     document.documentElement.addEventListener('mouseleave', release);
     document.addEventListener('mouseleave', release);
-    document.addEventListener('visibilitychange', function () { if (document.hidden) release(); });
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) {
+        release();
+        if (rafId) { try { cancelAnimationFrame(rafId); } catch (e) {} rafId = 0; }
+      } else if (!rafId && !reduce) {
+        lastFrameAt = 0;
+        rafId = requestAnimationFrame(step);
+      }
+    });
     window.addEventListener('mg-theme', readColors);
     window.addEventListener('mg-particles-change', function (e) { applySettings(e.detail || loadSettings()); });
-    requestAnimationFrame(step);
+    rafId = requestAnimationFrame(step);
   }
   function bootParticles() { init(); }
   if (window.MG_PREFS && window.MG_PREFS.ready && window.MG_PREFS.ready.then) window.MG_PREFS.ready.then(bootParticles, bootParticles);
