@@ -1684,8 +1684,8 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
       requirePerm(auth, 'tenant.users.reset_password');
       assertPasswordPolicy(str(body.password, 200));
     }
-    let patchSql = 'UPDATE mt_tenant_users SET nickname=?, email=?, role_id=?, user_type=?, level_id=?, growth_value=?, remark=?, tags_json=?, updated_at=? WHERE id=? AND COALESCE(role_id,\'\')=? AND status=?';
-    const patchArgs = [body.nickname !== undefined ? str(body.nickname, 80) : row.nickname, email, roleId, nextUserType, nextLevelId, body.growthValue !== undefined ? Math.max(0, int(body.growthValue, row.growth_value)) : row.growth_value, body.remark !== undefined ? str(body.remark, 500) : row.remark, JSON.stringify(tags), now(), id, row.role_id || '', row.status];
+    let patchSql = 'UPDATE mt_tenant_users SET nickname=?, email=?, role_id=?, user_type=?, level_id=?, growth_value=?, remark=?, tags_json=?, updated_at=? WHERE id=? AND COALESCE(role_id,\'\')=? AND status=? AND tenant_id=? AND deleted_at IS NULL AND updated_at=?';
+    const patchArgs = [body.nickname !== undefined ? str(body.nickname, 80) : row.nickname, email, roleId, nextUserType, nextLevelId, body.growthValue !== undefined ? Math.max(0, int(body.growthValue, row.growth_value)) : row.growth_value, body.remark !== undefined ? str(body.remark, 500) : row.remark, JSON.stringify(tags), now(), id, row.role_id || '', row.status, tenantId, row.updated_at];
     if (demoteLastGuard) {
       patchSql += " AND (SELECT COUNT(*) FROM mt_tenant_users u JOIN mt_roles r ON r.id=u.role_id WHERE u.tenant_id=? AND u.status='active' AND u.deleted_at IS NULL AND r.scope='tenant' AND r.tenant_id=? AND r.role_key='tenant_admin') > 1";
       patchArgs.push(tenantId, tenantId);
@@ -1699,7 +1699,8 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
     if (body.tags !== undefined) await syncUserTags(db, tenantId, id, tags);
     if (roleId !== row.role_id || nextUserType !== row.user_type) await revokeSessions(db, 'tenant', id);
     if (body.password) {
-      await run(db, 'UPDATE mt_tenant_users SET password_hash=?, must_change_password=1, updated_at=? WHERE id=?', await hashPassword(str(body.password, 200)), now(), id);
+      const patchPwdUpd = await run(db, 'UPDATE mt_tenant_users SET password_hash=?, must_change_password=1, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL', await hashPassword(str(body.password, 200)), now(), id, tenantId);
+      if (!patchPwdUpd || !patchPwdUpd.meta || Number(patchPwdUpd.meta.changes) !== 1) fail(409, 'user_state_changed');
       await revokeSessions(db, 'tenant', id);
     }
     await audit(db, auth, 'user.edit', 'tenant_user', id, body.nickname !== undefined ? str(body.nickname, 80) : row.nickname, str(body.reason, 300), { nickname: row.nickname, email: row.email, roleId: row.role_id, tags: safeJson(row.tags_json, []) }, { email, roleId, tags }, { ipHash: await ipHash(request, env) });
