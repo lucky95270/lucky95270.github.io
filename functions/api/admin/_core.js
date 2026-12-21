@@ -1452,11 +1452,13 @@ async function handleAnnouncements(request, env, db, seg, method, url, auth, sco
     if (method === 'POST') {
       requirePerm(auth, 'platform.announcements.publish');
       const body = await readJson(request); const title = str(body.title, 160); if (!title) fail(400, 'title_required');
+      const targetType = str(body.targetType, 20) || 'all';
+      if (!['all', 'tenant', 'role'].includes(targetType)) fail(400, 'target_type_invalid');
       const startsAt = int(body.startsAt, 0) || null; const endsAt = int(body.endsAt, 0) || null;
       if (startsAt && endsAt && endsAt <= startsAt) fail(400, 'invalid_time_range');
       const id = uuid(); const ts = now();
       const targetIds = normalizeAnnouncementTargetIds(body.targetIds);
-      await run(db, 'INSERT INTO mt_announcements (id, scope, tenant_id, title, content, target_type, target_ids_json, status, starts_at, ends_at, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)', id, scope === 'platform' ? 'platform' : 'platform', '', title, str(body.content, 10000), str(body.targetType, 20) || 'all', JSON.stringify(targetIds), ['draft', 'active', 'expired', 'archived'].includes(body.status) ? body.status : 'draft', startsAt, endsAt, auth.userId, ts, ts);
+      await run(db, 'INSERT INTO mt_announcements (id, scope, tenant_id, title, content, target_type, target_ids_json, status, starts_at, ends_at, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)', id, scope === 'platform' ? 'platform' : 'platform', '', title, str(body.content, 10000), targetType, JSON.stringify(targetIds), ['draft', 'active', 'expired', 'archived'].includes(body.status) ? body.status : 'draft', startsAt, endsAt, auth.userId, ts, ts);
       await audit(db, auth, 'announcement.create', 'announcement', id, title, str(body.reason, 300), null, { title }, { ipHash: await ipHash(request, env) });
       return respond(request, 'POST', { ok: true, id });
     }
@@ -1478,11 +1480,13 @@ async function handleAnnouncements(request, env, db, seg, method, url, auth, sco
     const nextTitle = body.title !== undefined ? str(body.title, 160) : row.title;
     if (!nextTitle) fail(400, 'title_required');
     const nextStatus = body.status !== undefined ? (['draft', 'active', 'expired', 'archived'].includes(body.status) ? body.status : row.status) : row.status;
+    const nextTargetType = body.targetType !== undefined ? str(body.targetType, 20) : row.target_type;
+    if (!['all', 'tenant', 'role'].includes(nextTargetType)) fail(400, 'target_type_invalid');
     const nextStarts = body.startsAt !== undefined ? (int(body.startsAt, 0) || null) : row.starts_at;
     const nextEnds = body.endsAt !== undefined ? (int(body.endsAt, 0) || null) : row.ends_at;
     if (nextStarts && nextEnds && nextEnds <= nextStarts) fail(400, 'invalid_time_range');
     const nextTargetIds = body.targetIds !== undefined ? JSON.stringify(normalizeAnnouncementTargetIds(body.targetIds)) : row.target_ids_json;
-    const annUpd = await run(db, 'UPDATE mt_announcements SET title=?, content=?, target_type=?, target_ids_json=?, status=?, starts_at=?, ends_at=?, updated_at=? WHERE id=? AND updated_at=?', nextTitle, body.content !== undefined ? str(body.content, 10000) : row.content, body.targetType !== undefined ? str(body.targetType, 20) : row.target_type, nextTargetIds, nextStatus, nextStarts, nextEnds, now(), id, row.updated_at);
+    const annUpd = await run(db, 'UPDATE mt_announcements SET title=?, content=?, target_type=?, target_ids_json=?, status=?, starts_at=?, ends_at=?, updated_at=? WHERE id=? AND updated_at=?', nextTitle, body.content !== undefined ? str(body.content, 10000) : row.content, nextTargetType, nextTargetIds, nextStatus, nextStarts, nextEnds, now(), id, row.updated_at);
     if (!annUpd || !annUpd.meta || Number(annUpd.meta.changes) !== 1) fail(409, 'announcement_changed');
     await audit(db, auth, 'announcement.edit', 'announcement', id, row.title, str(body.reason, 300), { title: row.title }, body, { ipHash: await ipHash(request, env) });
     return respond(request, 'PATCH', { ok: true });
