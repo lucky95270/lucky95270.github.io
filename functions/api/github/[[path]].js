@@ -125,6 +125,9 @@ export async function onRequest(context) {
   if (bodyBytes) init.body = bodyBytes;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 45000);
+  const onClientAbort = function () { controller.abort(); };
+  try { request.signal.addEventListener('abort', onClientAbort, { once: true }); } catch (e) {}
+  if (request.signal && request.signal.aborted) controller.abort();
   try {
     const upstream = await fetch(target, Object.assign({}, init, { signal: controller.signal }));
     const out = cors(request, env);
@@ -132,7 +135,11 @@ export async function onRequest(context) {
     out.set('Cache-Control', 'no-store');
     return new Response(upstream.body, { status: upstream.status, headers: out });
   } catch (e) {
+    if (request.signal && request.signal.aborted) return jsonError(request, env, 499, 'github_request_aborted');
     if (e && e.name === 'AbortError') return jsonError(request, env, 504, 'github_timeout');
     return jsonError(request, env, 502, 'GitHub upstream failed');
-  } finally { clearTimeout(timer); }
+  } finally {
+    clearTimeout(timer);
+    // 保留 abort 监听到响应流生命周期，客户端取消时中止上游 GitHub 请求。
+  }
 }
