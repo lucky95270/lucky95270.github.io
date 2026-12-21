@@ -550,6 +550,13 @@
     if (state.selected && state.selected.clear) state.selected.clear();
     state.selecting = false;
     var docList = $('#doc-list'); if (docList) docList.innerHTML = '';
+    // 清理编辑区/预览/页面容器，避免退出后在共享设备上残留上一篇文档或页面 DOM。
+    state.view = 'home';
+    ['#md-input', '#ed-title', '#ed-path'].forEach(function (sel) { var el = $(sel); if (el) el.value = ''; });
+    try { if (state.tinymce) state.tinymce.setContent(''); } catch (e) {}
+    var pagePane = $('#pagePane'); if (pagePane) pagePane.innerHTML = '';
+    var previewBody = $('#preview-body'); if (previewBody) previewBody.innerHTML = '';
+    var previewTitle = $('#preview-title'); if (previewTitle) previewTitle.textContent = '';
   }
   function sessionRequest(path, opts) {
     opts = opts || {};
@@ -683,7 +690,7 @@
     try {
       await importGithubToken(trimmed);
       if (await verifySession()) {
-        hideLogin(); loadAll();
+        hideLogin(); setView('home'); loadAll();
       } else {
         toast('登录 Cookie 未保存，请允许第三方 Cookie 或改用 pages.dev 域名登录', 'fail');
       }
