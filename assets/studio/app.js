@@ -6291,7 +6291,9 @@
     if (!state.current) return;
     var title = String($('#ed-title').value || state.current.title || '文章').trim() || '文章';
     var htmlBody = markdownToHtml(serializeEditor());
-    try { htmlBody = DOMPurify.sanitize(htmlBody, { ADD_ATTR: ['target'] }); } catch (e) {}
+    if (!window.DOMPurify) { toast('导出失败：安全净化组件未加载，已取消导出', 'fail'); return; }
+    try { htmlBody = DOMPurify.sanitize(htmlBody, { ADD_ATTR: ['target'] }); }
+    catch (e) { toast('导出失败：HTML 安全净化失败，已取消导出', 'fail'); return; }
     var css = [
       ':root{color-scheme:light}*{box-sizing:border-box}',
       'body{margin:0;background:#fff;color:#20252b;font-family:Georgia,"Noto Serif SC","Songti SC",serif;line-height:1.9}',
