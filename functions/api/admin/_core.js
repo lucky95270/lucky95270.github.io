@@ -1008,6 +1008,8 @@ async function handlePlatformAdmins(request, env, db, seg, method, url, auth) {
   const id = seg[0]; const row = await first(db, 'SELECT * FROM mt_platform_users WHERE id=?', id); if (!row) fail(404, 'admin_not_found');
   const superCount = Number((await first(db, "SELECT COUNT(*) AS c FROM mt_platform_users p JOIN mt_roles r ON r.id=p.role_id WHERE r.role_key='super_admin' AND p.status='active'"))?.c || 0);
   if (seg[1] === 'actions' && method === 'POST') {
+    const targetRole = await first(db, 'SELECT role_key FROM mt_roles WHERE id=?', row.role_id);
+    if (targetRole && targetRole.role_key === 'super_admin' && !auth.isSuper) fail(403, 'super_admin_required');
     const body = await readJson(request); const action = str(body.action, 30); const reason = requireReason(body);
     if (action === 'reset_password') {
       requirePerm(auth, 'platform.admins.reset_password');

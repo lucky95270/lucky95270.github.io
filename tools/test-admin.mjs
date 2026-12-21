@@ -105,7 +105,7 @@ await test('平台管理员新增、角色与强制下线', async () => {
   assert(fl.status === 200, 'force logout');
 });
 await test('平台管理员角色变更防提权', async () => {
-  const lowRole = await call('POST', '/roles', { scope: 'platform', name: '低权限管理员编辑', permissions: [{ key: 'platform.admins.view' }, { key: 'platform.admins.edit' }] }, ownerToken);
+  const lowRole = await call('POST', '/roles', { scope: 'platform', name: '低权限管理员编辑', permissions: [{ key: 'platform.admins.view' }, { key: 'platform.admins.edit' }, { key: 'platform.admins.reset_password' }, { key: 'platform.admins.toggle' }] }, ownerToken);
   assert(lowRole.status === 200 && lowRole.data.role && lowRole.data.role.id, 'low role ' + JSON.stringify(lowRole.data));
   const highRole = await call('POST', '/roles', { scope: 'platform', name: '高权限平台安全角色', permissions: [{ key: 'platform.security.manage' }] }, ownerToken);
   assert(highRole.status === 200 && highRole.data.role && highRole.data.role.id, 'high role ' + JSON.stringify(highRole.data));
@@ -117,6 +117,10 @@ await test('平台管理员角色变更防提权', async () => {
   assert(changed.status === 200, 'low admin change password ' + JSON.stringify(changed.data));
   const escalate = await call('PATCH', '/platform/admins/' + adm.data.admin.id, { roleId: highRole.data.role.id, reason: '提权测试' }, login.data.token);
   assert(escalate.status === 403, 'platform admin must not grant higher role ' + JSON.stringify(escalate.data));
+  const resetOwner = await call('POST', '/platform/admins/p_owner/actions', { action: 'reset_password', reason: '越权重置超管密码' }, login.data.token);
+  assert(resetOwner.status === 403 && resetOwner.data.error === 'super_admin_required', 'non-super must not reset super admin password ' + JSON.stringify(resetOwner.data));
+  const toggleOwner = await call('POST', '/platform/admins/p_owner/actions', { action: 'toggle', reason: '越权禁用超管' }, login.data.token);
+  assert(toggleOwner.status === 403 && toggleOwner.data.error === 'super_admin_required', 'non-super must not toggle super admin ' + JSON.stringify(toggleOwner.data));
 });
 await test('平台/租户角色与权限矩阵', async () => {
   const roles = await call('GET', '/roles?scope=platform', undefined, ownerToken);
