@@ -811,7 +811,10 @@ async function handlePlatformTenants(request, env, db, seg, method, url) {
       if (action === 'enable' && tenant.status === 'trial') fail(409, 'tenant_trial');
       const next = action === 'suspend' ? 'suspended' : 'active';
       await run(db, 'UPDATE mt_tenants SET status=?, updated_at=? WHERE id=?', next, now(), id);
-      if (next === 'suspended') await run(db, 'UPDATE mt_sessions SET revoked_at=? WHERE user_type=? AND user_id IN (SELECT id FROM mt_tenant_users WHERE tenant_id=?) AND revoked_at IS NULL', now(), 'tenant', id);
+      if (next === 'suspended') {
+        await run(db, 'UPDATE mt_sessions SET revoked_at=? WHERE user_type=? AND user_id IN (SELECT id FROM mt_tenant_users WHERE tenant_id=?) AND revoked_at IS NULL', now(), 'tenant', id);
+        await run(db, "UPDATE mt_sessions SET revoked_at=? WHERE user_type='platform' AND support_mode=1 AND support_tenant_id=? AND revoked_at IS NULL", now(), id);
+      }
       await audit(db, auth, 'tenant.' + action, 'tenant', id, tenant.name, reason, { status: tenant.status }, { status: next }, { ipHash: ip });
       await queueNotification(db, { scope: 'platform', tenantId: id, type: 'tenant_status', title: '租户状态变更', body: tenant.name + '：' + action + '，原因：' + reason });
       return respond(request, 'POST', { ok: true, status: next });
@@ -823,6 +826,7 @@ async function handlePlatformTenants(request, env, db, seg, method, url) {
       if (tenant.status === 'trashed') fail(409, 'tenant_already_trashed');
       await run(db, 'UPDATE mt_tenants SET status=?, deleted_at=?, updated_at=? WHERE id=?', 'trashed', now(), now(), id);
       await run(db, 'UPDATE mt_sessions SET revoked_at=? WHERE user_type=? AND user_id IN (SELECT id FROM mt_tenant_users WHERE tenant_id=?) AND revoked_at IS NULL', now(), 'tenant', id);
+      await run(db, "UPDATE mt_sessions SET revoked_at=? WHERE user_type='platform' AND support_mode=1 AND support_tenant_id=? AND revoked_at IS NULL", now(), id);
       await audit(db, auth, 'tenant.trash', 'tenant', id, tenant.name, reason, { status: tenant.status }, { status: 'trashed' }, { ipHash: ip });
       return respond(request, 'POST', { ok: true, status: 'trashed', retainUntil: now() + 30 * 86400000 });
     }
@@ -845,6 +849,7 @@ async function handlePlatformTenants(request, env, db, seg, method, url) {
         destroyStmts.push(db.prepare('DELETE FROM ' + table + ' WHERE tenant_id=?').bind(id));
       }
       destroyStmts.push(db.prepare('DELETE FROM mt_sessions WHERE user_type=? AND user_id IN (SELECT id FROM mt_tenant_users WHERE tenant_id=?)').bind('tenant', id));
+      destroyStmts.push(db.prepare("DELETE FROM mt_sessions WHERE user_type='platform' AND support_mode=1 AND support_tenant_id=?").bind(id));
       destroyStmts.push(db.prepare('DELETE FROM mt_role_permissions WHERE role_id IN (SELECT id FROM mt_roles WHERE tenant_id=?)').bind(id));
       destroyStmts.push(db.prepare('DELETE FROM mt_tenant_users WHERE tenant_id=?').bind(id));
       destroyStmts.push(db.prepare('DELETE FROM mt_roles WHERE tenant_id=?').bind(id));

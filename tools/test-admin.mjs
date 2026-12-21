@@ -46,6 +46,7 @@ let tenantId = '';
 let tenantAdminToken = '';
 let tenantUserId = '';
 let tenantRoleId = '';
+let lowPlatformToken = ''; let lowPlatformId = '';
 
 await test('超级管理员登录并获取菜单/权限', async () => {
   const r = await call('POST', '/auth/login', { email: 'owner@example.test', password: 'OwnerPass123!' });
@@ -105,7 +106,7 @@ await test('平台管理员新增、角色与强制下线', async () => {
   assert(fl.status === 200, 'force logout');
 });
 await test('平台管理员角色变更防提权', async () => {
-  const lowRole = await call('POST', '/roles', { scope: 'platform', name: '低权限管理员编辑', permissions: [{ key: 'platform.admins.view' }, { key: 'platform.admins.edit' }, { key: 'platform.admins.reset_password' }, { key: 'platform.admins.toggle' }] }, ownerToken);
+  const lowRole = await call('POST', '/roles', { scope: 'platform', name: '低权限管理员编辑', permissions: [{ key: 'platform.admins.view' }, { key: 'platform.admins.edit' }, { key: 'platform.admins.reset_password' }, { key: 'platform.admins.toggle' }, { key: 'platform.tenants.enter' }] }, ownerToken);
   assert(lowRole.status === 200 && lowRole.data.role && lowRole.data.role.id, 'low role ' + JSON.stringify(lowRole.data));
   const highRole = await call('POST', '/roles', { scope: 'platform', name: '高权限平台安全角色', permissions: [{ key: 'platform.security.manage' }] }, ownerToken);
   assert(highRole.status === 200 && highRole.data.role && highRole.data.role.id, 'high role ' + JSON.stringify(highRole.data));
@@ -115,6 +116,7 @@ await test('平台管理员角色变更防提权', async () => {
   assert(login.status === 200 && login.data.token, 'low admin login ' + JSON.stringify(login.data));
   const changed = await call('POST', '/auth/change-password', { oldPassword: 'LowPlatform123!', newPassword: 'LowPlatform456!' }, login.data.token);
   assert(changed.status === 200, 'low admin change password ' + JSON.stringify(changed.data));
+  lowPlatformToken = login.data.token; lowPlatformId = adm.data.admin.id;
   const escalate = await call('PATCH', '/platform/admins/' + adm.data.admin.id, { roleId: highRole.data.role.id, reason: '提权测试' }, login.data.token);
   assert(escalate.status === 403, 'platform admin must not grant higher role ' + JSON.stringify(escalate.data));
   const resetOwner = await call('POST', '/platform/admins/p_owner/actions', { action: 'reset_password', reason: '越权重置超管密码' }, login.data.token);
@@ -330,6 +332,18 @@ await test('权限授予防提权：低权限管理员不能临时授予未持�
   assert(highCustom.status === 200 && highCustom.data.role, 'high custom role create ' + JSON.stringify(highCustom.data));
   const batchEscalate = await call('POST', '/tenant/users/batch', { ids: [tenantUserId], action: 'assign_role', roleId: highCustom.data.role.id, reason: '批量角色提权' }, lowToken);
   assert(batchEscalate.status === 200 && batchEscalate.data.changed === 0 && batchEscalate.data.errors.some((e) => /permission_denied/.test(e.error)), 'low user must not batch assign higher role ' + JSON.stringify(batchEscalate.data));
+});
+await test('支持模式会话授权撤销后立即失效', async () => {
+  const sg = await call('POST', '/tenant/support-grants', { platformUserId: lowPlatformId, hours: 1, reason: '支持会话测试' }, tenantAdminToken);
+  assert(sg.status === 200 && sg.data.id, 'support grant for low admin ' + JSON.stringify(sg.data));
+  const enter = await call('POST', '/platform/tenants/' + tenantId + '/actions', { action: 'enter', reason: '支持会话测试' }, lowPlatformToken);
+  assert(enter.status === 200 && enter.data.token && enter.data.supportMode === true, 'low admin support enter ' + JSON.stringify(enter.data));
+  const me = await call('GET', '/auth/me', undefined, enter.data.token);
+  assert(me.status === 200 && me.data.supportMode === true, 'support session active ' + JSON.stringify(me.data));
+  const revoke = await call('DELETE', '/tenant/support-grants/' + sg.data.id, { reason: '撤销支持授权' }, tenantAdminToken);
+  assert(revoke.status === 200, 'revoke support grant ' + JSON.stringify(revoke.data));
+  const meAfter = await call('GET', '/auth/me', undefined, enter.data.token);
+  assert(meAfter.status === 401, 'support session must fail after grant revoke ' + JSON.stringify(meAfter.data));
 });
 await test('平台租户停用/启用/移入回收站/恢复/导出/支持模式', async () => {
   const suspend = await call('POST', '/platform/tenants/' + tenantId + '/actions', { action: 'suspend', reason: '测试停用' }, ownerToken);
