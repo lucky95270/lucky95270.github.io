@@ -635,3 +635,8 @@ figure.tm-ed-chart:hover { outline: 2px solid color-mix(in srgb, var(--accent, #
   .tm-dt-status { text-align: left; }
   .tm-data-table th, .tm-data-table td { padding: 7px 8px; font-size: 12px; }
 }
+
+/* 数据表工具栏导出按钮 */
+.tm-dt-export { flex: 0 0 auto; min-height: 30px; padding: 4px 9px; border: 1px solid var(--line, var(--border, #e5e7eb)); border-radius: 8px; background: transparent; color: var(--muted, #6b7280); font: inherit; font-size: 11px; cursor: pointer; white-space: nowrap; }
+.tm-dt-export:hover, .tm-dt-export:focus-visible { color: var(--accent, #2563eb); border-color: color-mix(in srgb, var(--accent, #2563eb) 45%, var(--line, #e5e7eb)); outline: none; }
+@media (max-width: 640px) { .tm-dt-export { min-height: 36px; padding: 5px 10px; } }

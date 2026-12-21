@@ -18,7 +18,8 @@
       var search = document.createElement('input'); search.type = 'search'; search.className = 'tm-dt-search';
       search.placeholder = '搜索表格…'; search.setAttribute('aria-label', '搜索数据表');
       var status = document.createElement('span'); status.className = 'tm-dt-status'; status.setAttribute('aria-live', 'polite');
-      toolbar.appendChild(search); toolbar.appendChild(status);
+      var exportBtn = document.createElement('button'); exportBtn.type = 'button'; exportBtn.className = 'tm-dt-export'; exportBtn.textContent = '导出 CSV'; exportBtn.title = '导出完整数据表为 CSV';
+      toolbar.appendChild(search); toolbar.appendChild(status); toolbar.appendChild(exportBtn);
       box.insertBefore(toolbar, table);
       function allRows() { return Array.prototype.slice.call(body.rows); }
       function filterRows() {
@@ -51,6 +52,16 @@
         th.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); sortBy(th, idx); } });
       });
       search.addEventListener('input', filterRows);
+      exportBtn.addEventListener('click', function () {
+        function csvCell(v) { var s = String(v == null ? '' : v); return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }
+        var out = [];
+        var headRow = Array.prototype.map.call(head.cells, function (c) { return csvCell(c.textContent); }).join(',');
+        out.push(headRow);
+        allRows().forEach(function (tr) { out.push(Array.prototype.map.call(tr.cells, function (c) { return csvCell(c.textContent); }).join(',')); });
+        var blob = new Blob(['\ufeff' + out.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+        var url = URL.createObjectURL(blob); var a = document.createElement('a'); a.href = url; a.download = 'data-table.csv';
+        document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { try { URL.revokeObjectURL(url); } catch (e) {} }, 1500);
+      });
       filterRows();
     });
   }
