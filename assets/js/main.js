@@ -1322,7 +1322,14 @@
         if (refreshStatus) refreshStatus.textContent = t('refresh.loading');
         var url = '/api/analytics/overview?refresh=1&_=' + Date.now().toString(36);
         if (articlePath) url += '&article=' + encodeURIComponent(articlePath);
-        fetch(analyticsUrl(url), { cache: 'no-store' }).then(function (r) {
+        var refreshController = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+        var refreshTimer = null;
+        var refreshOpts = { cache: 'no-store' };
+        if (refreshController) {
+          refreshOpts.signal = refreshController.signal;
+          refreshTimer = setTimeout(function () { try { refreshController.abort(); } catch (e) {} }, 30000);
+        }
+        fetch(analyticsUrl(url), refreshOpts).then(function (r) {
           if (!r || !r.ok) return null;
           setRefreshProgress(52);
           if (!r.body || !r.body.getReader) {
@@ -1367,6 +1374,7 @@
         }).catch(function () {
           if (refreshStatus) refreshStatus.textContent = t('refresh.failed');
         }).then(function () {
+          if (refreshTimer) { clearTimeout(refreshTimer); refreshTimer = null; }
           var wait = Math.max(0, 360 - (Date.now() - startedAt));
           setTimeout(function () {
             // 完成时让进度环走满并短暂停留，避免数据到达瞬间进度直接消失
