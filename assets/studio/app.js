@@ -5724,6 +5724,54 @@
     } catch (e) { toast('删除失败：' + ((e && e.message) || '网络异常'), 'fail'); }
   }
 
+  async function parsePptxToMarkdown(file) {
+    if (!window.JSZip) throw new Error('PPTX 解析组件未加载');
+    if (!file || file.size > 30 * 1024 * 1024) throw new Error('PPTX 文件超过 30MB 限制');
+    var zip = await JSZip.loadAsync(await file.arrayBuffer());
+    function ln(el) { return String((el && (el.localName || el.nodeName)) || '').split(':').pop(); }
+    function parseXml(text, label) {
+      var d = new DOMParser().parseFromString(text, 'application/xml');
+      if (d.getElementsByTagName('parsererror').length) throw new Error(label + ' XML 解析失败');
+      return d;
+    }
+    var slideNames = Object.keys(zip.files).filter(function (n) { return /^ppt\/slides\/slide\d+\.xml$/i.test(n); });
+    slideNames.sort(function (a, b) { return Number((a.match(/slide(\d+)\.xml$/i) || [])[1] || 0) - Number((b.match(/slide(\d+)\.xml$/i) || [])[1] || 0); });
+    if (!slideNames.length) throw new Error('PPTX 中没有幻灯片');
+    var sections = [];
+    for (var i = 0; i < slideNames.length && i < 200; i++) {
+      var entry = zip.file(slideNames[i]); if (!entry) continue;
+      var doc = parseXml(await entry.async('string'), 'PPTX slide');
+      var ps = Array.from(doc.getElementsByTagName('*')).filter(function (el) { return ln(el) === 'p'; });
+      var items = ps.map(function (p) {
+        var text = Array.from(p.getElementsByTagName('*')).filter(function (n) { return ln(n) === 't'; }).map(function (n) { return n.textContent || ''; }).join('').replace(/\s+/g, ' ').trim();
+        var title = false;
+        var up = p.parentNode;
+        while (up && up.nodeType === 1 && ln(up) !== 'sp') up = up.parentNode;
+        if (up && up.nodeType === 1) {
+          var ph = Array.from(up.getElementsByTagName('*')).filter(function (n) { return ln(n) === 'ph'; })[0];
+          if (ph && /title/i.test(String(ph.getAttribute('type') || ''))) title = true;
+        }
+        return { text: text, title: title };
+      }).filter(function (x) { return x.text; });
+      if (!items.length) continue;
+      var titleItem = items.filter(function (x) { return x.title; })[0];
+      var rest = items.filter(function (x) { return x !== titleItem; });
+      var md = '## ' + (titleItem ? titleItem.text : ('幻灯片 ' + (i + 1)));
+      if (rest.length) md += '\n\n' + rest.map(function (x) { return '- ' + x.text; }).join('\n');
+      sections.push(md);
+    }
+    if (!sections.length) throw new Error('PPTX 中没有可提取的文本内容');
+    var title = '';
+    var coreEntry = zip.file('docProps/core.xml');
+    if (coreEntry) {
+      try {
+        var coreDoc = parseXml(await coreEntry.async('string'), 'PPTX core');
+        var coreAll = coreDoc.getElementsByTagName('*');
+        for (var ci = 0; ci < coreAll.length; ci++) if (ln(coreAll[ci]) === 'title') { title = String(coreAll[ci].textContent || '').trim(); break; }
+      } catch (e) {}
+    }
+    return { title: title, body: sections.join('\n\n') };
+  }
   async function parseXlsxToMarkdown(file) {
     if (!window.JSZip) throw new Error('XLSX 解析组件未加载');
     if (!file || file.size > 25 * 1024 * 1024) throw new Error('XLSX 文件超过 25MB 限制');
@@ -5930,10 +5978,10 @@
         var names = Object.keys(z.files);
         for (var i = 0; i < names.length; i++) {
           var name = names[i];
-          if (!/\.(md|markdown|txt|html|htm|docx|xlsx)$/i.test(name) || z.files[name].dir) continue;
+          if (!/\.(md|markdown|txt|html|htm|docx|xlsx|pptx)$/i.test(name) || z.files[name].dir) continue;
           var zf;
-          if (/\.(docx|xlsx)$/i.test(name)) {
-            zf = new File([await z.files[name].async('uint8array')], name.split('/').pop(), { type: /\.xlsx$/i.test(name) ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+          if (/\.(docx|xlsx|pptx)$/i.test(name)) {
+            zf = new File([await z.files[name].async('uint8array')], name.split('/').pop(), { type: /\.pptx$/i.test(name) ? 'application/vnd.openxmlformats-officedocument.presentationml.presentation' : /\.xlsx$/i.test(name) ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
           } else {
             var text = await z.files[name].async('string');
             var extType = /\.txt$/i.test(name) ? 'text/plain' : /\.html?$/i.test(name) ? 'text/html' : 'text/markdown';
@@ -5943,7 +5991,7 @@
           mdFiles.push(zf);
         }
         if (mdFiles.length) { await importFiles(mdFiles); toast('ZIP 内导入 ' + mdFiles.length + ' 篇'); return; }
-        toast('ZIP 内没有找到 Markdown / TXT / HTML / DOCX / XLSX 文档', 'fail'); return;
+        toast('ZIP 内没有找到 Markdown / TXT / HTML / DOCX / XLSX / PPTX 文档', 'fail'); return;
       } catch (e) { toast('ZIP 解析失败：' + e.message, 'fail'); return; }
     }
     var folder = (state.folder && state.folder !== 'all') ? state.folder : 'root';
@@ -5955,7 +6003,7 @@
     toast('准备导入 ' + files.length + ' 个文件…');
     for (var i = 0; i < files.length; i++) {
       var file = files[i];
-      if (!/\.(md|markdown|txt|html|htm|docx|xlsx)$/i.test(file.name)) continue;
+      if (!/\.(md|markdown|txt|html|htm|docx|xlsx|pptx)$/i.test(file.name)) continue;
       try {
         var ext = (file.name.match(/\.([^.]+)$/) || ['', ''])[1].toLowerCase();
         var baseTitle = file.name.replace(/\.[^.]+$/, '').replace(/^\d{4}-\d{2}-\d{2}-/, '') || '导入文档';
@@ -5968,6 +6016,9 @@
         } else if (ext === 'xlsx') {
           var xlsx = await parseXlsxToMarkdown(file);
           title = baseTitle; fm = { title: title }; body = xlsx.body;
+        } else if (ext === 'pptx') {
+          var pptx = await parsePptxToMarkdown(file);
+          title = String(pptx.title || baseTitle); fm = { title: title }; body = pptx.body;
         } else if (ext === 'txt') {
           var textTxt = await file.text();
           fm = { title: baseTitle }; title = baseTitle; body = textTxt;
@@ -6015,7 +6066,7 @@
     }
     await loadAll();
     if (failedCount) toast('已导入 ' + ok + ' 个文档，失败 ' + failedCount + ' 个', 'fail');
-    else toast('已导入 ' + ok + ' 个 Markdown / TXT / HTML / DOCX / XLSX 文档');
+    else toast('已导入 ' + ok + ' 个 Markdown / TXT / HTML / DOCX / XLSX / PPTX 文档');
   }
   function downloadBlob(blob, name) {
     var a = document.createElement('a');
