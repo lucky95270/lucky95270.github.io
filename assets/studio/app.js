@@ -10188,6 +10188,7 @@
   }
   var chatWriteWarned = false;
   function chatWriteLocal() {
+    if (!state.aiSessions) return false;
     var ok = false;
     try { ok = safeStore(AI_CHAT_KEY, JSON.stringify(state.aiSessions)); } catch (e) { ok = false; }
     if (!ok && !chatWriteWarned) {
@@ -10198,6 +10199,7 @@
   }
   function chatPersistSoon() { clearTimeout(state.aiSync.persistTimer); state.aiSync.persistTimer = setTimeout(chatPersist, 600); }
   function chatPersist() {
+    if (!state.authenticated && !state.aiSessions) return;
     chatWriteLocal();
     scheduleChatSync();
     scheduleChatBackup();
@@ -10226,7 +10228,7 @@
     return false;
   }
   function scheduleChatSync() {
-    if (state.aiSync.applying) return;
+    if (!state.authenticated || state.aiSync.applying) return;
     clearTimeout(state.aiSync.timer);
     state.aiSync.timer = setTimeout(chatPushSync, 320);
   }
