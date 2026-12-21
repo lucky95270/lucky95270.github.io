@@ -1589,6 +1589,10 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
     await run(db, 'DELETE FROM public_password_resets WHERE tenant_id=? AND user_id=?', tenantId, id);
     await run(db, 'DELETE FROM public_account_names WHERE tenant_id=? AND user_id=?', tenantId, id);
     await run(db, 'DELETE FROM public_auth_deliveries WHERE tenant_id=? AND user_id=?', tenantId, id);
+    await run(db, 'DELETE FROM mt_notifications WHERE tenant_id=? AND (user_id=? OR lower(recipient_email)=?)', tenantId, id, String(row.email || '').toLowerCase());
+    await run(db, 'DELETE FROM mt_realname_requests WHERE tenant_id=? AND user_id=?', tenantId, id);
+    await run(db, 'DELETE FROM mt_appeals WHERE tenant_id=? AND user_id=?', tenantId, id);
+    await run(db, 'DELETE FROM mt_blacklists WHERE tenant_id=? AND kind=? AND value=?', tenantId, 'user', id);
     await audit(db, auth, 'user.delete', 'tenant_user', id, row.nickname, reason, { email: row.email }, { deleted: true }, { ipHash: await ipHash(request, env) });
     return respond(request, 'DELETE', { ok: true });
   }
