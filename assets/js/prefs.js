@@ -245,6 +245,23 @@
   var timer = null;
   var saving = false;
   var saveChain = Promise.resolve();
+  var retryTimer = null;
+  var retryDelay = 1500;
+  var retryCount = 0;
+  function resetRetry() {
+    retryCount = 0; retryDelay = 1500;
+    if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
+  }
+  function retrySoon() {
+    if (retryTimer || retryCount >= 4 || saving || !pending) return;
+    if (navigator.onLine === false) return;
+    retryTimer = setTimeout(function () {
+      retryTimer = null;
+      if (!saving && pending) flush(true);
+    }, retryDelay);
+    retryDelay = Math.min(30000, retryDelay * 2);
+    retryCount++;
+  }
   var readyResolve;
   var settled = false;
   var ready = new Promise(function (resolve) { readyResolve = resolve; });
@@ -282,11 +299,12 @@
     saveChain = fetch(prefsUrl(), opts).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
       saving = false;
       inflight = null;
-      if (d && d.ok) { syncJournal(); status('saved'); return true; }
+      if (d && d.ok) { resetRetry(); syncJournal(); status('saved'); return true; }
       // 保存失败：保留本次差异，等待下一次用户修改或显式重试时再提交
       pending = merge(data, pending || {});
       syncJournal();
       status('error');
+      retrySoon();
       return false;
     }).catch(function () {
       saving = false;
@@ -294,11 +312,13 @@
       pending = merge(data, pending || {});
       syncJournal();
       status('error');
+      retrySoon();
       return false;
     });
     return saveChain;
   }
   function scheduleSave(patch, debounce) {
+    retryCount = 0; retryDelay = 1500;
     pending = merge(pending || {}, patch);
     syncJournal();
     if (timer) { clearTimeout(timer); timer = null; }
@@ -385,6 +405,11 @@
   window.addEventListener('pagehide', flushNow);
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState === 'hidden') flush(true);
+  });
+  window.addEventListener('online', function () {
+    if (!pending || saving) return;
+    resetRetry();
+    flush(true);
   });
 
   window.MG_PREFS = {
