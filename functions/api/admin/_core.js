@@ -918,7 +918,7 @@ async function handlePlatformTenants(request, env, db, seg, method, url) {
   if (!tenant) fail(404, 'tenant_not_found');
   if (!seg[3] && method === 'GET') {
     requirePerm(auth, 'platform.tenants.view');
-    const admins = await all(db, "SELECT u.id, u.nickname, u.email, u.status, u.last_login_at, r.name AS role_name FROM mt_tenant_users u LEFT JOIN mt_roles r ON r.id=u.role_id WHERE u.tenant_id=? AND u.deleted_at IS NULL AND u.role_id IN (SELECT id FROM mt_roles WHERE tenant_id=? AND role_key='tenant_admin')", id, id);
+    const admins = await all(db, "SELECT u.id, u.nickname, u.email, u.status, u.last_login_at, r.name AS role_name FROM mt_tenant_users u LEFT JOIN mt_roles r ON r.id=u.role_id AND r.scope='tenant' AND r.tenant_id=u.tenant_id WHERE u.tenant_id=? AND u.deleted_at IS NULL AND u.role_id IN (SELECT id FROM mt_roles WHERE tenant_id=? AND role_key='tenant_admin')", id, id);
     const logs = await all(db, "SELECT id, actor_name, action, object_label, reason, created_at FROM mt_audit_logs WHERE tenant_id=? ORDER BY created_at DESC LIMIT 20", id);
     const settings = await all(db, 'SELECT key, value_json, updated_at FROM mt_settings WHERE scope=? AND tenant_id=?', 'tenant', id);
     const plan = tenant.plan_id ? await first(db, 'SELECT * FROM mt_plans WHERE id=?', tenant.plan_id) : null;
@@ -967,6 +967,7 @@ async function handlePlatformTenants(request, env, db, seg, method, url) {
         await run(db, 'UPDATE mt_sessions SET revoked_at=? WHERE user_type=? AND user_id IN (SELECT id FROM mt_tenant_users WHERE tenant_id=?) AND revoked_at IS NULL', now(), 'tenant', id);
         await run(db, "UPDATE mt_sessions SET revoked_at=? WHERE user_type='platform' AND support_mode=1 AND support_tenant_id=? AND revoked_at IS NULL", now(), id);
         await run(db, 'UPDATE public_sessions SET revoked_at=? WHERE tenant_id=? AND revoked_at IS NULL', now(), id);
+        await run(db, 'UPDATE public_password_resets SET used_at=? WHERE tenant_id=? AND used_at IS NULL', now(), id);
       }
       await audit(db, auth, 'tenant.' + action, 'tenant', id, tenant.name, reason, { status: tenant.status }, { status: next }, { ipHash: ip });
       await queueNotification(db, { scope: 'platform', tenantId: id, type: 'tenant_status', title: '租户状态变更', body: tenant.name + '：' + action + '，原因：' + reason });
@@ -982,6 +983,7 @@ async function handlePlatformTenants(request, env, db, seg, method, url) {
       await run(db, 'UPDATE mt_sessions SET revoked_at=? WHERE user_type=? AND user_id IN (SELECT id FROM mt_tenant_users WHERE tenant_id=?) AND revoked_at IS NULL', now(), 'tenant', id);
       await run(db, "UPDATE mt_sessions SET revoked_at=? WHERE user_type='platform' AND support_mode=1 AND support_tenant_id=? AND revoked_at IS NULL", now(), id);
       await run(db, 'UPDATE public_sessions SET revoked_at=? WHERE tenant_id=? AND revoked_at IS NULL', now(), id);
+      await run(db, 'UPDATE public_password_resets SET used_at=? WHERE tenant_id=? AND used_at IS NULL', now(), id);
       await audit(db, auth, 'tenant.trash', 'tenant', id, tenant.name, reason, { status: tenant.status }, { status: 'trashed' }, { ipHash: ip });
       return respond(request, 'POST', { ok: true, status: 'trashed', retainUntil: now() + 30 * 86400000 });
     }
@@ -1198,7 +1200,7 @@ async function handlePlatformAdmins(request, env, db, seg, method, url, auth) {
   if (!seg.length) {
     if (method === 'GET') {
       requirePerm(auth, 'platform.admins.view');
-      const rows = await all(db, 'SELECT p.*, r.name AS role_name FROM mt_platform_users p LEFT JOIN mt_roles r ON r.id=p.role_id ORDER BY p.created_at ASC');
+      const rows = await all(db, "SELECT p.*, r.name AS role_name FROM mt_platform_users p LEFT JOIN mt_roles r ON r.id=p.role_id AND r.scope='platform' ORDER BY p.created_at ASC");
       return respond(request, 'GET', { ok: true, admins: rows.map(serializePlatformAdmin) });
     }
     if (method === 'POST') {
@@ -1219,7 +1221,7 @@ async function handlePlatformAdmins(request, env, db, seg, method, url, auth) {
       }
       await audit(db, auth, 'platform_admin.create', 'platform_user', id, name, str(body.reason, 300), null, { email, roleId: role.id }, { ipHash: await ipHash(request, env) });
       await queueNotification(db, { scope: 'platform', userId: id, email, channel: 'email', type: 'admin_created', title: '平台管理员账号已创建', body: '初始密码已生成，请首次登录后修改' });
-      return respond(request, 'POST', { ok: true, admin: serializePlatformAdmin(await first(db, 'SELECT p.*, r.name AS role_name FROM mt_platform_users p LEFT JOIN mt_roles r ON r.id=p.role_id WHERE p.id=?', id)), temporaryPassword: pwd });
+      return respond(request, 'POST', { ok: true, admin: serializePlatformAdmin(await first(db, "SELECT p.*, r.name AS role_name FROM mt_platform_users p LEFT JOIN mt_roles r ON r.id=p.role_id AND r.scope='platform' WHERE p.id=?", id)), temporaryPassword: pwd });
     }
     fail(405, 'method_not_allowed');
   }
@@ -1300,7 +1302,7 @@ async function handlePlatformAdmins(request, env, db, seg, method, url, auth) {
     }
     if (role && role.id !== row.role_id) await revokeSessions(db, 'platform', id);
     await audit(db, auth, 'platform_admin.edit', 'platform_user', id, row.name, str(body.reason, 300), { name: row.name, email: row.email, roleId: row.role_id }, { email: nextEmail, roleId: role ? role.id : row.role_id }, { ipHash: await ipHash(request, env) });
-    return respond(request, 'PATCH', { ok: true, admin: serializePlatformAdmin(await first(db, 'SELECT p.*, r.name AS role_name FROM mt_platform_users p LEFT JOIN mt_roles r ON r.id=p.role_id WHERE p.id=?', id)) });
+    return respond(request, 'PATCH', { ok: true, admin: serializePlatformAdmin(await first(db, "SELECT p.*, r.name AS role_name FROM mt_platform_users p LEFT JOIN mt_roles r ON r.id=p.role_id AND r.scope='platform' WHERE p.id=?", id)) });
   }
   if (method === 'DELETE') {
     if (!auth.isSuper) fail(403, 'super_admin_required');
@@ -1744,7 +1746,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
   const tenantId = requireTenant(auth);
   if (seg[0] === 'export' && method === 'GET') {
     requirePerm(auth, 'tenant.users.export'); const reason = str(url.searchParams.get('reason'), 300); if (!reason) fail(400, 'reason_required');
-    const users = await all(db, 'SELECT u.*, r.name AS role_name FROM mt_tenant_users u LEFT JOIN mt_roles r ON r.id=u.role_id WHERE u.tenant_id=? AND u.deleted_at IS NULL ORDER BY u.created_at DESC', tenantId);
+    const users = await all(db, "SELECT u.*, r.name AS role_name FROM mt_tenant_users u LEFT JOIN mt_roles r ON r.id=u.role_id AND r.scope='tenant' AND r.tenant_id=u.tenant_id WHERE u.tenant_id=? AND u.deleted_at IS NULL ORDER BY u.created_at DESC", tenantId);
     const rows = users.map((u) => ({ 用户ID: u.id, 昵称: u.nickname, 邮箱: u.email, 手机号: u.phone || '', 登录账号: u.login_name || '', 角色: u.role_name || '', 类型: u.user_type, 状态: u.status, 标签: safeJson(u.tags_json, []).join(' '), 最近登录: u.last_login_at ? new Date(u.last_login_at).toISOString() : '', 注册时间: new Date(u.created_at).toISOString() }));
     await audit(db, auth, 'user.export', 'tenant_user', '', '用户列表导出', reason, null, { count: rows.length }, { ipHash: await ipHash(request, env) });
     return textResponse(request, 'GET', '\ufeff' + csv(rows, ['用户ID', '昵称', '邮箱', '手机号', '登录账号', '角色', '类型', '状态', '标签', '最近登录', '注册时间']), 'text/csv; charset=utf-8', 'tenant-users.csv');
@@ -1785,7 +1787,8 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
           await assertCanGrantRole(db, auth, role);
           const demoting = !!(oldRole && oldRole.role_key === 'tenant_admin' && role.role_key !== 'tenant_admin' && u.status === 'active');
           let nextType = u.user_type || 'reader';
-          if (role.role_key === 'tenant_reader') nextType = 'reader';
+          if (role.role_key === 'tenant_admin') nextType = 'admin';
+          else if (role.role_key === 'tenant_reader') nextType = 'reader';
           else if (!u.user_type || nextType === 'reader' || nextType === 'author') nextType = userTypeForRoleKey(role.role_key);
           let roleUpd;
           if (demoting) {
@@ -1820,7 +1823,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
       const muted = url.searchParams.get('muted'); if (muted === '1') where.push('(u.muted_until IS NULL AND u.mute_reason<>\'\' OR u.muted_until>?)'), args.push(now());
       const whereSql = 'WHERE ' + where.join(' AND ');
       const total = Number((await first(db, 'SELECT COUNT(*) AS c FROM mt_tenant_users u ' + whereSql, ...args))?.c || 0);
-      const rows = await all(db, 'SELECT u.*, r.name AS role_name FROM mt_tenant_users u LEFT JOIN mt_roles r ON r.id=u.role_id ' + whereSql + ' ORDER BY COALESCE(u.last_active_at, u.created_at) DESC LIMIT ? OFFSET ?', ...args, pageSize, offset);
+      const rows = await all(db, "SELECT u.*, r.name AS role_name FROM mt_tenant_users u LEFT JOIN mt_roles r ON r.id=u.role_id AND r.scope='tenant' AND r.tenant_id=u.tenant_id " + whereSql + ' ORDER BY COALESCE(u.last_active_at, u.created_at) DESC LIMIT ? OFFSET ?', ...args, pageSize, offset);
       return respond(request, 'GET', { ok: true, users: rows.map(serializeTenantUser), total, page, pageSize, pages: Math.max(1, Math.ceil(total / pageSize)) });
     }
     if (method === 'POST') {
@@ -1838,7 +1841,9 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
       const loginName = str(body.loginName !== undefined ? body.loginName : body.login, 80);
       if (loginName && await first(db, 'SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(COALESCE(login_name,\'\'))=lower(?) AND deleted_at IS NULL', tenantId, loginName)) fail(409, 'login_name_exists');
       let userType = normalizeUserType(body.userType, '');
-      if (!userType || (userType === 'reader' && role.role_key !== 'tenant_reader')) userType = userTypeForRoleKey(role.role_key);
+      if (role.role_key === 'tenant_admin') userType = 'admin';
+      else if (role.role_key === 'tenant_reader') userType = 'reader';
+      else if (!userType || userType === 'reader') userType = userTypeForRoleKey(role.role_key);
       const levelId = await assertTenantLevel(db, tenantId, str(body.levelId, 80));
       const userQuotaLimit = await tenantQuotaLimit(db, tenantId, 'users');
       const userPwdHash = await hashPassword(pwd);
@@ -1863,7 +1868,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
       await run(db, 'INSERT OR IGNORE INTO mt_tenant_user_roles (user_id, role_id, created_at) VALUES (?,?,?)', id, role.id, ts); await syncUserTags(db, tenantId, id, tags);
       await audit(db, auth, 'user.create', 'tenant_user', id, nickname, str(body.reason, 300), null, { email, roleId: role.id }, { ipHash: await ipHash(request, env) });
       await queueNotification(db, { scope: 'tenant', tenantId, userId: id, email, channel: 'email', type: 'user_created', title: '账号已创建', body: '管理员已为您创建账号，首次登录必须修改密码' });
-      return respond(request, 'POST', { ok: true, user: serializeTenantUser(await first(db, 'SELECT u.*, r.name AS role_name FROM mt_tenant_users u LEFT JOIN mt_roles r ON r.id=u.role_id WHERE u.id=?', id)), temporaryPassword: pwd });
+      return respond(request, 'POST', { ok: true, user: serializeTenantUser(await first(db, "SELECT u.*, r.name AS role_name FROM mt_tenant_users u LEFT JOIN mt_roles r ON r.id=u.role_id AND r.scope='tenant' AND r.tenant_id=u.tenant_id WHERE u.id=?", id)), temporaryPassword: pwd });
     }
     fail(405, 'method_not_allowed');
   }
@@ -1985,7 +1990,8 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
     let nextUserType = body.userType !== undefined ? normalizeUserType(body.userType, row.user_type || 'reader') : (row.user_type || 'reader');
     const roleForType = await first(db, 'SELECT role_key FROM mt_roles WHERE id=? AND scope=? AND tenant_id=?', roleId || '', 'tenant', tenantId);
     const roleKeyNow = roleForType ? String(roleForType.role_key || '') : '';
-    if (roleKeyNow === 'tenant_reader') nextUserType = 'reader';
+    if (roleKeyNow === 'tenant_admin') nextUserType = 'admin';
+    else if (roleKeyNow === 'tenant_reader') nextUserType = 'reader';
     else if (!body.userType || nextUserType === 'reader' || (roleChanged && nextUserType === 'author')) nextUserType = userTypeForRoleKey(roleKeyNow);
     const nextLevelId = body.levelId !== undefined ? await assertTenantLevel(db, tenantId, str(body.levelId, 80)) : row.level_id;
     if (body.nickname !== undefined && !str(body.nickname, 80)) fail(400, 'nickname_required');
@@ -2027,7 +2033,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
     if (roleId !== row.role_id || nextUserType !== row.user_type || nextPasswordHash) await revokeSessions(db, 'tenant', id);
     if (nextPasswordHash || (body.email !== undefined && email !== row.email)) await invalidatePublicPasswordResets(db, tenantId, id);
     await audit(db, auth, 'user.edit', 'tenant_user', id, body.nickname !== undefined ? str(body.nickname, 80) : row.nickname, str(body.reason, 300), { nickname: row.nickname, email: row.email, roleId: row.role_id, tags: safeJson(row.tags_json, []) }, { email, roleId, tags }, { ipHash: await ipHash(request, env) });
-    return respond(request, 'PATCH', { ok: true, user: serializeTenantUser(await first(db, 'SELECT u.*, r.name AS role_name FROM mt_tenant_users u LEFT JOIN mt_roles r ON r.id=u.role_id WHERE u.id=?', id)) });
+    return respond(request, 'PATCH', { ok: true, user: serializeTenantUser(await first(db, "SELECT u.*, r.name AS role_name FROM mt_tenant_users u LEFT JOIN mt_roles r ON r.id=u.role_id AND r.scope='tenant' AND r.tenant_id=u.tenant_id WHERE u.id=?", id)) });
   }
   if (!seg[1] && method === 'DELETE') {
     requirePerm(auth, 'tenant.users.delete'); if (id === auth.userId) fail(400, 'cannot_delete_self');
@@ -2062,6 +2068,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
     await run(db, 'DELETE FROM mt_realname_requests WHERE tenant_id=? AND user_id=?', tenantId, id);
     await run(db, 'DELETE FROM mt_appeals WHERE tenant_id=? AND user_id=?', tenantId, id);
     await run(db, 'DELETE FROM mt_blacklists WHERE tenant_id=? AND kind=? AND value=?', tenantId, 'user', id);
+    await run(db, 'UPDATE mt_invites SET status=? WHERE tenant_id=? AND lower(email)=? AND status=?', 'revoked', tenantId, String(row.email || '').toLowerCase(), 'pending');
     await audit(db, auth, 'user.delete', 'tenant_user', id, row.nickname, reason, { email: row.email }, { deleted: true }, { ipHash: await ipHash(request, env) });
     return respond(request, 'DELETE', { ok: true });
   }
@@ -2071,7 +2078,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
 async function handleTenantInvites(request, env, db, seg, method, url, auth) {
    const tenantId = requireTenant(auth);
   if (!seg.length && method === 'GET') {
-    requirePerm(auth, 'tenant.users.view'); const rows = await all(db, 'SELECT i.*, r.name AS role_name FROM mt_invites i LEFT JOIN mt_roles r ON r.id=i.role_id WHERE i.tenant_id=? ORDER BY i.created_at DESC', tenantId);
+    requirePerm(auth, 'tenant.users.view'); const rows = await all(db, "SELECT i.*, r.name AS role_name FROM mt_invites i LEFT JOIN mt_roles r ON r.id=i.role_id AND r.scope='tenant' AND r.tenant_id=i.tenant_id WHERE i.tenant_id=? ORDER BY i.created_at DESC", tenantId);
     return respond(request, 'GET', { ok: true, invites: rows.map((i) => ({ id: i.id, email: i.email, roleId: i.role_id, roleName: i.role_name || '', status: i.status, expiresAt: i.expires_at, createdAt: i.created_at, acceptedAt: i.accepted_at })) });
   }
   if (method === 'POST') {
@@ -2313,9 +2320,14 @@ async function handleTenantAppeals(request, env, db, seg, method, url, auth) {
     requirePerm(auth, 'tenant.appeals.manage'); const id = str(body.id, 80); const row = await first(db, 'SELECT * FROM mt_appeals WHERE id=? AND tenant_id=?', id, tenantId); if (!row) fail(404, 'appeal_not_found');
     if (row.status !== 'pending') fail(409, 'appeal_not_pending');
     const action = str(body.action, 20); if (!['maintain', 'uphold', 'overturn', 'accept', 'reject'].includes(action)) fail(400, 'unknown_action'); const next = ['overturn', 'accept'].includes(action) ? 'approved' : 'rejected'; const reason = requireReason(body);
-    const apUpdate = await run(db, 'UPDATE mt_appeals SET status=?, resolution=?, handled_by=?, resolved_at=? WHERE id=? AND status=?', next, reason, auth.userId, now(), row.id, 'pending');
-    if (!apUpdate || !apUpdate.meta || Number(apUpdate.meta.changes) !== 1) fail(409, 'appeal_not_pending');
-    if (next === 'approved' && row.kind === 'account') { try { await run(db, "UPDATE mt_tenant_users SET status=?, ban_reason=?, updated_at=? WHERE id=? AND tenant_id=? AND status='banned' AND deleted_at IS NULL", 'active', '', now(), row.user_id, tenantId); } catch (e) {} }
+    const resolvedAt = now();
+    const apStmts = [db.prepare('UPDATE mt_appeals SET status=?, resolution=?, handled_by=?, resolved_at=? WHERE id=? AND tenant_id=? AND status=?').bind(next, reason, auth.userId, resolvedAt, row.id, tenantId, 'pending')];
+    if (next === 'approved' && row.kind === 'account') {
+      apStmts.push(db.prepare("UPDATE mt_tenant_users SET status='active', ban_reason='', updated_at=? WHERE id=? AND tenant_id=? AND status='banned' AND deleted_at IS NULL AND EXISTS (SELECT 1 FROM mt_appeals WHERE id=? AND status='approved' AND handled_by=? AND resolved_at=?)").bind(resolvedAt, row.user_id, tenantId, row.id, auth.userId, resolvedAt));
+    }
+    const apBatch = await db.batch(apStmts);
+    if (!apBatch || !apBatch[0] || !apBatch[0].meta || Number(apBatch[0].meta.changes) !== 1) fail(409, 'appeal_not_pending');
+    if (next === 'approved' && row.kind === 'account') await invalidatePublicPasswordResets(db, tenantId, row.user_id);
     await queueNotification(db, { scope: 'tenant', tenantId, userId: row.user_id, type: 'appeal_' + next, title: '申诉处理结果', body: reason });
     await audit(db, auth, 'appeal.' + next, 'appeal', row.id, row.user_id, reason, { status: row.status }, { status: next }, { ipHash: await ipHash(request, env) });
     return respond(request, 'POST', { ok: true, status: next });
