@@ -603,6 +603,18 @@ await test('公开存储写请求缺少 Origin 被拒绝，GET 仍兼容', async
   assertEqual(get.status, 200, 'GET without Origin remains allowed');
 });
 
+await test('首次登录强制改密完成前拒绝访问文章存储', async () => {
+  const fake = createFakeGitHub();
+  const session = makeSession('tenant_default', 'user_alice');
+  db.sqlite.prepare('UPDATE mt_tenant_users SET must_change_password=1 WHERE id=?').run('user_alice');
+  const blocked = await callStorage(fake, 'GET', '/list?path=articles', undefined, session);
+  assertEqual(blocked.status, 403, 'must-change session storage status');
+  assertEqual(blocked.data.error, 'password_change_required', 'must-change storage error code');
+  db.sqlite.prepare('UPDATE mt_tenant_users SET must_change_password=0 WHERE id=?').run('user_alice');
+  const allowed = await callStorage(fake, 'GET', '/list?path=articles', undefined, session);
+  assertEqual(allowed.status, 200, 'storage must work after password change');
+});
+
 await test('Studio 账号面板静态断言：storage 端点、CSRF、无 token 存储', () => {
   const source = readFileSync(path.join(ROOT, 'assets/studio/public-auth.js'), 'utf8');
   const css = readFileSync(path.join(ROOT, 'assets/studio/public-auth.css'), 'utf8');

@@ -862,6 +862,7 @@ await test('前端静态断言：app.js/admin.js 无浏览器 GitHub Token 存�
   assert(admin.includes("label: '处理结果'"), 'appeal table must display resolution');
   assert(admin.includes('未统计实际用量'), 'tenant quota page must not fabricate zero usage for untracked metrics');
   assert(admin.includes("if (r.status === 'trashed')") && admin.includes("data-ts aria-label=\"按状态筛选租户\">' + selectOpts(trash ?"), 'tenant trash filter and restore affordance');
+  assert(admin.includes('id="a-menu-reason"') && admin.includes("body: { items: items, reason: reason }"), 'tenant menu management must require audit reason');
 
   assert(!githubFn.includes("request.headers.get('X-GitHub-Token')"), 'GitHub proxy reads browser token header');
   assert(!aiFn.includes("request.headers.get('Authorization')"), 'AI proxy reads browser Authorization');

@@ -685,6 +685,7 @@ await test('Studio 公开账号面板不存储会话令牌并携带 Cookie/CSRF 
   const missingCodes = Array.from(backendCodes).filter((c) => !errorKeys.has(c)).sort();
   assert(missingCodes.length === 0, 'missing public auth error translations: ' + missingCodes.join(','));
   assert(source.includes('id="pa-change-password-form"') && source.includes("api('/change-password'"), 'public account panel must expose change password');
+  assert(source.includes('password_change_required:') && source.includes('mustChangePassword') && source.includes("mustChange ? '' : articleWorkspaceMarkup()"), 'public account panel must enforce initial password change before article workspace');
 });
 
 await test('登录失败锁定、成功清零与固定窗口限流', async () => {

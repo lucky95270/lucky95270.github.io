@@ -1109,6 +1109,14 @@ async function handlePlatformTenants(request, env, db, seg, method, url) {
   fail(404, 'not_found');
 }
 
+async function planHasPendingOrders(db, planId) {
+  const pendingOrders = await all(db, "SELECT data_json FROM mt_records WHERE resource='orders' AND status='pending'");
+  for (const orow of pendingOrders) {
+    let od = {}; try { od = JSON.parse(orow.data_json) || {}; } catch (e) { od = {}; }
+    if (String(od.planId || '') === planId) return true;
+  }
+  return false;
+}
 async function handlePlatformPlans(request, env, db, seg, method, url, auth) {
   requirePlatform(auth);
   if (!seg.length) {
@@ -1191,6 +1199,7 @@ async function handlePlatformPlans(request, env, db, seg, method, url, auth) {
     if (body.status !== undefined && !['active', 'inactive'].includes(body.status)) fail(400, 'status_invalid');
     const isDefault = body.isDefaultTrial !== undefined ? (bool(body.isDefaultTrial) ? 1 : 0) : plan.is_default_trial;
     const nextStatus = body.status !== undefined ? body.status : plan.status;
+    if (plan.status === 'active' && nextStatus === 'inactive' && await planHasPendingOrders(db, id)) fail(409, 'pending_orders_exist');
     if (isDefault && nextStatus !== 'active') fail(400, 'default_plan_must_be_active');
     const wasDefault = !!Number(plan.is_default_trial);
     if (wasDefault && (!isDefault || nextStatus !== 'active')) {
@@ -1217,6 +1226,7 @@ async function handlePlatformPlans(request, env, db, seg, method, url, auth) {
     requirePerm(auth, 'platform.plans.edit');
     const planDelBody = await readJson(request).catch(() => ({}));
     const planDelReason = str(planDelBody.reason !== undefined ? planDelBody.reason : request.headers.get('X-Reason'), 300);
+    if (await planHasPendingOrders(db, id)) fail(409, 'pending_orders_exist');
     if (Number(plan.is_default_trial)) {
       const otherDefault = await first(db, "SELECT id FROM mt_plans WHERE id<>? AND is_default_trial=1 AND status='active'", id);
       if (!otherDefault) fail(409, 'default_plan_required');
@@ -1531,7 +1541,8 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
     let parent = body.parentId !== undefined ? str(body.parentId, 80) : role.parent_id;
     if (parent) {
       if (parent === id) fail(400, 'parent_cycle');
-      const p = await first(db, 'SELECT * FROM mt_roles WHERE id=? AND scope=? AND tenant_id=?', parent, role.scope, role.tenant_id); if (!p || p.status !== 'active') fail(400, 'parent_invalid');
+      const p = await first(db, 'SELECT * FROM mt_roles WHERE id=? AND scope=? AND tenant_id=?', parent, role.scope, role.tenant_id);
+      if (!p || (p.status !== 'active' && parent !== (role.parent_id || ''))) fail(400, 'parent_invalid');
       if (parent !== (role.parent_id || '')) await assertCanGrantRole(db, auth, p);
       let cur = p; const seenParents = new Set();
       while (cur && cur.parent_id) {
@@ -1565,9 +1576,9 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
     }
     const kids = await first(db, 'SELECT COUNT(*) AS c FROM mt_roles WHERE parent_id=?', id); if (Number(kids?.c || 0) > 0) fail(409, 'role_has_children');
     const roleDelSql = role.scope === 'tenant'
-      ? "DELETE FROM mt_roles WHERE id=? AND builtin=0 AND NOT EXISTS (SELECT 1 FROM mt_roles WHERE parent_id=?) AND NOT EXISTS (SELECT 1 FROM mt_tenant_users u WHERE u.tenant_id=? AND u.deleted_at IS NULL AND (u.role_id=? OR EXISTS (SELECT 1 FROM mt_tenant_user_roles ur WHERE ur.user_id=u.id AND ur.role_id=?)))"
+      ? "DELETE FROM mt_roles WHERE id=? AND builtin=0 AND NOT EXISTS (SELECT 1 FROM mt_roles WHERE parent_id=?) AND NOT EXISTS (SELECT 1 FROM mt_tenant_users u WHERE u.tenant_id=? AND u.deleted_at IS NULL AND (u.role_id=? OR EXISTS (SELECT 1 FROM mt_tenant_user_roles ur WHERE ur.user_id=u.id AND ur.role_id=?) OR EXISTS (SELECT 1 FROM mt_temp_grants g WHERE g.tenant_id=u.tenant_id AND g.user_id=u.id AND g.role_id=? AND g.revoked_at IS NULL AND g.expires_at>?)))"
       : 'DELETE FROM mt_roles WHERE id=? AND builtin=0 AND NOT EXISTS (SELECT 1 FROM mt_roles WHERE parent_id=?) AND NOT EXISTS (SELECT 1 FROM mt_platform_users WHERE role_id=?)';
-    const roleDelArgs = role.scope === 'tenant' ? [id, id, role.tenant_id, id, id] : [id, id, id];
+    const roleDelArgs = role.scope === 'tenant' ? [id, id, role.tenant_id, id, id, id, now()] : [id, id, id];
     const roleDel = await run(db, roleDelSql, ...roleDelArgs);
     if (!roleDel || !roleDel.meta || Number(roleDel.meta.changes) !== 1) {
       const roleStill = await first(db, 'SELECT id FROM mt_roles WHERE id=?', id); if (!roleStill) fail(404, 'role_not_found');
@@ -1607,6 +1618,7 @@ async function handleMenus(request, env, db, seg, method, url, auth) {
     requirePlatform(auth); requirePerm(auth, 'platform.roles.edit');
     const menu = await first(db, 'SELECT * FROM mt_menus WHERE id=?', seg[0]); if (!menu) fail(404, 'menu_not_found');
     const body = await readJson(request);
+    const menuReason = requireReason(body);
     const nextLabel = body.label !== undefined ? str(body.label, 80) : menu.label; if (!nextLabel) fail(400, 'label_required');
     const nextPath = body.path !== undefined ? str(body.path, 200) : menu.path;
     if (nextPath && (!/^\/[A-Za-z0-9_\-./?=&%#]*$/.test(nextPath) || nextPath.includes('..') || nextPath.includes('//'))) fail(400, 'path_invalid');
@@ -1619,7 +1631,7 @@ async function handleMenus(request, env, db, seg, method, url, auth) {
     const nextStatus = body.status !== undefined ? body.status : menu.status;
     const beforeMenu = { label: menu.label, icon: menu.icon, path: menu.path, permission: menu.permission_key, sortOrder: menu.sort_order, visible: !!Number(menu.visible), status: menu.status };
     await run(db, 'UPDATE mt_menus SET label=?, icon=?, path=?, permission_key=?, sort_order=?, visible=?, status=? WHERE id=?', nextLabel, nextIcon, nextPath, nextPermission, nextSort, nextVisible, nextStatus, menu.id);
-    await audit(db, auth, 'menu.edit', 'menu', menu.id, nextLabel, str(body.reason, 300), beforeMenu, { label: nextLabel, icon: nextIcon, path: nextPath, permission: nextPermission, sortOrder: nextSort, visible: !!nextVisible, status: nextStatus }, { ipHash: await ipHash(request, env) });
+    await audit(db, auth, 'menu.edit', 'menu', menu.id, nextLabel, menuReason, beforeMenu, { label: nextLabel, icon: nextIcon, path: nextPath, permission: nextPermission, sortOrder: nextSort, visible: !!nextVisible, status: nextStatus }, { ipHash: await ipHash(request, env) });
     return respond(request, 'PATCH', { ok: true });
   }
   fail(405, 'method_not_allowed');
@@ -1635,7 +1647,7 @@ async function handleTenantMenus(request, env, db, method, url, auth) {
   }
   if (method === 'PATCH') {
     requirePerm(auth, 'tenant.menus.manage');
-    const body = await readJson(request); const items = Array.isArray(body.items) ? body.items : [{ menuKey: body.menuKey, visible: body.visible }];
+    const body = await readJson(request); const menuReason = requireReason(body); const items = Array.isArray(body.items) ? body.items : [{ menuKey: body.menuKey, visible: body.visible }];
     if (!items.length) fail(400, 'menus_required');
     if (items.length > 200) fail(400, 'too_many_items');
     const deduped = new Map();
@@ -1647,7 +1659,7 @@ async function handleTenantMenus(request, env, db, method, url, auth) {
     const normalized = Array.from(deduped.values());
     const stmts = normalized.map((it) => db.prepare('INSERT INTO mt_tenant_menus (tenant_id, menu_key, visible) VALUES (?,?,?) ON CONFLICT(tenant_id, menu_key) DO UPDATE SET visible=excluded.visible').bind(auth.tenantId, it.key, it.visible));
     if (stmts.length) await db.batch(stmts);
-    await audit(db, auth, 'tenant.menus.update', 'menu', '', '租户菜单可见性', str(body.reason, 300), null, { items: normalized.map((it) => ({ menuKey: it.key, visible: !!it.visible })) }, { ipHash: await ipHash(request, env) });
+    await audit(db, auth, 'tenant.menus.update', 'menu', '', '租户菜单可见性', menuReason, null, { items: normalized.map((it) => ({ menuKey: it.key, visible: !!it.visible })) }, { ipHash: await ipHash(request, env) });
     return respond(request, 'PATCH', { ok: true });
   }
   fail(405, 'method_not_allowed');
@@ -2268,9 +2280,16 @@ async function handleTenantTags(request, env, db, seg, method, url, auth) {
     if (tag) {
       const nextName = body.name !== undefined ? str(body.name, 60) : tag.name; if (!nextName) fail(400, 'name_required');
       if (nextName !== tag.name && await first(db, 'SELECT id FROM mt_user_tags WHERE tenant_id=? AND name=? AND id<>?', tenantId, nextName, id)) fail(409, 'tag_exists');
-      const nextKind = body.kind !== undefined ? (['manual', 'auto'].includes(body.kind) ? body.kind : tag.kind) : tag.kind;
-      const nextStatus = body.status !== undefined ? (['active', 'disabled'].includes(body.status) ? body.status : tag.status) : tag.status;
-      const nextRule = body.rule !== undefined && body.rule && typeof body.rule === 'object' && !Array.isArray(body.rule) ? JSON.stringify(body.rule) : tag.rule_json;
+      let nextKind = tag.kind;
+      if (body.kind !== undefined) { if (!['manual', 'auto'].includes(body.kind)) fail(400, 'invalid_option'); nextKind = body.kind; }
+      let nextStatus = tag.status;
+      if (body.status !== undefined) { if (!['active', 'disabled'].includes(body.status)) fail(400, 'status_invalid'); nextStatus = body.status; }
+      let nextRule = tag.rule_json;
+      if (body.rule !== undefined) {
+        if (body.rule === null || body.rule === '') nextRule = '{}';
+        else if (typeof body.rule !== 'object' || Array.isArray(body.rule)) fail(400, 'invalid_json');
+        else nextRule = JSON.stringify(body.rule);
+      }
       let tagUpd;
       try { tagUpd = await run(db, 'UPDATE mt_user_tags SET name=?, kind=?, rule_json=?, status=?, updated_at=? WHERE id=? AND tenant_id=? AND updated_at=?', nextName, nextKind, nextRule, nextStatus, now(), id, tenantId, tag.updated_at); }
       catch (e) {

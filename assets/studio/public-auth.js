@@ -88,6 +88,7 @@
     storage_not_file: '目标是目录而不是文件，无法作为文章读取。',
     storage_invalid_json: '存储的 JSON 文件内容格式损坏。',
     storage_error: '文章存储操作失败，请稍后重试。',
+    password_change_required: '首次登录请先修改密码后再使用文章存储。',
     invalid_path: '文章文件名或路径不合法，请检查后重试。',
     invalid_content: '文章内容格式不正确，请检查后重试。',
     invalid_encoding: '文章内容编码格式不正确。',
@@ -1187,7 +1188,9 @@
     var displayName = user.nickname || user.username || String(user.email || '').split('@')[0] || '公开用户';
     var initial = Array.from(displayName)[0] || '读';
     var tenantLabel = tenant.name ? tenant.name + '（' + (tenant.id || '') + '）' : (user.tenantId || '—');
+    var mustChange = !!user.mustChangePassword;
     var body = (notice ? '<div class="pa-notice" role="status">' + esc(notice) + '</div>' : '') +
+      (mustChange ? '<div class="pa-notice" role="status">首次登录请先修改密码，修改完成后才能使用文章存储。</div>' : '') +
       '<div class="pa-account">' +
         '<div class="pa-avatar" aria-hidden="true">' + esc(initial) + '</div>' +
         '<h3>' + esc(displayName) + '</h3>' +
@@ -1204,7 +1207,7 @@
           '<button class="btn ghost pa-danger" type="button" data-pa-logout>退出登录</button>' +
         '</div>' +
         '<p class="pa-note">公开账号会话仅用于读者账号，不会获得 GitHub 仓库或后台管理权限。</p>' +
-        '<details class="pa-password-box"><summary>修改密码</summary>' +
+        '<details class="pa-password-box"' + (mustChange ? ' open' : '') + '><summary>修改密码</summary>' +
           '<form id="pa-change-password-form" class="pa-form" novalidate>' +
             '<label class="pa-field"><span>当前密码</span><input type="password" name="oldPassword" autocomplete="current-password" required></label>' +
             '<label class="pa-field"><span>新密码</span><input type="password" name="newPassword" autocomplete="new-password" required placeholder="8-128 位，至少 3 类字符"></label>' +
@@ -1215,7 +1218,7 @@
           '</form>' +
         '</details>' +
       '</div>' +
-      articleWorkspaceMarkup();
+      (mustChange ? '' : articleWorkspaceMarkup());
     root.innerHTML = panelShell('我的公开账号', '登录状态由 HttpOnly Cookie 保存，页面脚本无法读取会话令牌。', body);
     bindCloseButton();
     initArticleWorkspace();

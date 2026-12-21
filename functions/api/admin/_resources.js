@@ -13,7 +13,7 @@ export const RECORD_RESOURCES = {
     label: '订单与财务（订单列表）', scope: 'platform', permView: 'platform.billing.view', permManage: 'platform.billing.manage', export: 'platform.billing.export',
     fields: [
       { key: 'name', label: '订单号/名称', type: 'text', required: true }, { key: 'tenantId', label: '租户ID', type: 'text' }, { key: 'tenantName', label: '租户名称', type: 'text' },
-      { key: 'type', label: '类型', type: 'select', options: ['recharge', 'renew', 'upgrade', 'pack'] }, { key: 'amountCents', label: '金额（分）', type: 'number' },
+      { key: 'planId', label: '关联套餐ID', type: 'text' }, { key: 'type', label: '类型', type: 'select', options: ['recharge', 'renew', 'upgrade', 'pack'] }, { key: 'amountCents', label: '金额（分）', type: 'number' },
       { key: 'status', label: '状态', type: 'select', options: ['pending', 'paid', 'cancelled', 'refunded'] }, { key: 'remark', label: '备注', type: 'textarea' }
     ]
   },

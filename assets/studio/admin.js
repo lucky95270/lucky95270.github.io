@@ -1087,7 +1087,7 @@
     var rows = menus.filter(function (m) { return m.path; });
     root.innerHTML = pageHead('租户菜单与导航管理', '共 ' + rows.length + ' 个可配置菜单 · 控制侧栏菜单显示，权限仍由角色权限二次校验', menuManage ? '' : '<span class="a-badge warn">只读</span>') +
       '<div class="a-card"><div class="a-toolbar" style="margin-bottom:8px"><input class="a-input a-inline" id="a-menu-search" type="search" placeholder="搜索菜单名称 / 路径 / 权限…" aria-label="搜索租户菜单" style="flex:1;min-width:180px">' +
-      (menuManage ? '<button class="a-btn" id="a-menu-show-all" type="button">全部显示</button><button class="a-btn" id="a-menu-hide-all" type="button">全部隐藏</button><button class="a-btn a-btn-primary" id="a-save-menus" type="button">保存菜单显示</button>' : '') + '</div>' +
+      (menuManage ? '<input class="a-input a-inline" id="a-menu-reason" placeholder="操作原因（保存必填）" aria-label="菜单变更原因"><button class="a-btn" id="a-menu-show-all" type="button">全部显示</button><button class="a-btn" id="a-menu-hide-all" type="button">全部隐藏</button><button class="a-btn a-btn-primary" id="a-save-menus" type="button">保存菜单显示</button>' : '') + '</div>' +
       '<div class="a-grid a-grid-2" id="a-menu-grid">' + rows.map(function (m) {
         var hay = (m.label + ' ' + m.path + ' ' + m.key + ' ' + (m.permission || '')).toLowerCase();
         return '<label class="a-check a-menu-row" data-menu-search="' + esc(hay) + '" style="justify-content:space-between;border-bottom:1px dashed var(--a-border);padding:7px 2px;gap:10px"><span><b>' + esc(m.icon || '') + ' ' + esc(m.label) + '</b> <span class="a-faint a-mono">' + esc(m.path) + '</span>' + (m.status === 'disabled' ? ' <span class="a-badge danger">已停用</span>' : '') + (m.permission ? '<div class="a-faint a-mono" style="font-size:10px">权限：' + esc(m.permission) + '</div>' : '') + '</span><input type="checkbox" data-menu-key="' + esc(m.key) + '"' + (m.visible ? ' checked' : '') + (menuManage && m.status !== 'disabled' ? '' : ' disabled') + '></label>';
@@ -1102,7 +1102,9 @@
     if ($('#a-menu-hide-all', root)) $('#a-menu-hide-all', root).addEventListener('click', function () { $$('[data-menu-key]', root).forEach(function (c) { if (!c.disabled) c.checked = false; }); });
     if ($('#a-save-menus')) $('#a-save-menus').addEventListener('click', async function () {
       var items = $$('[data-menu-key]', root).map(function (c) { return { menuKey: c.getAttribute('data-menu-key'), visible: c.checked }; });
-      try { await api('/tenant/menus', { method: 'PATCH', body: { items: items, reason: '菜单显示配置' } }); toast('菜单已保存，刷新后生效'); await refreshSession(); await renderRoute('/tenant/menus', ctx.contentRoot); refreshAdminBar(); } catch (e) { toast(errMsg(e), 'fail'); }
+      var reasonEl = $('#a-menu-reason', root); var reason = reasonEl ? reasonEl.value.trim() : '';
+      if (!reason) { toast('请填写操作原因', 'fail'); if (reasonEl) reasonEl.focus(); return; }
+      try { await api('/tenant/menus', { method: 'PATCH', body: { items: items, reason: reason } }); toast('菜单已保存，刷新后生效'); await refreshSession(); await renderRoute('/tenant/menus', ctx.contentRoot); refreshAdminBar(); } catch (e) { toast(errMsg(e), 'fail'); }
     });
   }
   function clientPagerHtml(prefix, total, page, pages, size) {
