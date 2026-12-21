@@ -872,9 +872,11 @@ async function handlePlatformPlans(request, env, db, seg, method, url, auth) {
       if (await first(db, 'SELECT id FROM mt_plans WHERE id=?', id)) fail(409, 'plan_exists');
       const ts = now();
       const planStatus = ['active', 'inactive'].includes(body.status) ? body.status : 'active';
+      const makeDefault = bool(body.isDefaultTrial);
+      if (makeDefault && planStatus !== 'active') fail(400, 'default_plan_must_be_active');
       await run(db, 'INSERT INTO mt_plans (id, name, version_key, description, price_month_cents, price_year_cents, features_json, quotas_json, benefits_json, trial_days, is_default_trial, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
         id, name, str(body.versionKey, 40), str(body.description, 500), Math.max(0, int(body.priceMonthCents, 0)), Math.max(0, int(body.priceYearCents, 0)), JSON.stringify((function (f) { const a = Array.isArray(f) ? f : safeJson(f, []); return Array.isArray(a) ? a : []; })(body.features)), JSON.stringify(body.quotas && typeof body.quotas === 'object' && !Array.isArray(body.quotas) ? body.quotas : {}), JSON.stringify(Array.isArray(body.benefits) ? body.benefits : []), Math.max(0, int(body.trialDays, 3)), bool(body.isDefaultTrial) ? 1 : 0, planStatus, ts, ts);
-      if (bool(body.isDefaultTrial)) await run(db, 'UPDATE mt_plans SET is_default_trial=0 WHERE id<>?', id);
+      if (makeDefault) await run(db, 'UPDATE mt_plans SET is_default_trial=0 WHERE id<>?', id);
       await audit(db, auth, 'plan.create', 'plan', id, name, str(body.reason, 300), null, { id, name }, { ipHash: await ipHash(request, env) });
       return respond(request, 'POST', { ok: true, plan: serializePlan(await first(db, 'SELECT * FROM mt_plans WHERE id=?', id)) });
     }
@@ -885,12 +887,17 @@ async function handlePlatformPlans(request, env, db, seg, method, url, auth) {
     const body = await readJson(request); const action = str(body.action, 30); const reason = requireReason(body);
     if (action === 'default') {
       requirePerm(auth, 'platform.plans.default');
+      if (plan.status !== 'active') fail(400, 'default_plan_must_be_active');
       await run(db, 'UPDATE mt_plans SET is_default_trial=0 WHERE id<>?', id); await run(db, 'UPDATE mt_plans SET is_default_trial=1, updated_at=? WHERE id=?', now(), id);
     } else if (action === 'toggle') {
       requirePerm(auth, 'platform.plans.toggle');
       if (plan.status === 'active') {
         const pending = await first(db, "SELECT id FROM mt_records WHERE resource='orders' AND data_json LIKE ? AND status='pending'", '%' + id + '%');
         if (pending) fail(409, 'pending_orders_exist');
+        if (Number(plan.is_default_trial)) {
+          const otherDefault = await first(db, "SELECT id FROM mt_plans WHERE id<>? AND is_default_trial=1 AND status='active'", id);
+          if (!otherDefault) fail(409, 'default_plan_required');
+        }
         await run(db, 'UPDATE mt_plans SET status=?, updated_at=? WHERE id=?', 'inactive', now(), id);
       } else await run(db, 'UPDATE mt_plans SET status=?, updated_at=? WHERE id=?', 'active', now(), id);
     } else fail(400, 'unknown_action');
@@ -901,8 +908,15 @@ async function handlePlatformPlans(request, env, db, seg, method, url, auth) {
     requirePerm(auth, 'platform.plans.edit');
     const body = await readJson(request); const before = serializePlan(plan);
     const name = body.name !== undefined ? str(body.name, 80) : plan.name; if (!name) fail(400, 'name_required');
+    if (body.status !== undefined && !['active', 'inactive'].includes(body.status)) fail(400, 'status_invalid');
     const isDefault = body.isDefaultTrial !== undefined ? (bool(body.isDefaultTrial) ? 1 : 0) : plan.is_default_trial;
-    const nextStatus = body.status !== undefined ? (['active', 'inactive'].includes(body.status) ? body.status : 'active') : plan.status;
+    const nextStatus = body.status !== undefined ? body.status : plan.status;
+    if (isDefault && nextStatus !== 'active') fail(400, 'default_plan_must_be_active');
+    const wasDefault = !!Number(plan.is_default_trial);
+    if (wasDefault && (!isDefault || nextStatus !== 'active')) {
+      const otherDefault = await first(db, "SELECT id FROM mt_plans WHERE id<>? AND is_default_trial=1 AND status='active'", id);
+      if (!otherDefault) fail(409, 'default_plan_required');
+    }
     const nextFeatures = body.features !== undefined ? JSON.stringify((function (f) { const a = Array.isArray(f) ? f : safeJson(f, []); return Array.isArray(a) ? a : []; })(body.features)) : plan.features_json;
     const nextQuotas = body.quotas !== undefined ? JSON.stringify(body.quotas && typeof body.quotas === 'object' && !Array.isArray(body.quotas) ? body.quotas : {}) : plan.quotas_json;
     const nextBenefits = body.benefits !== undefined ? JSON.stringify(Array.isArray(body.benefits) ? body.benefits : []) : plan.benefits_json;
@@ -918,6 +932,10 @@ async function handlePlatformPlans(request, env, db, seg, method, url, auth) {
   }
   if (method === 'DELETE') {
     requirePerm(auth, 'platform.plans.edit');
+    if (Number(plan.is_default_trial)) {
+      const otherDefault = await first(db, "SELECT id FROM mt_plans WHERE id<>? AND is_default_trial=1 AND status='active'", id);
+      if (!otherDefault) fail(409, 'default_plan_required');
+    }
     const used = await first(db, 'SELECT id FROM mt_tenants WHERE plan_id=? LIMIT 1', id); if (used) fail(409, 'plan_in_use');
     await run(db, 'DELETE FROM mt_plans WHERE id=?', id);
     await audit(db, auth, 'plan.delete', 'plan', id, plan.name, str(request.headers.get('X-Reason'), 300), null, null, { ipHash: await ipHash(request, env) });

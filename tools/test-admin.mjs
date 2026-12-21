@@ -78,6 +78,18 @@ await test('套餐列表与默认试用套餐切换校验', async () => {
   assert(act.status === 200, 'plan default ' + JSON.stringify(act.data));
   const after = await call('GET', '/platform/plans', undefined, ownerToken);
   assert(after.data.plans.filter((x) => x.isDefaultTrial).length === 1, 'one default');
+  const inactiveDefault = await call('POST', '/platform/plans', { name: '停用默认套餐', status: 'inactive', isDefaultTrial: true }, ownerToken);
+  assert(inactiveDefault.status === 400, 'inactive default plan creation must fail ' + JSON.stringify(inactiveDefault.data));
+  const inactivePlan = await call('POST', '/platform/plans', { name: '停用测试套餐', status: 'inactive' }, ownerToken);
+  assert(inactivePlan.status === 200, 'inactive plan create ' + JSON.stringify(inactivePlan.data));
+  const defaultInactive = await call('POST', '/platform/plans/' + inactivePlan.data.plan.id + '/actions', { action: 'default', reason: 'x' }, ownerToken);
+  assert(defaultInactive.status === 400, 'inactive plan cannot become default ' + JSON.stringify(defaultInactive.data));
+  const toggleDefault = await call('POST', '/platform/plans/' + p.data.plan.id + '/actions', { action: 'toggle', reason: 'x' }, ownerToken);
+  assert(toggleDefault.status === 409, 'unique default plan cannot be disabled ' + JSON.stringify(toggleDefault.data));
+  const patchDefaultInactive = await call('PATCH', '/platform/plans/' + p.data.plan.id, { status: 'inactive', reason: 'x' }, ownerToken);
+  assert(patchDefaultInactive.status === 400, 'default plan patch inactive should fail ' + JSON.stringify(patchDefaultInactive.data));
+  const patchBadStatus = await call('PATCH', '/platform/plans/' + inactivePlan.data.plan.id, { status: 'garbage' }, ownerToken);
+  assert(patchBadStatus.status === 400, 'invalid plan status must fail ' + JSON.stringify(patchBadStatus.data));
 });
 await test('平台管理员新增、角色与强制下线', async () => {
   const r = await call('POST', '/platform/admins', { name: '运营员', email: 'ops@example.test', password: 'OpsPass123!', roleId: 'role_platform_ops_admin' }, ownerToken);
