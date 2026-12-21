@@ -2312,6 +2312,32 @@ await test('租户回收站保留原状态并作废遗留重置令牌', async ()
   const restore2 = await call('POST', '/platform/tenants/' + tid + '/actions', { action: 'restore', reason: '恢复停用状态' }, ownerToken);
   assert(restore2.status === 200 && restore2.data.status === 'suspended', 'restore must preserve suspended status ' + JSON.stringify(restore2.data));
 });
+await test('用户标签超过50个同步完整且标签删除原子清理', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  assert(adminLogin.status === 200 && adminLogin.data.token, 'tenant admin login failed');
+  const adminTok = adminLogin.data.token;
+  const roles = await call('GET', '/roles?scope=tenant', undefined, adminTok);
+  const workerRole = (roles.data.roles || []).find((r) => r.roleKey && !['tenant_reader', 'tenant_admin'].includes(r.roleKey));
+  const stamp = Date.now().toString(36);
+  const tags = [];
+  for (let i = 1; i <= 51; i += 1) tags.push('批量标签' + i + stamp);
+  const created = await call('POST', '/tenant/users', { email: 'manytags' + stamp + '@test.example', nickname: '多标签用户', roleId: workerRole.id, password: 'ManyTags#98!', tags }, adminTok);
+  assert(created.status === 200 && created.data.user, 'create many-tag user failed ' + JSON.stringify(created.data));
+  const uid = created.data.user.id;
+  const row = sqlite.prepare('SELECT tags_json FROM mt_tenant_users WHERE id=?').get(uid);
+  const stored = JSON.parse(row.tags_json || '[]');
+  assert(stored.length === 51, 'user tags_json must keep 51 tags, got ' + stored.length);
+  const linkCount = sqlite.prepare('SELECT COUNT(*) AS c FROM mt_user_tag_links WHERE user_id=?').get(uid).c;
+  assert(Number(linkCount) === 51, 'all 51 tags must have link rows, got ' + linkCount);
+  const lastTag = sqlite.prepare('SELECT id, name FROM mt_user_tags WHERE tenant_id=? AND name=?').get(tenantId, tags[50]);
+  assert(lastTag, '51st tag missing');
+  const del = await call('DELETE', '/tenant/tags/' + lastTag.id, { reason: '删除第51个标签' }, adminTok);
+  assert(del.status === 200, 'delete 51st tag failed ' + JSON.stringify(del.data));
+  assert(!sqlite.prepare('SELECT id FROM mt_user_tags WHERE id=?').get(lastTag.id), 'tag row must be deleted');
+  assert(!sqlite.prepare('SELECT 1 AS ok FROM mt_user_tag_links WHERE user_id=? AND tag_id=?').get(uid, lastTag.id), 'tag links must be deleted');
+  const after = JSON.parse(sqlite.prepare('SELECT tags_json FROM mt_tenant_users WHERE id=?').get(uid).tags_json || '[]');
+  assert(!after.includes(lastTag.name) && after.length === 50, 'user tags_json must remove deleted 51st tag');
+});
 await test('平台重置租户管理员密码同时作废其公开密码重置令牌', async () => {
   const adminRow = sqlite.prepare("SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)='admin@test.example' AND deleted_at IS NULL").get(tenantId);
   assert(adminRow && adminRow.id, 'tenant admin row missing');

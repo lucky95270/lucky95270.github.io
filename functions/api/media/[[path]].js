@@ -3,6 +3,10 @@
 import { loadStudioSession } from '../studio/_core.js';
 
 const ALLOWED_ORIGINS = ['https://lucky95270.github.io', 'https://lucky95270-blog.pages.dev'];
+function mediaAllowedOrigins(env) {
+  const extra = String((env && env.STUDIO_ALLOWED_ORIGINS) || '').split(',').map((item) => item.trim()).filter(Boolean);
+  return [...new Set([...ALLOWED_ORIGINS, ...extra])];
+}
 const ALLOWED_METHODS = ['GET', 'HEAD', 'POST', 'DELETE'];
 export function mediaPathAllowed(path) {
   return ['/list', '/upload', '/move', '/object'].includes(String(path || ''));
@@ -31,7 +35,7 @@ export function mediaCopyResponseHeaders(out, upstream) {
   return out;
 }
 
-function cors(request) {
+function cors(request, env) {
   const origin = request.headers.get('Origin') || '';
   const headers = {
     'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
@@ -40,39 +44,39 @@ function cors(request) {
     'Access-Control-Max-Age': '86400',
     Vary: 'Origin',
   };
-  if (ALLOWED_ORIGINS.includes(origin)) headers['Access-Control-Allow-Origin'] = origin;
+  if (mediaAllowedOrigins(env).includes(origin)) headers['Access-Control-Allow-Origin'] = origin;
   return headers;
 }
 
 export async function onRequest(context) {
   const { request, params, env } = context;
   const origin = request.headers.get('Origin') || '';
-  if (origin && !ALLOWED_ORIGINS.includes(origin)) {
+  if (origin && !mediaAllowedOrigins(env).includes(origin)) {
     return new Response(JSON.stringify({ ok: false, error: 'forbidden_origin' }), { status: 403, headers: { 'Content-Type': 'application/json', Vary: 'Origin' } });
   }
   if (!origin && !['GET', 'HEAD', 'OPTIONS'].includes(request.method)) {
     return new Response(JSON.stringify({ ok: false, error: 'forbidden_origin' }), { status: 403, headers: { 'Content-Type': 'application/json', Vary: 'Origin' } });
   }
-  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(request) });
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(request, env) });
   if (!ALLOWED_METHODS.includes(request.method)) {
-    return new Response(JSON.stringify({ ok: false, error: 'method_not_allowed' }), { status: 405, headers: { 'Content-Type': 'application/json', ...cors(request) } });
+    return new Response(JSON.stringify({ ok: false, error: 'method_not_allowed' }), { status: 405, headers: { 'Content-Type': 'application/json', ...cors(request, env) } });
   }
   // 媒体代理不再对匿名请求注入上传令牌：读取列表、上传与删除都必须是已登录的 Studio 会话。
   const db = env && env.ANALYTICS_DB;
   if (!db) {
-    return new Response(JSON.stringify({ ok: false, error: 'media_unconfigured' }), { status: 503, headers: { 'Content-Type': 'application/json', ...cors(request) } });
+    return new Response(JSON.stringify({ ok: false, error: 'media_unconfigured' }), { status: 503, headers: { 'Content-Type': 'application/json', ...cors(request, env) } });
   }
   let session = null;
   try { session = await loadStudioSession(db, request, env); } catch (e) { session = null; }
   if (!session) {
-    return new Response(JSON.stringify({ ok: false, error: 'studio_session_required' }), { status: 401, headers: { 'Content-Type': 'application/json', ...cors(request) } });
+    return new Response(JSON.stringify({ ok: false, error: 'studio_session_required' }), { status: 401, headers: { 'Content-Type': 'application/json', ...cors(request, env) } });
   }
   const segs = params.path;
   const rest = '/' + (Array.isArray(segs) ? segs.join('/') : String(segs || ''));
   if (!mediaPathAllowed(rest)) {
     return new Response(JSON.stringify({ ok: false, error: 'media_path_not_allowed' }), {
       status: 403,
-      headers: { 'Content-Type': 'application/json', ...cors(request) },
+      headers: { 'Content-Type': 'application/json', ...cors(request, env) },
     });
   }
   const url = new URL(request.url);
@@ -84,7 +88,7 @@ export async function onRequest(context) {
   if (!serverToken) {
     return new Response(JSON.stringify({ ok: false, error: 'media_unconfigured' }), {
       status: 503,
-      headers: { 'Content-Type': 'application/json', ...cors(request) },
+      headers: { 'Content-Type': 'application/json', ...cors(request, env) },
     });
   }
   headers.Authorization = 'Bearer ' + serverToken;
@@ -95,7 +99,7 @@ export async function onRequest(context) {
     if (Number.isFinite(declaredLength) && declaredLength > 100 * 1024 * 1024) {
       return new Response(JSON.stringify({ ok: false, error: 'media_body_too_large' }), {
         status: 413,
-        headers: { 'Content-Type': 'application/json; charset=utf-8', ...cors(request), 'Cache-Control': 'no-store' },
+        headers: { 'Content-Type': 'application/json; charset=utf-8', ...cors(request, env), 'Cache-Control': 'no-store' },
       });
     }
   }
@@ -108,7 +112,13 @@ export async function onRequest(context) {
   if (!['GET', 'HEAD'].includes(request.method)) init.body = request.body;
   try {
     const upstream = await fetch(target, init);
-    const out = new Headers(cors(request));
+    if (upstream.status >= 300 && upstream.status < 400) {
+      return new Response(JSON.stringify({ ok: false, error: 'media_unexpected_redirect' }), {
+        status: 502,
+        headers: { 'Content-Type': 'application/json; charset=utf-8', ...cors(request, env), 'Cache-Control': 'no-store' }
+      });
+    }
+    const out = new Headers(cors(request, env));
     out.set('Content-Type', upstream.headers.get('Content-Type') || 'application/json');
     out.set('Cache-Control', 'no-store');
     // 用户上传的 SVG/HTML 等媒体可能被直接打开：禁止同源脚本执行与 MIME 嗅探。
@@ -121,19 +131,19 @@ export async function onRequest(context) {
     if (request.signal && request.signal.aborted) {
       return new Response(JSON.stringify({ ok: false, error: 'media_request_aborted' }), {
         status: 499,
-        headers: { 'Content-Type': 'application/json', ...cors(request) },
+        headers: { 'Content-Type': 'application/json', ...cors(request, env) },
       });
     }
     if (controller.signal.aborted) {
       return new Response(JSON.stringify({ ok: false, error: 'media_upstream_timeout' }), {
         status: 504,
-        headers: { 'Content-Type': 'application/json', ...cors(request) },
+        headers: { 'Content-Type': 'application/json', ...cors(request, env) },
       });
     }
     try { console.error('[media-proxy] upstream failed', e); } catch (err) {}
     return new Response(JSON.stringify({ ok: false, error: 'media_upstream_failed' }), {
       status: 502,
-      headers: { 'Content-Type': 'application/json', ...cors(request) },
+      headers: { 'Content-Type': 'application/json', ...cors(request, env) },
     });
   } finally {
     clearTimeout(timer);

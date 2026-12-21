@@ -836,6 +836,13 @@ await test('GitHub/AI/Media 代理拒绝缺少 Origin 的写请求', async () =>
   assertEqual(ghGet.status, 401, 'GET without Origin remains allowed before session check');
 });
 
+await test('生产接口默认拒绝 localhost 来源，显式配置后才允许', async () => {
+  const blocked = await handleStudioSession(studioRequest('/api/studio/session/health', { method: 'GET', origin: 'http://localhost:5173' }), env);
+  assertEqual(blocked.status, 403, 'localhost origin blocked by default');
+  const allowed = await handleStudioSession(studioRequest('/api/studio/session/health', { method: 'GET', origin: 'http://localhost:5173' }), { ...env, STUDIO_ALLOW_LOCAL_ORIGINS: '1' });
+  assertEqual(allowed.status, 200, 'localhost origin allowed with flag');
+});
+
 await test('Studio 会话端点拒绝缺少 Origin 的 POST 写请求', async () => {
   const logout = await handleStudioSession(studioRequest('/api/studio/session/logout', { method: 'POST', origin: null, cookie: '__Host-studio_github_session=x' }), env);
   assertEqual(logout.status, 403, 'studio logout missing origin status');
@@ -859,6 +866,10 @@ await test('前端静态断言：app.js/admin.js 无浏览器 GitHub Token 存�
   assert(admin.includes('assignableRoleOptions') && admin.includes('recordStatusLabel'), 'role options and record status labels UI policies');
   assert(admin.includes('if (keepId && r.id === keepId) return true;'), 'assignable role options must retain current role even if non-assignable');
   assert(admin.includes('notificationTypeLabel') && admin.includes('NOTIFICATION_TYPE_LABELS'), 'notification types must be localized');
+  const mediaFn = await readFile(path.join(ROOT, 'functions/api/media/[[path]].js'), 'utf8');
+  assert(mediaFn.includes('STUDIO_ALLOWED_ORIGINS') && mediaFn.includes('media_unexpected_redirect'), 'media proxy must honor extra origins and reject upstream redirects');
+  const publicAuthFn = await readFile(path.join(ROOT, 'functions/api/public-auth/_core.js'), 'utf8');
+  assert(publicAuthFn.includes('PUBLIC_AUTH_ALLOW_LOCAL_ORIGINS'), 'public auth local origins must be opt-in');
   assert(admin.includes("options: f.options.map(function (s)"), 'record form status options must be localized');
 
   assert(!app.includes('X-GitHub-Token'), 'app.js still sends X-GitHub-Token');

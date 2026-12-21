@@ -99,7 +99,7 @@ function requestOrigin(request) {
 function allowOrigin(request, env) {
   const origin = originOf(request);
   if (!origin) return '';
-  if (origin === requestOrigin(request) || configuredOrigins(env).includes(origin) || isLocalOrigin(origin)) return origin;
+  if (origin === requestOrigin(request) || configuredOrigins(env).includes(origin) || (isLocalOrigin(origin) && String((env && env.PUBLIC_AUTH_ALLOW_LOCAL_ORIGINS) || '') === '1')) return origin;
   return '';
 }
 function isOriginAllowed(request, env) {

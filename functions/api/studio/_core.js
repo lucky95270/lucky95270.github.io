@@ -66,7 +66,7 @@ function isLocalOrigin(origin) { return /^http:\/\/(127\.0\.0\.1|localhost)(:\d+
 function allowOrigin(request, env) {
   const origin = originOf(request);
   if (!origin) return '';
-  if (origin === requestOrigin(request) || configuredOrigins(env).includes(origin) || isLocalOrigin(origin)) return origin;
+  if (origin === requestOrigin(request) || configuredOrigins(env).includes(origin) || (isLocalOrigin(origin) && String((env && env.STUDIO_ALLOW_LOCAL_ORIGINS) || '') === '1')) return origin;
   return '';
 }
 function isOriginAllowed(request, env) {

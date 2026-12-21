@@ -1824,16 +1824,16 @@ async function defaultReaderRole(db, tenantId) {
   return (await first(db, "SELECT * FROM mt_roles WHERE scope='tenant' AND tenant_id=? AND role_key='tenant_reader' LIMIT 1", tenantId)) || (await first(db, "SELECT * FROM mt_roles WHERE scope='tenant' AND tenant_id=? AND role_key='tenant_ops' LIMIT 1", tenantId)) || (await first(db, "SELECT * FROM mt_roles WHERE scope='tenant' AND tenant_id=? ORDER BY builtin DESC LIMIT 1", tenantId));
 }
 async function syncUserTags(db, tenantId, userId, tags) {
-  const list = Array.isArray(tags) ? tags.map((x) => str(x, 60)).filter(Boolean).slice(0, 50) : [];
-  await run(db, 'DELETE FROM mt_user_tag_links WHERE tenant_id=? AND user_id=?', tenantId, userId);
+  const list = Array.isArray(tags) ? Array.from(new Set(tags.map((x) => str(x, 60)).filter(Boolean))).slice(0, 100) : [];
   const ts = now();
   for (const name of list) {
     // 并发创建同名新标签时，先查后插会发生 UNIQUE(tenant_id,name) 冲突并返回 500；使用 INSERT OR IGNORE 后重查保证幂等。
     await run(db, 'INSERT OR IGNORE INTO mt_user_tags (id, tenant_id, name, kind, rule_json, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)', uuid(), tenantId, name, 'manual', '{}', 'active', ts, ts);
-    const tag = await first(db, 'SELECT id FROM mt_user_tags WHERE tenant_id=? AND name=?', tenantId, name);
-    if (!tag) continue;
-    await run(db, 'INSERT OR IGNORE INTO mt_user_tag_links (tenant_id, user_id, tag_id, created_at) VALUES (?,?,?,?)', tenantId, userId, tag.id, ts);
   }
+  const tagRows = list.length ? await all(db, 'SELECT id FROM mt_user_tags WHERE tenant_id=? AND name IN (' + list.map(() => '?').join(',') + ')', tenantId, ...list) : [];
+  const linkStmts = [db.prepare('DELETE FROM mt_user_tag_links WHERE tenant_id=? AND user_id=?').bind(tenantId, userId)];
+  for (const tag of tagRows) linkStmts.push(db.prepare('INSERT OR IGNORE INTO mt_user_tag_links (tenant_id, user_id, tag_id, created_at) VALUES (?,?,?,?)').bind(tenantId, userId, tag.id, ts));
+  await db.batch(linkStmts);
   return list;
 }
 const _tenantUserProfileReady = new WeakMap();
@@ -2340,24 +2340,32 @@ async function handleTenantTags(request, env, db, seg, method, url, auth) {
     requirePerm(auth, 'tenant.user_tags.manage'); const id = seg[0]; const body = await readJson(request).catch(() => ({})); const reason = str(body.reason, 300) || str(url.searchParams.get('reason'), 300);
     const tag = await first(db, 'SELECT * FROM mt_user_tags WHERE id=? AND tenant_id=?', id, tenantId);
     if (tag) {
-      const tagDel = await run(db, 'DELETE FROM mt_user_tags WHERE id=? AND tenant_id=?', id, tenantId);
-      if (!tagDel || !tagDel.meta || Number(tagDel.meta.changes) !== 1) fail(404, 'tag_not_found');
       const linkedUsers = await all(db, 'SELECT u.id, u.tags_json FROM mt_tenant_users u JOIN mt_user_tag_links l ON l.user_id=u.id AND l.tenant_id=u.tenant_id WHERE l.tenant_id=? AND l.tag_id=? AND u.deleted_at IS NULL', tenantId, id);
+      const tagStatements = [];
       for (const lu of linkedUsers) {
         const currentTags = normalizeTags(safeJson(lu.tags_json, []));
         const remaining = normalizeTags(currentTags.filter((t) => t !== tag.name));
         if (JSON.stringify(remaining) !== JSON.stringify(currentTags)) {
-          await run(db, 'UPDATE mt_tenant_users SET tags_json=?, updated_at=? WHERE id=? AND tenant_id=?', JSON.stringify(remaining), now(), lu.id, tenantId);
+          tagStatements.push(db.prepare('UPDATE mt_tenant_users SET tags_json=?, updated_at=? WHERE id=? AND tenant_id=? AND EXISTS (SELECT 1 FROM mt_user_tags WHERE id=? AND tenant_id=?)').bind(JSON.stringify(remaining), now(), lu.id, tenantId, id, tenantId));
         }
       }
-      await run(db, 'DELETE FROM mt_user_tag_links WHERE tenant_id=? AND tag_id=?', tenantId, id);
+      tagStatements.push(db.prepare('DELETE FROM mt_user_tag_links WHERE tenant_id=? AND tag_id=? AND EXISTS (SELECT 1 FROM mt_user_tags WHERE id=? AND tenant_id=?)').bind(tenantId, id, id, tenantId));
+      tagStatements.push(db.prepare('DELETE FROM mt_user_tags WHERE id=? AND tenant_id=?').bind(id, tenantId));
+      const tagResults = await db.batch(tagStatements);
+      const tagDel = tagResults[tagResults.length - 1];
+      if (!tagDel || !tagDel.meta || Number(tagDel.meta.changes) !== 1) fail(404, 'tag_not_found');
       await audit(db, auth, 'tag.delete', 'tag', id, tag.name, reason, { name: tag.name }, null, { ipHash: await ipHash(request, env) });
       return respond(request, 'DELETE', { ok: true });
     }
     const level = await first(db, 'SELECT * FROM mt_levels WHERE id=? AND tenant_id=?', id, tenantId); if (!level) fail(404, 'tag_not_found');
-    const levelDel = await run(db, 'DELETE FROM mt_levels WHERE id=? AND tenant_id=?', id, tenantId);
+    const levelTs = now();
+    const levelResults = await db.batch([
+      db.prepare('UPDATE mt_tenant_users SET level_id=?, updated_at=? WHERE tenant_id=? AND level_id=?').bind('', levelTs, tenantId, id),
+      db.prepare('DELETE FROM mt_levels WHERE id=? AND tenant_id=?').bind(id, tenantId)
+    ]);
+    const levelDel = levelResults[1];
     if (!levelDel || !levelDel.meta || Number(levelDel.meta.changes) !== 1) fail(404, 'tag_not_found');
-    await run(db, 'UPDATE mt_tenant_users SET level_id=?, updated_at=? WHERE tenant_id=? AND level_id=?', '', now(), tenantId, id); await audit(db, auth, 'level.delete', 'level', id, level.name, reason, { name: level.name }, null, { ipHash: await ipHash(request, env) });
+    await audit(db, auth, 'level.delete', 'level', id, level.name, reason, { name: level.name }, null, { ipHash: await ipHash(request, env) });
     return respond(request, 'DELETE', { ok: true });
   }
   fail(405, 'method_not_allowed');
