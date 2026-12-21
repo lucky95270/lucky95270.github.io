@@ -168,11 +168,31 @@ function pathFromRequest(route, body, options = {}) {
   return validatePath(value, options);
 }
 
+async function readBodyLimited(request, maxBytes) {
+  if (!request.body) return new Uint8Array(0);
+  const reader = request.body.getReader();
+  const chunks = []; let total = 0;
+  try {
+    while (true) {
+      const part = await reader.read();
+      if (part.done) break;
+      if (!part.value) continue;
+      total += part.value.byteLength;
+      if (total > maxBytes) {
+        try { await reader.cancel(); } catch (e) {}
+        fail(413, 'body_too_large', { message: '请求体超过大小限制' });
+      }
+      chunks.push(part.value);
+    }
+  } finally { try { reader.releaseLock(); } catch (e) {} }
+  const out = new Uint8Array(total); let offset = 0;
+  for (const chunk of chunks) { out.set(chunk, offset); offset += chunk.byteLength; }
+  return out;
+}
 async function readJsonBody(request, options = {}) {
   const optional = !!options.optional;
   const contentType = request.headers.get('Content-Type') || '';
-  const raw = await request.arrayBuffer();
-  if (raw.byteLength > MAX_BODY_BYTES) fail(413, 'body_too_large', { message: '请求体超过大小限制' });
+  const raw = await readBodyLimited(request, MAX_BODY_BYTES);
   if (!/^application\/json(?:\s*;|$)/i.test(contentType)) {
     if (optional && raw.byteLength === 0) return {};
     fail(415, 'unsupported_media_type', { message: '请求体必须使用 application/json。' });
