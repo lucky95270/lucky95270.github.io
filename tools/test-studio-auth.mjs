@@ -784,6 +784,8 @@ await test('前端静态断言：app.js/admin.js 无浏览器 GitHub Token 存�
   assert(!admin.includes("'/auth/github'"), 'admin.js still calls legacy auth/github');
   assert(admin.includes("'/auth/github-session'"), 'admin.js missing github-session login');
   assert(admin.includes("credentials: 'include'"), 'admin.js missing credentials include');
+  assert(admin.includes('r.mutedUntil && Number(r.mutedUntil) > Date.now()'), 'admin.js must not show expired timed mute as active');
+  assert(admin.includes("r.status !== 'banned'"), 'admin.js must hide toggle disable for banned users');
 
   assert(!githubFn.includes("request.headers.get('X-GitHub-Token')"), 'GitHub proxy reads browser token header');
   assert(!aiFn.includes("request.headers.get('Authorization')"), 'AI proxy reads browser Authorization');

@@ -694,13 +694,28 @@ async function handleAuth(request, env, db, seg, method) {
     if (!row) fail(400, 'invalid_or_expired_token');
     assertPasswordPolicy(password);
     const newHash = await hashPassword(password); const ts = now();
+    let targetUserId = row.user_id;
+    if (row.scope === 'platform') {
+      const targetPlatform = await first(db, 'SELECT id FROM mt_platform_users WHERE id=? AND status=?', row.user_id, 'active');
+      if (!targetPlatform) fail(400, 'invalid_or_expired_token');
+    } else if (row.scope === 'tenant') {
+      const targetTenantUser = await first(db, "SELECT u.id, u.tenant_id FROM mt_tenant_users u JOIN mt_tenants t ON t.id=u.tenant_id WHERE u.id=? AND u.status='active' AND u.deleted_at IS NULL AND t.status NOT IN ('suspended','trashed','destroyed','expired')", row.user_id);
+      if (!targetTenantUser) fail(400, 'invalid_or_expired_token');
+      targetUserId = targetTenantUser.id;
+    } else fail(400, 'invalid_or_expired_token');
     // 令牌消费、改密与撤销会话同批原子完成，保证一次性令牌不可重放。
-    const rs = await db.batch([
-      db.prepare('UPDATE mt_password_resets SET used_at=? WHERE id=? AND used_at IS NULL AND expires_at>?').bind(ts, row.id, ts),
-      db.prepare("UPDATE mt_platform_users SET password_hash=?, must_change_password=0, updated_at=? WHERE id=? AND EXISTS (SELECT 1 FROM mt_password_resets WHERE id=? AND used_at=? AND scope='platform')").bind(newHash, ts, row.user_id, row.id, ts),
-      db.prepare("UPDATE mt_tenant_users SET password_hash=?, must_change_password=0, updated_at=? WHERE id=? AND EXISTS (SELECT 1 FROM mt_password_resets WHERE id=? AND used_at=? AND scope='tenant')").bind(newHash, ts, row.user_id, row.id, ts),
+    const resetStmts = [
+      db.prepare('UPDATE mt_password_resets SET used_at=? WHERE id=? AND used_at IS NULL AND expires_at>? AND (EXISTS (SELECT 1 FROM mt_platform_users WHERE id=? AND status=\'active\') OR EXISTS (SELECT 1 FROM mt_tenant_users u JOIN mt_tenants t ON t.id=u.tenant_id WHERE u.id=? AND u.status=\'active\' AND u.deleted_at IS NULL AND t.status NOT IN (\'suspended\',\'trashed\',\'destroyed\',\'expired\')))').bind(ts, row.id, ts, targetUserId, targetUserId),
+      row.scope === 'platform'
+        ? db.prepare("UPDATE mt_platform_users SET password_hash=?, must_change_password=0, updated_at=? WHERE id=? AND status='active' AND EXISTS (SELECT 1 FROM mt_password_resets WHERE id=? AND used_at=? AND scope='platform')").bind(newHash, ts, row.user_id, row.id, ts)
+        : db.prepare("UPDATE mt_tenant_users SET password_hash=?, must_change_password=0, updated_at=? WHERE id=? AND status='active' AND deleted_at IS NULL AND EXISTS (SELECT 1 FROM mt_password_resets WHERE id=? AND used_at=? AND scope='tenant')").bind(newHash, ts, row.user_id, row.id, ts),
       db.prepare("UPDATE mt_sessions SET revoked_at=? WHERE user_type=? AND user_id=? AND revoked_at IS NULL AND (user_type<>'tenant' OR tenant_id=(SELECT tenant_id FROM mt_tenant_users WHERE id=?)) AND EXISTS (SELECT 1 FROM mt_password_resets WHERE id=? AND used_at=?)").bind(ts, row.scope, row.user_id, row.user_id, row.id, ts)
-    ]);
+    ];
+    if (row.scope === 'tenant') {
+      resetStmts.push(db.prepare('UPDATE public_sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM mt_password_resets WHERE id=? AND used_at=?)').bind(ts, row.user_id, row.id, ts));
+      resetStmts.push(db.prepare('UPDATE public_password_resets SET used_at=? WHERE user_id=? AND used_at IS NULL AND EXISTS (SELECT 1 FROM mt_password_resets WHERE id=? AND used_at=?)').bind(ts, row.user_id, row.id, ts));
+    }
+    const rs = await db.batch(resetStmts);
     if (!rs || !rs[0] || !rs[0].meta || Number(rs[0].meta.changes) !== 1) fail(400, 'invalid_or_expired_token');
     await audit(db, { userType: row.scope, userId: row.user_id, user: {}, tenantId: row.tenant_id || '', effectiveScope: row.scope }, 'auth.password_reset', row.scope + '_user', row.user_id, '', 'reset token', null, { method: 'reset_token' }, { ipHash: await ipHash(request, env), scope: row.scope, tenantId: row.tenant_id || '' });
     return respond(request, 'POST', { ok: true });
@@ -1764,6 +1779,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
         await assertCanGrantUserRoles(db, auth, tenantId, u.id, u.role_id);
         if (action === 'disable') {
           if (id === auth.userId) throw new Error('cannot_disable_self');
+          if (u.status === 'banned') throw new Error('use_unban_action');
           const tr = await first(db, "SELECT role_key FROM mt_roles WHERE id=? AND scope='tenant' AND tenant_id=?", u.role_id, tenantId);
           let disUpd;
           if (tr && tr.role_key === 'tenant_admin') {
@@ -1900,6 +1916,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
     if (action === 'disable' || action === 'enable') {
       requirePerm(auth, 'tenant.users.toggle');
       if (action === 'disable' && id === auth.userId) fail(400, 'cannot_disable_self');
+      if (action === 'disable' && row.status === 'banned') fail(409, 'use_unban_action');
       if (action === 'enable' && row.status === 'banned') fail(409, 'use_unban_action');
       const next = action === 'disable' ? 'disabled' : 'active';
       let userUpd;
@@ -2276,7 +2293,7 @@ async function handleTenantBlacklists(request, env, db, seg, method, url, auth) 
 async function handleTenantRealname(request, env, db, seg, method, url, auth) {
    const tenantId = requireTenant(auth);
   if (!seg.length && method === 'GET') {
-    requirePerm(auth, 'tenant.realname.view'); const rows = await all(db, 'SELECT r.*, u.nickname, u.email FROM mt_realname_requests r LEFT JOIN mt_tenant_users u ON u.id=r.user_id WHERE r.tenant_id=? ORDER BY r.submitted_at DESC', tenantId);
+    requirePerm(auth, 'tenant.realname.view'); const rows = await all(db, 'SELECT r.*, u.nickname, u.email FROM mt_realname_requests r LEFT JOIN mt_tenant_users u ON u.id=r.user_id AND u.tenant_id=r.tenant_id WHERE r.tenant_id=? ORDER BY r.submitted_at DESC', tenantId);
     return respond(request, 'GET', { ok: true, requests: rows.map((r) => ({ id: r.id, userId: r.user_id, user: r.nickname || '', email: r.email || '', realName: r.real_name, idType: r.id_type, idMasked: r.id_number_masked, faceResult: r.face_result, status: r.status, reason: r.reason, submittedAt: r.submitted_at, reviewedAt: r.reviewed_at })) });
   }
   if (method === 'POST') {
@@ -2288,7 +2305,9 @@ async function handleTenantRealname(request, env, db, seg, method, url, auth) {
       const newId = uuid(); const num = str(body.idNumber, 200); const rnNow = now();
       const rnSalt = String(env.ADMIN_SALT || env.PUBLIC_AUTH_SALT || env.ANALYTICS_SALT || '');
       const idNumberHash = num && rnSalt.length >= 16 ? await sha256Hex('realname:v2:' + rnSalt + ':' + num) : '';
-      const rnIns = await run(db, "INSERT INTO mt_realname_requests (id, tenant_id, user_id, real_name, id_type, id_number_masked, id_number_hash, face_result, status, submitted_at) SELECT ?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM mt_realname_requests WHERE tenant_id=? AND user_id=? AND status='pending')", newId, tenantId, userId, str(body.realName, 80), str(body.idType, 30) || 'id_card', num ? '****' + num.slice(-4) : '', idNumberHash, str(body.faceResult, 60) || 'pending', 'pending', rnNow, tenantId, userId);
+      const faceResult = str(body.faceResult, 60) || 'pending';
+      if (!['pending', 'passed', 'failed'].includes(faceResult)) fail(400, 'invalid_face_result');
+      const rnIns = await run(db, "INSERT INTO mt_realname_requests (id, tenant_id, user_id, real_name, id_type, id_number_masked, id_number_hash, face_result, status, submitted_at) SELECT ?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM mt_realname_requests WHERE tenant_id=? AND user_id=? AND status='pending')", newId, tenantId, userId, str(body.realName, 80), str(body.idType, 30) || 'id_card', num ? '****' + num.slice(-4) : '', idNumberHash, faceResult, 'pending', rnNow, tenantId, userId);
       if (!rnIns || !rnIns.meta || Number(rnIns.meta.changes) !== 1) fail(409, 'realname_pending_exists');
       await audit(db, auth, 'realname.submit', 'realname', newId, body.realName || userId, '', null, { userId }, { ipHash: await ipHash(request, env) }); return respond(request, 'POST', { ok: true, id: newId });
     }
@@ -2307,7 +2326,7 @@ async function handleTenantRealname(request, env, db, seg, method, url, auth) {
 async function handleTenantAppeals(request, env, db, seg, method, url, auth) {
    const tenantId = requireTenant(auth);
   if (!seg.length && method === 'GET') {
-    requirePerm(auth, 'tenant.appeals.view'); const rows = await all(db, 'SELECT a.*, u.nickname, u.email FROM mt_appeals a LEFT JOIN mt_tenant_users u ON u.id=a.user_id WHERE a.tenant_id=? ORDER BY a.created_at DESC', tenantId);
+    requirePerm(auth, 'tenant.appeals.view'); const rows = await all(db, 'SELECT a.*, u.nickname, u.email FROM mt_appeals a LEFT JOIN mt_tenant_users u ON u.id=a.user_id AND u.tenant_id=a.tenant_id WHERE a.tenant_id=? ORDER BY a.created_at DESC', tenantId);
     return respond(request, 'GET', { ok: true, appeals: rows.map((a) => ({ id: a.id, userId: a.user_id, user: a.nickname || '', email: a.email || '', kind: a.kind, targetId: a.target_id, reason: a.reason, evidence: safeJson(a.evidence_json, []), status: a.status, resolution: a.resolution, createdAt: a.created_at, resolvedAt: a.resolved_at })) });
   }
   if (method === 'POST') {
@@ -2344,7 +2363,7 @@ async function handleTenantAppeals(request, env, db, seg, method, url, auth) {
 async function handleTenantTempGrants(request, env, db, seg, method, url, auth) {
    const tenantId = requireTenant(auth);
   if (!seg.length && method === 'GET') {
-    requirePerm(auth, 'tenant.temp_grants.view'); const rows = await all(db, 'SELECT g.*, u.nickname, u.email, r.name AS role_name FROM mt_temp_grants g LEFT JOIN mt_tenant_users u ON u.id=g.user_id LEFT JOIN mt_roles r ON r.id=g.role_id WHERE g.tenant_id=? ORDER BY g.created_at DESC', tenantId);
+    requirePerm(auth, 'tenant.temp_grants.view'); const rows = await all(db, "SELECT g.*, u.nickname, u.email, r.name AS role_name FROM mt_temp_grants g LEFT JOIN mt_tenant_users u ON u.id=g.user_id AND u.tenant_id=g.tenant_id LEFT JOIN mt_roles r ON r.id=g.role_id AND r.scope='tenant' AND r.tenant_id=g.tenant_id WHERE g.tenant_id=? ORDER BY g.created_at DESC", tenantId);
     return respond(request, 'GET', { ok: true, grants: rows.map((g) => ({ id: g.id, userId: g.user_id, user: g.nickname || '', email: g.email || '', roleId: g.role_id, roleName: g.role_name || '', permissionKey: g.permission_key, reason: g.reason, expiresAt: g.expires_at, revokedAt: g.revoked_at, createdAt: g.created_at })) });
   }
   if (method === 'POST') {
