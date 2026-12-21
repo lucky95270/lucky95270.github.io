@@ -1287,7 +1287,11 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
       if (action === 'add') await assertCanGrantRole(db, auth, role);
       const u = await first(db, 'SELECT * FROM mt_tenant_users WHERE id=? AND tenant_id=? AND deleted_at IS NULL', uid, role.tenant_id); if (!u) fail(400, 'user_invalid');
       if (action === 'remove') await run(db, 'DELETE FROM mt_tenant_user_roles WHERE user_id=? AND role_id=?', uid, id);
-      else await run(db, 'INSERT OR IGNORE INTO mt_tenant_user_roles (user_id, role_id, created_at) VALUES (?,?,?)', uid, id, now());
+      else {
+        await run(db, 'INSERT OR IGNORE INTO mt_tenant_user_roles (user_id, role_id, created_at) SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM mt_roles WHERE id=? AND scope=? AND tenant_id=?)', uid, id, now(), id, 'tenant', role.tenant_id);
+        const roleStill = await first(db, 'SELECT id FROM mt_roles WHERE id=? AND scope=? AND tenant_id=?', id, 'tenant', role.tenant_id);
+        if (!roleStill) fail(404, 'role_not_found');
+      }
       await audit(db, auth, 'role.members.' + action, 'role', id, role.name, str(body.reason, 300), null, { userId: uid }, { ipHash: await ipHash(request, env) });
       return respond(request, 'POST', { ok: true });
     }
