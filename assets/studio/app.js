@@ -11272,8 +11272,13 @@
         var id = row.getAttribute('data-cs-id');
         var toggle = row.querySelector('[data-cs-toggle]');
         if (toggle) toggle.onclick = function (e) { e.stopPropagation(); row.classList.toggle('expanded'); toggle.textContent = row.classList.contains('expanded') ? '收起' : '展开'; };
+        function openTarget(e) {
+          if (e) e.stopPropagation();
+          if (!chatLoadStore().sessions.some(function (ss) { return ss.id === id; })) { toast('该会话已不存在', 'fail'); render(); return; }
+          closeChatDialog(dlg); switchChatSession(id);
+        }
         var open = row.querySelector('[data-cs-open]');
-        if (open) open.onclick = function (e) { e.stopPropagation(); closeChatDialog(dlg); switchChatSession(id); };
+        if (open) open.onclick = openTarget;
         var del = row.querySelector('[data-cs-del]');
         if (del) del.onclick = function (e) {
           e.stopPropagation();
@@ -11286,7 +11291,7 @@
             render();
           });
         };
-        row.onclick = function (e) { if (e.target.closest('button')) return; closeChatDialog(dlg); switchChatSession(id); };
+        row.onclick = function (e) { if (e.target.closest('button')) return; openTarget(e); };
       });
     }
     var deb = debounce(render, 160);
