@@ -857,6 +857,9 @@ await test('前端静态断言：app.js/admin.js 无浏览器 GitHub Token 存�
   assert(admin.includes("can('tenant.articles.edit') && s !== 'trash'"), 'trashed articles must not expose edit button');
   assert(app.includes('登录尝试过于频繁') && app.includes("e.code === 'github_token_invalid'"), 'studio token login errors must be localized');
   assert(admin.includes('assignableRoleOptions') && admin.includes('recordStatusLabel'), 'role options and record status labels UI policies');
+  assert(admin.includes('if (keepId && r.id === keepId) return true;'), 'assignable role options must retain current role even if non-assignable');
+  assert(admin.includes('notificationTypeLabel') && admin.includes('NOTIFICATION_TYPE_LABELS'), 'notification types must be localized');
+  assert(admin.includes("options: f.options.map(function (s)"), 'record form status options must be localized');
 
   assert(!app.includes('X-GitHub-Token'), 'app.js still sends X-GitHub-Token');
   assert(!app.includes('studio_gh_token'), 'app.js still references GitHub token storage');

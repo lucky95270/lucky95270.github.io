@@ -2285,6 +2285,33 @@ await test('标签编辑拒绝非法 kind/status/rule', async () => {
   const good = await call('PATCH', '/tenant/tags/' + tid, { status: 'disabled', rule: { activeDays: 7 }, reason: '合法标签更新' }, adminTok);
   assert(good.status === 200, 'valid tag update failed ' + JSON.stringify(good.data));
 });
+await test('租户回收站保留原状态并作废遗留重置令牌', async () => {
+  const stamp = Date.now().toString(36);
+  const contact = 'trial-restore-' + stamp + '@test.example';
+  const created = await call('POST', '/platform/tenants', { name: '回收站状态测试' + stamp, slug: 'trash-status-' + stamp, contactEmail: contact, adminPassword: 'TrialPreserve#97!', trial: true, trialDays: 5 }, ownerToken);
+  assert(created.status === 200 && created.data.tenantId, 'create trial tenant failed ' + JSON.stringify(created.data));
+  const tid = created.data.tenantId;
+  const adminUser = sqlite.prepare("SELECT u.id FROM mt_tenant_users u JOIN mt_roles r ON r.id=u.role_id WHERE u.tenant_id=? AND r.role_key='tenant_admin' AND u.deleted_at IS NULL LIMIT 1").get(tid);
+  assert(adminUser, 'trial tenant admin missing');
+  const tokenHash = createHash('sha256').update('reset:trash-reset-' + stamp).digest('hex');
+  const nowTs = Date.now();
+  sqlite.prepare('INSERT INTO mt_password_resets (id, scope, user_id, token_hash, expires_at, used_at, created_at) VALUES (?,?,?,?,?,NULL,?)').run('trash-reset-' + stamp, 'tenant', adminUser.id, tokenHash, nowTs + 3600000, nowTs);
+  const trash = await call('POST', '/platform/tenants/' + tid + '/actions', { action: 'trash', reason: '回收站保留状态测试' }, ownerToken);
+  assert(trash.status === 200 && trash.data.status === 'trashed', 'trash trial tenant failed ' + JSON.stringify(trash.data));
+  assert(sqlite.prepare('SELECT used_at FROM mt_password_resets WHERE id=?').get('trash-reset-' + stamp).used_at, 'trash must invalidate legacy reset tokens');
+  const restore = await call('POST', '/platform/tenants/' + tid + '/actions', { action: 'restore', reason: '恢复试用状态' }, ownerToken);
+  assert(restore.status === 200 && restore.data.status === 'trial', 'restore must preserve trial status ' + JSON.stringify(restore.data));
+  const saved = sqlite.prepare('SELECT settings_json FROM mt_tenants WHERE id=?').get(tid);
+  assert(saved && !String(saved.settings_json || '').includes('__status_before_trash'), 'restore must clean internal trash status key');
+  const suspend = await call('POST', '/platform/tenants/' + tid + '/actions', { action: 'suspend', reason: '停用后进回收站' }, ownerToken);
+  assert(suspend.status === 200, 'suspend tenant failed');
+  const notify = sqlite.prepare("SELECT body FROM mt_notifications WHERE tenant_id=? AND type='tenant_status' ORDER BY created_at DESC LIMIT 1").get(tid);
+  assert(notify && notify.body.includes('已停用') && !notify.body.includes('suspend'), 'tenant suspend notification must localize action');
+  const trash2 = await call('POST', '/platform/tenants/' + tid + '/actions', { action: 'trash', reason: '停用状态进回收站' }, ownerToken);
+  assert(trash2.status === 200, 'trash suspended tenant failed');
+  const restore2 = await call('POST', '/platform/tenants/' + tid + '/actions', { action: 'restore', reason: '恢复停用状态' }, ownerToken);
+  assert(restore2.status === 200 && restore2.data.status === 'suspended', 'restore must preserve suspended status ' + JSON.stringify(restore2.data));
+});
 await test('平台重置租户管理员密码同时作废其公开密码重置令牌', async () => {
   const adminRow = sqlite.prepare("SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)='admin@test.example' AND deleted_at IS NULL").get(tenantId);
   assert(adminRow && adminRow.id, 'tenant admin row missing');

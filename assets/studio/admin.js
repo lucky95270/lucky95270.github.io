@@ -467,9 +467,10 @@
   function assignableRoleOptions(roles, activeOnly, keepId) {
     var me = state.me || {}; var wildcard = !!(me.isSuper || (me.permissions && me.permissions['*']));
     return (roles || []).filter(function (r) {
+      if (keepId && r.id === keepId) return true;
       if (r.roleKey === 'tenant_admin' && !wildcard) return false;
       if (r.roleKey === 'super_admin' && !me.isSuper) return false;
-      return !activeOnly || r.status === 'active' || (keepId && r.id === keepId);
+      return !activeOnly || r.status === 'active';
     }).map(function (r) { return [r.id, r.name + (r.builtin ? '（内置）' : '') + (r.status !== 'active' ? '（已停用）' : '')]; });
   }
 
@@ -524,7 +525,7 @@
         if (notifPage > notifPages) { notifPage = notifPages; nqs.set('npage', String(notifPage)); notifData = await api('/notifications?' + nqs.toString()); notifList = notifData.notifications || []; notifTotal = Number(notifData.total || notifList.length); notifPages = Math.max(1, Number(notifData.pages || Math.ceil(notifTotal / notifSize))); }
         var unreadNotif = Number(notifData.unread != null ? notifData.unread : notifList.filter(function (n) { return n.status === 'unread'; }).length);
         html += '<div class="a-card" id="admin-notifications"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><h2 style="margin:0">通知中心 <span class="a-badge' + (unreadNotif ? ' warn' : '') + '">' + unreadNotif + ' 条未读</span></h2>' + (unreadNotif ? '<button class="a-btn a-btn-sm" id="a-notif-readall" type="button">全部标为已读</button>' : '') + '</div>' +
-          tableHtml([{ label: '状态', html: function (r) { return r.status === 'unread' ? badge('unread') : badge('read'); } }, { label: '类型', key: 'type' }, { label: '标题', html: function (r) { return '<b>' + esc(r.title || '—') + '</b><div class="a-faint">' + esc(r.body || '') + '</div>'; } }, { label: '时间', html: function (r) { return esc(fmtTime(r.createdAt)); } }, { label: '操作', html: function (r) { return r.status === 'unread' ? '<button class="a-btn a-btn-sm" type="button" data-notif-read="' + esc(r.id) + '">标为已读</button>' : '—'; } }], notifList, '暂无通知') +
+          tableHtml([{ label: '状态', html: function (r) { return r.status === 'unread' ? badge('unread') : badge('read'); } }, { label: '类型', html: function (r) { return esc(notificationTypeLabel(r.type)); } }, { label: '标题', html: function (r) { return '<b>' + esc(r.title || '—') + '</b><div class="a-faint">' + esc(r.body || '') + '</div>'; } }, { label: '时间', html: function (r) { return esc(fmtTime(r.createdAt)); } }, { label: '操作', html: function (r) { return r.status === 'unread' ? '<button class="a-btn a-btn-sm" type="button" data-notif-read="' + esc(r.id) + '">标为已读</button>' : '—'; } }], notifList, '暂无通知') +
           '<div class="a-pager" data-notif-pager><span class="a-pager-info">共 <b>' + notifTotal + '</b> 条 · 第 <b>' + notifPage + '</b> / ' + notifPages + ' 页</span><span class="a-pager-gap"></span><select class="a-select a-inline" id="notif-page-size">' + selectOpts([[10, '10 条/页'], [20, '20 条/页'], [50, '50 条/页']], notifSize) + '</select><button class="a-btn a-btn-sm" id="notif-prev"' + (notifPage <= 1 ? ' disabled' : '') + '>上一页</button><button class="a-btn a-btn-sm" id="notif-next"' + (notifPage >= notifPages ? ' disabled' : '') + '>下一页</button></div></div>';
       } catch (e) {}
     }
@@ -1253,6 +1254,8 @@
   }
   var RECORD_STATUS_LABELS = { draft: '草稿', pending_review: '待审核', published: '已发布', offline: '已下线', trash: '回收站', active: '启用', inactive: '停用', pending: '待处理', processing: '处理中', paid: '已支付', cancelled: '已取消', refunded: '已退款', success: '成功', failed: '失败', read: '已读', unread: '未读' };
   function recordStatusLabel(s) { return RECORD_STATUS_LABELS[s] || s; }
+  var NOTIFICATION_TYPE_LABELS = { password_reset: '密码重置', muted: '禁言通知', account_ban: '账号封禁', account_unban: '账号解封', appeal_approved: '申诉通过', appeal_rejected: '申诉驳回', realname_approved: '实名通过', realname_rejected: '实名驳回', subscription: '套餐变更', tenant_status: '租户状态', support_request: '支持请求', tenant_created: '租户创建', tenant_renew: '租户续费', user_created: '用户创建', admin_created: '管理员创建', invite: '邀请', tag: '标签', level: '等级' };
+  function notificationTypeLabel(t) { return NOTIFICATION_TYPE_LABELS[t] || t || '—'; }
   function displayValue(v) { if (v === undefined || v === null || v === '') return '—'; if (typeof v === 'boolean') return v ? '是' : '否'; if (typeof v === 'object') return JSON.stringify(v); return String(v); }
   function recordColumns(cfg, resource) {
     var fields = (cfg.fields || []).filter(function (f) { return f.key !== 'status'; });
@@ -1365,6 +1368,7 @@
   async function openRecordForm(record, resource, cfg, opts, root) {
     var fields = cfg.fields.slice(); if (!record) { fields = fields.filter(function (f) { return f.key !== 'status'; }); }
     if (record && resource === 'articles') fields = fields.filter(function (f) { return f.key !== 'status'; });
+    fields = fields.map(function (f) { return f.key === 'status' && Array.isArray(f.options) ? Object.assign({}, f, { options: f.options.map(function (s) { var v = Array.isArray(s) ? s[0] : s; return [v, recordStatusLabel(v)]; }) }) : f; });
     fields = fields.concat([{ key: 'reason', label: '操作原因（可选，写入审计）', type: 'textarea' }]);
     var values = {}; if (record) { Object.keys(record.data || {}).forEach(function (k) { values[k] = record.data[k]; }); }
     var r = await openForm({ title: (record ? '编辑' : '新建') + cfg.label, fields: fields, values: record ? values : null, wide: true, submitLabel: '保存', onSubmit: function (d) { var body = Object.assign({}, d); delete body.reason; if (d.reason) body.reason = d.reason; if (record) return api('/records/' + resource + '/' + record.id, { method: 'PATCH', body: body }); return api('/records/' + resource, { method: 'POST', body: body }); } });
