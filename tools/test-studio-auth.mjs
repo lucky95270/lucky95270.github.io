@@ -842,6 +842,9 @@ await test('前端静态断言：app.js/admin.js 无浏览器 GitHub Token 存�
   assert(admin.includes("startsAt', label: '生效时间', type: 'datetime' }, { key: 'endsAt', label: '过期时间', type: 'datetime' }, { key: 'reason', label: '操作原因'"), 'announcement form must collect audit reason');
   assert(admin.includes('p <= quotaPages && p <= 100') && admin.includes('quotaHint'), 'quota center must load all tenant pages with cap hint');
   assert(admin.includes('var quotaActions =') && admin.includes("data-go-route=\"/tenant/subscription\""), 'tenant quota actions must respect permissions');
+  assert(admin.includes('me.notices') && admin.includes('a-notices'), 'admin bar must render tenant/platform announcements');
+  assert(admin.includes('var artCounts = d.recordCounts.articles || {}') && admin.includes('Object.keys(artCounts).reduce'), 'topbar article quota must count all non-deleted statuses');
+  assert(admin.includes('status: d.status, reason: d.reason') && admin.includes('privileges: d.privileges, reason: d.reason'), 'tag/level forms must send audit reason');
 
   assert(!githubFn.includes("request.headers.get('X-GitHub-Token')"), 'GitHub proxy reads browser token header');
   assert(!aiFn.includes("request.headers.get('Authorization')"), 'AI proxy reads browser Authorization');

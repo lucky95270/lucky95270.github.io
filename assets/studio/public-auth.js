@@ -51,7 +51,18 @@
     unsupported_media_type: '请求格式不受支持。',
     network_error: '网络异常，请检查连接后重试。',
     request_timeout: '请求超时，请检查网络后重试。',
-    invalid_response: '服务器返回了无法识别的响应，请稍后重试。'
+    invalid_response: '服务器返回了无法识别的响应，请稍后重试。',
+    body_too_large: '请求内容过大，请精简后重试。',
+    default_tenant_unavailable: '默认站点暂不可用，请联系管理员。',
+    email_unavailable: '邮件服务暂时不可用，请稍后重试或联系管理员。',
+    invalid_body: '提交的数据格式不正确。',
+    invalid_json: '提交的数据格式不正确。',
+    method_not_allowed: '请求方法不被允许。',
+    not_found: '请求的资源不存在。',
+    quota_exceeded: '当前站点注册人数已达上限，请稍后再试。',
+    reader_role_unavailable: '当前站点暂不可注册，请联系管理员。',
+    too_many_attempts: '请求过于频繁，请稍后重试。',
+    unauthorized: '登录已过期，请重新登录。'
   };
 
   var STORAGE_ERROR_TEXT = {

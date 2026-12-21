@@ -588,6 +588,13 @@ await test('Studio 公开账号面板不存储会话令牌并携带 Cookie/CSRF 
   assert(source.includes("error.code === 'storage_rate_limited' || error.code === 'too_many_attempts'"), 'storage rate limit must handle too_many_attempts');
   assert(source.includes('body: entry.sha ? { sha: entry.sha } : undefined'), 'article delete must pass list sha to avoid deleting newer versions');
   assert(source.includes('storage_validation_failed:') && source.includes('storage_not_file:') && source.includes('storage_invalid_json:'), 'public storage error map must cover storage validation/file codes');
+  const coreSource = readFileSync(path.join(ROOT, 'functions/api/public-auth/_core.js'), 'utf8');
+  const errorMapMatch = source.match(/var ERROR_TEXT = \{([\s\S]*?)\};/);
+  assert(errorMapMatch, 'public auth ERROR_TEXT map not found');
+  const errorKeys = new Set(Array.from(errorMapMatch[1].matchAll(/([a-z0-9_]+):\s*'/g)).map((m) => m[1]));
+  const backendCodes = new Set(Array.from(coreSource.matchAll(/fail\([^,]+,\s*'([a-z0-9_]+)'/g)).map((m) => m[1]));
+  const missingCodes = Array.from(backendCodes).filter((c) => !errorKeys.has(c)).sort();
+  assert(missingCodes.length === 0, 'missing public auth error translations: ' + missingCodes.join(','));
 });
 
 await test('登录失败锁定、成功清零与固定窗口限流', async () => {

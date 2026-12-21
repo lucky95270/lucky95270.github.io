@@ -1914,6 +1914,33 @@ await test('公告创建/编辑/删除接口强制要求操作原因', async () 
   const missingDelete = await call('DELETE', '/platform/announcements/' + id, {}, ownerToken);
   assert(missingDelete.status === 400 && missingDelete.data.error === 'reason_required', 'delete announcement without reason must fail');
 });
+await test('标签与等级创建审计保留操作原因', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  assert(adminLogin.status === 200 && adminLogin.data.token, 'tenant admin login failed');
+  const adminTok = adminLogin.data.token;
+  const stamp = Date.now().toString(36);
+  const tag = await call('POST', '/tenant/tags', { type: 'tag', name: '原因标签' + stamp, status: 'active', reason: '创建标签原因测试' }, adminTok);
+  assert(tag.status === 200 && tag.data.id, 'create tag with reason failed ' + JSON.stringify(tag.data));
+  const tagAudit = sqlite.prepare("SELECT reason FROM mt_audit_logs WHERE action='tag.create' AND object_id=?").get(tag.data.id);
+  assert(tagAudit && tagAudit.reason === '创建标签原因测试', 'tag create audit must keep reason');
+  const level = await call('POST', '/tenant/tags', { type: 'level', name: '原因等级' + stamp, minGrowth: 10, privileges: ['review'], reason: '创建等级原因测试' }, adminTok);
+  assert(level.status === 200 && level.data.id, 'create level with reason failed ' + JSON.stringify(level.data));
+  const levelAudit = sqlite.prepare("SELECT reason FROM mt_audit_logs WHERE action='level.create' AND object_id=?").get(level.data.id);
+  assert(levelAudit && levelAudit.reason === '创建等级原因测试', 'level create audit must keep reason');
+});
+await test('租户/平台列表与用户导出拒绝倒置或负时间范围', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  assert(adminLogin.status === 200 && adminLogin.data.token, 'tenant admin login failed');
+  const adminTok = adminLogin.data.token;
+  const tRange = await call('GET', '/platform/tenants?from=2000&to=1000', undefined, ownerToken);
+  assert(tRange.status === 400 && tRange.data.error === 'invalid_time_range', 'platform tenant reversed range must fail');
+  const tNeg = await call('GET', '/platform/tenants?from=-1', undefined, ownerToken);
+  assert(tNeg.status === 400 && tNeg.data.error === 'invalid_time_range', 'platform tenant negative range must fail');
+  const uRange = await call('GET', '/tenant/users?from=2000&to=1000', undefined, adminTok);
+  assert(uRange.status === 400 && uRange.data.error === 'invalid_time_range', 'tenant user reversed range must fail');
+  const uExport = await call('GET', '/tenant/users/export?reason=' + encodeURIComponent('时间范围测试') + '&from=2000&to=1000', undefined, adminTok);
+  assert(uExport.status === 400 && uExport.data.error === 'invalid_time_range', 'tenant user export reversed range must fail');
+});
 await test('平台重置租户管理员密码同时作废其公开密码重置令牌', async () => {
   const adminRow = sqlite.prepare("SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)='admin@test.example' AND deleted_at IS NULL").get(tenantId);
   assert(adminRow && adminRow.id, 'tenant admin row missing');

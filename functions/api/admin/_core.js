@@ -896,6 +896,7 @@ async function listTenants(db, url, auth, forceTrash = false, exportAll = false)
   const planId = str(url.searchParams.get('planId'), 80); if (planId) { where.push('t.plan_id=?'); args.push(planId); }
   const from = int(url.searchParams.get('from'), 0); if (from) { where.push('t.created_at>=?'); args.push(from); }
   const to = int(url.searchParams.get('to'), 0); if (to) { where.push('t.created_at<=?'); args.push(to); }
+  if (from < 0 || to < 0 || (from && to && from > to)) fail(400, 'invalid_time_range');
   const whereSql = where.length ? 'WHERE ' + where.join(' AND ') : '';
   const total = Number((await first(db, 'SELECT COUNT(*) AS c FROM mt_tenants t ' + whereSql, ...args))?.c || 0);
   const rows = await all(db, 'SELECT t.*, p.name AS plan_name, (SELECT COUNT(*) FROM mt_tenant_users u WHERE u.tenant_id=t.id AND u.deleted_at IS NULL) AS user_count, (SELECT COUNT(*) FROM mt_records r WHERE r.scope=\'tenant\' AND r.tenant_id=t.id AND r.resource=\'articles\' AND r.deleted_at IS NULL) AS article_count FROM mt_tenants t LEFT JOIN mt_plans p ON p.id=t.plan_id ' + whereSql + ' ORDER BY t.created_at DESC LIMIT ? OFFSET ?', ...args, pageSize, offset);
@@ -1802,6 +1803,7 @@ function buildTenantUserWhere(url, tenantId) {
   const tag = str(url.searchParams.get('tag'), 60); if (tag) { where.push('EXISTS (SELECT 1 FROM mt_user_tag_links l JOIN mt_user_tags t ON t.id=l.tag_id WHERE l.tenant_id=u.tenant_id AND l.user_id=u.id AND t.name=?)'); args.push(tag); }
   const from = int(url.searchParams.get('from'), 0); if (from) { where.push('u.created_at>=?'); args.push(from); }
   const to = int(url.searchParams.get('to'), 0); if (to) { where.push('u.created_at<=?'); args.push(to); }
+  if (from < 0 || to < 0 || (from && to && from > to)) fail(400, 'invalid_time_range');
   const muted = url.searchParams.get('muted'); if (muted === '1') { where.push('(u.muted_until IS NULL AND u.mute_reason<>\'\' OR u.muted_until>?)'); args.push(now()); }
   return { whereSql: 'WHERE ' + where.join(' AND '), args };
 }
