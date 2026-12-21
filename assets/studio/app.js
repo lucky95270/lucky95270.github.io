@@ -5638,8 +5638,9 @@
   }
   async function moveDocs(paths, folder) {
     if (!paths.length) return;
+    if (state.saving) { toast('正在保存，请稍候再移动文档', 'fail'); return false; }
     var adds = [], deletes = [];
-    var movedCurrentFrom = '', movedCurrentTo = '';
+    var movedCurrentFrom = '', movedCurrentTo = '', movedCurrentDoc = null;
     for (var i = 0; i < paths.length; i++) {
       var doc = state.docs.filter(function (x) { return x.path === paths[i]; })[0];
       if (!doc) continue;
@@ -5652,25 +5653,28 @@
       var content = stringifyDoc(doc.fm, doc.body);
       if (state.current === doc) {
         content = stringifyDoc(collectFm(), serializeEditor());
-        movedCurrentFrom = doc.path; movedCurrentTo = target;
+        movedCurrentFrom = doc.path; movedCurrentTo = target; movedCurrentDoc = doc;
       }
       adds.push({ path: target, content: content });
       deletes.push(doc.path);
     }
-    if (!adds.length) { toast('位置没有变化'); return; }
+    if (!adds.length) { toast('位置没有变化'); return false; }
+    state.saving = true;
     try { await commitAtomic(adds, deletes, 'studio: 移动 ' + adds.length + ' 篇文章'); }
-    catch (e) { toast('移动失败：' + ((e && e.message) || '未知错误'), 'fail'); return false; }
+    catch (e) { state.saving = false; toast('移动失败：' + ((e && e.message) || '未知错误'), 'fail'); return false; }
     toast('已移动 ' + adds.length + ' 篇');
     deletes.forEach(function (p) { clearAutosave(p); });
-    if (movedCurrentFrom) {
+    var movedCurrentStillOpen = false;
+    if (movedCurrentFrom && state.current === movedCurrentDoc) {
+      movedCurrentStillOpen = true;
       try { localStorage.removeItem('studio_auto_' + movedCurrentFrom); } catch (e) {}
       state.current = null; state.dirty = false; state.baseline = '';
       clearEditorInputs();
       $('#editorPane').hidden = true; $('#landing').hidden = false;
       setPane('list');
     }
-    await loadAll();
-    if (movedCurrentTo) await openDoc(movedCurrentTo);
+    try { await loadAll(); } finally { state.saving = false; }
+    if (movedCurrentStillOpen) await openDoc(movedCurrentTo);
     return true;
   }
   async function deleteDocs(paths) {
@@ -5680,6 +5684,7 @@
     if (!ok) return;
     var adds = []; // atomic delete only
     var entries = paths.slice();
+    state.saving = true;
     try {
       if (entries.length === 1) {
         var d = state.docs.filter(function (x) { return x.path === entries[0]; })[0];
@@ -5698,6 +5703,7 @@
       }
       await loadAll();
     } catch (e) { toast('删除失败：' + e.message, 'fail'); }
+    finally { state.saving = false; }
   }
 
   // ---------- media ----------
