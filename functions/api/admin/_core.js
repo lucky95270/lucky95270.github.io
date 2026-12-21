@@ -111,6 +111,9 @@ async function verifyPassword(password, stored) {
   const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: iter }, key, 256);
   return b64url(new Uint8Array(bits)) === parts[3];
 }
+async function dummyPasswordWork(password) {
+  try { await hashPassword(password); } catch (e) {}
+}
 function clientIp(request) { return request.headers.get('CF-Connecting-IP') || (request.headers.get('X-Forwarded-For') || '').split(',')[0].trim() || 'unknown'; }
 async function ipHash(request, env) {
   const salt = env.ADMIN_SALT || env.ANALYTICS_SALT || 'admin-ip-fallback';
@@ -488,13 +491,21 @@ async function handleAuth(request, env, db, seg, method) {
       await audit(db, { userType: 'platform', userId: p.id, user: p, effectiveScope: 'platform' }, 'auth.login', 'platform_user', p.id, p.name, '', null, { method: 'password' }, { ipHash: await ipHash(request, env) });
       return respond(request, 'POST', { ok: true, token, userType: 'platform' });
     }
-    const u = await first(db, 'SELECT * FROM mt_tenant_users WHERE lower(email)=? AND deleted_at IS NULL', email);
-    if (!u) { await loginLimitFail(db, limiterKey); fail(401, 'invalid_credentials'); }
-    // 公开注册的读者账号只用于读者端，不具备后台管理会话；即使角色配置被误改也不允许从后台登录。
-    if (u.user_type === 'reader') { await loginLimitFail(db, limiterKey); fail(401, 'invalid_credentials'); }
-    const loginRole = await first(db, 'SELECT role_key FROM mt_roles WHERE id=? AND scope=?', u.role_id || '', 'tenant');
-    if (loginRole && loginRole.role_key === 'tenant_reader') { await loginLimitFail(db, limiterKey); fail(401, 'invalid_credentials'); }
-    if (!(await verifyPassword(password, u.password_hash))) { await loginLimitFail(db, limiterKey); fail(401, 'invalid_credentials'); }
+    // 同一邮箱可能存在于不同租户（数据库中唯一约束是 tenant_id+email）；逐个匹配合格的非读者管理员，
+    // 避免首条记录密码不匹配或属于其它租户时误拒绝/误登录。
+    const tenantCandidates = await all(db, "SELECT u.*, r.role_key AS _role_key FROM mt_tenant_users u LEFT JOIN mt_roles r ON r.id=u.role_id AND r.scope='tenant' WHERE lower(u.email)=? AND u.deleted_at IS NULL ORDER BY CASE WHEN u.status='active' THEN 0 ELSE 1 END, u.created_at ASC", email);
+    let u = null;
+    let verifiedAny = false;
+    for (const cand of tenantCandidates) {
+      // 公开注册的读者账号只用于读者端，不具备后台管理会话；即使角色配置被误改也不允许从后台登录。
+      if (cand.user_type === 'reader' || cand._role_key === 'tenant_reader') continue;
+      verifiedAny = true;
+      if (await verifyPassword(password, cand.password_hash)) { u = cand; break; }
+    }
+    if (!u) {
+      if (!verifiedAny) await dummyPasswordWork(password);
+      await loginLimitFail(db, limiterKey); fail(401, 'invalid_credentials');
+    }
     if (u.status !== 'active') {
       if (u.status === 'banned') fail(403, 'account_banned');
       if (u.status === 'disabled') fail(403, 'account_disabled');
