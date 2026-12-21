@@ -952,6 +952,7 @@
     if (legacyAdmin[view]) { state.adminRoute = legacyAdmin[view]; view = 'admin'; }
     if (view !== 'ai-config') { state.aiProviderModal = null; document.body.classList.remove('ai-modal-open'); }
     state.view = view; state.folder = 'all'; state.tag = '';
+    state.returnView = null;
     state.selecting = false;
     if (view !== 'transfer') state.selected.clear();
     closeSidebar();
@@ -5350,7 +5351,18 @@
   async function openDoc(path) {
     var doc = state.docs.filter(function (d) { return d.path === path; })[0];
     if (!doc) return;
-    if (state.current && state.current.path === path) return;
+    if (state.current && state.current.path === path) {
+      if ($('#editorPane').hidden || !$('#pagePane').hidden) {
+        state.returnView = isPageView(state.view) ? state.view : null;
+        $('#app').setAttribute('data-page', '0');
+        $('#pagePane').hidden = true;
+        $('#pagePane').classList.remove('chat-page');
+        $('#editorPane').hidden = false;
+        $('#landing').hidden = true;
+        setPane('editor');
+      }
+      return;
+    }
     clearTimeout(autosaveTimer);
     var historyDlg = $('#dlg-history'); if (historyDlg && historyDlg.open) historyDlg.close();
     state.returnView = isPageView(state.view) ? state.view : null;
