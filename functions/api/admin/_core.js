@@ -1408,6 +1408,16 @@ async function handleTenantMenus(request, env, db, method, url, auth) {
   fail(405, 'method_not_allowed');
 }
 
+function normalizeAnnouncementTargetIds(value) {
+  var arr = Array.isArray(value) ? value : [];
+  var seen = Object.create(null), out = [];
+  for (var i = 0; i < arr.length && out.length < 200; i++) {
+    var id = str(arr[i], 80);
+    if (!id || seen[id]) continue;
+    seen[id] = 1; out.push(id);
+  }
+  return out;
+}
 async function handleAnnouncements(request, env, db, seg, method, url, auth, scope) {
   requirePlatform(auth);
   if (!seg.length) {
@@ -1422,7 +1432,8 @@ async function handleAnnouncements(request, env, db, seg, method, url, auth, sco
       const startsAt = int(body.startsAt, 0) || null; const endsAt = int(body.endsAt, 0) || null;
       if (startsAt && endsAt && endsAt <= startsAt) fail(400, 'invalid_time_range');
       const id = uuid(); const ts = now();
-      await run(db, 'INSERT INTO mt_announcements (id, scope, tenant_id, title, content, target_type, target_ids_json, status, starts_at, ends_at, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)', id, scope === 'platform' ? 'platform' : 'platform', '', title, str(body.content, 10000), str(body.targetType, 20) || 'all', JSON.stringify(Array.isArray(body.targetIds) ? body.targetIds.map((x) => str(x, 80)).slice(0, 200) : []), ['draft', 'active', 'expired', 'archived'].includes(body.status) ? body.status : 'draft', startsAt, endsAt, auth.userId, ts, ts);
+      const targetIds = normalizeAnnouncementTargetIds(body.targetIds);
+      await run(db, 'INSERT INTO mt_announcements (id, scope, tenant_id, title, content, target_type, target_ids_json, status, starts_at, ends_at, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)', id, scope === 'platform' ? 'platform' : 'platform', '', title, str(body.content, 10000), str(body.targetType, 20) || 'all', JSON.stringify(targetIds), ['draft', 'active', 'expired', 'archived'].includes(body.status) ? body.status : 'draft', startsAt, endsAt, auth.userId, ts, ts);
       await audit(db, auth, 'announcement.create', 'announcement', id, title, str(body.reason, 300), null, { title }, { ipHash: await ipHash(request, env) });
       return respond(request, 'POST', { ok: true, id });
     }
@@ -1447,7 +1458,8 @@ async function handleAnnouncements(request, env, db, seg, method, url, auth, sco
     const nextStarts = body.startsAt !== undefined ? (int(body.startsAt, 0) || null) : row.starts_at;
     const nextEnds = body.endsAt !== undefined ? (int(body.endsAt, 0) || null) : row.ends_at;
     if (nextStarts && nextEnds && nextEnds <= nextStarts) fail(400, 'invalid_time_range');
-    const annUpd = await run(db, 'UPDATE mt_announcements SET title=?, content=?, target_type=?, target_ids_json=?, status=?, starts_at=?, ends_at=?, updated_at=? WHERE id=? AND updated_at=?', nextTitle, body.content !== undefined ? str(body.content, 10000) : row.content, body.targetType !== undefined ? str(body.targetType, 20) : row.target_type, body.targetIds !== undefined ? JSON.stringify(Array.isArray(body.targetIds) ? body.targetIds.map((x) => str(x, 80)).slice(0, 200) : []) : row.target_ids_json, nextStatus, nextStarts, nextEnds, now(), id, row.updated_at);
+    const nextTargetIds = body.targetIds !== undefined ? JSON.stringify(normalizeAnnouncementTargetIds(body.targetIds)) : row.target_ids_json;
+    const annUpd = await run(db, 'UPDATE mt_announcements SET title=?, content=?, target_type=?, target_ids_json=?, status=?, starts_at=?, ends_at=?, updated_at=? WHERE id=? AND updated_at=?', nextTitle, body.content !== undefined ? str(body.content, 10000) : row.content, body.targetType !== undefined ? str(body.targetType, 20) : row.target_type, nextTargetIds, nextStatus, nextStarts, nextEnds, now(), id, row.updated_at);
     if (!annUpd || !annUpd.meta || Number(annUpd.meta.changes) !== 1) fail(409, 'announcement_changed');
     await audit(db, auth, 'announcement.edit', 'announcement', id, row.title, str(body.reason, 300), { title: row.title }, body, { ipHash: await ipHash(request, env) });
     return respond(request, 'PATCH', { ok: true });
