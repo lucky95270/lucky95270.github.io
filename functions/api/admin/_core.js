@@ -1852,7 +1852,9 @@ async function handleTenantBlacklists(request, env, db, seg, method, url, auth) 
   }
   if (seg.length === 1 && method === 'DELETE') {
     requirePerm(auth, 'tenant.blacklists.manage'); const row = await first(db, 'SELECT * FROM mt_blacklists WHERE id=? AND tenant_id=?', seg[0], tenantId); if (!row) fail(404, 'blacklist_not_found');
-    const body = await readJson(request).catch(() => ({})); await run(db, 'DELETE FROM mt_blacklists WHERE id=?', row.id);
+    const body = await readJson(request).catch(() => ({}));
+    const blDel = await run(db, 'DELETE FROM mt_blacklists WHERE id=? AND tenant_id=?', row.id, tenantId);
+    if (!blDel || !blDel.meta || Number(blDel.meta.changes) !== 1) fail(404, 'blacklist_not_found');
     await audit(db, auth, 'blacklist.delete', 'blacklist', row.id, row.value, str(body.reason, 300), null, null, { ipHash: await ipHash(request, env) });
     return respond(request, 'DELETE', { ok: true });
   }
