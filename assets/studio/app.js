@@ -559,6 +559,9 @@
     var previewTitle = $('#preview-title'); if (previewTitle) previewTitle.textContent = '';
     try { document.querySelectorAll('dialog[open]').forEach(function (d) { try { d.close(); } catch (e) {} }); } catch (e) {}
     var dropZone = $('#drop-zone'); if (dropZone) { dropZone.hidden = true; dropZone.setAttribute('aria-hidden', 'true'); }
+    try { closeSidebar(); } catch (e) {}
+    try { document.querySelectorAll('.menu-pop, .code-more-pop, .code-dd-menu').forEach(function (el) { el.remove(); }); } catch (e) {}
+    try { document.querySelectorAll('.ed-sheet-layer, .sheet-layer').forEach(function (el) { el.hidden = true; }); } catch (e) {}
   }
   function sessionRequest(path, opts) {
     opts = opts || {};
