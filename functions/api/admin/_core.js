@@ -59,11 +59,28 @@ function errorResponse(request, methods, err) {
   if (!(err instanceof HttpError)) console.error('[admin]', err && err.stack ? err.stack : err);
   return respond(request, methods, Object.assign({ ok: false, error: code }, err.extra || {}), status);
 }
+async function readTextLimited(request, maxBytes) {
+  if (!request.body) return '';
+  const reader = request.body.getReader();
+  const chunks = []; let total = 0;
+  try {
+    while (true) {
+      const part = await reader.read();
+      if (part.done) break;
+      if (!part.value) continue;
+      total += part.value.byteLength;
+      if (total > maxBytes) { try { await reader.cancel(); } catch (e) {} fail(413, 'body_too_large'); }
+      chunks.push(part.value);
+    }
+  } finally { try { reader.releaseLock(); } catch (e) {} }
+  const out = new Uint8Array(total); let offset = 0;
+  for (const chunk of chunks) { out.set(chunk, offset); offset += chunk.byteLength; }
+  return new TextDecoder().decode(out);
+}
 async function readJson(request) {
   const declared = Number(request.headers.get('Content-Length') || 0);
   if (Number.isFinite(declared) && declared > MAX_BODY) fail(413, 'body_too_large');
-  const text = await request.text();
-  if (encoder.encode(text).length > MAX_BODY) fail(413, 'body_too_large');
+  const text = await readTextLimited(request, MAX_BODY);
   let body; try { body = text ? JSON.parse(text) : {}; } catch (e) { fail(400, 'invalid_json'); }
   if (!body || typeof body !== 'object' || Array.isArray(body)) fail(400, 'invalid_body');
   return body;
