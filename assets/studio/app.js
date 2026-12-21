@@ -4874,6 +4874,8 @@
     var posx = parseInt(fig.getAttribute('data-posx') || '50', 10);
     var posy = parseInt(fig.getAttribute('data-posy') || '50', 10);
     var caption = fig.querySelector('figcaption') ? fig.querySelector('figcaption').textContent : '';
+    var altText = img.getAttribute('alt') || '';
+    var rotate = parseInt(fig.getAttribute('data-rotate') || '0', 10) || 0;
     function colorInputs(id, val) { return '<input type="color" id="' + id + '" value="' + (val === 'transparent' ? '#ffffff' : val) + '"><button class="btn ghost" data-img-clear="' + id + '" type="button">透明</button>'; }
     var html = '<div class="field-row"><label>宽度</label><input type="range" id="img-width" min="20" max="100" value="' + width + '"><span id="img-width-v" class="hint">' + width + '%</span></div>' +
       '<div class="field-row"><label>透明度</label><input type="range" id="img-opacity" min="10" max="100" value="' + Math.round(opacity*100) + '"><span id="img-opacity-v" class="hint">' + Math.round(opacity*100) + '%</span></div>' +
@@ -4883,10 +4885,13 @@
       '<div class="field-row"><label>裁剪比例</label><select id="img-aspect"><option value="auto">原始比例</option><option value="1/1">1:1 方形</option><option value="4/3">4:3</option><option value="16/9">16:9</option><option value="3/4">3:4 竖版</option><option value="9/16">9:16 竖屏</option></select></div>' +
       '<div class="field-row"><label>裁剪位置</label><input type="range" id="img-posx" min="0" max="100" value="' + posx + '"><span class="hint" id="img-posx-v">左右 ' + posx + '%</span></div>' +
       '<div class="field-row"><label>上下位置</label><input type="range" id="img-posy" min="0" max="100" value="' + posy + '"><span class="hint" id="img-posy-v">上下 ' + posy + '%</span></div>' +
+      '<div class="field-row"><label>替代文字（alt）</label><input type="text" id="img-alt" value="' + esc(altText) + '" placeholder="图片内容描述，便于无障碍与 SEO"></div>' +
+      '<div class="field-row"><label>旋转角度</label><select id="img-rotate"><option value="0">0°</option><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select></div>' +
       '<div class="field-row"><label>图片说明</label><input type="text" id="img-caption" value="' + esc(caption) + '"></div>' +
       '<div class="panel-actions"><button class="btn ghost" id="img-reset" type="button">恢复默认</button><button class="btn primary" id="img-done" type="button">完成</button></div>';
     openEdSheet('图片设置', html);
     $('#img-aspect').value = aspect;
+    $('#img-rotate').value = [0, 90, 180, 270].indexOf(rotate) >= 0 ? String(rotate) : '0';
     function apply() {
       var w = $('#img-width').value + '%';
       fig.style.width = w; fig.setAttribute('data-width', $('#img-width').value);
@@ -4898,11 +4903,13 @@
       fig.setAttribute('data-bg', bgTransparent ? 'transparent' : $('#img-bg').value);
       var a = $('#img-aspect').value; crop.style.aspectRatio = a === 'auto' ? '' : a; fig.setAttribute('data-aspect', a);
       img.style.objectFit = a === 'auto' ? 'contain' : 'cover'; img.style.objectPosition = $('#img-posx').value + '% ' + $('#img-posy').value + '%';
+      var rot = parseInt($('#img-rotate').value, 10) || 0; img.style.transform = rot ? 'rotate(' + rot + 'deg)' : ''; fig.setAttribute('data-rotate', String(rot));
+      var alt = $('#img-alt').value; img.setAttribute('alt', alt); fig.setAttribute('data-alt', alt);
       fig.setAttribute('data-posx', $('#img-posx').value); fig.setAttribute('data-posy', $('#img-posy').value);
       var cap = $('#img-caption').value; var fc = fig.querySelector('figcaption'); if (fc) fc.textContent = cap; else { fc = document.createElement('figcaption'); fc.textContent = cap; fig.appendChild(fc); }
       setDirty(true);
     }
-    ['img-width','img-opacity','img-border','img-border-color','img-bg','img-aspect','img-posx','img-posy','img-caption'].forEach(function (id) {
+    ['img-width','img-opacity','img-border','img-border-color','img-bg','img-aspect','img-posx','img-posy','img-alt','img-rotate','img-caption'].forEach(function (id) {
       var el = $('#' + id); if (el) el.addEventListener('input', apply); if (el) el.addEventListener('change', apply);
     });
     $('#img-width').addEventListener('input', function () { $('#img-width-v').textContent = this.value + '%'; });
@@ -4927,10 +4934,11 @@
       $('#img-border-color').value = '#dfe3e8'; borderTransparent = false;
       $('#img-bg').value = '#ffffff'; bgTransparent = true;
       $('#img-aspect').value = 'auto';
+      $('#img-rotate').value = '0';
       $('#img-posx').value = 50; $('#img-posx-v').textContent = '左右 50%';
       $('#img-posy').value = 50; $('#img-posy-v').textContent = '上下 50%';
-      fig.removeAttribute('style'); ['data-width','data-opacity','data-aspect','data-posx','data-posy','data-border','data-border-color','data-bg'].forEach(function (a) { fig.removeAttribute(a); });
-      crop.style.aspectRatio=''; img.style.objectFit=''; img.style.objectPosition='';
+      fig.removeAttribute('style'); ['data-width','data-opacity','data-aspect','data-posx','data-posy','data-border','data-border-color','data-bg','data-rotate'].forEach(function (a) { fig.removeAttribute(a); });
+      crop.style.aspectRatio=''; img.style.objectFit=''; img.style.objectPosition=''; img.style.transform='';
       apply();
     });
     $('#img-done').addEventListener('click', function () { apply(); closeEdSheet(); });
