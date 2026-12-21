@@ -325,7 +325,7 @@
   }
   function openSearch(initialQuery) {
     if (!searchOverlay) return;
-    searchReturnFocus = document.activeElement;
+    if (searchOverlay.hidden) searchReturnFocus = document.activeElement || null;
     searchOverlay.hidden = false;
     var input = searchInput();
     var q = typeof initialQuery === 'string' ? initialQuery : searchQueryParam();
