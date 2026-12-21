@@ -5348,10 +5348,10 @@
   async function openDoc(path) {
     var doc = state.docs.filter(function (d) { return d.path === path; })[0];
     if (!doc) return;
+    if (state.current && state.current.path === path) return;
     clearTimeout(autosaveTimer);
     var historyDlg = $('#dlg-history'); if (historyDlg && historyDlg.open) historyDlg.close();
     state.returnView = isPageView(state.view) ? state.view : null;
-    if (state.current && state.current.path === path) return;
     if (state.current && state.current.path !== path && state.dirty) {
       // 切换文档时只写本机恢复点，绝不静默提交到 GitHub。
       var savedDraft = false;
@@ -12033,7 +12033,13 @@
     // 初始化完成后仅当用户仍停留在首页时重绘首页；用户已切到 AI 配置/聊天时不能把视图重置回首页
     if (state.view === 'home') renderHome();
   }
-  window.addEventListener('beforeunload', function (e) { if (state.dirty) { e.preventDefault(); e.returnValue = ''; } });
+  function flushPendingAutoSave() {
+    if (!state.current || !state.dirty) return;
+    try { autosave(serializeEditor()); } catch (e) {}
+  }
+  window.addEventListener('pagehide', flushPendingAutoSave);
+  document.addEventListener('visibilitychange', function () { if (document.hidden) flushPendingAutoSave(); });
+  window.addEventListener('beforeunload', function (e) { if (state.dirty) { flushPendingAutoSave(); e.preventDefault(); e.returnValue = ''; } });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
 })();
