@@ -1519,12 +1519,16 @@
 
   function initExternalLinks() {
     var host = location.hostname;
-    $$('.post-content a[href^="http"]').forEach(function (a) {
+    $$('.post-content a[href]').forEach(function (a) {
+      var raw = a.getAttribute('href') || '';
+      if (!raw || raw.charAt(0) === '#') return;
       try {
-        if (new URL(a.href).hostname !== host) {
-          a.target = '_blank';
-          a.rel = 'noopener noreferrer';
-        }
+        var u = new URL(a.href, location.href);
+        if ((u.protocol !== 'http:' && u.protocol !== 'https:') || u.hostname === host) return;
+        a.target = '_blank';
+        var rels = String(a.getAttribute('rel') || '').split(/\s+/).filter(Boolean);
+        ['noopener', 'noreferrer'].forEach(function (token) { if (rels.indexOf(token) < 0) rels.push(token); });
+        a.setAttribute('rel', rels.join(' '));
       } catch (e) {}
     });
   }
