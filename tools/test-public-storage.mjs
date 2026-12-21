@@ -583,6 +583,16 @@ await test('公开存储访问更新用户最近活跃时间', async () => {
   assert(Number(user.last_active_at) > 0 && Number(user.updated_at) > 0, 'storage access must update tenant user activity timestamps');
 });
 
+await test('公开存储写请求缺少 Origin 被拒绝，GET 仍兼容', async () => {
+  const fake = createFakeGitHub();
+  const noOrigin = await callStorage(fake, 'PUT', '/file?path=origin/a.txt', { content: 'x' }, alice, { origin: null });
+  assertEqual(noOrigin.status, 403, 'PUT missing Origin status');
+  assertEqual(noOrigin.data.error, 'forbidden_origin', 'PUT missing Origin error');
+  assertEqual(fake.state.files.size, 0, 'missing Origin write must not reach GitHub');
+  const get = await callStorage(fake, 'GET', '/list', undefined, alice, { origin: null });
+  assertEqual(get.status, 200, 'GET without Origin remains allowed');
+});
+
 await test('Studio 账号面板静态断言：storage 端点、CSRF、无 token 存储', () => {
   const source = readFileSync(path.join(ROOT, 'assets/studio/public-auth.js'), 'utf8');
   const css = readFileSync(path.join(ROOT, 'assets/studio/public-auth.css'), 'utf8');

@@ -786,6 +786,10 @@ await test('前端静态断言：app.js/admin.js 无浏览器 GitHub Token 存�
   assert(admin.includes("credentials: 'include'"), 'admin.js missing credentials include');
   assert(admin.includes('r.mutedUntil && Number(r.mutedUntil) > Date.now()'), 'admin.js must not show expired timed mute as active');
   assert(admin.includes("r.status !== 'banned'"), 'admin.js must hide toggle disable for banned users');
+  assert(admin.includes('render(state.route, ctx.root || root)'), 'forced password change must rerender from outer admin root');
+  assert(!admin.includes('账号所有内容默认隐藏'), 'ban prompt must not claim content is hidden when backend does not hide it');
+  assert(admin.includes('data-invite-revoke'), 'admin.js missing invite revoke action');
+  assert(admin.includes('或直接输入用户邮箱'), 'temp grant form must allow selecting users beyond first 100 by email');
 
   assert(!githubFn.includes("request.headers.get('X-GitHub-Token')"), 'GitHub proxy reads browser token header');
   assert(!aiFn.includes("request.headers.get('Authorization')"), 'AI proxy reads browser Authorization');

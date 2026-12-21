@@ -1399,6 +1399,22 @@ await test('封禁用户不可通过停用绕过解封状态机', async () => {
   assert(batch.status === 200 && batch.data.changed === 0 && (batch.data.errors || []).some((e) => e.id === uid && e.error === 'use_unban_action'), 'batch disable banned user must not change status ' + JSON.stringify(batch.data));
   assert(sqlite.prepare('SELECT status FROM mt_tenant_users WHERE id=?').get(uid).status === 'banned', 'banned user status must remain banned');
 });
+await test('临时授权支持按邮箱匹配活跃用户', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  assert(adminLogin.status === 200 && adminLogin.data.token, 'tenant admin login failed');
+  const adminTok = adminLogin.data.token;
+  const roles = await call('GET', '/roles?scope=tenant', undefined, adminTok);
+  const workerRole = (roles.data.roles || []).find((r) => r.roleKey && !['tenant_reader', 'tenant_admin'].includes(r.roleKey));
+  const stamp = Date.now().toString(36);
+  const email = 'temp-email-grant-' + stamp + '@test.example';
+  const created = await call('POST', '/tenant/users', { email, nickname: '邮箱临时授权用户', roleId: workerRole.id, password: 'TempEmail123!' }, adminTok);
+  assert(created.status === 200 && created.data.user, 'create temp email user failed');
+  const grant = await call('POST', '/tenant/temp-grants', { userEmail: email, permissionKey: 'tenant.users.view', days: 7, reason: '按邮箱临时授权测试' }, adminTok);
+  assert(grant.status === 200 && grant.data.id, 'temp grant by email failed ' + JSON.stringify(grant.data));
+  const list = await call('GET', '/tenant/temp-grants', undefined, adminTok);
+  const found = (list.data.grants || []).find((g) => g.id === grant.data.id);
+  assert(found && found.email === email && found.userId === created.data.user.id, 'temp grant by email must resolve active user');
+});
 await test('平台重置租户管理员密码同时作废其公开密码重置令牌', async () => {
   const adminRow = sqlite.prepare("SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)='admin@test.example' AND deleted_at IS NULL").get(tenantId);
   assert(adminRow && adminRow.id, 'tenant admin row missing');
