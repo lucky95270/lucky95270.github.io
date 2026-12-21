@@ -1983,6 +1983,7 @@ async function handleTenantRealname(request, env, db, seg, method, url, auth) {
       if (!hasPerm(auth, 'tenant.users.edit')) fail(403, 'permission_denied', { permission: 'tenant.users.edit' });
       const userId = str(body.userId, 80); const u = await first(db, 'SELECT id FROM mt_tenant_users WHERE id=? AND tenant_id=? AND deleted_at IS NULL', userId, tenantId); if (!u) fail(400, 'user_invalid');
       if (!str(body.realName, 80)) fail(400, 'realname_required');
+      if (await first(db, "SELECT id FROM mt_realname_requests WHERE tenant_id=? AND user_id=? AND status='pending'", tenantId, userId)) fail(409, 'realname_pending_exists');
       const newId = uuid(); const num = str(body.idNumber, 200); await run(db, 'INSERT INTO mt_realname_requests (id, tenant_id, user_id, real_name, id_type, id_number_masked, id_number_hash, face_result, status, submitted_at) VALUES (?,?,?,?,?,?,?,?,?,?)', newId, tenantId, userId, str(body.realName, 80), str(body.idType, 30) || 'id_card', num ? '****' + num.slice(-4) : '', num ? await sha256Hex('realname:' + num) : '', str(body.faceResult, 60) || 'pending', 'pending', now());
       await audit(db, auth, 'realname.submit', 'realname', newId, body.realName || userId, '', null, { userId }, { ipHash: await ipHash(request, env) }); return respond(request, 'POST', { ok: true, id: newId });
     }
@@ -2010,7 +2011,10 @@ async function handleTenantAppeals(request, env, db, seg, method, url, auth) {
       if (!hasPerm(auth, 'tenant.users.edit')) fail(403, 'permission_denied', { permission: 'tenant.users.edit' });
       const userId = str(body.userId, 80); const u = await first(db, 'SELECT id FROM mt_tenant_users WHERE id=? AND tenant_id=? AND deleted_at IS NULL', userId, tenantId); if (!u) fail(400, 'user_invalid');
       if (!str(body.reason, 2000)) fail(400, 'reason_required');
-      const id = uuid(); await run(db, 'INSERT INTO mt_appeals (id, tenant_id, user_id, kind, target_id, reason, evidence_json, status, created_at) VALUES (?,?,?,?,?,?,?,?,?)', id, tenantId, userId, str(body.kind, 30) || 'account', str(body.targetId, 100), str(body.reason, 2000), JSON.stringify(Array.isArray(body.evidence) ? body.evidence : []), 'pending', now());
+      const appealKind = str(body.kind, 30) || 'account';
+      const appealTarget = str(body.targetId, 100);
+      if (await first(db, "SELECT id FROM mt_appeals WHERE tenant_id=? AND user_id=? AND kind=? AND target_id=? AND status='pending'", tenantId, userId, appealKind, appealTarget)) fail(409, 'appeal_pending_exists');
+      const id = uuid(); await run(db, 'INSERT INTO mt_appeals (id, tenant_id, user_id, kind, target_id, reason, evidence_json, status, created_at) VALUES (?,?,?,?,?,?,?,?,?)', id, tenantId, userId, appealKind, appealTarget, str(body.reason, 2000), JSON.stringify(Array.isArray(body.evidence) ? body.evidence : []), 'pending', now());
       await audit(db, auth, 'appeal.submit', 'appeal', id, userId, '', null, { userId }, { ipHash: await ipHash(request, env) }); return respond(request, 'POST', { ok: true, id });
     }
     requirePerm(auth, 'tenant.appeals.manage'); const id = str(body.id, 80); const row = await first(db, 'SELECT * FROM mt_appeals WHERE id=? AND tenant_id=?', id, tenantId); if (!row) fail(404, 'appeal_not_found');
