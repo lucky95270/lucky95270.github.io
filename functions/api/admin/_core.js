@@ -998,9 +998,14 @@ async function handlePlatformPlans(request, env, db, seg, method, url, auth) {
       if (makeDefault && planStatus !== 'active') fail(400, 'default_plan_must_be_active');
       const createPlanStmt = db.prepare('INSERT INTO mt_plans (id, name, version_key, description, price_month_cents, price_year_cents, features_json, quotas_json, benefits_json, trial_days, is_default_trial, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(
         id, name, str(body.versionKey, 40), str(body.description, 500), Math.max(0, int(body.priceMonthCents, 0)), Math.max(0, int(body.priceYearCents, 0)), JSON.stringify((function (f) { const a = Array.isArray(f) ? f : safeJson(f, []); return Array.isArray(a) ? a : []; })(body.features)), JSON.stringify(body.quotas && typeof body.quotas === 'object' && !Array.isArray(body.quotas) ? body.quotas : {}), JSON.stringify(Array.isArray(body.benefits) ? body.benefits : []), Math.max(0, int(body.trialDays, 3)), bool(body.isDefaultTrial) ? 1 : 0, planStatus, ts, ts);
-      if (makeDefault) await db.batch([createPlanStmt, db.prepare('UPDATE mt_plans SET is_default_trial=0 WHERE id<>?').bind(id)]);
-      else await run(db, 'INSERT INTO mt_plans (id, name, version_key, description, price_month_cents, price_year_cents, features_json, quotas_json, benefits_json, trial_days, is_default_trial, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-        id, name, str(body.versionKey, 40), str(body.description, 500), Math.max(0, int(body.priceMonthCents, 0)), Math.max(0, int(body.priceYearCents, 0)), JSON.stringify((function (f) { const a = Array.isArray(f) ? f : safeJson(f, []); return Array.isArray(a) ? a : []; })(body.features)), JSON.stringify(body.quotas && typeof body.quotas === 'object' && !Array.isArray(body.quotas) ? body.quotas : {}), JSON.stringify(Array.isArray(body.benefits) ? body.benefits : []), Math.max(0, int(body.trialDays, 3)), 0, planStatus, ts, ts);
+      try {
+        if (makeDefault) await db.batch([createPlanStmt, db.prepare('UPDATE mt_plans SET is_default_trial=0 WHERE id<>?').bind(id)]);
+        else await run(db, 'INSERT INTO mt_plans (id, name, version_key, description, price_month_cents, price_year_cents, features_json, quotas_json, benefits_json, trial_days, is_default_trial, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+          id, name, str(body.versionKey, 40), str(body.description, 500), Math.max(0, int(body.priceMonthCents, 0)), Math.max(0, int(body.priceYearCents, 0)), JSON.stringify((function (f) { const a = Array.isArray(f) ? f : safeJson(f, []); return Array.isArray(a) ? a : []; })(body.features)), JSON.stringify(body.quotas && typeof body.quotas === 'object' && !Array.isArray(body.quotas) ? body.quotas : {}), JSON.stringify(Array.isArray(body.benefits) ? body.benefits : []), Math.max(0, int(body.trialDays, 3)), 0, planStatus, ts, ts);
+      } catch (e) {
+        if (/unique|constraint/i.test(String(e && e.message ? e.message : e))) fail(409, 'plan_exists');
+        throw e;
+      }
       await audit(db, auth, 'plan.create', 'plan', id, name, str(body.reason, 300), null, { id, name }, { ipHash: await ipHash(request, env) });
       return respond(request, 'POST', { ok: true, plan: serializePlan(await first(db, 'SELECT * FROM mt_plans WHERE id=?', id)) });
     }
