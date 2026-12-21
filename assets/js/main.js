@@ -1542,7 +1542,7 @@
     var tools = document.createElement('div');
     tools.className = 'tm-code-tools';
     var copy = document.createElement('button');
-    copy.type = 'button'; copy.className = 'tm-code-copy-btn'; copy.title = '复制代码'; copy.textContent = '复制';
+    copy.type = 'button'; copy.className = 'tm-code-copy-btn'; copy.title = t('code.copyTitle'); copy.textContent = t('code.copy');
     tools.appendChild(copy);
     head.appendChild(metaBox); head.appendChild(tools);
     var body = document.createElement('pre');
@@ -1791,7 +1791,7 @@
   function closeMenus() { closeAllDropdowns(); }
 
   // 右上角常驻快捷设置复用同一套主题/语言/字号逻辑。
-  window.MG_UI = { applyTheme: applyTheme, switchLang: switchLang, applyFont: applyFont };
+  window.MG_UI = { applyTheme: applyTheme, switchLang: switchLang, applyFont: applyFont, t: t };
 
   function init() {
     if (window.MG_PREFS && window.MG_PREFS.ready && window.MG_PREFS.ready.then) {

@@ -1,6 +1,27 @@
 /* 文章页代码框：复制；信息边框保持；主题切换在文章页只读。 */
 (function () {
   'use strict';
+
+  function uiText(key, fallback) {
+    try {
+      var value = window.MG_UI && window.MG_UI.t ? window.MG_UI.t(key) : '';
+      return value && value !== key ? value : fallback;
+    } catch (e) { return fallback; }
+  }
+  function refreshCodeUiLabels() {
+    var copyLabel = uiText('code.copy', '复制');
+    var copyTitle = uiText('code.copyTitle', '复制代码');
+    var copiedLabel = uiText('code.copied', '已复制');
+    var expandLabel = uiText('code.expand', '展开');
+    var expandTitle = uiText('code.expandTitle', '展开完整代码');
+    Array.prototype.forEach.call(document.querySelectorAll('.tm-code-copy-btn'), function (btn) {
+      btn.title = copyTitle;
+      btn.textContent = btn.classList.contains('is-copied') ? copiedLabel : copyLabel;
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('.tm-code-expand-btn'), function (btn) {
+      btn.textContent = expandLabel; btn.title = expandTitle;
+    });
+  }
   /* 文章页只读复现 Studio 代码框外观；不修改正文、元数据或任何文章信息。 */
   var CODE_FONTS = {
     mono: 'ui-monospace, "Roboto Mono", "Noto Sans Mono", "SFMono-Regular", Menlo, Consolas, monospace',
@@ -103,14 +124,13 @@
   function copyText(text, btn) {
     var restore = function (label, copied) {
       if (!btn) return;
-      var old = btn.getAttribute('data-copy-label') || btn.textContent || '复制';
-      btn.setAttribute('data-copy-label', old);
+      var old = uiText('code.copy', '复制');
       btn.textContent = label; btn.classList.toggle('is-copied', copied);
       clearTimeout(btn._copyResetTimer);
-      btn._copyResetTimer = setTimeout(function () { btn.textContent = old; btn.classList.remove('is-copied'); }, 1400);
+      btn._copyResetTimer = setTimeout(function () { btn.textContent = uiText('code.copy', '复制'); btn.classList.remove('is-copied'); }, 1400);
     };
-    var done = function () { restore('已复制', true); };
-    var failed = function () { restore('复制失败', false); };
+    var done = function () { restore(uiText('code.copied', '已复制'), true); };
+    var failed = function () { restore(uiText('code.copyFailed', '复制失败'), false); };
     if (navigator.clipboard && navigator.clipboard.writeText) {
       var settled = false;
       var timer = setTimeout(function () {
@@ -238,11 +258,13 @@
       body.addEventListener('scroll', function () { syncGutterScroll(gutter, body); }, { passive: true });
     }
     if (!btn || !body) return;
+    btn.textContent = uiText('code.copy', '复制');
+    btn.title = uiText('code.copyTitle', '复制代码');
     if (frame.getAttribute('data-code-collapsed') === '1' && !frame.querySelector('.tm-code-expand-btn')) {
       var tools = frame.querySelector('.tm-code-tools');
       var exp = document.createElement('button');
-      exp.type = 'button'; exp.className = 'tm-code-expand-btn'; exp.textContent = '展开';
-      exp.title = '展开完整代码';
+      exp.type = 'button'; exp.className = 'tm-code-expand-btn'; exp.textContent = uiText('code.expand', '展开');
+      exp.title = uiText('code.expandTitle', '展开完整代码');
       exp.addEventListener('click', function () {
         frame.removeAttribute('data-code-collapsed');
         exp.remove();
@@ -273,4 +295,8 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
   window.addEventListener('mg:code-frames', boot);
   window.initCodeFrames = boot;
+
+  window.addEventListener('mg-lang', function () {
+    refreshCodeUiLabels();
+  });
 })();
