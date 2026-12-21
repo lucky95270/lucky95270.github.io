@@ -344,6 +344,8 @@
     startInit();
   }
 
+  // 切换语言后刷新书签/概览展开/分类“…”等按钮的本地化文案与 aria-label
+  window.addEventListener('mg-lang', relabel);
   // 分页脚本切换显示项后重新判断当前可见卡片的描述截断状态
   document.addEventListener('mg:pager-change', scheduleRefresh);
   // 视口 / 栏宽变化后重新判断是否仍被截断
