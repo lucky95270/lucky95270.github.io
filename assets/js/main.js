@@ -532,15 +532,35 @@
   function initShare() {
     var btn = $('[data-share]');
     if (!btn) return;
+    function markCopied() {
+      btn.textContent = '已复制'; toast('链接已复制');
+      setTimeout(function () { btn.textContent = '分享'; }, 1500);
+    }
+    function fallbackCopy() {
+      var ta = document.createElement('textarea');
+      ta.value = location.href; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+      document.body.appendChild(ta);
+      var ok = false;
+      try { ta.select(); ta.setSelectionRange(0, ta.value.length); ok = document.execCommand('copy'); } catch (e) { ok = false; }
+      if (ta.parentNode) ta.parentNode.removeChild(ta);
+      return ok;
+    }
+    function copyLink() {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        return navigator.clipboard.writeText(location.href).then(function () { markCopied(); }).catch(function () {
+          if (fallbackCopy()) markCopied(); else toast('复制失败，请手动复制地址栏链接', 'fail');
+        });
+      }
+      if (fallbackCopy()) markCopied(); else toast('复制失败，请手动复制地址栏链接', 'fail');
+    }
     btn.addEventListener('click', function () {
       var data = { title: btn.getAttribute('data-title') || document.title, url: location.href };
       if (navigator.share) {
-        navigator.share(data).catch(function () {});
-      } else if (navigator.clipboard) {
-        navigator.clipboard.writeText(location.href).then(function () {
-          btn.textContent = '已复制'; toast('链接已复制'); setTimeout(function () { btn.textContent = '分享'; }, 1500);
+        navigator.share(data).catch(function (err) {
+          if (err && err.name === 'AbortError') return;
+          copyLink();
         });
-      }
+      } else copyLink();
     });
   }
 
