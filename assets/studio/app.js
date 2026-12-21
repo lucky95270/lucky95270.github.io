@@ -5110,7 +5110,7 @@
   }
   function openAnnotationPanel() {
     var selText = ''; if (state.tinymce) { try { selText = state.tinymce.selection.getContent({format:'text'}); } catch (e) {} }
-    var html = '<div class="field-row"><label>批注内容</label><textarea id="annotation-text" rows="4" placeholder="写给未来的自己或读者…">' + esc(selText) + '</textarea></div><div class="panel-actions"><button class="btn primary" id="annotation-apply" type="button">插入批注</button></div>';
+    var html = '<div class="field-row"><label>批注内容</label><textarea id="annotation-text" aria-label="批注内容" rows="4" placeholder="写给未来的自己或读者…">' + esc(selText) + '</textarea></div><div class="panel-actions"><button class="btn primary" id="annotation-apply" type="button">插入批注</button></div>';
     openEdSheet('批注', html);
     $('#annotation-apply').addEventListener('click', function () {
       var note = $('#annotation-text').value.trim();
@@ -11328,7 +11328,7 @@
     dlg.innerHTML = '<div class="dlg-form"><div class="ai-chat-dlg-head"><h2>会话窗口</h2><button class="btn ghost" data-cs-close type="button">关闭</button></div>' +
       '<div class="cs-headline"><span>共 <b id="cs-total">0</b> 个会话</span><span id="cs-result">显示 0 / 0</span></div>' +
       '<div class="cs-search">' +
-        '<input id="cs-q" class="input" placeholder="搜索标题或消息内容" autocomplete="off">' +
+        '<input id="cs-q" class="input" aria-label="搜索会话标题或消息内容" placeholder="搜索标题或消息内容" autocomplete="off">' +
         '<div class="cs-search-row"><select id="cs-mode" class="select" aria-label="搜索模式"><option value="fuzzy">模糊搜索</option><option value="exact">精准搜索</option></select><select id="cs-dir" class="select" aria-label="排序方向"><option value="desc">正向 · 最新在前</option><option value="asc">反向 · 最早在前</option></select></div>' +
         '<div class="cs-search-row"><label>从<input id="cs-from" class="input" type="datetime-local"></label><label>到<input id="cs-to" class="input" type="datetime-local"></label></div>' +
         '<div class="cs-search-foot"><span>时间按会话更新时间筛选</span><button class="btn ghost" data-cs-clear type="button">清除筛选</button></div>' +
