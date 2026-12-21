@@ -1847,7 +1847,11 @@ async function handleRecords(request, env, db, seg, method, url, auth, resource)
     return textResponse(request, 'GET', '\ufeff' + csv(csvRows, headers), 'text/csv; charset=utf-8', resource + '.csv');
   }
   if (resource === 'articles' && seg[0] === 'batch' && method === 'POST') {
-    requirePerm(auth, 'tenant.articles.batch'); const body = await readJson(request); const ids = Array.isArray(body.ids) ? Array.from(new Set(body.ids.map((x) => str(x, 80)).filter(Boolean))).slice(0, 500) : []; if (!ids.length) fail(400, 'ids_required'); const action = str(body.action, 30); const reason = requireReason(body); const ts = now(); let changed = 0; const errors = [];
+    requirePerm(auth, 'tenant.articles.batch'); const body = await readJson(request); const ids = Array.isArray(body.ids) ? Array.from(new Set(body.ids.map((x) => str(x, 80)).filter(Boolean))).slice(0, 500) : []; if (!ids.length) fail(400, 'ids_required'); const action = str(body.action, 30); const reason = requireReason(body);
+    const batchActionPerm = { approve: 'tenant.articles.review', reject: 'tenant.articles.review', offline: 'tenant.articles.offline', trash: 'tenant.articles.trash' }[action];
+    if (!batchActionPerm) fail(400, 'unknown_action');
+    requirePerm(auth, batchActionPerm);
+    const ts = now(); let changed = 0; const errors = [];
     for (const id of ids) {
       const row = await first(db, 'SELECT * FROM mt_records WHERE id=? AND scope=? AND tenant_id=? AND resource=? AND deleted_at IS NULL', id, 'tenant', tenantId, 'articles'); if (!row) { errors.push({ id, error: 'not_found' }); continue; }
       const data = safeJson(row.data_json, {}); let status = row.status; let allowed = true;

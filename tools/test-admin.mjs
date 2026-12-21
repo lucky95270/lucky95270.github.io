@@ -224,6 +224,8 @@ await test('文章状态机与租户隔离（越权访问另一租户）', async
   await call('POST', '/records/articles/' + dupId + '/actions', { action: 'submit' }, tenantAdminToken);
   const batch = await call('POST', '/records/articles/batch', { action: 'approve', ids: [dupId, dupId, ''], reason: '测试去重' }, tenantAdminToken);
   assert(batch.status === 200 && batch.data.changed === 1 && batch.data.errors.length === 0, 'batch ids must be deduped ' + JSON.stringify(batch.data));
+  const unknownBatch = await call('POST', '/records/articles/batch', { action: 'destroy_all', ids: [dupId], reason: '未知动作' }, tenantAdminToken);
+  assert(unknownBatch.status === 400 && unknownBatch.data.error === 'unknown_action', 'unknown batch action must fail ' + JSON.stringify(unknownBatch.data));
   const bad = await call('POST', '/records/articles/' + id + '/actions', { action: 'approve' }, tenantAdminToken);
   assert(bad.status === 409, 'illegal transition should fail');
   const other = await call('GET', '/tenant/users', undefined, ownerToken);
