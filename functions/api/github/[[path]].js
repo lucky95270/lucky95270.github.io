@@ -45,6 +45,24 @@ function cors(request, env) {
   }
   return headers;
 }
+async function readBodyLimited(request, limit) {
+  if (!request.body) return new Uint8Array(0);
+  const reader = request.body.getReader();
+  const chunks = []; let total = 0;
+  try {
+    while (true) {
+      const part = await reader.read();
+      if (part.done) break;
+      if (!part.value) continue;
+      total += part.value.byteLength;
+      if (total > limit) { try { await reader.cancel(); } catch (e) {} return null; }
+      chunks.push(part.value);
+    }
+  } finally { try { reader.releaseLock(); } catch (e) {} }
+  const out = new Uint8Array(total); let offset = 0;
+  for (const chunk of chunks) { out.set(chunk, offset); offset += chunk.byteLength; }
+  return out;
+}
 function jsonError(request, env, status, message) {
   return new Response(JSON.stringify({ message }), {
     status,
@@ -94,8 +112,17 @@ export async function onRequest(context) {
   };
   const ct = request.headers.get('Content-Type');
   if (ct) headers['Content-Type'] = ct;
+  let bodyBytes = null;
+  if (!['GET', 'HEAD'].includes(request.method)) {
+    try {
+      bodyBytes = await readBodyLimited(request, 20 * 1024 * 1024);
+      if (bodyBytes === null) return jsonError(request, env, 413, 'github_body_too_large');
+    } catch (e) {
+      return jsonError(request, env, 400, 'github_body_read_failed');
+    }
+  }
   const init = { method: request.method, headers, redirect: 'follow' };
-  if (!['GET', 'HEAD'].includes(request.method)) init.body = request.body;
+  if (bodyBytes) init.body = bodyBytes;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 45000);
   try {
