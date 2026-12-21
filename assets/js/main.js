@@ -68,6 +68,8 @@
       navToggle.setAttribute('aria-label', navLabel);
       navToggle.setAttribute('title', navLabel);
     }
+    var sidebarCollapseBtn = $('[data-sidebar-collapse]');
+    if (sidebarCollapseBtn) sidebarCollapseBtn.textContent = document.body.classList.contains('sidebar-collapsed') ? (t('nav.expandSidebar') + ' →') : (t('nav.closeSidebar') + ' ←');
     try { window.dispatchEvent(new CustomEvent('mg-lang')); } catch (e) {}
   }
 
@@ -258,7 +260,7 @@
     v = !!v;
     document.body.classList.toggle('sidebar-collapsed', v);
     var btn = $('[data-sidebar-collapse]');
-    if (btn) btn.textContent = v ? '展开侧栏 →' : '收起侧栏 ←';
+    if (btn) btn.textContent = v ? (t('nav.expandSidebar') + ' →') : (t('nav.closeSidebar') + ' ←');
     if (v) setSidebarOpen(false);
     syncSidebarInteractive();
     var toggle = $('[data-nav-toggle]');
@@ -495,7 +497,7 @@
         var k = el.getAttribute('data-particle-out');
         if (k === 'speed') el.textContent = current.speed.toFixed(1) + '×';
         if (k === 'size') el.textContent = current.size.toFixed(1) + '×';
-        if (k === 'count') el.textContent = current.count > 0 ? String(current.count) : '自动';
+        if (k === 'count') el.textContent = current.count > 0 ? String(current.count) : t('particles.auto');
       });
       $$('[data-particle-color]').forEach(function (el) {
         el.classList.toggle('active', (el.getAttribute('data-particle-color') || '').toLowerCase() === current.color.toLowerCase());
@@ -549,6 +551,7 @@
     $$('[data-particle-reset]').forEach(function (el) {
       el.addEventListener('click', function () { commit({ speed: 1, size: 1, count: 0, color: 'accent', mode: 'dots' }); });
     });
+    window.addEventListener('mg-lang', paint);
     paint();
   }
 
