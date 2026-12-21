@@ -198,8 +198,8 @@ async function assertTenantLevel(db, tenantId, levelId) {
   if (!lv) fail(400, 'level_invalid');
   return levelId;
 }
-function assertPasswordPolicy(password) {
-  const r = validatePassword(String(password == null ? '' : password), {});
+function assertPasswordPolicy(password, context = {}) {
+  const r = validatePassword(String(password == null ? '' : password), context || {});
   if (!r.ok) fail(400, 'weak_password', { failures: r.failures, requirements: r.requirements, message: '密码强度不足：' + (r.requirements || []).join('；') });
 }
 
@@ -443,9 +443,9 @@ async function createTenant(db, input, actor, request, env) {
   }
   const adminEmail = input.adminEmail ? validAdminEmail(input.adminEmail) : contactEmail;
   if (!adminEmail) fail(400, 'invalid_email');
-  const adminPassword = str(input.adminPassword, 200) || strongPassword();
-  if (input.adminPassword) assertPasswordPolicy(adminPassword);
   const adminName = str(input.adminName, 80) || (str(input.contactName, 80) || name + ' 管理员');
+  const adminPassword = str(input.adminPassword, 200) || strongPassword();
+  if (input.adminPassword) assertPasswordPolicy(adminPassword, { email: adminEmail, nickname: adminName });
   const ts = now(); const tenantId = uuid();
   const months = Math.max(0, Math.min(120, int(input.months, plan.trial_days ? Math.ceil(plan.trial_days / 30) || 1 : 1)));
   const trialDays = Math.max(0, Math.min(3650, int(input.trialDays, plan.trial_days || 0)));
@@ -729,13 +729,13 @@ async function handleAuth(request, env, db, seg, method) {
     const body = await readJson(request);
     const raw = str(body.token, 400); const password = str(body.password, 300); const nickname = str(body.nickname, 80);
     if (!raw || password.length < 8) fail(400, 'invalid_invite_request');
-    assertPasswordPolicy(password);
     const hash = await sha256Hex('invite:' + raw);
     const inv = await first(db, 'SELECT * FROM mt_invites WHERE token_hash=? AND status=? AND expires_at > ?', hash, 'pending', now());
     if (!inv) fail(400, 'invalid_or_expired_invite');
     const tenant = await first(db, 'SELECT * FROM mt_tenants WHERE id=?', inv.tenant_id);
     if (!tenant || ['trashed', 'destroyed', 'suspended'].includes(tenant.status)) fail(403, 'tenant_unavailable');
     if (tenant.status === 'expired' || (tenant.expires_at && Number(tenant.expires_at) <= now())) fail(403, 'tenant_expired');
+    assertPasswordPolicy(password, { email: inv.email, nickname: nickname || inv.email.split('@')[0] });
     const invitedRoleId = inv.role_id || '';
     let invitedUserType = 'reader';
     let invitedRoleKey = '';
@@ -845,7 +845,10 @@ async function handleAuth(request, env, db, seg, method) {
     const body = await readJson(request);
     const oldP = str(body.oldPassword, 300); const newP = str(body.newPassword, 300);
     if (newP.length < 8) fail(400, 'password_too_short');
-    assertPasswordPolicy(newP);
+    const pwdContext = auth.userType === 'platform'
+      ? { email: auth.user.email, nickname: auth.user.name || auth.user.nickname || '' }
+      : { email: auth.user.email, nickname: auth.user.nickname || auth.user.name || '', username: auth.user.login_name || '' };
+    assertPasswordPolicy(newP, pwdContext);
     if (newP === oldP) fail(400, 'password_reuse', { message: '新密码不能与当前密码相同' });
     const nextPwdHash = await hashPassword(newP);
     let pwdUpd;
@@ -1245,7 +1248,7 @@ async function handlePlatformAdmins(request, env, db, seg, method, url, auth) {
       if (await first(db, 'SELECT id FROM mt_platform_users WHERE lower(email)=?', email)) fail(409, 'email_exists');
       const role = await first(db, 'SELECT * FROM mt_roles WHERE id=? AND scope=? AND status=?', str(body.roleId, 80), 'platform', 'active'); if (!role) fail(400, 'role_invalid');
       const pwd = str(body.password, 200) || strongPassword(); const id = uuid(); const ts = now();
-      if (body.password) assertPasswordPolicy(pwd);
+      if (body.password) assertPasswordPolicy(pwd, { email, nickname: name, username: name });
       try {
         await run(db, 'INSERT INTO mt_platform_users (id, name, email, phone, password_hash, role_id, status, must_change_password, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)', id, name, email, str(body.phone, 40), await hashPassword(pwd), role.id, 'active', 1, auth.userId, ts, ts);
       } catch (e) {
@@ -1363,7 +1366,8 @@ async function handlePlatformAdmins(request, env, db, seg, method, url, auth) {
    ============================================================ */
 function rolePermView(perms) { return Object.keys(perms || {}).filter((k) => k !== '*').map((k) => ({ key: k, dataScope: perms[k] })); }
 async function roleList(db, scope, tenantId, auth) {
-  const rows = await all(db, "SELECT r.*, (SELECT COUNT(*) FROM mt_role_permissions rp WHERE rp.role_id=r.id) AS perm_count, CASE WHEN r.scope='platform' THEN (SELECT COUNT(*) FROM mt_platform_users pu WHERE pu.role_id=r.id) ELSE (SELECT COUNT(*) FROM mt_tenant_users u WHERE u.tenant_id=r.tenant_id AND u.deleted_at IS NULL AND (u.role_id=r.id OR EXISTS (SELECT 1 FROM mt_tenant_user_roles ur WHERE ur.user_id=u.id AND ur.role_id=r.id))) END AS member_count FROM mt_roles r WHERE r.scope=? AND r.tenant_id=? ORDER BY r.builtin DESC, r.created_at ASC", scope, tenantId);
+  const nowMs = now();
+  const rows = await all(db, "SELECT r.*, (SELECT COUNT(*) FROM mt_role_permissions rp WHERE rp.role_id=r.id) AS perm_count, CASE WHEN r.scope='platform' THEN (SELECT COUNT(*) FROM mt_platform_users pu WHERE pu.role_id=r.id) ELSE (SELECT COUNT(*) FROM mt_tenant_users u WHERE u.tenant_id=r.tenant_id AND u.deleted_at IS NULL AND (u.role_id=r.id OR EXISTS (SELECT 1 FROM mt_tenant_user_roles ur WHERE ur.user_id=u.id AND ur.role_id=r.id) OR EXISTS (SELECT 1 FROM mt_temp_grants g WHERE g.tenant_id=u.tenant_id AND g.user_id=u.id AND g.role_id=r.id AND g.revoked_at IS NULL AND g.expires_at>?))) END AS member_count FROM mt_roles r WHERE r.scope=? AND r.tenant_id=? ORDER BY r.builtin DESC, r.created_at ASC", nowMs, scope, tenantId);
   return rows.map((r) => ({ id: r.id, scope: r.scope, tenantId: r.tenant_id, name: r.name, roleKey: r.role_key, builtin: !!r.builtin, parentId: r.parent_id, status: r.status, description: r.description, permCount: Number(r.perm_count || 0), memberCount: Number(r.member_count || 0), createdAt: r.created_at, updatedAt: r.updated_at }));
 }
 async function handleRoles(request, env, db, seg, method, url, auth) {
@@ -1456,12 +1460,21 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
   if (seg[1] === 'members') {
     if (role.scope !== 'tenant') fail(400, 'tenant_role_required');
     if (method === 'GET') {
-      const rows = await all(db, 'SELECT u.id, u.nickname, u.email, u.status, u.user_type, CASE WHEN u.role_id=? THEN 1 ELSE 0 END AS is_primary FROM mt_tenant_users u JOIN mt_tenant_user_roles ur ON ur.user_id=u.id WHERE ur.role_id=? AND u.tenant_id=? AND u.deleted_at IS NULL', id, id, role.tenant_id);
-      return respond(request, 'GET', { ok: true, members: rows.map((m) => Object.assign({}, m, { isPrimary: !!Number(m.is_primary) })) });
+      const tsNow = now();
+      const rows = await all(db, `SELECT u.id, u.nickname, u.email, u.status, u.user_type,
+        CASE WHEN u.role_id=? THEN 1 ELSE 0 END AS is_primary,
+        CASE WHEN EXISTS (SELECT 1 FROM mt_tenant_user_roles ur WHERE ur.user_id=u.id AND ur.role_id=?) THEN 1 ELSE 0 END AS has_link,
+        CASE WHEN EXISTS (SELECT 1 FROM mt_temp_grants g WHERE g.tenant_id=u.tenant_id AND g.user_id=u.id AND g.role_id=? AND g.revoked_at IS NULL AND g.expires_at>?) THEN 1 ELSE 0 END AS has_temp
+        FROM mt_tenant_users u WHERE u.tenant_id=? AND u.deleted_at IS NULL AND (
+          u.role_id=? OR EXISTS (SELECT 1 FROM mt_tenant_user_roles ur2 WHERE ur2.user_id=u.id AND ur2.role_id=?)
+          OR EXISTS (SELECT 1 FROM mt_temp_grants g2 WHERE g2.tenant_id=u.tenant_id AND g2.user_id=u.id AND g2.role_id=? AND g2.revoked_at IS NULL AND g2.expires_at>?)
+        ) ORDER BY u.nickname ASC`, id, id, id, tsNow, role.tenant_id, id, id, id, tsNow);
+      return respond(request, 'GET', { ok: true, members: rows.map((m) => Object.assign({}, m, { isPrimary: !!Number(m.is_primary), isTemporary: !Number(m.has_link) && !!Number(m.has_temp), hasLink: !!Number(m.has_link) })) });
     }
     if (method === 'POST') {
       requirePerm(auth, 'tenant.roles.members');
       if (role.builtin && role.role_key === 'tenant_admin') fail(409, 'builtin_admin_role_locked');
+      if (role.status !== 'active') fail(409, 'role_state_changed');
       const body = await readJson(request); const uid = str(body.userId, 80); const action = str(body.action, 20) || 'add';
       if (action !== 'add' && action !== 'remove') fail(400, 'unknown_action');
       await assertCanGrantRole(db, auth, role);
@@ -1471,7 +1484,13 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
         await run(db, 'DELETE FROM mt_tenant_user_roles WHERE user_id=? AND role_id=?', uid, id);
       }
       else {
-        await run(db, 'INSERT OR IGNORE INTO mt_tenant_user_roles (user_id, role_id, created_at) SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM mt_roles WHERE id=? AND scope=? AND tenant_id=?)', uid, id, now(), id, 'tenant', role.tenant_id);
+        const addRes = await run(db, 'INSERT OR IGNORE INTO mt_tenant_user_roles (user_id, role_id, created_at) SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM mt_roles WHERE id=? AND scope=? AND tenant_id=? AND status=?)', uid, id, now(), id, 'tenant', role.tenant_id, 'active');
+        if (!addRes || !addRes.meta || Number(addRes.meta.changes) !== 1) {
+          const stillActive = await first(db, 'SELECT id FROM mt_roles WHERE id=? AND scope=? AND tenant_id=? AND status=?', id, 'tenant', role.tenant_id, 'active');
+          if (!stillActive) fail(409, 'role_state_changed');
+          const already = await first(db, 'SELECT 1 AS ok FROM mt_tenant_user_roles WHERE user_id=? AND role_id=?', uid, id);
+          if (!already) fail(409, 'role_state_changed');
+        }
         const roleStill = await first(db, 'SELECT id FROM mt_roles WHERE id=? AND scope=? AND tenant_id=?', id, 'tenant', role.tenant_id);
         if (!roleStill) fail(404, 'role_not_found');
       }
@@ -1532,7 +1551,7 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
     if (role.builtin) fail(409, 'builtin_role_cannot_delete');
     await assertCanGrantRole(db, auth, role);
     if (role.scope === 'tenant') {
-      const members = await first(db, "SELECT COUNT(*) AS c FROM mt_tenant_users u WHERE u.tenant_id=? AND u.deleted_at IS NULL AND (u.role_id=? OR EXISTS (SELECT 1 FROM mt_tenant_user_roles ur WHERE ur.user_id=u.id AND ur.role_id=?))", role.tenant_id, id, id);
+      const members = await first(db, "SELECT COUNT(*) AS c FROM mt_tenant_users u WHERE u.tenant_id=? AND u.deleted_at IS NULL AND (u.role_id=? OR EXISTS (SELECT 1 FROM mt_tenant_user_roles ur WHERE ur.user_id=u.id AND ur.role_id=?) OR EXISTS (SELECT 1 FROM mt_temp_grants g WHERE g.tenant_id=u.tenant_id AND g.user_id=u.id AND g.role_id=? AND g.revoked_at IS NULL AND g.expires_at>?))", role.tenant_id, id, id, id, now());
       if (Number(members?.c || 0) > 0) fail(409, 'role_has_members');
     } else {
       const members = await first(db, 'SELECT COUNT(*) AS c FROM mt_platform_users WHERE role_id=?', id);
@@ -1550,6 +1569,7 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
       fail(409, 'role_has_members');
     }
     await run(db, 'DELETE FROM mt_role_permissions WHERE role_id=?', id);
+    if (role.scope === 'tenant') await run(db, 'DELETE FROM mt_temp_grants WHERE tenant_id=? AND role_id=?', role.tenant_id, id);
     await audit(db, auth, 'role.delete', 'role', id, role.name, delReason, null, null, { ipHash: await ipHash(request, env) });
     return respond(request, 'DELETE', { ok: true });
   }
@@ -1852,7 +1872,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
           const enUpd = await run(db, 'UPDATE mt_tenant_users SET status=?, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL AND status=?', 'active', ts, id, tenantId, u.status);
           if (!enUpd || !enUpd.meta || Number(enUpd.meta.changes) !== 1) throw new Error('user_state_changed');
         }
-        else if (action === 'mute') { if (id === auth.userId) throw new Error('cannot_mute_self'); const days = [1, 7, 30, 0].includes(int(body.durationDays, 7)) ? int(body.durationDays, 7) : 7; const muteUpd = await run(db, 'UPDATE mt_tenant_users SET muted_until=?, mute_reason=?, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL', days === 0 ? null : ts + days * 86400000, reason, ts, id, tenantId); if (!muteUpd || !muteUpd.meta || Number(muteUpd.meta.changes) !== 1) throw new Error('user_state_changed'); }
+        else if (action === 'mute') { if (id === auth.userId) throw new Error('cannot_mute_self'); const days = [1, 7, 30, 0].includes(int(body.durationDays, 7)) ? int(body.durationDays, 7) : 7; const muteUpd = await run(db, 'UPDATE mt_tenant_users SET muted_until=?, mute_reason=?, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL', days === 0 ? null : ts + days * 86400000, reason, ts, id, tenantId); if (!muteUpd || !muteUpd.meta || Number(muteUpd.meta.changes) !== 1) throw new Error('user_state_changed'); await queueNotification(db, { scope: 'tenant', tenantId, userId: id, type: 'muted', title: '您已被禁言', body: '原因：' + reason + (days === 0 ? '（永久）' : '（' + days + ' 天）') }); }
         else if (action === 'assign_role') {
           const role = await tenantRoleById(db, tenantId, body.roleId); if (!role) throw new Error('role_invalid');
           if (id === auth.userId && role.id !== u.role_id) throw new Error('cannot_change_own_role');
@@ -1901,11 +1921,11 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
       const callerAdmin = !!(auth.isSuper || (auth.permissions && auth.permissions['*']));
       if (role.role_key === 'tenant_admin' && !callerAdmin) fail(403, 'tenant_admin_required');
       await assertCanGrantRole(db, auth, role);
+      const loginName = str(body.loginName !== undefined ? body.loginName : body.login, 80);
       const pwd = str(body.password, 200) || strongPassword(); const id = uuid(); const ts = now();
-      if (body.password) assertPasswordPolicy(pwd);
+      if (body.password) assertPasswordPolicy(pwd, { email, nickname, username: loginName });
       const tags = normalizeTags(body.tags);
       const phone = str(body.phone, 40);
-      const loginName = str(body.loginName !== undefined ? body.loginName : body.login, 80);
       if (loginName && await first(db, 'SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(COALESCE(login_name,\'\'))=lower(?) AND deleted_at IS NULL', tenantId, loginName)) fail(409, 'login_name_exists');
       let userType = normalizeUserType(body.userType, '');
       if (role.role_key === 'tenant_admin') userType = 'admin';
@@ -2070,13 +2090,13 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
     else if (!body.userType || nextUserType === 'reader' || (roleChanged && nextUserType === 'author')) nextUserType = userTypeForRoleKey(roleKeyNow);
     const nextLevelId = body.levelId !== undefined ? await assertTenantLevel(db, tenantId, str(body.levelId, 80)) : row.level_id;
     if (body.nickname !== undefined && !str(body.nickname, 80)) fail(400, 'nickname_required');
+    const nextLoginName = body.loginName !== undefined || body.login !== undefined ? str(body.loginName !== undefined ? body.loginName : body.login, 80) : (row.login_name || '');
     if (body.password) {
       requirePerm(auth, 'tenant.users.reset_password');
-      assertPasswordPolicy(str(body.password, 200));
+      assertPasswordPolicy(str(body.password, 200), { email, nickname: body.nickname !== undefined ? str(body.nickname, 80) : row.nickname, username: nextLoginName });
     }
     const nextPasswordHash = body.password ? await hashPassword(str(body.password, 200)) : null;
     const nextPhone = body.phone !== undefined ? str(body.phone, 40) : (row.phone || '');
-    const nextLoginName = body.loginName !== undefined || body.login !== undefined ? str(body.loginName !== undefined ? body.loginName : body.login, 80) : (row.login_name || '');
     if (nextLoginName && await first(db, 'SELECT id FROM mt_tenant_users WHERE tenant_id=? AND id<>? AND lower(COALESCE(login_name,\'\'))=lower(?) AND deleted_at IS NULL', tenantId, id, nextLoginName)) fail(409, 'login_name_exists');
     let patchSql = 'UPDATE mt_tenant_users SET nickname=?, email=?, phone=?, login_name=?, role_id=?, user_type=?, level_id=?, growth_value=?, remark=?, tags_json=?, updated_at=?' + (nextPasswordHash ? ', password_hash=?, must_change_password=1' : '') + ' WHERE id=? AND COALESCE(role_id,\'\')=? AND status=? AND tenant_id=? AND deleted_at IS NULL AND updated_at=?';
     const patchArgs = [body.nickname !== undefined ? str(body.nickname, 80) : row.nickname, email, nextPhone, nextLoginName, roleId, nextUserType, nextLevelId, body.growthValue !== undefined ? Math.max(0, int(body.growthValue, row.growth_value)) : row.growth_value, body.remark !== undefined ? str(body.remark, 500) : row.remark, JSON.stringify(tags), now()];

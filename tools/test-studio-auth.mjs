@@ -857,6 +857,7 @@ await test('前端静态断言：app.js/admin.js 无浏览器 GitHub Token 存�
   assert(admin.includes('data-plan-del') && admin.includes('data-admin-delete'), 'plan and platform admin pages must expose delete actions');
   assert(admin.includes("var labels = { active: '启用'") && admin.includes('function actionLabel'), 'admin badges and audit actions must be localized');
   assert(admin.includes('data-record-check') && admin.includes('record-batch-go') && admin.includes('actionLabel(r.action)'), 'article batch UI and audit action labels must be wired');
+  assert(admin.includes('r.isTemporary') && admin.includes('userBatchActions.push([\'assign_role\'') , 'role temp members and batch role options UI');
 
   assert(!githubFn.includes("request.headers.get('X-GitHub-Token')"), 'GitHub proxy reads browser token header');
   assert(!aiFn.includes("request.headers.get('Authorization')"), 'AI proxy reads browser Authorization');
