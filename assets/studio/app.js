@@ -7061,6 +7061,7 @@
     if (!state.current) return;
     if (state.saving) { toast('正在保存，请稍候再切换草稿状态', 'fail'); return; }
     var doc = state.current;
+    if (doc.fmError) { toast('文档 front matter 解析失败，已阻止切换草稿状态以避免覆盖原元数据，请先修复 YAML 格式', 'fail'); return; }
     var base = doc.path.split('/').pop();
     var dir = doc.draft ? ('_posts/' + (doc.folder === 'root' ? '' : doc.folder + '/')) : '_drafts/';
     var target = dir + base;
@@ -7073,12 +7074,12 @@
     try {
       await commitAtomic([{ path: target, content: content }], [doc.path], doc.draft ? 'studio: 发布《' + doc.title + '》' : 'studio: 转为草稿《' + doc.title + '》');
       clearAutosave(doc.path);
-      state.dirty = false;
+      if (state.current === doc) state.dirty = false;
       var f = await getFile(target);
       var fresh = docFromFile(target, f.text, f.sha);
       state.docs = state.docs.filter(function (d) { return d.path !== doc.path; });
       state.docs.push(fresh);
-      await openDoc(target);
+      if (state.current === doc) await openDoc(target);
       renderList();
       await loadAll();
       toast(doc.draft ? '已发布' : '已转为草稿');
