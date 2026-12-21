@@ -787,7 +787,15 @@
     var headings = $$('.post-content h2, .post-content h3');
     if (!headings.length) { var card = toc.closest('.toc-card'); if (card) card.style.display = 'none'; return; }
     headings.forEach(function (h) {
-      if (!h.id) h.id = h.textContent.trim().toLowerCase().replace(/\s+/g, '-').replace(/[^\w\u4e00-\u9fa5-]/g, '');
+      if (!h.id) h.id = h.textContent.trim().toLowerCase().replace(/\s+/g, '-').replace(/[^\w\u4e00-\u9fa5-]/g, '') || 'section';
+      var baseId = h.id;
+      var uniqueId = baseId;
+      var suffix = 2;
+      while (document.getElementById(uniqueId) && document.getElementById(uniqueId) !== h) {
+        uniqueId = baseId + '-' + suffix;
+        suffix++;
+      }
+      if (uniqueId !== h.id) h.id = uniqueId;
       var clone = h.cloneNode(true);
       var anchor = clone.querySelector('.heading-anchor');
       if (anchor) anchor.remove();
