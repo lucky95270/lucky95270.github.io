@@ -11120,10 +11120,28 @@
       ensureDialogRemovedOnClose(dlg);
     dlg.addEventListener('click', function (e) { if (e.target === dlg) closeChatDialog(dlg); });
     dlg.querySelectorAll('[data-chat-dlg-close]').forEach(function (b) { b.onclick = function () { closeChatDialog(dlg); }; });
+    var jumpSid = s.id;
+    function ensureJumpSession() {
+      var live = chatLoadStore().sessions.find(function (x) { return x.id === jumpSid; });
+      if (!live) { closeChatDialog(dlg); toast('目标会话已不存在', 'fail'); renderAIChatPage(); return null; }
+      if (chatActive().id !== jumpSid) switchChatSession(jumpSid);
+      return live;
+    }
     dlg.querySelectorAll('[data-chat-jump-mid]').forEach(function (b) {
-      b.onclick = function () { var mid = b.getAttribute('data-chat-jump-mid'); closeChatDialog(dlg); setTimeout(function () { scrollToChatMessage(mid); }, 50); };
+      b.onclick = function () {
+        var mid = b.getAttribute('data-chat-jump-mid');
+        var live = chatLoadStore().sessions.find(function (x) { return x.id === jumpSid; });
+        if (!live || !(live.messages || []).some(function (x) { return x.id === mid; })) {
+          closeChatDialog(dlg); toast('目标消息已不存在', 'fail'); renderAIChatPage(); return;
+        }
+        closeChatDialog(dlg);
+        if (ensureJumpSession()) setTimeout(function () { scrollToChatMessage(mid); }, 50);
+      };
     });
-    dlg.querySelector('[data-chat-jump-latest]').onclick = function () { closeChatDialog(dlg); var log = $('#page-chat-log'); if (log) log.scrollTop = log.scrollHeight; };
+    dlg.querySelector('[data-chat-jump-latest]').onclick = function () {
+      closeChatDialog(dlg);
+      if (ensureJumpSession()) setTimeout(function () { var log = $('#page-chat-log'); if (log) log.scrollTop = log.scrollHeight; }, 50);
+    };
     dlg.showModal();
   }
   function chatSearchResults(q, mode, from, to, dir) {
