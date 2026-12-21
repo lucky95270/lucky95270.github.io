@@ -827,7 +827,10 @@ async function handlePlatformTenants(request, env, db, seg, method, url) {
       if (action === 'enable' && tenant.status === 'expired') fail(409, 'tenant_expired');
       if (action === 'enable' && tenant.status === 'trial') fail(409, 'tenant_trial');
       const next = action === 'suspend' ? 'suspended' : 'active';
-      await run(db, 'UPDATE mt_tenants SET status=?, updated_at=? WHERE id=?', next, now(), id);
+      if (tenant.status !== next) {
+        const statusUpd = await run(db, 'UPDATE mt_tenants SET status=?, updated_at=? WHERE id=? AND status=?', next, now(), id, tenant.status);
+        if (!statusUpd || !statusUpd.meta || Number(statusUpd.meta.changes) !== 1) fail(409, 'tenant_state_changed');
+      }
       if (next === 'suspended') {
         await run(db, 'UPDATE mt_sessions SET revoked_at=? WHERE user_type=? AND user_id IN (SELECT id FROM mt_tenant_users WHERE tenant_id=?) AND revoked_at IS NULL', now(), 'tenant', id);
         await run(db, "UPDATE mt_sessions SET revoked_at=? WHERE user_type='platform' AND support_mode=1 AND support_tenant_id=? AND revoked_at IS NULL", now(), id);
@@ -842,7 +845,8 @@ async function handlePlatformTenants(request, env, db, seg, method, url) {
       requirePerm(auth, 'platform.tenants.trash');
       if (tenant.status === 'destroyed') fail(409, 'tenant_destroyed');
       if (tenant.status === 'trashed') fail(409, 'tenant_already_trashed');
-      await run(db, 'UPDATE mt_tenants SET status=?, deleted_at=?, updated_at=? WHERE id=?', 'trashed', now(), now(), id);
+      const trashUpd = await run(db, 'UPDATE mt_tenants SET status=?, deleted_at=?, updated_at=? WHERE id=? AND status=?', 'trashed', now(), now(), id, tenant.status);
+      if (!trashUpd || !trashUpd.meta || Number(trashUpd.meta.changes) !== 1) fail(409, 'tenant_state_changed');
       await run(db, 'UPDATE mt_sessions SET revoked_at=? WHERE user_type=? AND user_id IN (SELECT id FROM mt_tenant_users WHERE tenant_id=?) AND revoked_at IS NULL', now(), 'tenant', id);
       await run(db, "UPDATE mt_sessions SET revoked_at=? WHERE user_type='platform' AND support_mode=1 AND support_tenant_id=? AND revoked_at IS NULL", now(), id);
       await run(db, 'UPDATE public_sessions SET revoked_at=? WHERE tenant_id=? AND revoked_at IS NULL', now(), id);
@@ -854,7 +858,8 @@ async function handlePlatformTenants(request, env, db, seg, method, url) {
       requirePerm(auth, 'platform.tenants.trash');
       if (tenant.status !== 'trashed') fail(409, 'tenant_not_trashed');
       const restoredStatus = tenant.expires_at && Number(tenant.expires_at) <= now() ? 'expired' : 'active';
-      await run(db, 'UPDATE mt_tenants SET status=?, deleted_at=NULL, updated_at=? WHERE id=?', restoredStatus, now(), id);
+      const restoreUpd = await run(db, 'UPDATE mt_tenants SET status=?, deleted_at=NULL, updated_at=? WHERE id=? AND status=?', restoredStatus, now(), id, 'trashed');
+      if (!restoreUpd || !restoreUpd.meta || Number(restoreUpd.meta.changes) !== 1) fail(409, 'tenant_not_trashed');
       await audit(db, auth, 'tenant.restore', 'tenant', id, tenant.name, reason, { status: 'trashed' }, { status: restoredStatus }, { ipHash: ip });
       return respond(request, 'POST', { ok: true, status: restoredStatus });
     }
