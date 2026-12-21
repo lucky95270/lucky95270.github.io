@@ -115,6 +115,7 @@
   "time.mi": "Min",
   "time.s": "Sek",
   "search.empty": "Keine passenden Artikel",
+  "search.error": "Suchindex konnte nicht geladen werden. Verbindung prüfen und erneut versuchen.",
   "search.label": "Artikel suchen",
   "particles.mode": "Stil",
   "particles.dots": "Punkte",

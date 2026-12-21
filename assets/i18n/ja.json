@@ -115,6 +115,7 @@
   "time.mi": "分",
   "time.s": "秒",
   "search.empty": "該当する記事が見つかりません",
+  "search.error": "検索インデックスの読み込みに失敗しました。接続を確認して再試行してください。",
   "search.label": "記事を検索",
   "particles.mode": "スタイル",
   "particles.dots": "粒子",

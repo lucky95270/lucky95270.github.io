@@ -115,6 +115,7 @@
   "time.mi": "min",
   "time.s": "s",
   "search.empty": "Aucun article trouvé",
+  "search.error": "Échec du chargement de l’index de recherche. Vérifiez la connexion et réessayez.",
   "search.label": "Rechercher des articles",
   "particles.mode": "Style",
   "particles.dots": "Points",

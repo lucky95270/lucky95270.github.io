@@ -115,6 +115,7 @@
   "time.mi": "分",
   "time.s": "秒",
   "search.empty": "没有找到相关文章",
+  "search.error": "搜索索引加载失败，请检查网络后重试",
   "search.label": "搜索文章",
   "particles.mode": "样式",
   "particles.dots": "粒子",

@@ -385,7 +385,7 @@
     box.innerHTML = '';
     var p = document.createElement('div');
     p.className = 'search-result';
-    p.textContent = '搜索索引加载失败，请检查网络后重试';
+    p.textContent = t('search.error');
     box.appendChild(p);
     searchIndex = -1;
   }
@@ -776,6 +776,11 @@
         e.preventDefault();
         openSearch('');
       }
+    });
+    window.addEventListener('mg-lang', function () {
+      if (!searchOverlay || searchOverlay.hidden) return;
+      var q = searchInput() ? searchInput().value.trim() : '';
+      if (q) filterSearch(); else renderResults([]);
     });
     var q = searchQueryParam();
     if (q) setTimeout(function () { openSearch(q); }, 0);

@@ -115,6 +115,7 @@
   "time.mi": "m",
   "time.s": "s",
   "search.empty": "No matching posts",
+  "search.error": "Failed to load search index. Check your connection and retry.",
   "search.label": "Search posts",
   "particles.mode": "Style",
   "particles.dots": "Dots",

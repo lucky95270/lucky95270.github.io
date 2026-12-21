@@ -115,6 +115,7 @@
   "time.mi": "min",
   "time.s": "s",
   "search.empty": "No se encontraron artículos",
+  "search.error": "No se pudo cargar el índice de búsqueda. Comprueba la conexión e inténtalo de nuevo.",
   "search.label": "Buscar artículos",
   "particles.mode": "Estilo",
   "particles.dots": "Puntos",
