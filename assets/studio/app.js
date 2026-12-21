@@ -4868,6 +4868,8 @@
     var border = parseInt(String(fig.style.borderWidth || fig.getAttribute('data-border') || '0'), 10) || 0;
     var borderColor = (fig.getAttribute('data-border-color') || '#dfe3e8');
     var bg = (fig.getAttribute('data-bg') || 'transparent');
+    var bgTransparent = bg === 'transparent';
+    var borderTransparent = borderColor === 'transparent';
     var aspect = (fig.getAttribute('data-aspect') || 'auto');
     var posx = parseInt(fig.getAttribute('data-posx') || '50', 10);
     var posy = parseInt(fig.getAttribute('data-posy') || '50', 10);
@@ -4879,8 +4881,8 @@
       '<div class="field-row"><label>边框色</label>' + colorInputs('img-border-color', borderColor) + '</div>' +
       '<div class="field-row"><label>背景色</label>' + colorInputs('img-bg', bg) + '</div>' +
       '<div class="field-row"><label>裁剪比例</label><select id="img-aspect"><option value="auto">原始比例</option><option value="1/1">1:1 方形</option><option value="4/3">4:3</option><option value="16/9">16:9</option><option value="3/4">3:4 竖版</option><option value="9/16">9:16 竖屏</option></select></div>' +
-      '<div class="field-row"><label>裁剪位置</label><input type="range" id="img-posx" min="0" max="100" value="' + posx + '"><span class="hint">左右 ' + posx + '%</span></div>' +
-      '<div class="field-row"><label>上下位置</label><input type="range" id="img-posy" min="0" max="100" value="' + posy + '"><span class="hint">上下 ' + posy + '%</span></div>' +
+      '<div class="field-row"><label>裁剪位置</label><input type="range" id="img-posx" min="0" max="100" value="' + posx + '"><span class="hint" id="img-posx-v">左右 ' + posx + '%</span></div>' +
+      '<div class="field-row"><label>上下位置</label><input type="range" id="img-posy" min="0" max="100" value="' + posy + '"><span class="hint" id="img-posy-v">上下 ' + posy + '%</span></div>' +
       '<div class="field-row"><label>图片说明</label><input type="text" id="img-caption" value="' + esc(caption) + '"></div>' +
       '<div class="panel-actions"><button class="btn ghost" id="img-reset" type="button">恢复默认</button><button class="btn primary" id="img-done" type="button">完成</button></div>';
     openEdSheet('图片设置', html);
@@ -4890,8 +4892,10 @@
       fig.style.width = w; fig.setAttribute('data-width', $('#img-width').value);
       fig.style.opacity = $('#img-opacity').value / 100; fig.setAttribute('data-opacity', $('#img-opacity').value / 100);
       fig.style.borderWidth = $('#img-border').value + 'px'; fig.style.borderStyle = 'solid';
-      fig.style.borderColor = $('#img-border-color').value; fig.setAttribute('data-border', $('#img-border').value); fig.setAttribute('data-border-color', $('#img-border-color').value);
-      fig.style.backgroundColor = $('#img-bg').value; fig.setAttribute('data-bg', $('#img-bg').value);
+      fig.style.borderColor = borderTransparent ? 'transparent' : $('#img-border-color').value;
+      fig.setAttribute('data-border', $('#img-border').value); fig.setAttribute('data-border-color', borderTransparent ? 'transparent' : $('#img-border-color').value);
+      fig.style.backgroundColor = bgTransparent ? 'transparent' : $('#img-bg').value;
+      fig.setAttribute('data-bg', bgTransparent ? 'transparent' : $('#img-bg').value);
       var a = $('#img-aspect').value; crop.style.aspectRatio = a === 'auto' ? '' : a; fig.setAttribute('data-aspect', a);
       img.style.objectFit = a === 'auto' ? 'contain' : 'cover'; img.style.objectPosition = $('#img-posx').value + '% ' + $('#img-posy').value + '%';
       fig.setAttribute('data-posx', $('#img-posx').value); fig.setAttribute('data-posy', $('#img-posy').value);
@@ -4904,10 +4908,31 @@
     $('#img-width').addEventListener('input', function () { $('#img-width-v').textContent = this.value + '%'; });
     $('#img-opacity').addEventListener('input', function () { $('#img-opacity-v').textContent = this.value + '%'; });
     $('#img-border').addEventListener('input', function () { $('#img-border-v').textContent = this.value + 'px'; });
+    $('#img-posx').addEventListener('input', function () { if ($('#img-posx-v')) $('#img-posx-v').textContent = '左右 ' + this.value + '%'; });
+    $('#img-posy').addEventListener('input', function () { if ($('#img-posy-v')) $('#img-posy-v').textContent = '上下 ' + this.value + '%'; });
+    $('#img-border-color').addEventListener('input', function () { borderTransparent = false; apply(); });
+    $('#img-bg').addEventListener('input', function () { bgTransparent = false; apply(); });
     $('#ed-sheet-body').addEventListener('click', function (e) {
-      var clear = e.target.closest('[data-img-clear]'); if (clear) { var c = $('#' + clear.getAttribute('data-img-clear')); if (c) c.value = '#ffffff'; }
+      var clear = e.target.closest('[data-img-clear]'); if (clear) {
+        var cid = clear.getAttribute('data-img-clear');
+        var c = $('#' + cid); if (c) c.value = '#ffffff';
+        if (cid === 'img-bg') bgTransparent = true; else if (cid === 'img-border-color') borderTransparent = true;
+        apply();
+      }
     });
-    $('#img-reset').addEventListener('click', function () { fig.removeAttribute('style'); fig.removeAttribute('data-width'); fig.removeAttribute('data-opacity'); fig.removeAttribute('data-aspect'); crop.style.aspectRatio=''; img.style.objectFit=''; img.style.objectPosition=''; apply(); });
+    $('#img-reset').addEventListener('click', function () {
+      $('#img-width').value = 100; $('#img-width-v').textContent = '100%';
+      $('#img-opacity').value = 100; $('#img-opacity-v').textContent = '100%';
+      $('#img-border').value = 0; $('#img-border-v').textContent = '0px';
+      $('#img-border-color').value = '#dfe3e8'; borderTransparent = false;
+      $('#img-bg').value = '#ffffff'; bgTransparent = true;
+      $('#img-aspect').value = 'auto';
+      $('#img-posx').value = 50; $('#img-posx-v').textContent = '左右 50%';
+      $('#img-posy').value = 50; $('#img-posy-v').textContent = '上下 50%';
+      fig.removeAttribute('style'); ['data-width','data-opacity','data-aspect','data-posx','data-posy','data-border','data-border-color','data-bg'].forEach(function (a) { fig.removeAttribute(a); });
+      crop.style.aspectRatio=''; img.style.objectFit=''; img.style.objectPosition='';
+      apply();
+    });
     $('#img-done').addEventListener('click', function () { apply(); closeEdSheet(); });
   }
   function openFormatPanel() {
