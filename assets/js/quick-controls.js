@@ -7,16 +7,16 @@
   var FONTS = [15, 17, 19, 21];
   var DARK = { midnight: 1, graphite: 1, 'lume-dark': 1 };
   var LABELS = {
-    zh: { font: '字号', effects: '动效', lang: '语言', theme: '主题', effectsTitle: '动效与氛围', ambient: '主题氛围光', pointer: '鼠标聚焦氛围光', particles: '动态粒子背景', staticImage: '静态图片背景', particleTitle: '粒子样式', langTitle: '界面语言', themeTitle: '主题与明暗' },
-    en: { font: 'Font', effects: 'Effects', lang: 'Language', theme: 'Theme', effectsTitle: 'Motion & ambience', ambient: 'Theme ambient light', pointer: 'Pointer focus glow', particles: 'Dynamic particles', staticImage: 'Static image background', particleTitle: 'Particle style', langTitle: 'Interface language', themeTitle: 'Theme & mode' },
-    ja: { font: '文字サイズ', effects: 'エフェクト', lang: '言語', theme: 'テーマ', effectsTitle: '動きと雰囲気', ambient: 'テーマ環境光', pointer: 'ポインター光', particles: 'パーティクル背景', staticImage: '静止画背景', particleTitle: 'パーティクル', langTitle: '表示言語', themeTitle: 'テーマと明暗' },
-    ko: { font: '글자 크기', effects: '효과', lang: '언어', theme: '테마', effectsTitle: '효과와 분위기', ambient: '테마 앰비언트', pointer: '포인터 포커스', particles: '파티클 배경', staticImage: '정적 이미지 배경', particleTitle: '파티클 스타일', langTitle: '인터페이스 언어', themeTitle: '테마와 명암' },
-    es: { font: 'Fuente', effects: 'Efectos', lang: 'Idioma', theme: 'Tema', effectsTitle: 'Movimiento y ambiente', ambient: 'Luz ambiental', pointer: 'Foco del puntero', particles: 'Partículas', staticImage: 'Fondo estático', particleTitle: 'Estilo de partículas', langTitle: 'Idioma de interfaz', themeTitle: 'Tema y modo' },
-    fr: { font: 'Police', effects: 'Effets', lang: 'Langue', theme: 'Thème', effectsTitle: 'Mouvement et ambiance', ambient: 'Lumière d’ambiance', pointer: 'Halo du pointeur', particles: 'Particules', staticImage: 'Fond statique', particleTitle: 'Style de particules', langTitle: 'Langue de l’interface', themeTitle: 'Thème et mode' },
-    de: { font: 'Schrift', effects: 'Effekte', lang: 'Sprache', theme: 'Design', effectsTitle: 'Bewegung & Atmosphäre', ambient: 'Umgebungslicht', pointer: 'Zeigerlicht', particles: 'Partikel', staticImage: 'Statischer Hintergrund', particleTitle: 'Partikelstil', langTitle: 'Sprache der Oberfläche', themeTitle: 'Design & Modus' },
-    pt: { font: 'Fonte', effects: 'Efeitos', lang: 'Idioma', theme: 'Tema', effectsTitle: 'Movimento e ambiente', ambient: 'Luz ambiente', pointer: 'Foco do ponteiro', particles: 'Partículas', staticImage: 'Fundo estático', particleTitle: 'Estilo das partículas', langTitle: 'Idioma da interface', themeTitle: 'Tema e modo' },
-    ru: { font: 'Шрифт', effects: 'Эффекты', lang: 'Язык', theme: 'Тема', effectsTitle: 'Движение и атмосфера', ambient: 'Фоновый свет', pointer: 'Свет указателя', particles: 'Частицы', staticImage: 'Статичный фон', particleTitle: 'Стиль частиц', langTitle: 'Язык интерфейса', themeTitle: 'Тема и режим' },
-    vi: { font: 'Cỡ chữ', effects: 'Hiệu ứng', lang: 'Ngôn ngữ', theme: 'Giao diện', effectsTitle: 'Chuyển động & không khí', ambient: 'Ánh sáng nền', pointer: 'Vệt sáng con trỏ', particles: 'Hạt chuyển động', staticImage: 'Nền ảnh tĩnh', particleTitle: 'Kiểu hạt', langTitle: 'Ngôn ngữ giao diện', themeTitle: 'Giao diện & sáng tối' }
+    zh: { font: '字号', effects: '动效', lang: '语言', theme: '主题', effectsTitle: '动效与氛围', ambient: '主题氛围光', pointer: '鼠标聚焦氛围光', particles: '动态粒子背景', staticImage: '静态图片背景', particleTitle: '粒子样式', langTitle: '界面语言', themeTitle: '主题与明暗', toLight: '切换到浅色主题', toDark: '切换到深色主题' },
+    en: { font: 'Font', effects: 'Effects', lang: 'Language', theme: 'Theme', effectsTitle: 'Motion & ambience', ambient: 'Theme ambient light', pointer: 'Pointer focus glow', particles: 'Dynamic particles', staticImage: 'Static image background', particleTitle: 'Particle style', langTitle: 'Interface language', themeTitle: 'Theme & mode', toLight: 'Switch to light theme', toDark: 'Switch to dark theme' },
+    ja: { font: '文字サイズ', effects: 'エフェクト', lang: '言語', theme: 'テーマ', effectsTitle: '動きと雰囲気', ambient: 'テーマ環境光', pointer: 'ポインター光', particles: 'パーティクル背景', staticImage: '静止画背景', particleTitle: 'パーティクル', langTitle: '表示言語', themeTitle: 'テーマと明暗', toLight: 'ライトテーマに切り替え', toDark: 'ダークテーマに切り替え' },
+    ko: { font: '글자 크기', effects: '효과', lang: '언어', theme: '테마', effectsTitle: '효과와 분위기', ambient: '테마 앰비언트', pointer: '포인터 포커스', particles: '파티클 배경', staticImage: '정적 이미지 배경', particleTitle: '파티클 스타일', langTitle: '인터페이스 언어', themeTitle: '테마와 명암', toLight: '라이트 테마로 전환', toDark: '다크 테마로 전환' },
+    es: { font: 'Fuente', effects: 'Efectos', lang: 'Idioma', theme: 'Tema', effectsTitle: 'Movimiento y ambiente', ambient: 'Luz ambiental', pointer: 'Foco del puntero', particles: 'Partículas', staticImage: 'Fondo estático', particleTitle: 'Estilo de partículas', langTitle: 'Idioma de interfaz', themeTitle: 'Tema y modo', toLight: 'Cambiar a tema claro', toDark: 'Cambiar a tema oscuro' },
+    fr: { font: 'Police', effects: 'Effets', lang: 'Langue', theme: 'Thème', effectsTitle: 'Mouvement et ambiance', ambient: 'Lumière d’ambiance', pointer: 'Halo du pointeur', particles: 'Particules', staticImage: 'Fond statique', particleTitle: 'Style de particules', langTitle: 'Langue de l’interface', themeTitle: 'Thème et mode', toLight: 'Passer au thème clair', toDark: 'Passer au thème sombre' },
+    de: { font: 'Schrift', effects: 'Effekte', lang: 'Sprache', theme: 'Design', effectsTitle: 'Bewegung & Atmosphäre', ambient: 'Umgebungslicht', pointer: 'Zeigerlicht', particles: 'Partikel', staticImage: 'Statischer Hintergrund', particleTitle: 'Partikelstil', langTitle: 'Sprache der Oberfläche', themeTitle: 'Design & Modus', toLight: 'Zum hellen Design wechseln', toDark: 'Zum dunklen Design wechseln' },
+    pt: { font: 'Fonte', effects: 'Efeitos', lang: 'Idioma', theme: 'Tema', effectsTitle: 'Movimento e ambiente', ambient: 'Luz ambiente', pointer: 'Foco do ponteiro', particles: 'Partículas', staticImage: 'Fundo estático', particleTitle: 'Estilo das partículas', langTitle: 'Idioma da interface', themeTitle: 'Tema e modo', toLight: 'Mudar para tema claro', toDark: 'Mudar para tema escuro' },
+    ru: { font: 'Шрифт', effects: 'Эффекты', lang: 'Язык', theme: 'Тема', effectsTitle: 'Движение и атмосфера', ambient: 'Фоновый свет', pointer: 'Свет указателя', particles: 'Частицы', staticImage: 'Статичный фон', particleTitle: 'Стиль частиц', langTitle: 'Язык интерфейса', themeTitle: 'Тема и режим', toLight: 'Переключить на светлую тему', toDark: 'Переключить на тёмную тему' },
+    vi: { font: 'Cỡ chữ', effects: 'Hiệu ứng', lang: 'Ngôn ngữ', theme: 'Giao diện', effectsTitle: 'Chuyển động & không khí', ambient: 'Ánh sáng nền', pointer: 'Vệt sáng con trỏ', particles: 'Hạt chuyển động', staticImage: 'Nền ảnh tĩnh', particleTitle: 'Kiểu hạt', langTitle: 'Ngôn ngữ giao diện', themeTitle: 'Giao diện & sáng tối', toLight: 'Chuyển sang giao diện sáng', toDark: 'Chuyển sang giao diện tối' }
   };
   var effects = { ambient: true, pointer: true, particles: true, staticImage: false };
   var lastLight = 'ivory';
@@ -38,6 +38,13 @@
       else if (L[key]) el.textContent = L[key];
     });
     bar.setAttribute('aria-label', L.effectsTitle + ' / ' + L.langTitle);
+    var themeBtn = bar.querySelector('[data-mg-theme-toggle]');
+    if (themeBtn) {
+      var th = currentTheme();
+      var themeLabel = (DARK[th] ? L.toLight : L.toDark) + ' · ' + th;
+      themeBtn.setAttribute('title', themeLabel);
+      themeBtn.setAttribute('aria-label', themeLabel);
+    }
   }
   function syncFontChips() {
     var cur = Number(prefGet().font || 17);
@@ -154,7 +161,8 @@
     });
     var toggle = bar.querySelector('[data-mg-theme-toggle]');
     if (toggle) {
-      var toggleLabel = (DARK[th] ? '切换到浅色主题' : '切换到深色主题') + ' · ' + th;
+      var L = labels();
+      var toggleLabel = (DARK[th] ? L.toLight : L.toDark) + ' · ' + th;
       toggle.setAttribute('title', toggleLabel);
       toggle.setAttribute('aria-label', toggleLabel);
     }
