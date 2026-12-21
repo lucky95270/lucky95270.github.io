@@ -28,7 +28,8 @@ function allowedOrigin(request, env) {
 }
 function isOriginAllowed(request, env) {
   const origin = originOf(request);
-  return !origin || !!allowedOrigin(request, env);
+  if (!origin) return ['GET', 'HEAD', 'OPTIONS'].includes(request.method);
+  return !!allowedOrigin(request, env);
 }
 function cors(request, env) {
   const headers = new Headers({

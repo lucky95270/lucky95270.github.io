@@ -669,7 +669,9 @@ async function handleAuth(request, env, db, seg, method) {
     const email = str(body.email, 200).toLowerCase();
     if (!email) fail(400, 'email_required');
     const forgotKey = await sha256Hex('forgot:' + (await ipHash(request, env)) + ':' + email);
+    const forgotEmailKey = await sha256Hex('forgot-email:' + email);
     await loginLimitCheck(db, forgotKey);
+    await loginLimitCheck(db, forgotEmailKey);
     const p = await first(db, 'SELECT * FROM mt_platform_users WHERE lower(email)=?', email);
     const u = p ? null : await first(db, 'SELECT * FROM mt_tenant_users WHERE lower(email)=? AND deleted_at IS NULL', email);
     const userType = p ? 'platform' : 'tenant'; const userId = p ? p.id : u && u.id;
@@ -679,6 +681,7 @@ async function handleAuth(request, env, db, seg, method) {
       await queueNotification(db, { scope: userType === 'platform' ? 'platform' : 'tenant', tenantId: u ? u.tenant_id : '', userId, email, channel: 'email', type: 'password_reset', title: '密码重置请求', body: '已受理管理员密码重置请求，请联系平台管理员重置密码。', link: '' });
     }
     await loginLimitFail(db, forgotKey);
+    await loginLimitFail(db, forgotEmailKey);
     return respond(request, 'POST', { ok: true, message: '如果该邮箱存在，重置请求已受理' });
   }
 
@@ -767,6 +770,7 @@ async function handleAuth(request, env, db, seg, method) {
     }
     // 邀请接受会重设密码并可能变更角色/用户类型，必须吊销该账号此前所有会话，避免旧会话继续有效。
     await revokeSessions(db, 'tenant', u.id);
+    await invalidatePublicPasswordResets(db, inv.tenant_id, u.id);
     const token = await issueSession(db, { userType: 'tenant', userId: u.id, tenantId: inv.tenant_id, request, env });
     await audit(db, { userType: 'tenant', userId: u.id, user: u, tenantId: inv.tenant_id, tenant, effectiveScope: 'tenant' }, 'auth.accept_invite', 'tenant_user', u.id, u.nickname, '', null, null, { ipHash: await ipHash(request, env), tenantId: inv.tenant_id });
     return respond(request, 'POST', { ok: true, token, userType: 'tenant' });
@@ -1848,7 +1852,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
   if (!seg[1] && method === 'GET') {
     requirePerm(auth, 'tenant.users.view');
     const roles = await all(db, 'SELECT r.id, r.name, r.role_key FROM mt_tenant_user_roles ur JOIN mt_roles r ON r.id=ur.role_id WHERE ur.user_id=?', id);
-    const logs = await all(db, "SELECT id, actor_name, action, object_label, reason, created_at FROM mt_audit_logs WHERE tenant_id=? AND (object_id=? OR object_type='tenant_user' AND object_label=?) ORDER BY created_at DESC LIMIT 20", tenantId, id, row.nickname);
+    const logs = await all(db, "SELECT id, actor_name, action, object_label, reason, created_at FROM mt_audit_logs WHERE tenant_id=? AND (object_id=? OR (object_type='tenant_user' AND COALESCE(object_id,'')='' AND object_label=?)) ORDER BY created_at DESC LIMIT 20", tenantId, id, row.nickname);
     return respond(request, 'GET', { ok: true, user: serializeTenantUser(Object.assign({}, row, { role_name: (await first(db, 'SELECT name FROM mt_roles WHERE id=?', row.role_id))?.name || '' })), roles, logs });
   }
   if (seg[1] === 'actions' && method === 'POST') {

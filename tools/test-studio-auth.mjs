@@ -16,7 +16,7 @@ import {
 } from '../functions/api/studio/_core.js';
 import { onRequest as githubProxy, githubPathAllowed } from '../functions/api/github/[[path]].js';
 import { onRequest as aiProxy } from '../functions/api/ai/[[path]].js';
-import { mediaPathAllowed, mediaForwardRequestHeaders, mediaCopyResponseHeaders } from '../functions/api/media/[[path]].js';
+import { onRequest as mediaProxy, mediaPathAllowed, mediaForwardRequestHeaders, mediaCopyResponseHeaders } from '../functions/api/media/[[path]].js';
 import { handleAdmin } from '../functions/api/admin/_core.js';
 
 const ROOT = path.resolve(new URL('..', import.meta.url).pathname);
@@ -737,6 +737,21 @@ await test('媒体代理转发 Range 请求并保留 206 响应头', async () =>
   assertEqual(out.get('Accept-Ranges'), 'bytes', 'Accept-Ranges preserved');
   assertEqual(out.get('ETag'), '"etag1"', 'ETag preserved');
   assertEqual(out.get('Last-Modified'), 'Wed, 21 Oct 2015 07:28:00 GMT', 'Last-Modified preserved');
+});
+
+await test('GitHub/AI/Media 代理拒绝缺少 Origin 的写请求', async () => {
+  const ghReq = studioRequest('/api/github/repos/lucky95270/lucky95270.github.io/contents/a.md', { method: 'PUT', origin: null, cookie: '__Host-studio_github_session=x', body: {} });
+  const ghRes = await githubProxy({ request: ghReq, env, params: { path: ['repos', 'lucky95270', 'lucky95270.github.io', 'contents', 'a.md'] } });
+  assertEqual(ghRes.status, 403, 'github missing origin write status');
+  assertEqual((await ghRes.json()).message, 'forbidden origin', 'github missing origin message');
+  const aiRes = await aiProxy({ request: studioRequest('/api/ai/chat', { method: 'POST', origin: null, body: {} }), env, params: { path: ['chat'] } });
+  assertEqual(aiRes.status, 403, 'ai missing origin write status');
+  assertEqual((await aiRes.json()).error, 'forbidden_origin', 'ai missing origin error');
+  const mediaRes = await mediaProxy({ request: new Request('https://lucky95270-blog.pages.dev/api/media/upload', { method: 'POST', headers: { 'Content-Type': 'application/json' } }), env, params: { path: ['upload'] } });
+  assertEqual(mediaRes.status, 403, 'media missing origin write status');
+  assertEqual((await mediaRes.json()).error, 'forbidden_origin', 'media missing origin error');
+  const ghGet = await githubProxy({ request: studioRequest('/api/github/user', { origin: null, cookie: 'bad' }), env, params: { path: ['user'] } });
+  assertEqual(ghGet.status, 401, 'GET without Origin remains allowed before session check');
 });
 
 await test('前端静态断言：app.js/admin.js 无浏览器 GitHub Token 存储、请求头与 hash 解析', async () => {

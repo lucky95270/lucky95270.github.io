@@ -50,6 +50,9 @@ export async function onRequest(context) {
   if (origin && !ALLOWED_ORIGINS.includes(origin)) {
     return new Response(JSON.stringify({ ok: false, error: 'forbidden_origin' }), { status: 403, headers: { 'Content-Type': 'application/json', Vary: 'Origin' } });
   }
+  if (!origin && !['GET', 'HEAD', 'OPTIONS'].includes(request.method)) {
+    return new Response(JSON.stringify({ ok: false, error: 'forbidden_origin' }), { status: 403, headers: { 'Content-Type': 'application/json', Vary: 'Origin' } });
+  }
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(request) });
   if (!ALLOWED_METHODS.includes(request.method)) {
     return new Response(JSON.stringify({ ok: false, error: 'method_not_allowed' }), { status: 405, headers: { 'Content-Type': 'application/json', ...cors(request) } });

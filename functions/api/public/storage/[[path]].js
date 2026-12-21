@@ -10,6 +10,7 @@ import {
 import {
   HttpError,
   fail,
+  authSalt,
   requirePublicStorageSession,
   requireCsrf,
   SESSION_COOKIE_NAME,
@@ -21,6 +22,29 @@ const STORAGE_METHODS = 'GET, PUT, POST, DELETE';
 const MAX_BODY_BYTES = 1024 * 1024;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: false });
+
+async function hashStorageRateKey(env, scope, value) {
+  const digest = await crypto.subtle.digest('SHA-256', encoder.encode('public-storage:rate:v1:' + authSalt(env) + ':' + scope + ':' + value));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+async function firstDb(db, sql, ...args) { return (await db.prepare(sql).bind(...args).first()) || null; }
+async function runDb(db, sql, ...args) { return db.prepare(sql).bind(...args).run(); }
+async function enforceStorageWriteRate(db, env, session) {
+  const rawLimit = Number(env.PUBLIC_STORAGE_WRITE_RATE_LIMIT);
+  const rawWindow = Number(env.PUBLIC_STORAGE_WRITE_RATE_WINDOW_SEC);
+  const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(100000, Math.floor(rawLimit)) : 120;
+  const windowSec = Number.isFinite(rawWindow) && rawWindow > 0 ? Math.min(86400, Math.floor(rawWindow)) : 300;
+  const bucket = await hashStorageRateKey(env, 'write', session.tenantId + ':' + session.userId);
+  const ts = Date.now(); const expires = ts + windowSec * 1000;
+  await runDb(db, 'INSERT OR IGNORE INTO public_auth_rate_limits (bucket, count, window_start, expires_at, updated_at) VALUES (?,0,?,?,?)', bucket, ts, expires, ts);
+  await runDb(db, 'UPDATE public_auth_rate_limits SET count=0, window_start=?, expires_at=?, updated_at=? WHERE bucket=? AND expires_at<=?', ts, expires, ts, bucket, ts);
+  const updated = await runDb(db, 'UPDATE public_auth_rate_limits SET count=count+1, updated_at=? WHERE bucket=? AND count<?', ts, bucket, limit);
+  if (Number(updated && updated.meta && updated.meta.changes || 0) !== 1) {
+    const row = await firstDb(db, 'SELECT expires_at FROM public_auth_rate_limits WHERE bucket=?', bucket);
+    const retryAfter = Math.max(1, Math.ceil((((row && Number(row.expires_at)) || expires) - ts) / 1000));
+    fail(429, 'too_many_attempts', { retryAfter }, { 'Retry-After': String(retryAfter) });
+  }
+}
 
 /* ---------------- HTTP / CORS ---------------- */
 function originOf(request) { return request.headers.get('Origin') || ''; }
@@ -388,6 +412,7 @@ export async function handlePublicStorage(request, env) {
 
     if (mode === 'write' || mode === 'delete') {
       await requireCsrf(request, session.token, safeEnv);
+      await enforceStorageWriteRate(db, safeEnv, session);
     }
 
     const storage = createGitHubUserStorage(safeEnv);

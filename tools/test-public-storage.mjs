@@ -363,6 +363,25 @@ await test('写/删 CSRF 校验（缺失、错误、正确）与算法一致性'
   assertEqual(del.data.deleted, true, 'delete result');
 });
 
+await test('写删操作按用户限流并保护上游 GitHub 配额', async () => {
+  addUser('tenant_default', 'user_rate_limit', 'rate.limit@example.test');
+  const rateUser = makeSession('tenant_default', 'user_rate_limit');
+  const fake = createFakeGitHub();
+  const limitedEnv = makeEnv({ PUBLIC_STORAGE_WRITE_RATE_LIMIT: '2', PUBLIC_STORAGE_WRITE_RATE_WINDOW_SEC: '60' });
+  const r1 = await callStorage(fake, 'PUT', '/file?path=rate/1.txt', { content: 'a' }, rateUser, { env: limitedEnv });
+  assertEqual(r1.status, 200, 'rate write 1');
+  const r2 = await callStorage(fake, 'PUT', '/file?path=rate/2.txt', { content: 'b' }, rateUser, { env: limitedEnv });
+  assertEqual(r2.status, 200, 'rate write 2');
+  const r3 = await callStorage(fake, 'PUT', '/file?path=rate/3.txt', { content: 'c' }, rateUser, { env: limitedEnv });
+  assertEqual(r3.status, 429, 'rate write 3 limited');
+  assertEqual(r3.data.error, 'too_many_attempts', 'rate write error code');
+  assert(Number(r3.headers.get('retry-after')) >= 1, 'rate write Retry-After');
+  assert(!fake.state.files.has('tenants/tenant_default/users/user_rate_limit/rate/3.txt'), 'rate-limited write must not reach GitHub');
+  const del = await callStorage(fake, 'DELETE', '/file?path=rate/1.txt', undefined, rateUser, { env: limitedEnv });
+  assertEqual(del.status, 429, 'rate-limited delete');
+  assert(fake.state.files.has('tenants/tenant_default/users/user_rate_limit/rate/1.txt'), 'rate-limited delete must keep file');
+});
+
 await test('文本/base64 文件增删改查、目录列表与冲突/大小/格式错误', async () => {
   const fake = createFakeGitHub();
   const body = {

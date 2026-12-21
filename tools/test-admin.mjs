@@ -975,6 +975,58 @@ await test('并发创建相同租户登录账号仅一个成功', async () => {
   const list = await call('GET', '/tenant/users?q=' + encodeURIComponent(loginName), undefined, adminTok);
   assert((list.data.users || []).filter((u) => u.loginName === loginName).length === 1, 'only one user may hold loginName');
 });
+await test('用户详情日志不会串出同名用户记录', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  assert(adminLogin.status === 200 && adminLogin.data.token, 'tenant admin login failed');
+  const adminTok = adminLogin.data.token;
+  const roles = await call('GET', '/roles?scope=tenant', undefined, adminTok);
+  const workerRole = (roles.data.roles || []).find((r) => r.roleKey && !['tenant_reader', 'tenant_admin'].includes(r.roleKey));
+  assert(workerRole, 'worker role missing');
+  const stamp = Date.now().toString(36);
+  const nickname = '同名日志用户' + stamp;
+  const u1 = await call('POST', '/tenant/users', { email: 'log-iso-1-' + stamp + '@test.example', nickname, roleId: workerRole.id, password: 'LogIso123!' }, adminTok);
+  const u2 = await call('POST', '/tenant/users', { email: 'log-iso-2-' + stamp + '@test.example', nickname, roleId: workerRole.id, password: 'LogIso123!' }, adminTok);
+  assert(u1.status === 200 && u2.status === 200, 'create same nickname users failed');
+  const marker = '只属于用户2的日志-' + stamp;
+  const mute = await call('POST', '/tenant/users/' + u2.data.user.id + '/actions', { action: 'mute', durationDays: 1, reason: marker }, adminTok);
+  assert(mute.status === 200, 'mute user2 failed ' + JSON.stringify(mute.data));
+  const d1 = await call('GET', '/tenant/users/' + u1.data.user.id, undefined, adminTok);
+  assert(d1.status === 200, 'get user1 failed');
+  assert(!(d1.data.logs || []).some((l) => String(l.reason || '').includes(marker)), 'user1 detail must not include same-nickname user2 logs');
+  const d2 = await call('GET', '/tenant/users/' + u2.data.user.id, undefined, adminTok);
+  assert((d2.data.logs || []).some((l) => String(l.reason || '').includes(marker)), 'user2 detail must include own logs');
+});
+await test('已存在用户接受邀请改密会作废公开重置令牌', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  assert(adminLogin.status === 200 && adminLogin.data.token, 'tenant admin login failed');
+  const adminTok = adminLogin.data.token;
+  const roles = await call('GET', '/roles?scope=tenant', undefined, adminTok);
+  const reader = (roles.data.roles || []).find((r) => r.roleKey === 'tenant_reader');
+  const workerRole = (roles.data.roles || []).find((r) => r.roleKey && !['tenant_reader', 'tenant_admin'].includes(r.roleKey));
+  assert(reader && workerRole, 'roles missing');
+  const stamp = Date.now().toString(36);
+  const email = 'invite-existing-reset-' + stamp + '@test.example';
+  const invite = await call('POST', '/tenant/invites', { emails: [email], roleId: reader.id, reason: '邀请已存在用户改密测试' }, adminTok);
+  assert(invite.status === 200 && invite.data.invites && invite.data.invites[0].token, 'create invite failed ' + JSON.stringify(invite.data));
+  const created = await call('POST', '/tenant/users', { email, nickname: '邀请已存在用户', roleId: workerRole.id, password: 'InviteExist123!' }, adminTok);
+  assert(created.status === 200 && created.data.user, 'create existing user failed ' + JSON.stringify(created.data));
+  const uid = created.data.user.id;
+  const tokenHash = 'invite-reset-' + stamp;
+  sqlite.prepare('INSERT INTO public_password_resets (id, tenant_id, user_id, token_hash, expires_at, used_at, created_at, requested_ip_hash) VALUES (?,?,?,?,?,NULL,?,?)').run('ipr-' + stamp, tenantId, uid, tokenHash, Date.now() + 3600000, Date.now(), '');
+  const accept = await call('POST', '/auth/accept-invite', { token: invite.data.invites[0].token, password: 'InviteExist456!', nickname: '邀请已存在用户' });
+  assert(accept.status === 200 && accept.data.ok, 'accept invite existing user failed ' + JSON.stringify(accept.data));
+  const row = sqlite.prepare('SELECT used_at FROM public_password_resets WHERE token_hash=?').get(tokenHash);
+  assert(row && row.used_at, 'invite accept for existing user must invalidate public password reset tokens');
+});
+await test('管理端忘记密码按邮箱全局限流阻止分布式 IP 滥用', async () => {
+  const email = 'dist-forgot-' + Date.now().toString(36) + '@test.example';
+  for (let i = 0; i < 5; i++) {
+    const r = await call('POST', '/auth/forgot-password', { email }, undefined, { 'CF-Connecting-IP': '203.0.113.' + (10 + i) });
+    assert(r.status === 200, 'distributed forgot attempt ' + (i + 1) + ' should pass ' + JSON.stringify(r.data));
+  }
+  const sixth = await call('POST', '/auth/forgot-password', { email }, undefined, { 'CF-Connecting-IP': '203.0.113.99' });
+  assert(sixth.status === 429 && sixth.data.error === 'too_many_attempts', 'rotating IP must not bypass forgot email limit ' + JSON.stringify(sixth.data));
+});
 console.log(`\n通过 ${pass} 项，失败 ${fail} 项`);
 await rm(tmp, { recursive: true, force: true });
 if (fail) process.exitCode = 1;
