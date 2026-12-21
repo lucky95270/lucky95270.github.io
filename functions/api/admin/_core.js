@@ -359,12 +359,21 @@ async function createTenant(db, input, actor, request, env) {
   if (domain && await first(db, 'SELECT id FROM mt_tenants WHERE lower(domain)=?', domain)) fail(409, 'domain_exists');
   if (await first(db, 'SELECT id FROM mt_tenants WHERE slug=?', slug)) fail(409, 'slug_exists');
   let plan = null;
-  if (input.planId) plan = await first(db, 'SELECT * FROM mt_plans WHERE id=?', input.planId);
-  if (!plan) plan = await first(db, "SELECT * FROM mt_plans WHERE status='active' AND is_default_trial=1 LIMIT 1") || await first(db, "SELECT * FROM mt_plans WHERE status='active' ORDER BY created_at LIMIT 1");
-  if (!plan) fail(400, 'plan_required');
+  if (input.planId) {
+    plan = await first(db, 'SELECT * FROM mt_plans WHERE id=?', input.planId);
+    if (!plan || plan.status !== 'active') fail(400, 'plan_unavailable');
+  } else {
+    plan = await first(db, "SELECT * FROM mt_plans WHERE status='active' AND is_default_trial=1 LIMIT 1") || await first(db, "SELECT * FROM mt_plans WHERE status='active' ORDER BY created_at LIMIT 1");
+    if (!plan) fail(400, 'plan_required');
+  }
+  const adminEmail = input.adminEmail ? validAdminEmail(input.adminEmail) : contactEmail;
+  if (!adminEmail) fail(400, 'invalid_email');
+  const adminPassword = str(input.adminPassword, 200) || strongPassword();
+  if (input.adminPassword) assertPasswordPolicy(adminPassword);
+  const adminName = str(input.adminName, 80) || (str(input.contactName, 80) || name + ' 管理员');
   const ts = now(); const tenantId = uuid();
   const months = Math.max(0, Math.min(120, int(input.months, plan.trial_days ? Math.ceil(plan.trial_days / 30) || 1 : 1)));
-  const trialDays = Math.max(0, int(input.trialDays, plan.trial_days || 0));
+  const trialDays = Math.max(0, Math.min(3650, int(input.trialDays, plan.trial_days || 0)));
   const isTrial = bool(input.trial);
   const trialEnds = trialDays > 0 ? ts + trialDays * 86400000 : null;
   const expiresAt = isTrial ? trialEnds : ts + Math.max(1, months) * 30 * 86400000;
@@ -372,21 +381,16 @@ async function createTenant(db, input, actor, request, env) {
   await run(db, 'INSERT INTO mt_tenants (id, name, slug, contact_name, contact_email, contact_phone, domain, plan_id, status, trial_ends_at, expires_at, quotas_json, settings_json, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
     tenantId, name, slug, str(input.contactName, 80), contactEmail, str(input.contactPhone, 40), domain, plan.id, isTrial ? 'trial' : 'active', trialEnds, expiresAt, JSON.stringify(quotas), '{}', actor ? actor.userId : '', ts, ts);
   const roles = await createTenantRoles(db, tenantId);
-  const adminEmail = input.adminEmail ? validAdminEmail(input.adminEmail) : contactEmail;
-  if (!adminEmail) fail(400, 'invalid_email');
-  const password = str(input.adminPassword, 200) || strongPassword();
-  if (input.adminPassword) assertPasswordPolicy(password);
-  const adminName = str(input.adminName, 80) || (str(input.contactName, 80) || name + ' 管理员');
   const userId = uuid();
   await run(db, 'INSERT INTO mt_tenant_users (id, tenant_id, nickname, email, password_hash, role_id, user_type, status, must_change_password, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
-    userId, tenantId, adminName, adminEmail, await hashPassword(password), roles.tenant_admin, 'admin', 'active', 1, ts, ts);
+    userId, tenantId, adminName, adminEmail, await hashPassword(adminPassword), roles.tenant_admin, 'admin', 'active', 1, ts, ts);
   await run(db, 'INSERT OR IGNORE INTO mt_tenant_user_roles (user_id, role_id, created_at) VALUES (?,?,?)', userId, roles.tenant_admin, ts);
   // default tenant menus all visible; settings defaults
   await run(db, 'INSERT OR REPLACE INTO mt_settings (scope, tenant_id, key, value_json, updated_by, updated_at) VALUES (?,?,?,?,?,?)', 'tenant', tenantId, 'site', JSON.stringify({ name, domain, timezone: 'Asia/Shanghai' }), actor ? actor.userId : '', ts);
   await run(db, 'INSERT OR REPLACE INTO mt_settings (scope, tenant_id, key, value_json, updated_by, updated_at) VALUES (?,?,?,?,?,?)', 'tenant', tenantId, 'security', JSON.stringify({ requireAudit: true, passwordMin: 8, loginFailLock: 5, sessionHours: 168 }), actor ? actor.userId : '', ts);
   await audit(db, actor, 'tenant.create', 'tenant', tenantId, name, str(input.reason, 300), null, { id: tenantId, name, slug, planId: plan.id }, { ipHash: await ipHash(request, env) });
   await queueNotification(db, { scope: 'platform', tenantId, type: 'tenant_created', title: '租户已创建', body: name + ' 已创建，管理员 ' + adminEmail + ' 的初始密码已生成', link: '/platform/tenants' });
-  return { tenantId, adminEmail, adminUserId: userId, adminPassword: password, roles };
+  return { tenantId, adminEmail, adminUserId: userId, adminPassword, roles };
 }
 
 /* ---------------- menus ---------------- */

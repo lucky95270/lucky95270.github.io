@@ -68,6 +68,12 @@ await test('租户列表与新建租户（生成管理员临时密码）', async
   tenantId = r.data.tenantId; assert(tenantId, 'tenantId');
   const list = await call('GET', '/platform/tenants?q=测试', undefined, ownerToken);
   assert(list.status === 200 && list.data.tenants.some((t) => t.id === tenantId), 'list missing tenant');
+  const badPlan = await call('POST', '/platform/tenants', { name: '非法计划租户', slug: 'bad-plan-tenant', contactEmail: 'bad-plan@test.example', planId: 'plan_missing' }, ownerToken);
+  assert(badPlan.status === 400 && badPlan.data.error === 'plan_unavailable', 'missing plan must fail ' + JSON.stringify(badPlan.data));
+  const badEmail = await call('POST', '/platform/tenants', { name: '非法邮箱租户', slug: 'bad-email-tenant', contactEmail: 'bad-email@test.example', adminEmail: 'not-an-email', planId: 'plan_free' }, ownerToken);
+  assert(badEmail.status === 400 && badEmail.data.error === 'invalid_email', 'invalid admin email must fail before insert ' + JSON.stringify(badEmail.data));
+  const orphanList = await call('GET', '/platform/tenants?q=非法', undefined, ownerToken);
+  assert(orphanList.status === 200 && orphanList.data.tenants.length === 0, 'failed tenant creates must not leave orphans');
 });
 await test('套餐列表与默认试用套餐切换校验', async () => {
   const list = await call('GET', '/platform/plans', undefined, ownerToken);
