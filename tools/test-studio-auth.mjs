@@ -15,6 +15,7 @@ import {
   loadStudioSession
 } from '../functions/api/studio/_core.js';
 import { onRequest as githubProxy, githubPathAllowed } from '../functions/api/github/[[path]].js';
+import { onRequestGet as legacyOAuthCallback } from '../functions/api/callback.js';
 import { onRequest as aiProxy } from '../functions/api/ai/[[path]].js';
 import { onRequest as mediaProxy, mediaPathAllowed, mediaForwardRequestHeaders, mediaCopyResponseHeaders } from '../functions/api/media/[[path]].js';
 import { handleAdmin } from '../functions/api/admin/_core.js';
@@ -321,6 +322,29 @@ await test('OAuth Worker 旧弹窗回退仅允许受信任来源接收 token', a
   assert(html.includes('https://lucky95270.github.io') && html.includes('https://lucky95270-blog.pages.dev'), 'legacy callback must embed allowed origins');
 });
 
+await test('旧 Pages OAuth 回调仅允许受信任来源接收 token', async () => {
+  const oauthEnv = { GITHUB_CLIENT_ID: 'github-client-id', GITHUB_CLIENT_SECRET: TEST_SECRET };
+  fetchHandler = async (url) => {
+    if (url === 'https://github.com/login/oauth/access_token') return jsonResponse({ access_token: OWNER_TOKEN, token_type: 'bearer' });
+    throw new Error('unexpected fetch ' + url);
+  };
+  const response = await legacyOAuthCallback({
+    request: new Request(PAGES_ORIGIN + '/api/callback?code=oauth-code&state=state-1', { headers: { Cookie: 'decap_oauth_state=state-1' } }),
+    env: oauthEnv
+  });
+  assertEqual(response.status, 200, 'legacy Pages callback status');
+  const html = await response.text();
+  assert(html.includes('allowedOrigins.indexOf(e.origin) < 0'), 'legacy Pages callback must validate opener origin');
+  assert(!html.includes("e.origin || '*'"), 'legacy Pages callback must not post token to arbitrary origin');
+  assert(html.includes(GITHUB_ORIGIN) && html.includes(PAGES_ORIGIN), 'legacy Pages callback must embed allowed origins');
+  const badResponse = await legacyOAuthCallback({
+    request: new Request(PAGES_ORIGIN + '/api/callback?code=oauth-code&state=bad', { headers: { Cookie: 'decap_oauth_state=state-1' } }),
+    env: oauthEnv
+  });
+  const badHtml = await badResponse.text();
+  assert(badHtml.includes("getElementById('msg')"), 'legacy Pages callback failure page must render safely');
+});
+
 await test('GitHub Pages 与 pages.dev 两个 Studio 域均完成 OAuth 票据与会话交换', async () => {
   const oauthEnv = { GITHUB_CLIENT_ID: 'github-client-id', GITHUB_CLIENT_SECRET: TEST_SECRET };
   fetchHandler = async (url, init = {}) => {
@@ -515,6 +539,30 @@ await test('PAT 导入仅在服务端加密保存；非法格式与失效 token 
   assertEqual((await bad.json()).error, 'github_token_invalid', 'revoked PAT code');
   const after = sqlite.prepare('SELECT COUNT(*) AS c FROM studio_sessions').get().c;
   assertEqual(after, before + 1, 'failed PAT import created session');
+});
+
+await test('PAT 导入按 IP 限流并支持环境变量配置', async () => {
+  fetchHandler = async (url) => {
+    if (url === 'https://api.github.com/user') return jsonResponse(OWNER_USER, 200);
+    throw new Error('unexpected fetch ' + url);
+  };
+  const limitedEnv = { ...env, STUDIO_TOKEN_RATE_LIMIT: '1', STUDIO_TOKEN_RATE_WINDOW_SEC: '60' };
+  const first = await handleStudioSession(studioRequest('/api/studio/session/token', { method: 'POST', body: { token: PAT_TOKEN }, headers: { 'CF-Connecting-IP': '203.0.113.9' } }), limitedEnv);
+  assertEqual(first.status, 200, 'first PAT import under limit');
+  const second = await handleStudioSession(studioRequest('/api/studio/session/token', { method: 'POST', body: { token: PAT_TOKEN }, headers: { 'CF-Connecting-IP': '203.0.113.9' } }), limitedEnv);
+  assertEqual(second.status, 429, 'second PAT import limited');
+  assertEqual((await second.json()).error, 'too_many_attempts', 'PAT rate limit error code');
+  assert(Number(second.headers.get('Retry-After')) >= 1, 'PAT rate limit Retry-After');
+  const otherIp = await handleStudioSession(studioRequest('/api/studio/session/token', { method: 'POST', body: { token: PAT_TOKEN }, headers: { 'CF-Connecting-IP': '203.0.113.10' } }), limitedEnv);
+  assertEqual(otherIp.status, 200, 'other IP not limited');
+});
+
+await test('GitHub 代理拒绝上游重定向以避免令牌转发', async () => {
+  const { cookie } = await createStudioSession(OWNER_TOKEN);
+  fetchHandler = async () => new Response(null, { status: 302, headers: { Location: 'https://evil.example/redirect' } });
+  const response = await githubProxy({ request: studioRequest('/api/github/user', { cookie }), env, params: { path: ['user'] } });
+  assertEqual(response.status, 502, 'redirect status');
+  assertEqual((await response.json()).message, 'github_unexpected_redirect', 'redirect error code');
 });
 
 await test('未配置 GITHUB_CLIENT_SECRET 时明确返回 503，不误用默认密钥', async () => {
@@ -788,6 +836,9 @@ await test('前端静态断言：app.js/admin.js 无浏览器 GitHub Token 存�
   const githubFn = await readFile(path.join(ROOT, 'functions/api/github/[[path]].js'), 'utf8');
   const aiFn = await readFile(path.join(ROOT, 'functions/api/ai/[[path]].js'), 'utf8');
   const worker = await readFile(path.join(ROOT, 'workers/cms-oauth/src/index.js'), 'utf8');
+  const studioHtml = await readFile(path.join(ROOT, 'studio/index.html'), 'utf8');
+  assert((studioHtml.match(/id="scene3d-zoom"/g) || []).length === 1, '3D zoom control id must be unique');
+  assert(admin.includes("can('tenant.articles.edit') && s !== 'trash'"), 'trashed articles must not expose edit button');
 
   assert(!app.includes('X-GitHub-Token'), 'app.js still sends X-GitHub-Token');
   assert(!app.includes('studio_gh_token'), 'app.js still references GitHub token storage');

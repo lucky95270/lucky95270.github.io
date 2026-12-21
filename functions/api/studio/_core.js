@@ -266,6 +266,20 @@ function changesOf(result) { return Number((result && result.meta && result.meta
 function clientIp(request) {
   return str(request.headers.get('CF-Connecting-IP') || (request.headers.get('X-Forwarded-For') || '').split(',')[0].trim() || 'unknown', 128) || 'unknown';
 }
+async function consumeStudioRateLimit(db, env, scope, value) {
+  const limit = envInt(env, 'STUDIO_TOKEN_RATE_LIMIT', 10, 1, 10000);
+  const windowSec = envInt(env, 'STUDIO_TOKEN_RATE_WINDOW_SEC', 900, 10, 86400);
+  const bucket = await sha256Hex('studio-rate:v1:' + scope + ':' + value);
+  const ts = now();
+  const expires = ts + windowSec * 1000;
+  await run(db, 'INSERT OR IGNORE INTO public_auth_rate_limits (bucket, count, window_start, expires_at, updated_at) VALUES (?,0,?,?,?)', bucket, ts, expires, ts);
+  await run(db, 'UPDATE public_auth_rate_limits SET count=0, window_start=?, expires_at=?, updated_at=? WHERE bucket=? AND expires_at<=?', ts, expires, ts, bucket, ts);
+  const updated = await run(db, 'UPDATE public_auth_rate_limits SET count=count+1, updated_at=? WHERE bucket=? AND count<?', ts, bucket, limit);
+  if (changesOf(updated) === 1) return;
+  const row = await first(db, 'SELECT expires_at FROM public_auth_rate_limits WHERE bucket=?', bucket);
+  const retryAfter = Math.max(1, Math.ceil(((row ? Number(row.expires_at) : expires) - ts) / 1000));
+  fail(429, 'too_many_attempts', { retryAfter }, { 'Retry-After': String(retryAfter) });
+}
 
 function normalizeGithubUser(gh) {
   const source = gh && typeof gh === 'object' ? gh : {};
@@ -404,6 +418,7 @@ async function handleExchange(request, env, db) {
 }
 
 async function handleTokenImport(request, env, db) {
+  await consumeStudioRateLimit(db, env, 'token', clientIp(request));
   const body = await readJson(request);
   const token = str(body.token, 512);
   if (!/^(gh[pousr]_[A-Za-z0-9_]{10,}|github_pat_[A-Za-z0-9_]{20,})$/.test(token)) fail(400, 'invalid_token_format');

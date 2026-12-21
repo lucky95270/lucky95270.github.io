@@ -122,7 +122,8 @@ export async function onRequest(context) {
       return jsonError(request, env, 400, 'github_body_read_failed');
     }
   }
-  const init = { method: request.method, headers, redirect: 'follow' };
+  // 禁止自动跟随上游重定向：避免跨主机重定向时携带 GitHub Token 或把代理变成跳转出口。
+  const init = { method: request.method, headers, redirect: 'manual' };
   if (bodyBytes) init.body = bodyBytes;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 45000);
@@ -131,6 +132,9 @@ export async function onRequest(context) {
   if (request.signal && request.signal.aborted) controller.abort();
   try {
     const upstream = await fetch(target, Object.assign({}, init, { signal: controller.signal }));
+    if (upstream.status >= 300 && upstream.status < 400) {
+      return jsonError(request, env, 502, 'github_unexpected_redirect');
+    }
     const out = cors(request, env);
     out.set('Content-Type', upstream.headers.get('Content-Type') || 'application/json');
     out.set('Cache-Control', 'no-store');
