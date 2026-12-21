@@ -5234,6 +5234,7 @@
     if (!state.current) return false;
     try {
       localStorage.setItem('studio_auto_' + state.current.path, JSON.stringify({ body: md, title: $('#ed-title').value, at: Date.now() }));
+      autosaveWarned = false;
       return true;
     } catch (e) {
       if (!autosaveWarned) {
@@ -5400,7 +5401,10 @@
     var auto = hasAutosave(doc.path);
     if (auto && ((typeof auto.body === 'string' && auto.body !== doc.body) || (String(auto.title || '') !== String(doc.title || '')))) {
       $('#chip-restore') && ($('#chip-restore').hidden = false);
-    } else { $('#chip-restore') && ($('#chip-restore').hidden = true); }
+    } else {
+      $('#chip-restore') && ($('#chip-restore').hidden = true);
+      if (auto) clearAutosave(doc.path);
+    }
   }
   async function closeEditor() {
     clearTimeout(autosaveTimer);
@@ -5465,6 +5469,7 @@
       if (state.current === doc) {
         state.baseline = md;
         clearAutosave(doc.path);
+        var restoreChip = $('#chip-restore'); if (restoreChip) restoreChip.hidden = true;
         // 保存请求期间用户可能继续编辑；只有当前编辑器内容仍与已保存快照一致时才清除 dirty。
         var currentMd = '';
         try { currentMd = serializeEditor(); } catch (e) { currentMd = ''; }
@@ -8878,6 +8883,7 @@
       if (!state.current) return;
       var auto = hasAutosave(state.current.path);
       if (auto) { setEditorMarkdown(auto.body || ''); $('#ed-title').value = auto.title || state.current.title; toast('已恢复未保存内容'); this.hidden = true; }
+      else { this.hidden = true; toast('本机恢复点已不存在', 'fail'); }
     });
 
     // dialogs
