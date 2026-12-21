@@ -25,6 +25,33 @@ function safeJson(text, fallback) { try { const v = JSON.parse(text); return v =
 function str(v, max = 500) { return String(v == null ? '' : v).trim().slice(0, max); }
 function int(v, def = 0) { const n = Number(v); return Number.isFinite(n) ? Math.round(n) : def; }
 function bool(v) { return v === true || v === 'true' || v === 1 || v === '1'; }
+const TENANT_BLOCKED_STATUSES = ['trashed', 'destroyed', 'suspended', 'expired'];
+function isTenantBlocked(tenant) { return !!(tenant && TENANT_BLOCKED_STATUSES.includes(tenant.status)); }
+function sanitizeQuotas(input) {
+  if (input === undefined) return undefined;
+  if (!input || typeof input !== 'object' || Array.isArray(input)) fail(400, 'invalid_quotas');
+  if (Object.keys(input).length > 30) fail(400, 'quotas_too_large');
+  const clean = {};
+  for (const k of Object.keys(input)) {
+    if (!/^[a-zA-Z][a-zA-Z0-9_]{0,39}$/.test(k)) continue;
+    const n = Number(input[k]);
+    if (Number.isFinite(n) && n >= 0) clean[k] = Math.min(1000000000, Math.floor(n));
+  }
+  const json = JSON.stringify(clean);
+  if (json.length > 10000) fail(400, 'quotas_too_large');
+  return clean;
+}
+function quotaLimitOf(quotas, key) {
+  const raw = quotas && typeof quotas === 'object' ? quotas[key] : undefined;
+  if (raw === undefined || raw === null || raw === '') return null;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return Math.min(1000000000, Math.floor(n));
+}
+async function tenantQuotaLimit(db, tenantId, key) {
+  const row = await first(db, 'SELECT quotas_json FROM mt_tenants WHERE id=?', tenantId);
+  return quotaLimitOf(safeJson(row && row.quotas_json, {}), key);
+}
 function csvCell(v) {
   let s = String(v == null ? '' : v);
   // 防止 Excel/WPS 将 = + - @ 开头的内容当作公式执行（CSV 公式注入）。
@@ -308,7 +335,7 @@ async function loadAuth(db, request, env) {
       // 平台支持模式：会话进入租户上下文，但仍记录平台操作者
       tenantId = session.support_tenant_id; effectiveScope = 'tenant';
       tenant = await first(db, 'SELECT * FROM mt_tenants WHERE id=?', tenantId);
-      if (!tenant || ['trashed', 'destroyed', 'suspended'].includes(tenant.status)) return null;
+      if (!tenant || isTenantBlocked(tenant)) return null;
       // 支持授权可能已过期/被撤销；非超管的完整支持会话必须每次请求重新确认有效授权。
       const supportRole = await first(db, 'SELECT role_key FROM mt_roles WHERE id=?', user.role_id);
       const platformSuper = !!(supportRole && supportRole.role_key === 'super_admin');
@@ -323,7 +350,7 @@ async function loadAuth(db, request, env) {
     tenantId = user.tenant_id;
     if (!tenantId) return null;
     tenant = await first(db, 'SELECT * FROM mt_tenants WHERE id=?', tenantId);
-    if (!tenant || tenant.status === 'trashed' || tenant.status === 'destroyed' || tenant.status === 'suspended') return null;
+    if (!tenant || isTenantBlocked(tenant)) return null;
   }
   const permData = await loadAuthPermissions(db, session.user_type === 'platform' && !session.support_mode ? 'platform' : 'tenant', user, tenantId);
   let permissions = permData.permissions;
@@ -418,7 +445,7 @@ async function createTenant(db, input, actor, request, env) {
   const isTrial = bool(input.trial);
   const trialEnds = trialDays > 0 ? ts + trialDays * 86400000 : null;
   const expiresAt = isTrial ? trialEnds : ts + Math.max(1, months) * 30 * 86400000;
-  const quotas = Object.assign({}, safeJson(plan.quotas_json, {}), input.quotas && typeof input.quotas === 'object' ? input.quotas : {});
+  const quotas = Object.assign({}, sanitizeQuotas(safeJson(plan.quotas_json, {})) || {}, input.quotas !== undefined ? sanitizeQuotas(input.quotas) : {});
   try {
     await run(db, 'INSERT INTO mt_tenants (id, name, slug, contact_name, contact_email, contact_phone, domain, plan_id, status, trial_ends_at, expires_at, quotas_json, settings_json, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
       tenantId, name, slug, str(input.contactName, 80), contactEmail, str(input.contactPhone, 40), domain, plan.id, isTrial ? 'trial' : 'active', trialEnds, expiresAt, JSON.stringify(quotas), '{}', actor ? actor.userId : '', ts, ts);
@@ -543,6 +570,7 @@ async function handleAuth(request, env, db, seg, method) {
     const t = await first(db, 'SELECT * FROM mt_tenants WHERE id=?', u.tenant_id);
     if (!t || t.status === 'trashed' || t.status === 'destroyed') fail(403, 'tenant_unavailable');
     if (t.status === 'suspended') fail(403, 'tenant_suspended');
+    if (t.status === 'expired') fail(403, 'tenant_expired');
     await loginLimitClear(db, limiterKey);
     const token = await issueSession(db, { userType: 'tenant', userId: u.id, tenantId: t.id, request, env });
     await run(db, 'UPDATE mt_tenant_users SET last_login_at=?, last_active_at=? WHERE id=?', now(), now(), u.id);
@@ -676,6 +704,7 @@ async function handleAuth(request, env, db, seg, method) {
     if (!inv) fail(400, 'invalid_or_expired_invite');
     const tenant = await first(db, 'SELECT * FROM mt_tenants WHERE id=?', inv.tenant_id);
     if (!tenant || ['trashed', 'destroyed', 'suspended'].includes(tenant.status)) fail(403, 'tenant_unavailable');
+    if (tenant.status === 'expired') fail(403, 'tenant_expired');
     const invitedRoleId = inv.role_id || '';
     let invitedUserType = 'reader';
     if (invitedRoleId) {
@@ -685,19 +714,30 @@ async function handleAuth(request, env, db, seg, method) {
     }
     const existingInviteUser = await first(db, 'SELECT * FROM mt_tenant_users WHERE tenant_id=? AND lower(email)=? AND deleted_at IS NULL', inv.tenant_id, inv.email.toLowerCase());
     if (existingInviteUser && existingInviteUser.status !== 'active') fail(403, 'account_unavailable');
+    const inviteQuotaLimit = existingInviteUser ? null : await tenantQuotaLimit(db, inv.tenant_id, 'users');
+    if (inviteQuotaLimit !== null) {
+      const usedNow = Number((await first(db, 'SELECT COUNT(*) AS c FROM mt_tenant_users WHERE tenant_id=? AND deleted_at IS NULL', inv.tenant_id))?.c || 0);
+      if (usedNow >= inviteQuotaLimit) fail(409, 'quota_exceeded', { resource: 'users', limit: inviteQuotaLimit });
+    }
     const claimedTs = now();
     const claimed = await run(db, 'UPDATE mt_invites SET status=?, accepted_at=? WHERE id=? AND status=? AND expires_at>?', 'accepted', claimedTs, inv.id, 'pending', claimedTs);
     if (!claimed || !claimed.meta || Number(claimed.meta.changes) !== 1) fail(400, 'invalid_or_expired_invite');
-    // 同一邮箱若因并发创建仍存在其他待处理邀请，首个邀请接受后一并吊销，避免旧/兄弟邀请再次重置账号密码。
-    await run(db, 'UPDATE mt_invites SET status=? WHERE tenant_id=? AND lower(email)=? AND status=? AND id<>?', 'revoked', inv.tenant_id, String(inv.email || '').toLowerCase(), 'pending', inv.id);
     let u = existingInviteUser;
     const ts = claimedTs; const ph = await hashPassword(password);
     if (!u) {
       const id = uuid();
+      const inviteInsertSql = 'INSERT INTO mt_tenant_users (id, tenant_id, nickname, email, password_hash, role_id, user_type, status, must_change_password, invited_by, created_at, updated_at) SELECT ?,?,?,?,?,?,?,?,?,?,?,?' + (inviteQuotaLimit !== null ? ' WHERE (SELECT COUNT(*) FROM mt_tenant_users WHERE tenant_id=? AND deleted_at IS NULL) < ?' : '');
+      const inviteInsertArgs = [id, inv.tenant_id, nickname || inv.email.split('@')[0], inv.email.toLowerCase(), ph, invitedRoleId, invitedUserType, 'active', 0, inv.invited_by, ts, ts];
+      if (inviteQuotaLimit !== null) inviteInsertArgs.push(inv.tenant_id, inviteQuotaLimit);
       try {
-        await run(db, 'INSERT INTO mt_tenant_users (id, tenant_id, nickname, email, password_hash, role_id, user_type, status, must_change_password, invited_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
-          id, inv.tenant_id, nickname || inv.email.split('@')[0], inv.email.toLowerCase(), ph, invitedRoleId, invitedUserType, 'active', 0, inv.invited_by, ts, ts);
+        const inviteIns = await run(db, inviteInsertSql, ...inviteInsertArgs);
+        if (inviteQuotaLimit !== null && (!inviteIns || !inviteIns.meta || Number(inviteIns.meta.changes) !== 1)) {
+          await run(db, 'UPDATE mt_invites SET status=?, accepted_at=NULL WHERE id=? AND status=?', 'pending', inv.id, 'accepted');
+          fail(409, 'quota_exceeded', { resource: 'users', limit: inviteQuotaLimit });
+        }
       } catch (e) {
+        if (e instanceof HttpError) throw e;
+        await run(db, 'UPDATE mt_invites SET status=?, accepted_at=NULL WHERE id=? AND status=?', 'pending', inv.id, 'accepted').catch(() => {});
         if (/unique|constraint/i.test(String(e && e.message ? e.message : e))) fail(409, 'email_exists');
         throw e;
       }
@@ -705,9 +745,14 @@ async function handleAuth(request, env, db, seg, method) {
     } else {
       if (invitedRoleId && invitedRoleId !== u.role_id) await run(db, 'DELETE FROM mt_tenant_user_roles WHERE user_id=? AND role_id=?', u.id, u.role_id);
       const inviteUserUpd = await run(db, 'UPDATE mt_tenant_users SET nickname=?, password_hash=?, role_id=?, user_type=?, status=?, must_change_password=0, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL', nickname || u.nickname, ph, invitedRoleId || u.role_id, invitedRoleId ? invitedUserType : (u.user_type || 'reader'), 'active', ts, u.id, inv.tenant_id);
-      if (!inviteUserUpd || !inviteUserUpd.meta || Number(inviteUserUpd.meta.changes) !== 1) fail(409, 'user_state_changed');
+      if (!inviteUserUpd || !inviteUserUpd.meta || Number(inviteUserUpd.meta.changes) !== 1) {
+        await run(db, 'UPDATE mt_invites SET status=?, accepted_at=NULL WHERE id=? AND status=?', 'pending', inv.id, 'accepted').catch(() => {});
+        fail(409, 'user_state_changed');
+      }
       u = await first(db, 'SELECT * FROM mt_tenant_users WHERE id=?', u.id);
     }
+    // 同一邮箱若因并发创建仍存在其他待处理邀请，首个邀请成功接受后一并吊销，避免兄弟邀请再次重置账号密码。
+    await run(db, 'UPDATE mt_invites SET status=? WHERE tenant_id=? AND lower(email)=? AND status=? AND id<>?', 'revoked', inv.tenant_id, String(inv.email || '').toLowerCase(), 'pending', inv.id);
     if (invitedRoleId) {
       await run(db, 'INSERT OR IGNORE INTO mt_tenant_user_roles (user_id, role_id, created_at) VALUES (?,?,?)', u.id, invitedRoleId, ts);
     }
@@ -848,16 +893,7 @@ async function handlePlatformTenants(request, env, db, seg, method, url) {
     const contactEmail = body.contactEmail !== undefined ? str(body.contactEmail, 200).toLowerCase() : tenant.contact_email;
     if (body.contactEmail !== undefined && contactEmail && !validAdminEmail(contactEmail)) fail(400, 'invalid_email');
     let nextQuotas = tenant.quotas_json;
-    if (body.quotas !== undefined) {
-      if (!body.quotas || typeof body.quotas !== 'object' || Array.isArray(body.quotas)) fail(400, 'invalid_quotas');
-      const cleanQuotas = {};
-      Object.keys(body.quotas).slice(0, 30).forEach(function (k) {
-        if (!/^[a-zA-Z][a-zA-Z0-9_]{0,39}$/.test(k)) return;
-        const v = Number(body.quotas[k]); if (isFinite(v) && v >= 0) cleanQuotas[k] = Math.floor(v);
-      });
-      nextQuotas = JSON.stringify(cleanQuotas);
-      if (nextQuotas.length > 10000) fail(400, 'quotas_too_large');
-    }
+    if (body.quotas !== undefined) nextQuotas = JSON.stringify(sanitizeQuotas(body.quotas));
     let tenantEditUpd;
     try {
       tenantEditUpd = await run(db, 'UPDATE mt_tenants SET name=?, contact_name=?, contact_email=?, contact_phone=?, domain=?, quotas_json=?, updated_at=? WHERE id=? AND status=? AND updated_at=?', name, body.contactName !== undefined ? str(body.contactName, 80) : tenant.contact_name, contactEmail, body.contactPhone !== undefined ? str(body.contactPhone, 40) : tenant.contact_phone, domain, nextQuotas, now(), id, tenant.status, tenant.updated_at);
@@ -965,7 +1001,7 @@ async function handlePlatformTenants(request, env, db, seg, method, url) {
     }
     if (action === 'enter') {
       requirePerm(auth, 'platform.tenants.enter');
-      if (['trashed', 'destroyed', 'suspended'].includes(tenant.status)) fail(409, 'tenant_unavailable');
+      if (isTenantBlocked(tenant)) fail(409, 'tenant_unavailable');
       const actorRole = await first(db, 'SELECT role_key FROM mt_roles WHERE id=?', (auth.user && auth.user.role_id) || '');
       let full = !!(actorRole && actorRole.role_key === 'super_admin');
       if (!full) {
@@ -1008,12 +1044,13 @@ async function handlePlatformPlans(request, env, db, seg, method, url, auth) {
       const planStatus = ['active', 'inactive'].includes(body.status) ? body.status : 'active';
       const makeDefault = bool(body.isDefaultTrial);
       if (makeDefault && planStatus !== 'active') fail(400, 'default_plan_must_be_active');
+      const createQuotas = sanitizeQuotas(body.quotas !== undefined ? body.quotas : {}) || {};
       const createPlanStmt = db.prepare('INSERT INTO mt_plans (id, name, version_key, description, price_month_cents, price_year_cents, features_json, quotas_json, benefits_json, trial_days, is_default_trial, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(
-        id, name, str(body.versionKey, 40), str(body.description, 500), Math.max(0, int(body.priceMonthCents, 0)), Math.max(0, int(body.priceYearCents, 0)), JSON.stringify((function (f) { const a = Array.isArray(f) ? f : safeJson(f, []); return Array.isArray(a) ? a : []; })(body.features)), JSON.stringify(body.quotas && typeof body.quotas === 'object' && !Array.isArray(body.quotas) ? body.quotas : {}), JSON.stringify(Array.isArray(body.benefits) ? body.benefits : []), Math.max(0, int(body.trialDays, 3)), bool(body.isDefaultTrial) ? 1 : 0, planStatus, ts, ts);
+        id, name, str(body.versionKey, 40), str(body.description, 500), Math.max(0, int(body.priceMonthCents, 0)), Math.max(0, int(body.priceYearCents, 0)), JSON.stringify((function (f) { const a = Array.isArray(f) ? f : safeJson(f, []); return Array.isArray(a) ? a : []; })(body.features)), JSON.stringify(createQuotas), JSON.stringify(Array.isArray(body.benefits) ? body.benefits : []), Math.max(0, int(body.trialDays, 3)), bool(body.isDefaultTrial) ? 1 : 0, planStatus, ts, ts);
       try {
         if (makeDefault) await db.batch([createPlanStmt, db.prepare('UPDATE mt_plans SET is_default_trial=0 WHERE id<>?').bind(id)]);
         else await run(db, 'INSERT INTO mt_plans (id, name, version_key, description, price_month_cents, price_year_cents, features_json, quotas_json, benefits_json, trial_days, is_default_trial, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-          id, name, str(body.versionKey, 40), str(body.description, 500), Math.max(0, int(body.priceMonthCents, 0)), Math.max(0, int(body.priceYearCents, 0)), JSON.stringify((function (f) { const a = Array.isArray(f) ? f : safeJson(f, []); return Array.isArray(a) ? a : []; })(body.features)), JSON.stringify(body.quotas && typeof body.quotas === 'object' && !Array.isArray(body.quotas) ? body.quotas : {}), JSON.stringify(Array.isArray(body.benefits) ? body.benefits : []), Math.max(0, int(body.trialDays, 3)), 0, planStatus, ts, ts);
+          id, name, str(body.versionKey, 40), str(body.description, 500), Math.max(0, int(body.priceMonthCents, 0)), Math.max(0, int(body.priceYearCents, 0)), JSON.stringify((function (f) { const a = Array.isArray(f) ? f : safeJson(f, []); return Array.isArray(a) ? a : []; })(body.features)), JSON.stringify(createQuotas), JSON.stringify(Array.isArray(body.benefits) ? body.benefits : []), Math.max(0, int(body.trialDays, 3)), 0, planStatus, ts, ts);
       } catch (e) {
         if (/unique|constraint/i.test(String(e && e.message ? e.message : e))) fail(409, 'plan_exists');
         throw e;
@@ -1076,7 +1113,7 @@ async function handlePlatformPlans(request, env, db, seg, method, url, auth) {
       if (!otherDefault) fail(409, 'default_plan_required');
     }
     const nextFeatures = body.features !== undefined ? JSON.stringify((function (f) { const a = Array.isArray(f) ? f : safeJson(f, []); return Array.isArray(a) ? a : []; })(body.features)) : plan.features_json;
-    const nextQuotas = body.quotas !== undefined ? JSON.stringify(body.quotas && typeof body.quotas === 'object' && !Array.isArray(body.quotas) ? body.quotas : {}) : plan.quotas_json;
+    const nextQuotas = body.quotas !== undefined ? JSON.stringify(sanitizeQuotas(body.quotas)) : plan.quotas_json;
     const nextBenefits = body.benefits !== undefined ? JSON.stringify(Array.isArray(body.benefits) ? body.benefits : []) : plan.benefits_json;
     const nextTrialDays = body.trialDays !== undefined ? Math.max(0, Math.min(3650, int(body.trialDays, plan.trial_days))) : plan.trial_days;
     const planTs = now();
@@ -1127,7 +1164,7 @@ async function handlePlatformAdmins(request, env, db, seg, method, url, auth) {
       if (!email || !name) fail(400, 'name_email_required');
       if (!validAdminEmail(email)) fail(400, 'invalid_email');
       if (await first(db, 'SELECT id FROM mt_platform_users WHERE lower(email)=?', email)) fail(409, 'email_exists');
-      const role = await first(db, 'SELECT * FROM mt_roles WHERE id=? AND scope=?', str(body.roleId, 80), 'platform'); if (!role) fail(400, 'role_invalid');
+      const role = await first(db, 'SELECT * FROM mt_roles WHERE id=? AND scope=? AND status=?', str(body.roleId, 80), 'platform', 'active'); if (!role) fail(400, 'role_invalid');
       const pwd = str(body.password, 200) || strongPassword(); const id = uuid(); const ts = now();
       if (body.password) assertPasswordPolicy(pwd);
       try {
@@ -1185,16 +1222,19 @@ async function handlePlatformAdmins(request, env, db, seg, method, url, auth) {
   }
   if (method === 'PATCH') {
     requirePerm(auth, 'platform.admins.edit');
-    const body = await readJson(request); const role = body.roleId ? await first(db, 'SELECT * FROM mt_roles WHERE id=? AND scope=?', body.roleId, 'platform') : null;
+    const body = await readJson(request); const role = body.roleId ? await first(db, 'SELECT * FROM mt_roles WHERE id=? AND scope=? AND status=?', body.roleId, 'platform', 'active') : null;
     if (body.roleId && !role) fail(400, 'role_invalid');
-    const currentRole = await first(db, 'SELECT role_key FROM mt_roles WHERE id=?', row.role_id);
+    const currentRole = await first(db, 'SELECT * FROM mt_roles WHERE id=? AND scope=?', row.role_id, 'platform');
     if (currentRole && currentRole.role_key === 'super_admin' && !auth.isSuper) fail(403, 'super_admin_required');
     if (role && (role.role_key === 'super_admin' || (currentRole && currentRole.role_key === 'super_admin')) && !auth.isSuper) fail(403, 'super_admin_required');
+    // 非超管编辑其他管理员前必须能“授予”目标当前角色，避免低权限管理员改坏或降级更高权限账号。
+    if (currentRole) await assertCanGrantRole(db, auth, currentRole);
     if (role) await assertCanGrantRole(db, auth, role);
     if (role && role.role_key !== 'super_admin' && row.id === auth.userId && (await first(db, 'SELECT role_key FROM mt_roles WHERE id=?', row.role_id))?.role_key === 'super_admin') {
       if (superCount <= 1) fail(400, 'cannot_demote_last_super_admin');
     }
     const nextName = body.name !== undefined ? str(body.name, 80) : row.name;
+    if (!nextName) fail(400, 'name_required');
     const nextPhone = body.phone !== undefined ? str(body.phone, 40) : row.phone;
     const demotingSuper = !!(role && currentRole && currentRole.role_key === 'super_admin' && role.role_key !== 'super_admin');
     let adminEditUpd;
@@ -1680,9 +1720,16 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
       let userType = normalizeUserType(body.userType, '');
       if (!userType || (userType === 'reader' && role.role_key !== 'tenant_reader')) userType = userTypeForRoleKey(role.role_key);
       const levelId = await assertTenantLevel(db, tenantId, str(body.levelId, 80));
+      const userQuotaLimit = await tenantQuotaLimit(db, tenantId, 'users');
+      const userPwdHash = await hashPassword(pwd);
+      const userInsertSql = 'INSERT INTO mt_tenant_users (id, tenant_id, nickname, email, phone, login_name, password_hash, role_id, user_type, status, must_change_password, tags_json, level_id, growth_value, remark, invited_by, created_at, updated_at) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?' + (userQuotaLimit !== null ? ' WHERE (SELECT COUNT(*) FROM mt_tenant_users WHERE tenant_id=? AND deleted_at IS NULL) < ?' : '');
+      const userInsertArgs = [id, tenantId, nickname, email, phone, loginName, userPwdHash, role.id, userType, 'active', 1, JSON.stringify(tags), levelId, Math.max(0, int(body.growthValue, 0)), str(body.remark, 500), auth.userId, ts, ts];
+      if (userQuotaLimit !== null) userInsertArgs.push(tenantId, userQuotaLimit);
       try {
-        await run(db, 'INSERT INTO mt_tenant_users (id, tenant_id, nickname, email, phone, login_name, password_hash, role_id, user_type, status, must_change_password, tags_json, level_id, growth_value, remark, invited_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', id, tenantId, nickname, email, phone, loginName, await hashPassword(pwd), role.id, userType, 'active', 1, JSON.stringify(tags), levelId, Math.max(0, int(body.growthValue, 0)), str(body.remark, 500), auth.userId, ts, ts);
+        const userIns = await run(db, userInsertSql, ...userInsertArgs);
+        if (userQuotaLimit !== null && (!userIns || !userIns.meta || Number(userIns.meta.changes) !== 1)) fail(409, 'quota_exceeded', { resource: 'users', limit: userQuotaLimit });
       } catch (e) {
+        if (e instanceof HttpError) throw e;
         if (/unique|constraint/i.test(String(e && e.message ? e.message : e))) fail(409, 'email_exists');
         throw e;
       }
@@ -1889,14 +1936,20 @@ async function handleTenantInvites(request, env, db, seg, method, url, auth) {
     if (role.role_key === 'tenant_admin' && !callerAdmin) fail(403, 'tenant_admin_required');
     await assertCanGrantRole(db, auth, role);
     const out = []; const ts = now();
+    const inviteQuotaLimit = await tenantQuotaLimit(db, tenantId, 'users');
     for (const rawEmail of emails.slice(0, 100)) {
       const email = validAdminEmail(rawEmail); if (!email) { out.push({ email: str(rawEmail, 200), error: 'invalid_email' }); continue; }
       if (await first(db, 'SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)=? AND deleted_at IS NULL', tenantId, email)) { out.push({ email, error: 'email_exists' }); continue; }
       if (out.some((x) => x.email === email)) { out.push({ email, error: 'duplicate_email' }); continue; }
-      // 重新邀请同一邮箱时撤销旧的待处理邀请，避免多个有效邀请同时存在。
-      await run(db, 'UPDATE mt_invites SET status=? WHERE tenant_id=? AND lower(email)=? AND status=?', 'revoked', tenantId, email, 'pending');
       const raw = randomToken(24); const hash = await sha256Hex('invite:' + raw); const id = uuid();
-      await run(db, 'INSERT INTO mt_invites (id, tenant_id, email, role_id, token_hash, status, invited_by, expires_at, created_at) VALUES (?,?,?,?,?,?,?,?,?)', id, tenantId, email, role.id, hash, 'pending', auth.userId, ts + 72 * 3600 * 1000, ts);
+      const inviteExpiresAt = ts + 72 * 3600 * 1000;
+      const inviteSql = 'INSERT INTO mt_invites (id, tenant_id, email, role_id, token_hash, status, invited_by, expires_at, created_at) SELECT ?,?,?,?,?,?,?,?,?' + (inviteQuotaLimit !== null ? " WHERE (SELECT COUNT(*) FROM mt_tenant_users WHERE tenant_id=? AND deleted_at IS NULL) + (SELECT COUNT(*) FROM mt_invites WHERE tenant_id=? AND status='pending' AND expires_at>? AND lower(email)<>?) < ?" : '');
+      const inviteArgs = [id, tenantId, email, role.id, hash, 'pending', auth.userId, inviteExpiresAt, ts];
+      if (inviteQuotaLimit !== null) inviteArgs.push(tenantId, tenantId, ts, email, inviteQuotaLimit);
+      const inviteIns = await run(db, inviteSql, ...inviteArgs);
+      if (inviteQuotaLimit !== null && (!inviteIns || !inviteIns.meta || Number(inviteIns.meta.changes) !== 1)) { out.push({ email, error: 'quota_exceeded' }); continue; }
+      // 新邀请成功后撤销同邮箱旧的待处理邀请，避免多个有效邀请同时存在；配额不足时保留旧邀请不误伤。
+      await run(db, 'UPDATE mt_invites SET status=? WHERE tenant_id=? AND lower(email)=? AND status=? AND id<>?', 'revoked', tenantId, email, 'pending', id);
       await queueNotification(db, { scope: 'tenant', tenantId, email, channel: 'email', type: 'invite', title: '租户邀请', body: '您被邀请加入，链接 72 小时内有效：/studio/?admin_invite=' + raw, link: '/studio/?admin_invite=' + raw });
       out.push({ id, email, token: raw, url: '/studio/?admin_invite=' + raw, expiresAt: ts + 72 * 3600 * 1000 });
     }
@@ -2243,7 +2296,12 @@ async function handleRecords(request, env, db, seg, method, url, auth, resource)
       if (cfg.fields.some((f) => f.key === 'status')) data.status = status;
       if (body.name !== undefined && !data.name && cfg.fields.every((f) => f.key !== 'name')) data.name = str(body.name, 200);
       const id = uuid(); const ts = now(); const name = data.name || data.title || data.code || (cfg.label + ' #' + id.slice(0, 6));
-      await run(db, 'INSERT INTO mt_records (id, scope, tenant_id, resource, name, status, data_json, created_by, updated_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)', id, cfg.scope, tenantId, resource, name, status, JSON.stringify(data), auth.userId, auth.userId, ts, ts);
+      const articleQuotaLimit = cfg.scope === 'tenant' && resource === 'articles' ? await tenantQuotaLimit(db, tenantId, 'articles') : null;
+      const recordInsertSql = 'INSERT INTO mt_records (id, scope, tenant_id, resource, name, status, data_json, created_by, updated_by, created_at, updated_at) SELECT ?,?,?,?,?,?,?,?,?,?,?' + (articleQuotaLimit !== null ? " WHERE (SELECT COUNT(*) FROM mt_records WHERE scope='tenant' AND tenant_id=? AND resource='articles' AND deleted_at IS NULL) < ?" : '');
+      const recordInsertArgs = [id, cfg.scope, tenantId, resource, name, status, JSON.stringify(data), auth.userId, auth.userId, ts, ts];
+      if (articleQuotaLimit !== null) recordInsertArgs.push(tenantId, articleQuotaLimit);
+      const recordIns = await run(db, recordInsertSql, ...recordInsertArgs);
+      if (articleQuotaLimit !== null && (!recordIns || !recordIns.meta || Number(recordIns.meta.changes) !== 1)) fail(409, 'quota_exceeded', { resource: 'articles', limit: articleQuotaLimit });
       await audit(db, auth, 'record.create.' + resource, resource, id, name, str(body.reason, 300), null, { status }, { ipHash: await ipHash(request, env) });
       return respond(request, 'POST', { ok: true, record: recordRow(await first(db, 'SELECT * FROM mt_records WHERE id=?', id)) });
     }
@@ -2311,7 +2369,7 @@ async function handleTenantSubscription(request, env, db, seg, method, url, auth
    const tenantId = requireTenant(auth); requirePerm(auth, 'tenant.subscription.manage');
   if (method !== 'POST' || seg[0] !== 'actions') fail(405, 'method_not_allowed');
   const body = await readJson(request); const action = str(body.action, 30); const reason = requireReason(body); const tenant = await first(db, 'SELECT * FROM mt_tenants WHERE id=?', tenantId); if (!tenant) fail(404, 'tenant_not_found');
-  if (['trashed', 'destroyed', 'suspended'].includes(tenant.status)) fail(409, 'tenant_unavailable');
+  if (isTenantBlocked(tenant)) fail(409, tenant.status === 'expired' ? 'tenant_expired' : 'tenant_unavailable');
   const ts = now();
   if (action === 'upgrade' || action === 'renew') {
     const plan = body.planId ? await first(db, 'SELECT * FROM mt_plans WHERE id=?', body.planId) : await first(db, 'SELECT * FROM mt_plans WHERE id=?', tenant.plan_id);
@@ -2386,11 +2444,34 @@ async function handleSettings(request, env, db, seg, method, url, auth) {
     let valueJson = '';
     try { valueJson = JSON.stringify(value); } catch (e) { fail(400, 'value_invalid'); }
     if (valueJson.length > 100000) fail(413, 'value_too_large');
-    const before = await first(db, 'SELECT * FROM mt_settings WHERE scope=? AND tenant_id=? AND key=?', scope, scope === 'tenant' ? auth.tenantId : '', key);
-    const ts = now();
-    await run(db, 'INSERT INTO mt_settings (scope, tenant_id, key, value_json, updated_by, updated_at) VALUES (?,?,?,?,?,?) ON CONFLICT(scope, tenant_id, key) DO UPDATE SET value_json=excluded.value_json, updated_by=excluded.updated_by, updated_at=excluded.updated_at', scope, scope === 'tenant' ? auth.tenantId : '', key, valueJson, auth.userId, ts);
+    const tid = scope === 'tenant' ? auth.tenantId : '';
+    const hasExpected = body.expectedUpdatedAt !== undefined && body.expectedUpdatedAt !== null && body.expectedUpdatedAt !== '';
+    const expected = hasExpected ? Number(body.expectedUpdatedAt) : null;
+    if (hasExpected && (!Number.isFinite(expected) || expected < 0)) fail(400, 'expected_updated_at_invalid');
+    const before = await first(db, 'SELECT * FROM mt_settings WHERE scope=? AND tenant_id=? AND key=?', scope, tid, key);
+    let updatedAt;
+    if (before) {
+      if (!hasExpected) fail(428, 'expected_updated_at_required', { updatedAt: before.updated_at });
+      if (Math.floor(expected) !== Number(before.updated_at)) fail(409, 'settings_changed', { updatedAt: before.updated_at, currentValue: safeJson(before.value_json, {}) });
+      const nextTs = Math.max(now(), Number(before.updated_at || 0) + 1);
+      const settingUpd = await run(db, 'UPDATE mt_settings SET value_json=?, updated_by=?, updated_at=? WHERE scope=? AND tenant_id=? AND key=? AND updated_at=?', valueJson, auth.userId, nextTs, scope, tid, key, before.updated_at);
+      if (!settingUpd || !settingUpd.meta || Number(settingUpd.meta.changes) !== 1) {
+        const current = await first(db, 'SELECT updated_at FROM mt_settings WHERE scope=? AND tenant_id=? AND key=?', scope, tid, key);
+        fail(409, 'settings_changed', { updatedAt: current ? current.updated_at : 0 });
+      }
+      updatedAt = nextTs;
+    } else {
+      if (hasExpected && expected !== 0) fail(409, 'settings_changed', { updatedAt: 0 });
+      updatedAt = now();
+      try {
+        await run(db, 'INSERT INTO mt_settings (scope, tenant_id, key, value_json, updated_by, updated_at) VALUES (?,?,?,?,?,?)', scope, tid, key, valueJson, auth.userId, updatedAt);
+      } catch (e) {
+        if (/unique|constraint/i.test(String(e && e.message ? e.message : e))) fail(409, 'settings_changed');
+        throw e;
+      }
+    }
     await audit(db, auth, 'settings.update.' + key, 'settings', key, key, str(body.reason, 300), before ? safeJson(before.value_json, {}) : null, value, { ipHash: await ipHash(request, env) });
-    return respond(request, 'PUT', { ok: true, settings: { [key]: { value, updatedAt: ts } } });
+    return respond(request, 'PUT', { ok: true, settings: { [key]: { value, updatedAt } } });
   }
   fail(405, 'method_not_allowed');
 }

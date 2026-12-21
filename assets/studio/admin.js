@@ -46,7 +46,9 @@
     var map = {
       unauthorized: '登录已失效，请重新登录', forbidden_origin: '来源不被允许', permission_denied: '没有该操作权限', tenant_required: '当前不是租户上下文',
       reason_required: '请填写操作原因', invalid_credentials: '邮箱或密码错误', account_disabled: '账号已停用', account_banned: '账号已被封禁',
-      tenant_suspended: '租户已停用', tenant_unavailable: '租户不可用', email_exists: '邮箱已存在', role_has_members: '该角色仍有成员，请先迁移成员',
+      tenant_suspended: '租户已停用', tenant_unavailable: '租户不可用', tenant_expired: '租户已到期，请联系平台管理员续费', email_exists: '邮箱已存在', role_has_members: '该角色仍有成员，请先迁移成员',
+      invalid_quotas: '配额格式无效，必须为键值对象且值为非负数字', quotas_too_large: '配额字段过多或内容过大', quota_exceeded: '已达到配额上限，请升级套餐或调整配额',
+      settings_changed: '设置已被其他管理员更新，请刷新页面后重新编辑', expected_updated_at_required: '页面版本已过期，请刷新页面后重新编辑', expected_updated_at_invalid: '设置版本参数无效',
       builtin_role_cannot_delete: '内置角色不可删除', builtin_admin_role_locked: '内置管理员角色不可修改权限', invalid_json: '请求格式错误',
       missing_fields: '请填写必填字段', confirm_name_mismatch: '确认名称不匹配', super_admin_required: '仅超级管理员可执行该操作', internal_error: '服务器内部错误',
       too_many_attempts: '登录失败次数过多，请稍后再试', password_change_required: '首次登录必须先修改密码',
@@ -898,6 +900,7 @@
   }
   async function renderSettingsPage(root, scope, key, title, sub) {
     var data = await api('/settings?scope=' + scope + '&key=' + encodeURIComponent(key)); var cfg = settingsFields(key); var val = (data.settings[key] && data.settings[key].value) || {};
+    var currentUpdatedAt = data.settings[key] ? Number(data.settings[key].updatedAt || 0) : 0;
     var fields = cfg.map(function (f) { return Object.assign({}, f, { value: val[f.key] !== undefined ? val[f.key] : f.default }); });
     var editPerm = scope === 'platform' ? 'platform.security.manage' : (key === 'security' ? 'tenant.security.manage' : (key === 'seo' || key === 'content' ? 'tenant.seo.manage' : (key === 'integrations' || key === 'service' ? 'tenant.integrations.manage' : 'tenant.site.manage')));
     var canEdit = can(editPerm);
@@ -906,7 +909,7 @@
     $('#a-settings-form').addEventListener('submit', async function (e) {
       e.preventDefault(); var err = $('#a-settings-error'); err.hidden = true; var reason = $('#a-settings-reason').value.trim(); if (!reason) { err.hidden = false; err.textContent = '请填写操作原因'; return; }
       var out = {}; fields.forEach(function (f) { var el = $('[data-field="' + f.key + '"]', root); if (!el) return; out[f.key] = f.type === 'checkbox' ? el.checked : (f.type === 'number' ? (el.value === '' ? '' : Number(el.value)) : el.value); });
-      try { await api('/settings', { method: 'PUT', body: { scope: scope, key: key, value: out, reason: reason } }); toast('设置已保存'); renderRoute(state.route, root); } catch (ex) { err.hidden = false; err.textContent = errMsg(ex); }
+      try { await api('/settings', { method: 'PUT', body: { scope: scope, key: key, value: out, reason: reason, expectedUpdatedAt: currentUpdatedAt } }); toast('设置已保存'); renderRoute(state.route, root); } catch (ex) { err.hidden = false; err.textContent = errMsg(ex); }
     });
   }
 
