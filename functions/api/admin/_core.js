@@ -1595,10 +1595,35 @@ async function handleTenantBlacklists(request, env, db, seg, method, url, auth) 
     if (kind === 'user') { const targetUser = await first(db, 'SELECT id FROM mt_tenant_users WHERE id=? AND tenant_id=? AND deleted_at IS NULL', value, tenantId); if (!targetUser) fail(400, 'user_invalid'); }
     else {
       const ipv4 = /^(?:\d{1,3}\.){3}\d{1,3}$/.test(value) && value.split('.').every((n) => Number(n) >= 0 && Number(n) <= 255);
-      const ipv6 = value.includes(':') && /^[0-9a-fA-F:]{2,45}$/.test(value);
+      let ipv6 = false;
+      try {
+        const parts = value.split('::');
+        if (value.includes(':') && parts.length <= 2 && /^[0-9a-fA-F:.]+$/.test(value)) {
+          const parseGroups = (seg, allowV4Tail) => {
+            if (!seg) return [];
+            const tokens = seg.split(':'), out = [];
+            for (let i = 0; i < tokens.length; i++) {
+              const tok = tokens[i];
+              if (tok.includes('.')) {
+                if (!allowV4Tail || i !== tokens.length - 1) return null;
+                const ok = /^(?:\d{1,3}\.){3}\d{1,3}$/.test(tok) && tok.split('.').every((n) => Number(n) >= 0 && Number(n) <= 255);
+                if (!ok) return null;
+                out.push('v4a', 'v4b');
+              } else if (/^[0-9a-fA-F]{1,4}$/.test(tok)) out.push(tok);
+              else return null;
+            }
+            return out;
+          };
+          const left = parseGroups(parts[0], parts.length === 1), right = parts.length === 2 ? parseGroups(parts[1], true) : [];
+          if (left && right) ipv6 = parts.length === 2 ? (left.length + right.length < 8) : left.length === 8;
+        }
+      } catch (e) { ipv6 = false; }
       if (!ipv4 && !ipv6) fail(400, 'ip_invalid');
     }
-    const id = uuid(); await run(db, 'INSERT INTO mt_blacklists (id, tenant_id, kind, value, reason, expires_at, created_by, created_at) VALUES (?,?,?,?,?,?,?,?)', id, tenantId, kind, value, reason, int(body.expiresAt, 0) || null, auth.userId, now());
+    const expiresAt = int(body.expiresAt, 0) || null;
+    if (expiresAt && expiresAt <= now()) fail(400, 'expires_invalid');
+    if (await first(db, "SELECT id FROM mt_blacklists WHERE tenant_id=? AND kind=? AND lower(value)=lower(?) AND (expires_at IS NULL OR expires_at>?)", tenantId, kind, value, now())) fail(409, 'blacklist_exists');
+    const id = uuid(); await run(db, 'INSERT INTO mt_blacklists (id, tenant_id, kind, value, reason, expires_at, created_by, created_at) VALUES (?,?,?,?,?,?,?,?)', id, tenantId, kind, value, reason, expiresAt, auth.userId, now());
     await audit(db, auth, 'blacklist.create', 'blacklist', id, value, reason, null, { kind, value }, { ipHash: await ipHash(request, env) });
     return respond(request, 'POST', { ok: true, id });
   }

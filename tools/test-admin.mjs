@@ -183,6 +183,14 @@ await test('租户菜单显隐、标签/等级、临时授权、审计日志', a
   assert(level2.status === 200, 'level2 create ' + JSON.stringify(level2.data));
   const dupLevel = await call('PATCH', '/tenant/tags/' + level2.data.id, { name: 'Lv1', reason: '重名校验' }, tenantAdminToken);
   assert(dupLevel.status === 409, 'duplicate level rename should fail ' + JSON.stringify(dupLevel.data));
+  const bl = await call('POST', '/tenant/blacklists', { kind: 'ip', value: '203.0.113.5', reason: '测试黑名单' }, tenantAdminToken);
+  assert(bl.status === 200, 'blacklist create ' + JSON.stringify(bl.data));
+  const blDup = await call('POST', '/tenant/blacklists', { kind: 'ip', value: '203.0.113.5', reason: '重复黑名单' }, tenantAdminToken);
+  assert(blDup.status === 409, 'duplicate blacklist should fail ' + JSON.stringify(blDup.data));
+  const blBad = await call('POST', '/tenant/blacklists', { kind: 'ip', value: ':::', reason: '非法地址' }, tenantAdminToken);
+  assert(blBad.status === 400, 'invalid ipv6 must be rejected ' + JSON.stringify(blBad.data));
+  const blExpired = await call('POST', '/tenant/blacklists', { kind: 'ip', value: '203.0.113.6', expiresAt: Date.now() - 1000, reason: '过期时间' }, tenantAdminToken);
+  assert(blExpired.status === 400, 'past blacklist expiry must be rejected ' + JSON.stringify(blExpired.data));
   const grant = await call('POST', '/tenant/temp-grants', { userId: tenantUserId, permissionKey: 'tenant.users.view', days: 1, reason: '测试临时授权' }, tenantAdminToken);
   assert(grant.status === 200, 'temp grant');
   const dupGrant = await call('POST', '/tenant/temp-grants', { userId: tenantUserId, permissionKey: 'tenant.users.view', days: 1, reason: '重复临时授权' }, tenantAdminToken);
