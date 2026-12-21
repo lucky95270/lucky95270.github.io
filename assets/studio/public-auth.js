@@ -65,6 +65,7 @@
     storage_not_directory: '目标不是文章目录。',
     storage_conflict: '文章已存在或版本已变化，请刷新列表后重试。',
     storage_rate_limited: '文章存储请求过于频繁，请稍后重试。',
+    too_many_attempts: '文章存储请求过于频繁，请稍后重试。',
     storage_auth_failed: '文章存储服务鉴权失败，请联系站点管理员检查配置。',
     storage_forbidden: '文章存储服务拒绝访问，请联系站点管理员检查配置。',
     storage_unavailable: '文章存储服务暂时不可用，请稍后重试。',
@@ -247,7 +248,7 @@
 
   function storageErrorMessage(error) {
     if (!error) return '文章存储操作失败，请稍后重试。';
-    if (error.code === 'storage_rate_limited') {
+    if (error.code === 'storage_rate_limited' || error.code === 'too_many_attempts') {
       var retry = Number((error.data && error.data.retryAfter) || error.retryAfter || 0);
       if (retry > 0) return '文章存储请求过于频繁，请在 ' + retry + ' 秒后重试。';
     }
@@ -1085,7 +1086,7 @@
       try {
         var csrf = await ensureStorageCsrf();
         if (!csrf) { setArticleError('请求校验信息缺失，请刷新账号会话后重试。'); return; }
-        await storageRequest('/file?path=' + encodeURIComponent(entryPath(entry)), { method: 'DELETE', csrf: csrf });
+        await storageRequest('/file?path=' + encodeURIComponent(entryPath(entry)), { method: 'DELETE', csrf: csrf, body: entry.sha ? { sha: entry.sha } : undefined });
         if (current && current.path === entryPath(entry)) resetEditor();
         setArticleSuccess('文章已删除。');
         await loadArticles();

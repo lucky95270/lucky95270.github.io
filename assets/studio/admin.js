@@ -66,7 +66,131 @@
       grant_exists: '已有有效授权', login_name_exists: '登录账号已被使用', announcement_changed: '公告已被其他管理员修改，请刷新后重试', user_has_articles: '该用户仍有文章，暂不能删除',
       cannot_demote_last_admin: '不能降级最后一个租户管理员', cannot_disable_last_admin: '不能停用最后一个租户管理员', cannot_ban_last_admin: '不能封禁最后一个租户管理员',
       invalid_or_expired_token: '令牌无效或已过期', invalid_or_expired_invite: '邀请无效或已过期', plan_exists: '套餐已存在', plan_unavailable: '套餐不可用', plan_in_use: '套餐正在使用中',
-      default_plan_required: '必须保留一个默认试用套餐', tag_changed: '标签已被其他管理员修改，请刷新后重试', level_changed: '等级已被其他管理员修改，请刷新后重试'
+      default_plan_required: '必须保留一个默认试用套餐', tag_changed: '标签已被其他管理员修改，请刷新后重试', level_changed: '等级已被其他管理员修改，请刷新后重试',
+      account_not_active: '账号未激活或不可用',
+      account_unavailable: '账号不可用',
+      action_not_supported: '该资源不支持此操作',
+      admin_not_active: '管理员账号未启用',
+      admin_not_found: '平台管理员不存在',
+      admin_role_changed: '管理员角色已被修改，请刷新后重试',
+      admin_state_changed: '管理员状态已变化，请刷新后重试',
+      announcement_not_found: '公告不存在或已删除',
+      appeal_not_found: '申诉不存在',
+      appeal_not_pending: '申诉已处理，不能重复操作',
+      appeal_pending_exists: '该用户已有待处理申诉',
+      article_delete_requires_trash_and_action: '文章需先移入回收站并通过彻底删除操作删除',
+      blacklist_exists: '该黑名单项已存在',
+      blacklist_not_found: '黑名单项不存在',
+      body_too_large: '请求内容过大',
+      builtin_name_locked: '内置角色名称不可修改',
+      cannot_ban_self: '不能封禁自己',
+      cannot_change_own_role: '不能修改自己的角色',
+      cannot_delete_last_admin: '不能删除最后一个管理员',
+      cannot_delete_self: '不能删除自己',
+      cannot_delete_super_admin: '不能删除超级管理员',
+      cannot_demote_last_super_admin: '不能降级最后一个超级管理员',
+      cannot_disable_last_super_admin: '不能停用最后一个超级管理员',
+      cannot_disable_self: '不能停用自己',
+      cannot_mute_self: '不能禁言自己',
+      contact_email_required: '请填写联系人邮箱',
+      cross_tenant_forbidden: '禁止跨租户访问',
+      database_unavailable: '数据库暂时不可用，请稍后重试',
+      default_plan_must_be_active: '默认试用套餐必须处于上架状态',
+      domain_exists: '站点域名已被使用',
+      email_nickname_required: '请填写邮箱与昵称',
+      email_password_required: '请填写邮箱与密码',
+      email_required: '请填写邮箱',
+      expires_invalid: '有效期不合法',
+      export_not_supported: '该模块不支持导出',
+      github_owner_only: '仅仓库所有者可执行该 GitHub 操作',
+      github_token_invalid: 'GitHub 令牌无效或已过期',
+      github_unavailable: 'GitHub 服务暂时不可用',
+      grant_already_revoked: '授权已撤销',
+      grant_not_found: '授权不存在',
+      ids_required: '请选择至少一条记录',
+      invalid_body: '请求体格式不正确',
+      invalid_domain: '域名格式不正确',
+      invalid_invite_request: '邀请参数不正确',
+      invalid_plan_id: '套餐ID不合法',
+      invalid_privileges: '等级特权格式不正确',
+      invalid_reset_request: '重置密码请求不合法',
+      invalid_slug: '租户标识格式不正确',
+      invalid_user_type: '用户类型不合法',
+      invite_not_found: '邀请不存在',
+      invite_not_pending: '邀请已处理，不能撤销',
+      invite_role_invalid: '邀请角色不可用',
+      ip_invalid: 'IP 地址不合法',
+      key_required: '缺少设置键',
+      level_invalid: '等级不存在或不可用',
+      menu_invalid: '菜单配置不合法',
+      menu_not_found: '菜单不存在',
+      menus_required: '请提交菜单列表',
+      method_not_allowed: '请求方法不被允许',
+      name_email_required: '请填写姓名与邮箱',
+      name_required: '请填写名称',
+      nickname_required: '请填写昵称',
+      not_canceled: '当前未设置取消订阅',
+      not_found: '资源不存在',
+      not_supported: '暂不支持该操作',
+      old_password_invalid: '当前密码不正确',
+      parent_cycle: '父级关系不能包含自身或后代',
+      parent_invalid: '父角色不可用',
+      password_changed: '密码已变化，请刷新后重试',
+      password_too_short: '密码长度不足',
+      pending_orders_exist: '存在未完成订单，无法下架套餐',
+      permission_scope_denied: '无权授予超出自身范围的数据权限',
+      plan_changed: '套餐已被其他管理员修改，请刷新后重试',
+      plan_not_found: '套餐不存在',
+      plan_required: '请选择套餐',
+      plan_state_changed: '套餐状态已变化，请刷新后重试',
+      platform_scope_required: '需要平台管理上下文',
+      platform_user_invalid: '平台管理员不存在或未启用',
+      realname_pending_exists: '该用户已有待审核实名申请',
+      realname_required: '请填写真实姓名',
+      record_changed: '记录已被其他管理员修改，请刷新后重试',
+      record_not_found: '记录不存在',
+      request_not_found: '申请不存在',
+      request_not_pending: '申请已处理，不能重复操作',
+      resource_not_found: '资源不存在',
+      role_has_children: '该角色仍有子角色，请先处理继承关系',
+      role_invalid: '角色不存在或已停用',
+      role_not_found: '角色不存在',
+      role_or_permission_required: '请提供角色或权限标识',
+      role_required: '请选择角色',
+      role_state_changed: '角色状态已变化，请刷新后重试',
+      scheduled_at_invalid: '定时发布时间必须晚于当前时间',
+      scheduled_at_required: '请选择定时发布时间',
+      slug_exists: '租户标识已存在',
+      state_not_allowed: '当前状态不允许执行该操作',
+      studio_auth_not_initialized: 'Studio 登录数据表尚未初始化',
+      studio_auth_unconfigured: 'Studio 登录服务尚未配置完成',
+      studio_session_required: '请先使用 GitHub 登录 Studio',
+      subscription_changed: '订阅状态已变化，请刷新后重试',
+      subscription_expired: '订阅已到期，无法恢复',
+      super_admin_role_missing: '超级管理员角色缺失',
+      tag_not_found: '标签或等级不存在',
+      target_ids_required: '请填写定向对象ID',
+      target_type_invalid: '定向范围不合法',
+      tenant_admin_not_found: '租户管理员不存在',
+      tenant_admin_required: '需要租户管理员权限',
+      tenant_admin_state_changed: '租户管理员状态已变化，请刷新后重试',
+      tenant_already_trashed: '租户已在回收站',
+      tenant_destroyed: '租户已彻底销毁',
+      tenant_not_found: '租户不存在',
+      tenant_not_trashed: '租户不在回收站',
+      tenant_role_required: '需要租户角色',
+      tenant_state_changed: '租户状态已变化，请刷新后重试',
+      tenant_trashed: '租户已移入回收站',
+      title_required: '请填写标题',
+      token_required: '缺少令牌',
+      too_many_items: '单次提交条目过多',
+      unknown_action: '未知操作类型',
+      use_actions: '请使用专用操作接口',
+      user_invalid: '用户不存在或不可用',
+      user_not_found: '用户不存在',
+      value_invalid: '配置值格式不合法',
+      value_required: '请填写配置值',
+      value_too_large: '配置值过大'
     };
     return map[code] || (code + (e && e.fields && e.fields.length ? '：' + e.fields.join(', ') : ''));
   }
@@ -888,14 +1012,20 @@
     var ji = $('[data-' + prefix + '-jump]', root); if (ji) ji.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); if (jump) jump.click(); } });
   }
   async function renderAnnouncements(root) {
-    var data = await api('/platform/announcements'); var allList = data.announcements || [];
     var q = state.query || new URLSearchParams(); var page = Math.max(1, Number(q.get('page')) || 1); var size = Number(q.get('pageSize')) || 20; if ([10, 20, 50, 100].indexOf(size) < 0) size = 20;
-    var pages = Math.max(1, Math.ceil(allList.length / size)); page = Math.min(page, pages);
-    var list = allList.slice((page - 1) * size, page * size);
+    var aqs = new URLSearchParams(); aqs.set('page', String(page)); aqs.set('pageSize', String(size));
+    var data = await api('/platform/announcements?' + aqs.toString()); var list = data.announcements || []; var total = Number(data.total || list.length); var pages = Math.max(1, Number(data.pages || Math.ceil(total / size)));
+    if (page > pages) { page = pages; aqs.set('page', String(page)); data = await api('/platform/announcements?' + aqs.toString()); list = data.announcements || []; total = Number(data.total || list.length); pages = Math.max(1, Number(data.pages || Math.ceil(total / size))); }
     var annCreate = can('platform.announcements.publish');
-    root.innerHTML = pageHead('平台公告与通知', '共 ' + allList.length + ' 条 · 展示在所有租户管理端顶部；支持定向租户/角色与生效、过期时间', annCreate ? '<button class="a-btn a-btn-primary" id="a-new-ann">＋ 发布公告</button>' : '') + tableHtml([{ label: '标题', html: function (r) { return '<b>' + esc(r.title) + '</b><div class="a-faint">' + esc(String(r.content || '').slice(0, 80)) + '</div>'; } }, { label: '范围', key: 'targetType' }, { label: '状态', html: function (r) { return badge(r.status); } }, { label: '生效 / 过期', html: function (r) { return esc(fmtTime(r.startsAt)) + ' / ' + esc(fmtTime(r.endsAt)); } }, { label: '操作', html: function (r) { return '<div class="a-table-actions">' + (can('platform.announcements.publish') ? '<button class="a-btn a-btn-sm" data-ann-edit="' + esc(r.id) + '">编辑</button><button class="a-btn a-btn-sm" data-ann-publish="' + esc(r.id) + '">' + (r.status === 'active' ? '重新发布' : '发布') + '</button>' : '') + (can('platform.announcements.publish') ? '<button class="a-btn a-btn-sm a-btn-danger" data-ann-del="' + esc(r.id) + '">删除</button>' : '') + '</div>'; } }], list, '暂无公告') + clientPagerHtml('ann', allList.length, page, pages, size);
-    bindClientPager(root, 'ann', allList.length, page, size, null);
-    var annFields = [{ key: 'title', label: '公告标题', required: true, full: true }, { key: 'content', label: '公告内容', type: 'textarea', rows: 5, full: true }, { key: 'targetType', label: '定向范围', type: 'select', options: [['all', '全部租户'], ['tenant', '指定租户'], ['role', '指定角色']] }, { key: 'targetIds', label: '对象ID（JSON 数组，可选）', type: 'text' }, { key: 'status', label: '状态', type: 'select', options: [['draft', '草稿'], ['active', '发布'], ['archived', '归档']] }, { key: 'startsAt', label: '生效时间', type: 'datetime' }, { key: 'endsAt', label: '过期时间', type: 'datetime' }];
+    root.innerHTML = pageHead('平台公告与通知', '共 ' + total + ' 条 · 展示在所有租户管理端顶部；支持定向租户/角色与生效、过期时间', annCreate ? '<button class="a-btn a-btn-primary" id="a-new-ann">＋ 发布公告</button>' : '') + tableHtml([{ label: '标题', html: function (r) { return '<b>' + esc(r.title) + '</b><div class="a-faint">' + esc(String(r.content || '').slice(0, 80)) + '</div>'; } }, { label: '范围', key: 'targetType' }, { label: '状态', html: function (r) { return badge(r.status); } }, { label: '生效 / 过期', html: function (r) { return esc(fmtTime(r.startsAt)) + ' / ' + esc(fmtTime(r.endsAt)); } }, { label: '操作', html: function (r) { return '<div class="a-table-actions">' + (can('platform.announcements.publish') ? '<button class="a-btn a-btn-sm" data-ann-edit="' + esc(r.id) + '">编辑</button><button class="a-btn a-btn-sm" data-ann-publish="' + esc(r.id) + '">' + (r.status === 'active' ? '重新发布' : '发布') + '</button>' : '') + (can('platform.announcements.publish') ? '<button class="a-btn a-btn-sm a-btn-danger" data-ann-del="' + esc(r.id) + '">删除</button>' : '') + '</div>'; } }], list, '暂无公告') +
+      '<div class="a-pager"><span class="a-pager-info">共 <b>' + total + '</b> 条 · 第 <b>' + page + '</b> / ' + pages + ' 页</span><span class="a-pager-gap"></span><select class="a-select a-inline" id="ann-page-size">' + selectOpts([[10, '10 条/页'], [20, '20 条/页'], [50, '50 条/页'], [100, '100 条/页']], size) + '</select><button class="a-btn a-btn-sm" id="ann-prev"' + (page <= 1 ? ' disabled' : '') + '>上一页</button><button class="a-btn a-btn-sm" id="ann-next"' + (page >= pages ? ' disabled' : '') + '>下一页</button><input class="a-input a-inline" id="ann-jump" type="number" min="1" max="' + pages + '" value="' + page + '" aria-label="跳转页码"><button class="a-btn a-btn-sm" id="ann-jump-go">跳转</button></div>';
+    function annGo(nq) { var s = new URLSearchParams(); s.set('page', String((nq && nq.page) || 1)); s.set('pageSize', String((nq && nq.pageSize) || size)); navigate('/platform/announcements?' + s.toString()); }
+    $('#ann-page-size').addEventListener('change', function () { annGo({ page: 1, pageSize: Number(this.value) }); });
+    $('#ann-prev').addEventListener('click', function () { if (page > 1) annGo({ page: page - 1, pageSize: size }); });
+    $('#ann-next').addEventListener('click', function () { if (page < pages) annGo({ page: page + 1, pageSize: size }); });
+    $('#ann-jump-go').addEventListener('click', function () { annGo({ page: Math.max(1, Math.min(pages, Number($('#ann-jump').value) || 1)), pageSize: size }); });
+    $('#ann-jump').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); $('#ann-jump-go').click(); } });
+    var annFields = [{ key: 'title', label: '公告标题', required: true, full: true }, { key: 'content', label: '公告内容', type: 'textarea', rows: 5, full: true }, { key: 'targetType', label: '定向范围', type: 'select', options: [['all', '全部租户'], ['tenant', '指定租户'], ['role', '指定角色']] }, { key: 'targetIds', label: '对象ID（JSON 数组，可选）', type: 'text' }, { key: 'status', label: '状态', type: 'select', options: [['draft', '草稿'], ['active', '发布'], ['archived', '归档']] }, { key: 'startsAt', label: '生效时间', type: 'datetime' }, { key: 'endsAt', label: '过期时间', type: 'datetime' }, { key: 'reason', label: '操作原因', type: 'textarea', required: true }];
     var byId = {}; list.forEach(function (a) { byId[a.id] = a; });
     async function openAnn(a) { var r = await openForm({ title: a ? '编辑公告' : '发布公告', fields: annFields, values: a ? { title: a.title, content: a.content, targetType: a.targetType, targetIds: JSON.stringify(a.targetIds || []), status: a.status, startsAt: a.startsAt, endsAt: a.endsAt } : null, submitLabel: '保存', onSubmit: function (d) { try { d.targetIds = d.targetIds ? JSON.parse(d.targetIds) : []; } catch (e) { return Promise.reject(Object.assign(new Error('invalid_json'), { code: 'invalid_json' })); } if (a) return api('/platform/announcements/' + a.id, { method: 'PATCH', body: d }); return api('/platform/announcements', { method: 'POST', body: d }); } }); if (r) { toast('已保存'); renderRoute('/platform/announcements', root); } }
     if ($('#a-new-ann')) $('#a-new-ann').addEventListener('click', function () { openAnn(null); });

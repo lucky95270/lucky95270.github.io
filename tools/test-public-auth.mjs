@@ -585,6 +585,8 @@ await test('Studio 公开账号面板不存储会话令牌并携带 Cookie/CSRF 
   assert(source.includes('name="identifier"'), 'login form must include an email-or-username input');
   assert(source.includes('邮箱或账号名'), 'login form must explain that email or username is accepted');
   assert(source.includes('body.username = username'), 'register request must send the optional username');
+  assert(source.includes("error.code === 'storage_rate_limited' || error.code === 'too_many_attempts'"), 'storage rate limit must handle too_many_attempts');
+  assert(source.includes('body: entry.sha ? { sha: entry.sha } : undefined'), 'article delete must pass list sha to avoid deleting newer versions');
 });
 
 await test('登录失败锁定、成功清零与固定窗口限流', async () => {

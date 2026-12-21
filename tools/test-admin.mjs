@@ -1865,6 +1865,34 @@ await test('支持授权支持按平台管理员邮箱授权且列表返回邮�
   const auditRow = sqlite.prepare("SELECT reason FROM mt_audit_logs WHERE action='support_grant.revoke' AND object_id=?").get(gid);
   assert(auditRow && auditRow.reason === '撤销邮箱授权测试', 'revoke email support grant audit reason');
 });
+await test('公告分页返回总数/页数且删除审计保留原因', async () => {
+  const stamp = Date.now().toString(36);
+  const ids = [];
+  for (let i = 0; i < 3; i++) {
+    const r = await call('POST', '/platform/announcements', { title: '分页公告' + i + '-' + stamp, content: '公告分页测试', targetType: 'all', status: 'draft', reason: '创建分页公告' }, ownerToken);
+    assert(r.status === 200 && r.data.id, 'create pagination announcement failed ' + JSON.stringify(r.data));
+    ids.push(r.data.id);
+  }
+  const p1 = await call('GET', '/platform/announcements?page=1&pageSize=1', undefined, ownerToken);
+  assert(p1.status === 200 && p1.data.announcements.length === 1, 'announcement page size must apply');
+  assert(Number(p1.data.total) >= 3 && Number(p1.data.pages) >= 3 && Number(p1.data.page) === 1 && Number(p1.data.pageSize) === 1, 'announcement response must include pagination meta ' + JSON.stringify(p1.data).slice(0, 200));
+  const p2 = await call('GET', '/platform/announcements?page=2&pageSize=1', undefined, ownerToken);
+  assert(p2.status === 200 && p2.data.announcements.length === 1 && p2.data.announcements[0].id !== p1.data.announcements[0].id, 'announcement page 2 must differ from page 1');
+  const del = await call('DELETE', '/platform/announcements/' + ids[0], { reason: '删除公告原因测试' }, ownerToken);
+  assert(del.status === 200, 'delete announcement failed');
+  const auditRow = sqlite.prepare("SELECT reason FROM mt_audit_logs WHERE action='announcement.delete' AND object_id=?").get(ids[0]);
+  assert(auditRow && auditRow.reason === '删除公告原因测试', 'announcement delete audit must keep reason');
+});
+await test('后台前端错误码映射覆盖全部后端错误码', async () => {
+  const adminSrc = await readFile(path.join(ROOT, 'assets/studio/admin.js'), 'utf8');
+  const mapMatch = adminSrc.match(/var map = \{([\s\S]*?)\};/);
+  assert(mapMatch, 'admin errMsg map not found');
+  const mapped = new Set(Array.from(mapMatch[1].matchAll(/([a-z0-9_]+):\s*'/g)).map((m) => m[1]));
+  const backendSrc = (await readFile(path.join(ROOT, 'functions/api/admin/_core.js'), 'utf8')) + (await readFile(path.join(ROOT, 'functions/api/admin/_resources.js'), 'utf8'));
+  const codes = new Set(Array.from(backendSrc.matchAll(/fail\([^,]+,\s*'([a-z0-9_]+)'/g)).map((m) => m[1]));
+  const missing = Array.from(codes).filter((c) => !mapped.has(c)).sort();
+  assert(missing.length === 0, 'missing admin error translations: ' + missing.join(','));
+});
 await test('平台重置租户管理员密码同时作废其公开密码重置令牌', async () => {
   const adminRow = sqlite.prepare("SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)='admin@test.example' AND deleted_at IS NULL").get(tenantId);
   assert(adminRow && adminRow.id, 'tenant admin row missing');

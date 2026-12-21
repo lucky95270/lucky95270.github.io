@@ -1649,8 +1649,11 @@ async function handleAnnouncements(request, env, db, seg, method, url, auth, sco
   if (!seg.length) {
     if (method === 'GET') {
       requirePerm(auth, 'platform.announcements.view');
-      const rows = await all(db, "SELECT * FROM mt_announcements WHERE scope=? AND tenant_id='' ORDER BY created_at DESC LIMIT 200", scope || 'platform');
-      return respond(request, 'GET', { ok: true, announcements: rows.map((a) => ({ id: a.id, scope: a.scope, tenantId: a.tenant_id, title: a.title, content: a.content, targetType: a.target_type, targetIds: safeJson(a.target_ids_json, []), status: a.status, startsAt: a.starts_at, endsAt: a.ends_at, createdBy: a.created_by, createdAt: a.created_at, updatedAt: a.updated_at })) });
+      const annScope = scope || 'platform';
+      const { page, pageSize, offset } = pageParams(url, 20);
+      const total = Number((await first(db, "SELECT COUNT(*) AS c FROM mt_announcements WHERE scope=? AND tenant_id=''", annScope))?.c || 0);
+      const rows = await all(db, "SELECT * FROM mt_announcements WHERE scope=? AND tenant_id='' ORDER BY created_at DESC LIMIT ? OFFSET ?", annScope, pageSize, offset);
+      return respond(request, 'GET', { ok: true, announcements: rows.map((a) => ({ id: a.id, scope: a.scope, tenantId: a.tenant_id, title: a.title, content: a.content, targetType: a.target_type, targetIds: safeJson(a.target_ids_json, []), status: a.status, startsAt: a.starts_at, endsAt: a.ends_at, createdBy: a.created_by, createdAt: a.created_at, updatedAt: a.updated_at })), total, page, pageSize, pages: Math.max(1, Math.ceil(total / pageSize)) });
     }
     if (method === 'POST') {
       requirePerm(auth, 'platform.announcements.publish');
@@ -1713,9 +1716,10 @@ async function handleAnnouncements(request, env, db, seg, method, url, auth, sco
   }
   if (method === 'DELETE') {
     requirePerm(auth, 'platform.announcements.publish');
+    const delBody = await readJson(request).catch(() => ({}));
     const annDel = await run(db, 'DELETE FROM mt_announcements WHERE id=?', id);
     if (!annDel || !annDel.meta || Number(annDel.meta.changes) !== 1) fail(404, 'announcement_not_found');
-    await audit(db, auth, 'announcement.delete', 'announcement', id, row.title, '', null, null, { ipHash: await ipHash(request, env) });
+    await audit(db, auth, 'announcement.delete', 'announcement', id, row.title, str(delBody.reason, 300), null, null, { ipHash: await ipHash(request, env) });
     return respond(request, 'DELETE', { ok: true });
   }
   fail(405, 'method_not_allowed');
