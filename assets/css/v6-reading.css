@@ -937,3 +937,17 @@
   .archive-day-head::before { transition: none !important; }
   .post-card:hover .post-card-cover img { transform: none; }
 }
+
+
+/* 文章标题锚点偏移：避免目录跳转/标题链接被固定顶栏遮挡；沉浸全屏阅读保留较小偏移。 */
+.post-content h2,
+.post-content h3,
+.post-content h4 { scroll-margin-top: 88px; }
+body.post-fullscreen .post-content h2,
+body.post-fullscreen .post-content h3,
+body.post-fullscreen .post-content h4 { scroll-margin-top: 64px; }
+@media (max-width: 720px) {
+  .post-content h2,
+  .post-content h3,
+  .post-content h4 { scroll-margin-top: 76px; }
+}
