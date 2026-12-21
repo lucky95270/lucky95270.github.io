@@ -2338,6 +2338,47 @@ await test('用户标签超过50个同步完整且标签删除原子清理', asy
   const after = JSON.parse(sqlite.prepare('SELECT tags_json FROM mt_tenant_users WHERE id=?').get(uid).tags_json || '[]');
   assert(!after.includes(lastTag.name) && after.length === 50, 'user tags_json must remove deleted 51st tag');
 });
+await test('黑名单删除必须填写原因，用户角色切换原子同步关联', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  assert(adminLogin.status === 200 && adminLogin.data.token, 'tenant admin login failed');
+  const adminTok = adminLogin.data.token;
+  const stamp = Date.now().toString(36);
+  const ip = '198.51.100.' + ((Date.now() % 200) + 1);
+  const bl = await call('POST', '/tenant/blacklists', { kind: 'ip', value: ip, reason: '删除原因测试' }, adminTok);
+  assert(bl.status === 200 && bl.data.id, 'create blacklist failed');
+  const delBad = await call('DELETE', '/tenant/blacklists/' + bl.data.id, {}, adminTok);
+  assert(delBad.status === 400 && delBad.data.error === 'reason_required', 'blacklist delete without reason must fail');
+  const delOk = await call('DELETE', '/tenant/blacklists/' + bl.data.id, { reason: '删除测试黑名单' }, adminTok);
+  assert(delOk.status === 200, 'blacklist delete with reason failed');
+  const r1 = await call('POST', '/roles', { scope: 'tenant', name: '原子角色甲' + stamp, permissions: [], reason: '创建角色甲' }, adminTok);
+  const r2 = await call('POST', '/roles', { scope: 'tenant', name: '原子角色乙' + stamp, permissions: [], reason: '创建角色乙' }, adminTok);
+  assert(r1.status === 200 && r2.status === 200, 'create role pair failed');
+  const user = await call('POST', '/tenant/users', { email: 'rolelink' + stamp + '@test.example', nickname: '角色链接用户', roleId: r1.data.role.id, password: 'RoleLink#90!' }, adminTok);
+  assert(user.status === 200 && user.data.user, 'create role link user failed');
+  const uid = user.data.user.id;
+  const patched = await call('PATCH', '/tenant/users/' + uid, { roleId: r2.data.role.id, reason: '原子切换角色' }, adminTok);
+  assert(patched.status === 200, 'patch user role failed ' + JSON.stringify(patched.data));
+  const links = sqlite.prepare('SELECT role_id FROM mt_tenant_user_roles WHERE user_id=? ORDER BY role_id').all(uid).map((x) => x.role_id);
+  assert(links.includes(r2.data.role.id) && !links.includes(r1.data.role.id), 'old primary role link must be removed and new one inserted');
+});
+await test('试用订阅立即取消会撤销会话并通知租户', async () => {
+  const stamp = Date.now().toString(36);
+  const email = 'subcancel' + stamp + '@test.example';
+  const created = await call('POST', '/platform/tenants', { name: '取消订阅测试' + stamp, slug: 'sub-cancel-' + stamp, contactEmail: email, adminPassword: 'SubCancel#99!', trial: true, trialDays: 5 }, ownerToken);
+  assert(created.status === 200 && created.data.tenantId, 'create trial tenant for cancel failed ' + JSON.stringify(created.data));
+  const tid = created.data.tenantId;
+  const login = await call('POST', '/auth/login', { email, password: 'SubCancel#99!' });
+  assert(login.status === 200 && login.data.token, 'trial admin login failed ' + JSON.stringify(login.data));
+  const changed = await call('POST', '/auth/change-password', { oldPassword: 'SubCancel#99!', newPassword: 'SubChanged#98!' }, login.data.token);
+  assert(changed.status === 200, 'trial admin first password change failed ' + JSON.stringify(changed.data));
+  const cancel = await call('POST', '/tenant/subscription/actions', { action: 'cancel', reason: '测试立即取消' }, login.data.token);
+  assert(cancel.status === 200 && cancel.data.status === 'expired', 'cancel trial failed ' + JSON.stringify(cancel.data));
+  const user = sqlite.prepare("SELECT u.id FROM mt_tenant_users u JOIN mt_roles r ON r.id=u.role_id WHERE u.tenant_id=? AND r.role_key='tenant_admin' LIMIT 1").get(tid);
+  const sess = sqlite.prepare("SELECT COUNT(*) AS c FROM mt_sessions WHERE user_id=? AND user_type='tenant' AND revoked_at IS NULL").get(user.id);
+  assert(Number(sess.c) === 0, 'immediate cancel must revoke tenant sessions');
+  const notif = sqlite.prepare("SELECT title FROM mt_notifications WHERE tenant_id=? AND type='subscription' ORDER BY created_at DESC LIMIT 1").get(tid);
+  assert(notif && notif.title === '订阅已取消', 'immediate cancel must notify tenant');
+});
 await test('平台重置租户管理员密码同时作废其公开密码重置令牌', async () => {
   const adminRow = sqlite.prepare("SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)='admin@test.example' AND deleted_at IS NULL").get(tenantId);
   assert(adminRow && adminRow.id, 'tenant admin row missing');

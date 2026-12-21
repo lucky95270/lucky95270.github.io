@@ -2140,8 +2140,21 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
       patchSql += " AND NOT EXISTS (SELECT 1 FROM mt_tenant_users WHERE tenant_id=? AND id<>? AND lower(COALESCE(login_name,''))=lower(?) AND deleted_at IS NULL)";
       patchArgs.push(tenantId, id, nextLoginName);
     }
+    const roleLinkChanged = body.roleId !== undefined && roleId !== row.role_id;
     let patchUpd;
-    try { patchUpd = await run(db, patchSql, ...patchArgs); }
+    try {
+      if (roleLinkChanged) {
+        const linkBatch = [
+          db.prepare(patchSql).bind(...patchArgs),
+          db.prepare('DELETE FROM mt_tenant_user_roles WHERE user_id=? AND role_id=? AND EXISTS (SELECT 1 FROM mt_tenant_users WHERE id=? AND tenant_id=? AND role_id=?)').bind(id, row.role_id, id, tenantId, roleId),
+          db.prepare('INSERT OR IGNORE INTO mt_tenant_user_roles (user_id, role_id, created_at) SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM mt_tenant_users WHERE id=? AND tenant_id=? AND role_id=?)').bind(id, roleId, now(), id, tenantId, roleId)
+        ];
+        const linkResults = await db.batch(linkBatch);
+        patchUpd = linkResults[0];
+      } else {
+        patchUpd = await run(db, patchSql, ...patchArgs);
+      }
+    }
     catch (e) {
       if (/unique|constraint/i.test(String(e && e.message ? e.message : e))) fail(409, 'email_exists');
       throw e;
@@ -2149,10 +2162,6 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
     if (!patchUpd || !patchUpd.meta || Number(patchUpd.meta.changes) !== 1) {
       if (nextLoginName && await first(db, 'SELECT id FROM mt_tenant_users WHERE tenant_id=? AND id<>? AND lower(COALESCE(login_name,\'\'))=lower(?) AND deleted_at IS NULL', tenantId, id, nextLoginName)) fail(409, 'login_name_exists');
       fail(409, demoteLastGuard ? 'cannot_demote_last_admin' : 'user_state_changed');
-    }
-    if (body.roleId !== undefined && roleId !== row.role_id) {
-      await run(db, 'DELETE FROM mt_tenant_user_roles WHERE user_id=? AND role_id=?', id, row.role_id);
-      await run(db, 'INSERT OR IGNORE INTO mt_tenant_user_roles (user_id, role_id, created_at) VALUES (?,?,?)', id, roleId, now());
     }
     if (body.tags !== undefined) await syncUserTags(db, tenantId, id, tags);
     if (roleId !== row.role_id || nextUserType !== row.user_type || nextPasswordHash || (body.email !== undefined && email !== row.email)) await revokeSessions(db, 'tenant', id);
@@ -2421,9 +2430,10 @@ async function handleTenantBlacklists(request, env, db, seg, method, url, auth) 
   if (seg.length === 1 && method === 'DELETE') {
     requirePerm(auth, 'tenant.blacklists.manage'); const row = await first(db, 'SELECT * FROM mt_blacklists WHERE id=? AND tenant_id=?', seg[0], tenantId); if (!row) fail(404, 'blacklist_not_found');
     const body = await readJson(request).catch(() => ({}));
+    const blReason = requireReason(body);
     const blDel = await run(db, 'DELETE FROM mt_blacklists WHERE id=? AND tenant_id=?', row.id, tenantId);
     if (!blDel || !blDel.meta || Number(blDel.meta.changes) !== 1) fail(404, 'blacklist_not_found');
-    await audit(db, auth, 'blacklist.delete', 'blacklist', row.id, row.value, str(body.reason, 300), null, null, { ipHash: await ipHash(request, env) });
+    await audit(db, auth, 'blacklist.delete', 'blacklist', row.id, row.value, blReason, null, null, { ipHash: await ipHash(request, env) });
     return respond(request, 'DELETE', { ok: true });
   }
   fail(405, 'method_not_allowed');
@@ -2751,12 +2761,18 @@ async function handleTenantSubscription(request, env, db, seg, method, url, auth
     if (tenant.status === 'trial' || !tenant.expires_at || Number(tenant.expires_at) <= ts) {
       const expireUpd = await run(db, 'UPDATE mt_tenants SET status=?, expires_at=?, updated_at=? WHERE id=? AND status=?', 'expired', ts, ts, tenantId, tenant.status);
       if (!expireUpd || !expireUpd.meta || Number(expireUpd.meta.changes) !== 1) fail(409, 'tenant_state_changed');
+      await run(db, 'UPDATE mt_sessions SET revoked_at=? WHERE user_type=? AND user_id IN (SELECT id FROM mt_tenant_users WHERE tenant_id=?) AND revoked_at IS NULL', ts, 'tenant', tenantId);
+      await run(db, 'UPDATE public_sessions SET revoked_at=? WHERE tenant_id=? AND revoked_at IS NULL', ts, tenantId);
+      await run(db, 'UPDATE public_password_resets SET used_at=? WHERE tenant_id=? AND used_at IS NULL', ts, tenantId);
+      await run(db, "UPDATE mt_password_resets SET used_at=? WHERE scope='tenant' AND used_at IS NULL AND user_id IN (SELECT id FROM mt_tenant_users WHERE tenant_id=?)", ts, tenantId);
       await audit(db, auth, 'subscription.cancel', 'tenant', tenantId, tenant.name, reason, { status: tenant.status }, { status: 'expired' }, { ipHash: await ipHash(request, env) });
+      await queueNotification(db, { scope: 'tenant', tenantId, type: 'subscription', title: '订阅已取消', body: '订阅已取消并立即结束，原因：' + reason });
       return respond(request, 'POST', { ok: true, status: 'expired' });
     }
     const cancelUpd = await run(db, 'UPDATE mt_tenants SET cancel_at_period_end=1, updated_at=? WHERE id=? AND status=?', ts, tenantId, tenant.status);
     if (!cancelUpd || !cancelUpd.meta || Number(cancelUpd.meta.changes) !== 1) fail(409, 'tenant_state_changed');
     await audit(db, auth, 'subscription.cancel', 'tenant', tenantId, tenant.name, reason, { cancelAtPeriodEnd: tenant.cancel_at_period_end || 0 }, { cancelAtPeriodEnd: 1 }, { ipHash: await ipHash(request, env) });
+    await queueNotification(db, { scope: 'tenant', tenantId, type: 'subscription', title: '订阅将在到期后结束', body: '已取消自动续订，原因：' + reason });
     return respond(request, 'POST', { ok: true, cancelAtPeriodEnd: true });
   }
   if (action === 'resume') {
@@ -2765,6 +2781,7 @@ async function handleTenantSubscription(request, env, db, seg, method, url, auth
     const resumeUpd = await run(db, 'UPDATE mt_tenants SET cancel_at_period_end=0, updated_at=? WHERE id=? AND status=? AND cancel_at_period_end=1', ts, tenantId, tenant.status);
     if (!resumeUpd || !resumeUpd.meta || Number(resumeUpd.meta.changes) !== 1) fail(409, 'subscription_changed');
     await audit(db, auth, 'subscription.resume', 'tenant', tenantId, tenant.name, reason, { cancelAtPeriodEnd: tenant.cancel_at_period_end || 0 }, { cancelAtPeriodEnd: 0 }, { ipHash: await ipHash(request, env) });
+    await queueNotification(db, { scope: 'tenant', tenantId, type: 'subscription', title: '订阅已恢复', body: '已恢复订阅自动续期，原因：' + reason });
     return respond(request, 'POST', { ok: true, cancelAtPeriodEnd: false });
   }
   fail(400, 'unknown_action');
