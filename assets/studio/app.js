@@ -5476,7 +5476,7 @@
       if (state.mode !== 'markdown') { state.autoMarkdown = true; state.mode = 'markdown'; }
     } else if (state.autoMarkdown) {
       state.autoMarkdown = false;
-      state.mode = localStorage.getItem(LS.mode) || 'wysiwyg';
+      state.mode = safeGet(LS.mode, 'wysiwyg') || 'wysiwyg';
     }
     $$('#mode-switch button').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-mode') === state.mode); });
     state.selected.clear();
