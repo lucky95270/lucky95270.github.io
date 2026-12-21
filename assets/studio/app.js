@@ -5817,7 +5817,7 @@
       });
     }
     if (!sheetList.length) {
-      var names = Object.keys(zip.files).filter(function (n) { return /^xl\/worksheets\/sheet\d+\.xml$/i.test(n); }).sort();
+      var names = Object.keys(zip.files).filter(function (n) { return /^xl\/worksheets\/sheet\d+\.xml$/i.test(n); }).sort(function (a, b) { return Number((a.match(/(\d+)\.xml$/i) || [])[1] || 0) - Number((b.match(/(\d+)\.xml$/i) || [])[1] || 0); });
       sheetList = names.map(function (n, i) { return { name: 'Sheet' + (i + 1), path: n }; });
     }
     if (!sheetList.length) throw new Error('XLSX 中没有工作表');

@@ -16,6 +16,7 @@ import {
 } from '../functions/api/studio/_core.js';
 import { onRequest as githubProxy, githubPathAllowed } from '../functions/api/github/[[path]].js';
 import { onRequest as aiProxy } from '../functions/api/ai/[[path]].js';
+import { mediaPathAllowed } from '../functions/api/media/[[path]].js';
 import { handleAdmin } from '../functions/api/admin/_core.js';
 
 const ROOT = path.resolve(new URL('..', import.meta.url).pathname);
@@ -351,10 +352,11 @@ await test('票据交换签发 HttpOnly Secure SameSite=None Cookie，数据库�
   assertEqual(String(cookie.attrs.samesite).toLowerCase(), 'none', 'cookie SameSite=None');
   assert(cookie.attrs.domain === undefined, 'cookie must not set Domain');
   assert(cookie.maxAge > 0, 'cookie Max-Age');
-  const row = sqlite.prepare('SELECT * FROM studio_sessions ORDER BY created_at DESC LIMIT 1').get();
+  const sessionHash = sha256('studio-session:' + cookie.value);
+  const row = sqlite.prepare('SELECT * FROM studio_sessions WHERE token_hash=?').get(sessionHash);
   assert(row, 'session row missing');
   assertEqual(row.github_login, 'lucky95270', 'github login');
-  assertEqual(row.token_hash, sha256('studio-session:' + cookie.value), 'session token hash');
+  assertEqual(row.token_hash, sessionHash, 'session token hash');
   assert(row.token_hash !== cookie.value, 'session token stored raw');
   assert(row.github_token_enc.startsWith('v1.'), 'GitHub token not encrypted');
   for (const [key, value] of Object.entries(row)) {
@@ -693,6 +695,16 @@ await test('GitHub 代理仓库路径边界：拒绝同前缀其他仓库与父�
   assertEqual(githubPathAllowed('/repos/lucky95270/lucky95270.github.io-evil/contents'), false, 'same-prefix repo rejected');
   assertEqual(githubPathAllowed('/repos/lucky95270/lucky95270.github.io/../secret'), false, 'parent traversal rejected');
   assertEqual(githubPathAllowed(''), false, 'empty path rejected');
+});
+
+await test('媒体代理路径白名单：只允许 Studio 使用的四个端点', async () => {
+  assertEqual(mediaPathAllowed('/list'), true, '/list allowed');
+  assertEqual(mediaPathAllowed('/upload'), true, '/upload allowed');
+  assertEqual(mediaPathAllowed('/move'), true, '/move allowed');
+  assertEqual(mediaPathAllowed('/object'), true, '/object allowed');
+  assertEqual(mediaPathAllowed('/admin'), false, 'unknown media endpoint rejected');
+  assertEqual(mediaPathAllowed('/../upload'), false, 'media parent traversal rejected');
+  assertEqual(mediaPathAllowed(''), false, 'empty media path rejected');
 });
 
 await test('前端静态断言：app.js/admin.js 无浏览器 GitHub Token 存储、请求头与 hash 解析', async () => {

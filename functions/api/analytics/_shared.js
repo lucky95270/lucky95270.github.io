@@ -662,7 +662,7 @@ function sanitizePrefsPatch(base, patch) {
     for (const item of patch.bookmarks) {
       if (typeof item !== 'string') continue;
       const v = item.trim();
-      if (!v || v.length > PREF_MAX_BOOKMARK_LEN || v.charAt(0) !== '/' || seen.has(v)) continue;
+      if (!v || v.length > PREF_MAX_BOOKMARK_LEN || v.charAt(0) !== '/' || v.charAt(1) === '/' || /[\\\s\u0000-\u001f\u007f]/.test(v) || /(^|\/)\.\.(\/|$)/.test(v) || seen.has(v)) continue;
       seen.add(v);
       list.push(v);
       if (list.length >= PREF_MAX_BOOKMARKS) break;

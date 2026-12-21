@@ -4,6 +4,9 @@ import { loadStudioSession } from '../studio/_core.js';
 
 const ALLOWED_ORIGINS = ['https://lucky95270.github.io', 'https://lucky95270-blog.pages.dev'];
 const ALLOWED_METHODS = ['GET', 'HEAD', 'POST', 'DELETE'];
+export function mediaPathAllowed(path) {
+  return ['/list', '/upload', '/move', '/object'].includes(String(path || ''));
+}
 
 function cors(request) {
   const origin = request.headers.get('Origin') || '';
@@ -39,6 +42,12 @@ export async function onRequest(context) {
   }
   const segs = params.path;
   const rest = '/' + (Array.isArray(segs) ? segs.join('/') : String(segs || ''));
+  if (!mediaPathAllowed(rest)) {
+    return new Response(JSON.stringify({ ok: false, error: 'media_path_not_allowed' }), {
+      status: 403,
+      headers: { 'Content-Type': 'application/json', ...cors(request) },
+    });
+  }
   const url = new URL(request.url);
   const target = 'https://blog-media-upload.gmyyds2022.workers.dev' + rest + url.search;
   const headers = { 'User-Agent': 'blog-studio-pages' };

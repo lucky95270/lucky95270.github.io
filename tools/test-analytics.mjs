@@ -839,7 +839,7 @@ async function main() {
       assertError(bad, 400, 'invalid_preferences');
       const evil = await client.raw('POST', '/api/analytics/preferences', {
         origin: ORIGIN, ip: ipPrefsA,
-        body: { prefs: { theme: 'evil', lang: 'xx', font: 99, pager: { pageSize: 99999, fontSize: 9, buttonSize: -3, theme: 'neon', density: 'wide' }, bookmarks: ['https://evil.example', '/ok/', 123], hacked: 'x', particles: { speed: 99, count: 99999, mode: 'evil', color: 'javascript:' } } },
+        body: { prefs: { theme: 'evil', lang: 'xx', font: 99, pager: { pageSize: 99999, fontSize: 9, buttonSize: -3, theme: 'neon', density: 'wide' }, bookmarks: ['https://evil.example', '//evil.example/path', '/\\\\evil', '/a/../b', '/ok/', 123], hacked: 'x', particles: { speed: 99, count: 99999, mode: 'evil', color: 'javascript:' } } },
       });
       assert.equal(evil.status, 200);
       assert.equal(evil.json.prefs.theme, 'sky', '非法主题应保持原值');

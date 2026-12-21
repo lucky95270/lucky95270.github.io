@@ -83,7 +83,7 @@
     raw.forEach(function (item) {
       if (typeof item !== 'string') return;
       var v = item.trim();
-      if (!v || v.length > MAX_BOOKMARK_LEN || v.charAt(0) !== '/' || seen[v]) return;
+      if (!v || v.length > MAX_BOOKMARK_LEN || v.charAt(0) !== '/' || v.charAt(1) === '/' || /[\\\s\u0000-\u001f\u007f]/.test(v) || /(^|\/)\.\.(\/|$)/.test(v) || seen[v]) return;
       seen[v] = 1;
       out.push(v);
     });
