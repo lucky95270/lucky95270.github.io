@@ -2042,6 +2042,24 @@ await test('实名/申诉支持按邮箱代创建并返回分页元数据', asyn
   const apList = await call('GET', '/tenant/appeals?page=1&pageSize=1', undefined, adminTok);
   assert(apList.status === 200 && apList.data.appeals.length <= 1 && Number(apList.data.total) >= 1 && Number(apList.data.pages) >= 1 && Number(apList.data.pageSize) === 1, 'appeal pagination meta missing ' + JSON.stringify(apList.data).slice(0, 200));
 });
+await test('通知/临时授权/黑名单/支持授权列表返回服务端分页元数据', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  assert(adminLogin.status === 200 && adminLogin.data.token, 'tenant admin login failed');
+  const adminTok = adminLogin.data.token;
+  const notif = await call('GET', '/notifications?npage=1&npsize=1', undefined, adminTok);
+  assert(notif.status === 200 && (notif.data.notifications || []).length <= 1 && Number(notif.data.page) === 1 && Number(notif.data.pageSize) === 1 && Number(notif.data.total) >= 1 && Number(notif.data.pages) >= 1 && notif.data.unread !== undefined, 'notification pagination meta missing ' + JSON.stringify(notif.data).slice(0, 200));
+  const temp = await call('GET', '/tenant/temp-grants?page=1&pageSize=1', undefined, adminTok);
+  assert(temp.status === 200 && (temp.data.grants || []).length <= 1 && Number(temp.data.page) === 1 && Number(temp.data.pageSize) === 1 && Number(temp.data.total) >= 1 && Number(temp.data.pages) >= 1, 'temp grants pagination meta missing ' + JSON.stringify(temp.data).slice(0, 200));
+  const ip = '198.51.100.' + (200 + (Date.now() % 50));
+  const bl = await call('POST', '/tenant/blacklists', { kind: 'ip', value: ip, reason: '黑名单分页测试' }, adminTok);
+  assert(bl.status === 200 || bl.status === 409, 'create blacklist for pagination failed');
+  const black = await call('GET', '/tenant/blacklists?page=1&pageSize=1', undefined, adminTok);
+  assert(black.status === 200 && (black.data.blacklists || []).length <= 1 && Number(black.data.page) === 1 && Number(black.data.pageSize) === 1 && Number(black.data.total) >= 1 && Number(black.data.pages) >= 1, 'blacklist pagination meta missing ' + JSON.stringify(black.data).slice(0, 200));
+  const support = await call('GET', '/tenant/support-grants?page=1&pageSize=1', undefined, adminTok);
+  assert(support.status === 200 && (support.data.grants || []).length <= 1 && Number(support.data.page) === 1 && Number(support.data.pageSize) === 1 && Number(support.data.total) >= 1 && Number(support.data.pages) >= 1, 'support grants pagination meta missing ' + JSON.stringify(support.data).slice(0, 200));
+  const notif2 = await call('GET', '/notifications?npage=2&npsize=1', undefined, adminTok);
+  assert(notif2.status === 200 && Number(notif2.data.page) === 2, 'notification page 2 must be reachable');
+});
 await test('平台重置租户管理员密码同时作废其公开密码重置令牌', async () => {
   const adminRow = sqlite.prepare("SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)='admin@test.example' AND deleted_at IS NULL").get(tenantId);
   assert(adminRow && adminRow.id, 'tenant admin row missing');

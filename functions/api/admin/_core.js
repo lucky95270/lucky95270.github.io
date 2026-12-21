@@ -2306,8 +2306,11 @@ async function handleTenantTags(request, env, db, seg, method, url, auth) {
 async function handleTenantBlacklists(request, env, db, seg, method, url, auth) {
    const tenantId = requireTenant(auth);
   if (!seg.length && method === 'GET') {
-    requirePerm(auth, 'tenant.blacklists.view'); const rows = await all(db, 'SELECT * FROM mt_blacklists WHERE tenant_id=? AND (expires_at IS NULL OR expires_at>?) ORDER BY created_at DESC', tenantId, now());
-    return respond(request, 'GET', { ok: true, blacklists: rows.map((r) => ({ id: r.id, kind: r.kind, value: r.value, reason: r.reason, expiresAt: r.expires_at, createdAt: r.created_at, createdBy: r.created_by })) });
+    requirePerm(auth, 'tenant.blacklists.view');
+    const { page, pageSize, offset } = pageParams(url, 20);
+    const total = Number((await first(db, 'SELECT COUNT(*) AS c FROM mt_blacklists WHERE tenant_id=? AND (expires_at IS NULL OR expires_at>?)', tenantId, now()))?.c || 0);
+    const rows = await all(db, 'SELECT * FROM mt_blacklists WHERE tenant_id=? AND (expires_at IS NULL OR expires_at>?) ORDER BY created_at DESC LIMIT ? OFFSET ?', tenantId, now(), pageSize, offset);
+    return respond(request, 'GET', { ok: true, blacklists: rows.map((r) => ({ id: r.id, kind: r.kind, value: r.value, reason: r.reason, expiresAt: r.expires_at, createdAt: r.created_at, createdBy: r.created_by })), total, page, pageSize, pages: Math.max(1, Math.ceil(total / pageSize)) });
   }
   if (method === 'POST') {
     requirePerm(auth, 'tenant.blacklists.manage'); const body = await readJson(request); const kind = str(body.kind, 20) === 'user' ? 'user' : 'ip'; const value = str(body.value, 200); if (!value) fail(400, 'value_required'); const reason = requireReason(body);
@@ -2449,8 +2452,11 @@ async function handleTenantAppeals(request, env, db, seg, method, url, auth) {
 async function handleTenantTempGrants(request, env, db, seg, method, url, auth) {
    const tenantId = requireTenant(auth);
   if (!seg.length && method === 'GET') {
-    requirePerm(auth, 'tenant.temp_grants.view'); const rows = await all(db, "SELECT g.*, u.nickname, u.email, r.name AS role_name FROM mt_temp_grants g LEFT JOIN mt_tenant_users u ON u.id=g.user_id AND u.tenant_id=g.tenant_id LEFT JOIN mt_roles r ON r.id=g.role_id AND r.scope='tenant' AND r.tenant_id=g.tenant_id WHERE g.tenant_id=? ORDER BY g.created_at DESC", tenantId);
-    return respond(request, 'GET', { ok: true, grants: rows.map((g) => ({ id: g.id, userId: g.user_id, user: g.nickname || '', email: g.email || '', roleId: g.role_id, roleName: g.role_name || '', permissionKey: g.permission_key, reason: g.reason, expiresAt: g.expires_at, revokedAt: g.revoked_at, createdAt: g.created_at })) });
+    requirePerm(auth, 'tenant.temp_grants.view');
+    const { page, pageSize, offset } = pageParams(url, 20);
+    const total = Number((await first(db, 'SELECT COUNT(*) AS c FROM mt_temp_grants WHERE tenant_id=?', tenantId))?.c || 0);
+    const rows = await all(db, "SELECT g.*, u.nickname, u.email, r.name AS role_name FROM mt_temp_grants g LEFT JOIN mt_tenant_users u ON u.id=g.user_id AND u.tenant_id=g.tenant_id LEFT JOIN mt_roles r ON r.id=g.role_id AND r.scope='tenant' AND r.tenant_id=g.tenant_id WHERE g.tenant_id=? ORDER BY g.created_at DESC LIMIT ? OFFSET ?", tenantId, pageSize, offset);
+    return respond(request, 'GET', { ok: true, grants: rows.map((g) => ({ id: g.id, userId: g.user_id, user: g.nickname || '', email: g.email || '', roleId: g.role_id, roleName: g.role_name || '', permissionKey: g.permission_key, reason: g.reason, expiresAt: g.expires_at, revokedAt: g.revoked_at, createdAt: g.created_at })), total, page, pageSize, pages: Math.max(1, Math.ceil(total / pageSize)) });
   }
   if (method === 'POST') {
     requirePerm(auth, 'tenant.temp_grants.manage'); const body = await readJson(request); const userEmail = str(body.userEmail !== undefined ? body.userEmail : body.email, 200).toLowerCase(); let userId = str(body.userId, 80); let u; if (userEmail) u = await first(db, 'SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)=? AND deleted_at IS NULL AND status=?', tenantId, userEmail, 'active'); else u = await first(db, 'SELECT id FROM mt_tenant_users WHERE id=? AND tenant_id=? AND deleted_at IS NULL AND status=?', userId, tenantId, 'active'); if (!u) fail(400, 'user_invalid'); userId = u.id; const reason = requireReason(body); const days = Math.max(1, Math.min(365, int(body.days, 7))); const maxExpires = now() + days * 86400000; const requestedExpires = int(body.expiresAt, 0); const expiresAt = requestedExpires > 0 ? Math.min(requestedExpires, maxExpires) : maxExpires; if (expiresAt <= now()) fail(400, 'expires_invalid');
@@ -2486,8 +2492,10 @@ async function handleTenantSupportGrants(request, env, db, seg, method, url, aut
    const tenantId = requireTenant(auth);
   if (!seg.length && method === 'GET') {
     if (!hasPerm(auth, 'tenant.security.view') && !hasPerm(auth, 'tenant.security.manage')) fail(403, 'permission_denied', { permission: 'tenant.security.view' });
-    const rows = await all(db, 'SELECT g.*, p.name AS platform_name, p.email AS platform_email FROM mt_support_grants g LEFT JOIN mt_platform_users p ON p.id=g.platform_user_id WHERE g.tenant_id=? ORDER BY g.created_at DESC', tenantId);
-    return respond(request, 'GET', { ok: true, grants: rows.map((g) => ({ id: g.id, platformUserId: g.platform_user_id, platformName: g.platform_name || '', platformEmail: g.platform_email || '', reason: g.reason, expiresAt: g.expires_at, revokedAt: g.revoked_at, createdAt: g.created_at })) });
+    const { page, pageSize, offset } = pageParams(url, 20);
+    const total = Number((await first(db, 'SELECT COUNT(*) AS c FROM mt_support_grants WHERE tenant_id=?', tenantId))?.c || 0);
+    const rows = await all(db, 'SELECT g.*, p.name AS platform_name, p.email AS platform_email FROM mt_support_grants g LEFT JOIN mt_platform_users p ON p.id=g.platform_user_id WHERE g.tenant_id=? ORDER BY g.created_at DESC LIMIT ? OFFSET ?', tenantId, pageSize, offset);
+    return respond(request, 'GET', { ok: true, grants: rows.map((g) => ({ id: g.id, platformUserId: g.platform_user_id, platformName: g.platform_name || '', platformEmail: g.platform_email || '', reason: g.reason, expiresAt: g.expires_at, revokedAt: g.revoked_at, createdAt: g.created_at })), total, page, pageSize, pages: Math.max(1, Math.ceil(total / pageSize)) });
   }
   if (method === 'POST') {
     requirePerm(auth, 'tenant.security.manage'); const body = await readJson(request);
@@ -2843,8 +2851,13 @@ async function handleNotifications(request, env, db, seg, method, url, auth) {
   const recipientSql = "(user_id=? OR (recipient_email<>'' AND lower(recipient_email)=?) OR (COALESCE(user_id,'')='' AND COALESCE(recipient_email,'')='' AND channel='in_app'))";
   const recipientArgs = [auth.userId, email];
   if (!seg.length && method === 'GET') {
-    const rows = await all(db, 'SELECT * FROM mt_notifications WHERE ' + scopeSql + ' AND ' + recipientSql + ' ORDER BY created_at DESC LIMIT 100', ...scopeArgs, ...recipientArgs);
-    return respond(request, 'GET', { ok: true, notifications: rows.map((n) => {
+    const nPage = Math.max(1, int(url.searchParams.get('npage'), 1));
+    const nSize = Math.max(1, Math.min(50, int(url.searchParams.get('npsize'), 10)));
+    const whereSql = 'WHERE ' + scopeSql + ' AND ' + recipientSql;
+    const total = Number((await first(db, 'SELECT COUNT(*) AS c FROM mt_notifications ' + whereSql, ...scopeArgs, ...recipientArgs))?.c || 0);
+    const unread = Number((await first(db, 'SELECT COUNT(*) AS c FROM mt_notifications ' + whereSql + ' AND status=?', ...scopeArgs, ...recipientArgs, 'unread'))?.c || 0);
+    const rows = await all(db, 'SELECT * FROM mt_notifications ' + whereSql + ' ORDER BY created_at DESC LIMIT ? OFFSET ?', ...scopeArgs, ...recipientArgs, nSize, (nPage - 1) * nSize);
+    return respond(request, 'GET', { ok: true, total, unread, page: nPage, pageSize: nSize, pages: Math.max(1, Math.ceil(total / nSize)), notifications: rows.map((n) => {
       // 历史数据中可能残留含重置令牌的链接；通知接口永不回传原始令牌。
       const hasResetToken = /(?:admin_invite|admin_reset|public_reset)=/.test(String(n.link || '') + ' ' + String(n.body || ''));
       return { id: n.id, channel: n.channel, type: n.type, title: n.title, body: hasResetToken ? '重置链接已隐藏' : n.body, link: hasResetToken ? '' : n.link, status: n.status, createdAt: n.created_at, readAt: n.read_at };

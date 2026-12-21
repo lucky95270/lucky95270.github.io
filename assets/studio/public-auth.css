@@ -652,3 +652,7 @@ textarea:disabled {
   .public-auth-card :is(input, textarea, select),
   .dlg :is(input, textarea, select) { font-size: 16px !important; }
 }
+
+.pa-password-box { margin-top: 14px; padding: 12px 14px; border: 1px solid var(--line, rgba(128,128,128,.28)); border-radius: 12px; background: color-mix(in srgb, var(--card, #fff) 88%, transparent); }
+.pa-password-box > summary { cursor: pointer; font-weight: 600; color: var(--text, inherit); }
+.pa-password-box .pa-form { margin-top: 10px; }

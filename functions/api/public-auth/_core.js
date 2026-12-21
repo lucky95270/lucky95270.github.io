@@ -1128,6 +1128,40 @@ async function handleLogout(request, env, db) {
   return respond(request, env, 'POST', { ok: true }, 200, { 'Set-Cookie': clearSessionCookieHeader() });
 }
 
+async function handleChangePassword(request, env, db) {
+  const session = await loadPublicSession(db, request);
+  if (!session) fail(401, 'unauthorized');
+  const { row, token } = session;
+  await requireCsrf(request, token, env);
+  const body = await readJson(request);
+  const oldPassword = String(body.oldPassword != null ? body.oldPassword : (body.currentPassword != null ? body.currentPassword : ''));
+  const newPassword = String(body.newPassword != null ? body.newPassword : (body.password != null ? body.password : '')).slice(0, 512);
+  if (!oldPassword) fail(400, 'old_password_required');
+  if (!newPassword) fail(400, 'password_required');
+  const user = await first(db, 'SELECT * FROM mt_tenant_users WHERE id=? AND tenant_id=? AND deleted_at IS NULL', row.user_id, row.tenant_id);
+  if (!user || user.status !== 'active') fail(401, 'unauthorized');
+  if (!(await verifyPassword(oldPassword, user.password_hash))) fail(400, 'old_password_invalid');
+  if (oldPassword === newPassword) fail(400, 'password_reuse');
+  const basePolicy = validatePassword(newPassword);
+  if (!basePolicy.ok) throw weakPasswordError(basePolicy);
+  const policy = validatePassword(newPassword, { email: user.email, nickname: user.nickname, username: row.username });
+  if (!policy.ok) throw weakPasswordError(policy);
+  const passwordHash = await hashPassword(newPassword);
+  const ts = now();
+  const results = await db.batch([
+    db.prepare('UPDATE mt_tenant_users SET password_hash=?, must_change_password=0, updated_at=? WHERE id=? AND tenant_id=? AND status=?').bind(passwordHash, ts, row.user_id, row.tenant_id, 'active'),
+    db.prepare('UPDATE public_sessions SET revoked_at=? WHERE tenant_id=? AND user_id=? AND token_hash<>? AND revoked_at IS NULL').bind(ts, row.tenant_id, row.user_id, session.tokenHash),
+    db.prepare("UPDATE mt_sessions SET revoked_at=? WHERE user_type='tenant' AND tenant_id=? AND user_id=? AND revoked_at IS NULL").bind(ts, row.tenant_id, row.user_id)
+  ]);
+  if (Number(results && results[0] && results[0].meta && results[0].meta.changes || 0) !== 1) fail(401, 'unauthorized');
+  await writeAudit(db, { tenantId: row.tenant_id, userId: row.user_id, email: row.email, nickname: row.nickname, action: 'auth.public_change_password', ipHashValue: await ipHash(request, env) });
+  const maxAge = Math.max(1, Math.floor((Number(row.expires_at) - now()) / 1000));
+  return respond(request, env, 'POST', { ok: true, message: '密码已修改，其他已登录会话已失效。' }, 200, {
+    'Set-Cookie': sessionCookieHeader(token, maxAge),
+    [CSRF_HEADER_NAME]: await csrfTokenForSession(token, env)
+  });
+}
+
 /* ---------------- router ---------------- */
 function actionFromPath(pathname) {
   return String(pathname || '')
@@ -1139,6 +1173,7 @@ const METHOD_BY_ACTION = {
   login: 'POST',
   'forgot-password': 'POST',
   'reset-password': 'POST',
+  'change-password': 'POST',
   me: 'GET',
   logout: 'POST',
   config: 'GET'
@@ -1181,6 +1216,7 @@ export async function handlePublicAuth(request, env, runtime) {
     if (action === 'login') return await handleLogin(request, env, db);
     if (action === 'forgot-password') return await handleForgot(request, env, db, runtime);
     if (action === 'reset-password') return await handleReset(request, env, db);
+    if (action === 'change-password') return await handleChangePassword(request, env, db);
     if (action === 'me') return await handleMe(request, env, db);
     if (action === 'logout') return await handleLogout(request, env, db);
     fail(404, 'not_found');

@@ -62,7 +62,10 @@
     quota_exceeded: '当前站点注册人数已达上限，请稍后再试。',
     reader_role_unavailable: '当前站点暂不可注册，请联系管理员。',
     too_many_attempts: '请求过于频繁，请稍后重试。',
-    unauthorized: '登录已过期，请重新登录。'
+    unauthorized: '登录已过期，请重新登录。',
+    old_password_required: '请输入当前密码。',
+    old_password_invalid: '当前密码不正确。',
+    password_reuse: '新密码不能与当前密码相同。'
   };
 
   var STORAGE_ERROR_TEXT = {
@@ -1201,11 +1204,43 @@
           '<button class="btn ghost pa-danger" type="button" data-pa-logout>退出登录</button>' +
         '</div>' +
         '<p class="pa-note">公开账号会话仅用于读者账号，不会获得 GitHub 仓库或后台管理权限。</p>' +
+        '<details class="pa-password-box"><summary>修改密码</summary>' +
+          '<form id="pa-change-password-form" class="pa-form" novalidate>' +
+            '<label class="pa-field"><span>当前密码</span><input type="password" name="oldPassword" autocomplete="current-password" required></label>' +
+            '<label class="pa-field"><span>新密码</span><input type="password" name="newPassword" autocomplete="new-password" required placeholder="8-128 位，至少 3 类字符"></label>' +
+            '<label class="pa-field"><span>确认新密码</span><input type="password" name="confirmPassword" autocomplete="new-password" required></label>' +
+            '<div class="pa-error" data-pa-error hidden></div>' +
+            '<button class="btn primary" type="submit">保存新密码</button>' +
+            '<p class="pa-hint">修改成功后其他已登录设备会话将被撤销，当前会话保持登录。</p>' +
+          '</form>' +
+        '</details>' +
       '</div>' +
       articleWorkspaceMarkup();
     root.innerHTML = panelShell('我的公开账号', '登录状态由 HttpOnly Cookie 保存，页面脚本无法读取会话令牌。', body);
     bindCloseButton();
     initArticleWorkspace();
+    var cpForm = root.querySelector('#pa-change-password-form');
+    if (cpForm) cpForm.addEventListener('submit', async function (event) {
+      event.preventDefault();
+      if (isBusy(cpForm)) return;
+      var oldPassword = String(cpForm.elements.oldPassword.value || '');
+      var newPassword = String(cpForm.elements.newPassword.value || '');
+      var confirmPassword = String(cpForm.elements.confirmPassword.value || '');
+      setFormError(cpForm, '');
+      if (!oldPassword) { setFormError(cpForm, '请输入当前密码。'); return; }
+      if (!newPassword) { setFormError(cpForm, '请输入新密码。'); return; }
+      if (newPassword !== confirmPassword) { setFormError(cpForm, '两次输入的新密码不一致。'); return; }
+      if (oldPassword === newPassword) { setFormError(cpForm, '新密码不能与当前密码相同。'); return; }
+      setBusy(cpForm, true);
+      try {
+        var result = await api('/change-password', { method: 'POST', body: { oldPassword: oldPassword, newPassword: newPassword }, csrf: state.csrf });
+        await showAccount(result && result.message ? result.message : '密码已修改，其他已登录会话已失效。');
+      } catch (error) {
+        setFormError(cpForm, errorMessage(error));
+      } finally {
+        setBusy(cpForm, false);
+      }
+    });
   }
 
   async function showAccount(notice, unauthorizedMessage) {

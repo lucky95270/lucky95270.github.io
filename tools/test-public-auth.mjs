@@ -570,6 +570,41 @@ await test('Cookie 登录、me、CSRF 登出与公开/后台会话物理隔离',
   assertEqual((await callAuth('GET', '/me', undefined, expiring.session)).status, 401, 'expired cookie session');
 });
 
+await test('公开账号修改密码校验旧密码、CSRF并撤销其他会话', async () => {
+  const email = 'change.pwd@example.test';
+  const oldPwd = 'Harbor#92Lamp';
+  const newPwd = 'NewHarbor#93Lamp';
+  const reg = await register(email, oldPwd, '改密用户');
+  assertEqual(reg.status, 200, 'register for change password');
+  const a = await login(email, oldPwd);
+  const b = await login(email, oldPwd);
+  assertEqual(a.status, 200, 'login session A');
+  assertEqual(b.status, 200, 'login session B');
+  const sessionA = a.session; const sessionB = b.session;
+  const noCsrf = await callAuth('POST', '/change-password', { oldPassword: oldPwd, newPassword: newPwd }, sessionA, { sendCsrf: false });
+  assertEqual(noCsrf.status, 403, 'change password without csrf');
+  assertEqual(noCsrf.data.error, 'csrf_required', 'change password csrf error');
+  const wrongOld = await callAuth('POST', '/change-password', { oldPassword: 'Wrong#Pass92!', newPassword: newPwd }, sessionA);
+  assertEqual(wrongOld.status, 400, 'wrong old password');
+  assertEqual(wrongOld.data.error, 'old_password_invalid', 'wrong old password code');
+  const reuse = await callAuth('POST', '/change-password', { oldPassword: oldPwd, newPassword: oldPwd }, sessionA);
+  assertEqual(reuse.status, 400, 'password reuse rejected');
+  assertEqual(reuse.data.error, 'password_reuse', 'password reuse code');
+  const weak = await callAuth('POST', '/change-password', { oldPassword: oldPwd, newPassword: '12345678' }, sessionA);
+  assertEqual(weak.status, 400, 'weak new password');
+  assertEqual(weak.data.error, 'weak_password', 'weak new password code');
+  const ok = await callAuth('POST', '/change-password', { oldPassword: oldPwd, newPassword: newPwd }, sessionA);
+  assertEqual(ok.status, 200, 'change password success');
+  const meA = await callAuth('GET', '/me', undefined, sessionA);
+  assertEqual(meA.status, 200, 'current session remains valid');
+  const meB = await callAuth('GET', '/me', undefined, sessionB);
+  assertEqual(meB.status, 401, 'other session must be revoked');
+  const oldLogin = await login(email, oldPwd);
+  assertEqual(oldLogin.status, 401, 'old password must not login');
+  const newLogin = await login(email, newPwd);
+  assertEqual(newLogin.status, 200, 'new password must login');
+});
+
 await test('Studio 公开账号面板不存储会话令牌并携带 Cookie/CSRF 凭据', async () => {
   const source = readFileSync(path.join(ROOT, 'assets/studio/public-auth.js'), 'utf8');
   assert(!source.includes('sessionStorage'), 'public auth panel must not use sessionStorage');
@@ -595,6 +630,7 @@ await test('Studio 公开账号面板不存储会话令牌并携带 Cookie/CSRF 
   const backendCodes = new Set(Array.from(coreSource.matchAll(/fail\([^,]+,\s*'([a-z0-9_]+)'/g)).map((m) => m[1]));
   const missingCodes = Array.from(backendCodes).filter((c) => !errorKeys.has(c)).sort();
   assert(missingCodes.length === 0, 'missing public auth error translations: ' + missingCodes.join(','));
+  assert(source.includes('id="pa-change-password-form"') && source.includes("api('/change-password'"), 'public account panel must expose change password');
 });
 
 await test('登录失败锁定、成功清零与固定窗口限流', async () => {
