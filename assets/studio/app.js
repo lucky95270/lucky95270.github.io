@@ -10720,8 +10720,9 @@
     var s = chatActive();
     confirmAction('删除当前对话', '确定删除「' + (s.title || '新对话') + '」及其全部消息？删除后会进入回收站，可恢复。').then(function (ok) {
       if (!ok) return;
+      if (state.aiStream && state.aiStream.sessionId === s.id) abortChatStream();
       chatTrashSession(s);
-      renderAIChatPage(); toast('已移入回收站');
+      renderAIChatPage(); updateChatControls(); toast('已移入回收站');
     });
   }
   function confirmDangerText(title, message, phrase) {
@@ -11119,9 +11120,10 @@
           e.stopPropagation();
           confirmAction('删除会话', '确定删除「' + (row.querySelector('.cs-title b').textContent || '该会话') + '」？').then(function (ok) {
             if (!ok) return;
+            if (state.aiStream && state.aiStream.sessionId === id) abortChatStream();
             var sdel = chatLoadStore().sessions.find(function (x) { return x.id === id; });
             if (sdel) chatTrashSession(sdel);
-            if (state.aiSessions && state.aiSessions.active === id) renderAIChatPage();
+            if (state.aiSessions && state.aiSessions.active === id) { renderAIChatPage(); updateChatControls(); }
             render();
           });
         };
