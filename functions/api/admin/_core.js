@@ -887,8 +887,8 @@ async function handlePlatformTenants(request, env, db, seg, method, url) {
     }
     if (action === 'reset_admin_password') {
       requirePerm(auth, 'platform.tenants.reset_password');
-      const admin = await first(db, "SELECT u.* FROM mt_tenant_users u JOIN mt_roles r ON r.id=u.role_id WHERE u.tenant_id=? AND r.tenant_id=? AND r.role_key='tenant_admin' AND u.deleted_at IS NULL LIMIT 1", id, id);
-      if (!admin) fail(404, 'tenant_admin_not_found');
+      const admin = await first(db, "SELECT u.* FROM mt_tenant_users u JOIN mt_roles r ON r.id=u.role_id WHERE u.tenant_id=? AND r.tenant_id=? AND r.role_key='tenant_admin' AND u.deleted_at IS NULL ORDER BY CASE WHEN u.status='active' THEN 0 ELSE 1 END, u.created_at ASC LIMIT 1", id, id);
+      if (!admin || admin.status !== 'active') fail(404, 'tenant_admin_not_found');
       const pwd = strongPassword();
       await run(db, 'UPDATE mt_tenant_users SET password_hash=?, must_change_password=1, updated_at=? WHERE id=?', await hashPassword(pwd), now(), admin.id);
       await revokeSessions(db, 'tenant', admin.id);
