@@ -6163,7 +6163,8 @@
     for (var i = 0; i < files.length; i++) {
       var file = files[i];
       if (!/\.(md|markdown|txt|html|htm|docx|xlsx|pptx)$/i.test(file.name)) continue;
-      if (Number(file.size) > 25 * 1024 * 1024) { failedCount++; continue; }
+      var importMax = /\.pptx$/i.test(file.name) ? 30 * 1024 * 1024 : 25 * 1024 * 1024;
+      if (Number(file.size) > importMax) { failedCount++; continue; }
       try {
         var ext = (file.name.match(/\.([^.]+)$/) || ['', ''])[1].toLowerCase();
         var baseTitle = file.name.replace(/\.[^.]+$/, '').replace(/^\d{4}-\d{2}-\d{2}-/, '') || '导入文档';
@@ -11641,12 +11642,12 @@
   function aiHistImportData(data) {
     if (!data || data.type !== 'studio-ai-history' || !Array.isArray(data.sessions)) { toast('文件格式不是 Studio 历史记录', 'fail'); return; }
     if (data.sessions.length > 5000) { toast('导入的会话数量超过 5000 条上限', 'fail'); return; }
-    var st = chatLoadStore(), dirMap = {}, catMap = {};
+    var st = chatLoadStore(), dirMap = Object.create(null), catMap = Object.create(null);
     (Array.isArray(data.dirs) ? data.dirs : []).slice(0, 1000).forEach(function (d) { if (!d || !d.id) return; var did = String(d.id).slice(0, 100); if (!st.dirs.some(function (x) { return x.id === did; })) st.dirs.push({ id: did, name: String(d.name || '目录').slice(0, 120), parentId: String(d.parentId || '').slice(0, 100), createdAt: Number(d.createdAt) || Date.now(), updatedAt: Number(d.updatedAt) || Date.now() }); dirMap[d.id] = did; });
     (Array.isArray(data.categories) ? data.categories : []).slice(0, 2000).forEach(function (c) { if (!c || !c.id) return; var cid = String(c.id).slice(0, 100); if (!st.categories.some(function (x) { return x.id === cid; })) st.categories.push({ id: cid, name: String(c.name || '分类').slice(0, 120), parentId: String(c.parentId || '').slice(0, 100), createdAt: Number(c.createdAt) || Date.now(), updatedAt: Number(c.updatedAt) || Date.now() }); catMap[c.id] = cid; });
     // 清理导入数据中自引用/成环的父子关系，避免目录树渲染时出现循环或丢节点。
     [st.dirs, st.categories].forEach(function (list) {
-      var byId = {}; list.forEach(function (x) { byId[x.id] = x; });
+      var byId = Object.create(null); list.forEach(function (x) { byId[x.id] = x; });
       list.forEach(function (x) {
         var seen = {}; seen[x.id] = true; var cur = x.parentId || '';
         while (cur) {
