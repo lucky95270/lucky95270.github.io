@@ -5724,6 +5724,110 @@
     } catch (e) { toast('删除失败：' + ((e && e.message) || '网络异常'), 'fail'); }
   }
 
+  async function parseDocxToMarkdown(file) {
+    if (!window.JSZip) throw new Error('DOCX 解析组件未加载');
+    if (!file || file.size > 25 * 1024 * 1024) throw new Error('DOCX 文件超过 25MB 限制');
+    var zip = await JSZip.loadAsync(await file.arrayBuffer());
+    var docEntry = zip.file('word/document.xml');
+    if (!docEntry) throw new Error('DOCX 缺少 word/document.xml');
+    var xml = await docEntry.async('string');
+    var xmlDoc = new DOMParser().parseFromString(xml, 'application/xml');
+    if (xmlDoc.getElementsByTagName('parsererror').length) throw new Error('DOCX XML 解析失败');
+    function ln(el) { return String((el && (el.localName || el.nodeName)) || '').split(':').pop(); }
+    function childByName(el, name) { var kids = el && el.children ? Array.from(el.children) : []; for (var i = 0; i < kids.length; i++) if (ln(kids[i]) === name) return kids[i]; return null; }
+    function runsOf(p) { return Array.from(p.getElementsByTagName('w:r')); }
+    function flagOn(rPr, tag) {
+      if (!rPr) return false;
+      var nodes = Array.from(rPr.getElementsByTagName('w:' + tag));
+      if (!nodes.length) nodes = Array.from(rPr.children).filter(function (n) { return ln(n) === tag; });
+      return nodes.some(function (n) { var v = String(n.getAttribute('w:val') || '').toLowerCase(); return v !== '0' && v !== 'false'; });
+    }
+    function runMd(run) {
+      var text = '';
+      Array.prototype.forEach.call(run.children || [], function (ch) {
+        var n = ln(ch);
+        if (n === 't') text += ch.textContent || '';
+        else if (n === 'tab') text += '\t';
+        else if (n === 'br' || n === 'cr') text += '\n';
+        else if (n === 'noBreakHyphen') text += '-';
+      });
+      if (!text) return '';
+      if (text.indexOf('\n') >= 0) return text;
+      var rPr = childByName(run, 'rPr');
+      var bold = flagOn(rPr, 'b'), italic = flagOn(rPr, 'i');
+      var escaped = text.replace(/([*_`\\])/g, '\\$1');
+      if (bold && italic) return '***' + escaped + '***';
+      if (bold) return '**' + escaped + '**';
+      if (italic) return '*' + escaped + '*';
+      return escaped;
+    }
+    var firstHeading = '';
+    function paraMd(p) {
+      var text = runsOf(p).map(runMd).join('');
+      if (!text.trim()) return '';
+      var pPr = childByName(p, 'pPr');
+      var pStyle = pPr ? childByName(pPr, 'pStyle') : null;
+      var style = pStyle ? String(pStyle.getAttribute('w:val') || '') : '';
+      var hm = style.match(/(?:Heading|标题)\s*([1-6])/i) || style.match(/^([1-6])$/);
+      var isList = !!(pPr && (childByName(pPr, 'numPr') || p.getElementsByTagName('w:numPr').length));
+      if (hm) {
+        var level = parseInt(hm[1], 10);
+        var plain = text.replace(/[*_`]/g, '').trim();
+        if (plain && !firstHeading) firstHeading = plain;
+        return '#'.repeat(level) + ' ' + plain;
+      }
+      if (/^Title$/i.test(style) || /^标题$/i.test(style)) {
+        var tplain = text.replace(/[*_`]/g, '').trim();
+        if (tplain && !firstHeading) firstHeading = tplain;
+        return '# ' + tplain;
+      }
+      if (isList) return '- ' + text.replace(/\n/g, ' ');
+      return text;
+    }
+    function tableMd(tbl) {
+      var rowEls = Array.from(tbl.children || []).filter(function (el) { return ln(el) === 'tr'; });
+      var rows = rowEls.map(function (tr) {
+        var cells = Array.from(tr.children || []).filter(function (el) { return ln(el) === 'tc'; });
+        return cells.map(function (tc) {
+          var ps = Array.from(tc.getElementsByTagName('w:p')).map(paraMd).filter(Boolean);
+          return (ps.join('<br>') || ' ').replace(/\|/g, '\\|').replace(/\n/g, '<br>');
+        });
+      }).filter(function (r) { return r.length; });
+      if (!rows.length) return '';
+      var cols = rows.reduce(function (n, r) { return Math.max(n, r.length); }, 0);
+      rows = rows.map(function (r) { return r.concat(Array.from({ length: cols - r.length }, function () { return ' '; })); });
+      var out = ['| ' + rows[0].join(' | ') + ' |', '| ' + Array.from({ length: cols }, function () { return '---'; }).join(' | ') + ' |'];
+      rows.slice(1).forEach(function (r) { out.push('| ' + r.join(' | ') + ' |'); });
+      return out.join('\n');
+    }
+    var blocks = [];
+    function walk(container) {
+      Array.from(container.children || []).forEach(function (el) {
+        var n = ln(el);
+        if (n === 'p') { var md = paraMd(el); if (md) blocks.push(md); }
+        else if (n === 'tbl') { var t = tableMd(el); if (t) blocks.push(t); }
+        else if (n === 'sdt' || n === 'sdtContent' || n === 'ins' || n === 'smartTag') walk(el);
+      });
+    }
+    var bodyEl = null;
+    var bodies = xmlDoc.getElementsByTagName('w:body');
+    if (bodies.length) bodyEl = bodies[0];
+    if (!bodyEl) { var all = xmlDoc.getElementsByTagName('*'); for (var bi = 0; bi < all.length; bi++) if (ln(all[bi]) === 'body') { bodyEl = all[bi]; break; } }
+    if (!bodyEl) throw new Error('DOCX 缺少文档正文');
+    walk(bodyEl);
+    var body = blocks.join('\n\n').trim();
+    if (!body) throw new Error('DOCX 中没有可提取的文本内容');
+    var title = '';
+    var coreEntry = zip.file('docProps/core.xml');
+    if (coreEntry) {
+      try {
+        var coreDoc = new DOMParser().parseFromString(await coreEntry.async('string'), 'application/xml');
+        var coreAll = coreDoc.getElementsByTagName('*');
+        for (var ci = 0; ci < coreAll.length; ci++) if (ln(coreAll[ci]) === 'title') { title = String(coreAll[ci].textContent || '').trim(); break; }
+      } catch (e) {}
+    }
+    return { title: title || firstHeading || '', body: body };
+  }
   // ---------- import / export ----------
   async function importFiles(files) {
     if (!files || !files.length) return;
@@ -5735,15 +5839,20 @@
         var names = Object.keys(z.files);
         for (var i = 0; i < names.length; i++) {
           var name = names[i];
-          if (!/\.(md|markdown|txt|html|htm)$/i.test(name) || z.files[name].dir) continue;
-          var text = await z.files[name].async('string');
-          var extType = /\.txt$/i.test(name) ? 'text/plain' : /\.html?$/i.test(name) ? 'text/html' : 'text/markdown';
-          var zf = new File([text], name.split('/').pop(), { type: extType });
+          if (!/\.(md|markdown|txt|html|htm|docx)$/i.test(name) || z.files[name].dir) continue;
+          var zf;
+          if (/\.docx$/i.test(name)) {
+            zf = new File([await z.files[name].async('uint8array')], name.split('/').pop(), { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+          } else {
+            var text = await z.files[name].async('string');
+            var extType = /\.txt$/i.test(name) ? 'text/plain' : /\.html?$/i.test(name) ? 'text/html' : 'text/markdown';
+            zf = new File([text], name.split('/').pop(), { type: extType });
+          }
           zf.__path = name;
           mdFiles.push(zf);
         }
         if (mdFiles.length) { await importFiles(mdFiles); toast('ZIP 内导入 ' + mdFiles.length + ' 篇'); return; }
-        toast('ZIP 内没有找到 Markdown / TXT / HTML 文档', 'fail'); return;
+        toast('ZIP 内没有找到 Markdown / TXT / HTML / DOCX 文档', 'fail'); return;
       } catch (e) { toast('ZIP 解析失败：' + e.message, 'fail'); return; }
     }
     var folder = (state.folder && state.folder !== 'all') ? state.folder : 'root';
@@ -5755,17 +5864,22 @@
     toast('准备导入 ' + files.length + ' 个文件…');
     for (var i = 0; i < files.length; i++) {
       var file = files[i];
-      if (!/\.(md|markdown|txt|html|htm)$/i.test(file.name)) continue;
+      if (!/\.(md|markdown|txt|html|htm|docx)$/i.test(file.name)) continue;
       try {
-        var text = await file.text();
         var ext = (file.name.match(/\.([^.]+)$/) || ['', ''])[1].toLowerCase();
         var baseTitle = file.name.replace(/\.[^.]+$/, '').replace(/^\d{4}-\d{2}-\d{2}-/, '') || '导入文档';
         var parsed, fm, title, body;
-        if (ext === 'txt') {
-          fm = { title: baseTitle }; title = baseTitle; body = text;
+        if (ext === 'docx') {
+          var docx = await parseDocxToMarkdown(file);
+          title = String(docx.title || baseTitle);
+          fm = { title: title };
+          body = docx.body;
+        } else if (ext === 'txt') {
+          var textTxt = await file.text();
+          fm = { title: baseTitle }; title = baseTitle; body = textTxt;
         } else if (ext === 'html' || ext === 'htm') {
           if (!window.TurndownService) throw new Error('HTML 转换组件未加载');
-          var cleanHtml = DOMPurify.sanitize(text, { WHOLE_DOCUMENT: true, ADD_ATTR: ['target'] });
+          var cleanHtml = DOMPurify.sanitize(await file.text(), { WHOLE_DOCUMENT: true, ADD_ATTR: ['target'] });
           var dom = new DOMParser().parseFromString(cleanHtml, 'text/html');
           var domTitle = ((dom.querySelector('title') && dom.querySelector('title').textContent) || (dom.querySelector('h1') && dom.querySelector('h1').textContent) || baseTitle).trim();
           var td = new TurndownService({ headingStyle: 'atx', codeBlockStyle: 'fenced', bulletListMarker: '-', emDelimiter: '*', strongDelimiter: '**' });
@@ -5775,7 +5889,7 @@
           body = td.turndown(dom.body ? dom.body.innerHTML : cleanHtml);
           fm = { title: title };
         } else {
-          parsed = parseDoc(text, file.name);
+          parsed = parseDoc(await file.text(), file.name);
           if (parsed.yamlError) throw new Error('front matter 解析失败：' + parsed.yamlError);
           fm = parsed.fm || {};
           title = String(fm.title || baseTitle);
@@ -5807,7 +5921,7 @@
     }
     await loadAll();
     if (failedCount) toast('已导入 ' + ok + ' 个文档，失败 ' + failedCount + ' 个', 'fail');
-    else toast('已导入 ' + ok + ' 个 Markdown / TXT / HTML 文档');
+    else toast('已导入 ' + ok + ' 个 Markdown / TXT / HTML / DOCX 文档');
   }
   function downloadBlob(blob, name) {
     var a = document.createElement('a');
