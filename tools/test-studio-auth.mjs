@@ -822,6 +822,8 @@ await test('前端静态断言：app.js/admin.js 无浏览器 GitHub Token 存�
   assert(admin.includes("if (!isRenew) body.planId = x.planId;") && admin.includes("if (route === '/tenant/subscription') return { any: ['tenant.subscription.view'] };"), 'subscription route and renew form plan guard');
   assert(admin.includes("if (route === '/platform/risk') return { any: ['platform.risk.view'] };") && admin.includes("if (route === '/tenant/blacklists') return { any: ['tenant.blacklists.view'] };"), 'record route permissions must match view API');
   assert(admin.includes('isPlatformAudit') && admin.includes('data-appeal-view'), 'audit scope filter and appeal evidence viewer');
+  assert(admin.includes('function roleOptions(roles, activeOnly, keepId)') && admin.includes("roleOptions(roles, true, user ? user.roleId : '')"), 'admin forms must filter inactive roles while keeping current role');
+  assert(admin.includes("plans.filter(function (p) { return p.status === 'active'; })"), 'tenant create/upgrade forms must filter inactive plans');
 
   assert(!githubFn.includes("request.headers.get('X-GitHub-Token')"), 'GitHub proxy reads browser token header');
   assert(!aiFn.includes("request.headers.get('Authorization')"), 'AI proxy reads browser Authorization');

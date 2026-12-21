@@ -383,7 +383,7 @@ await test('平台租户停用/启用/移入回收站/恢复/导出/支持模式
   assert(sm.status === 200 && sm.data.supportMode === true && sm.data.effectiveScope === 'tenant', 'support me');
 });
 await test('设置安全读取/写入与公告发布', async () => {
-  const put = await call('PUT', '/settings', { scope: 'platform', key: 'security', value: { passwordMin: 10, loginFailLock: 5 } }, ownerToken);
+  const put = await call('PUT', '/settings', { scope: 'platform', key: 'security', value: { passwordMin: 10, loginFailLock: 5 }, reason: '初始安全设置写入' }, ownerToken);
   assert(put.status === 200, 'settings put ' + JSON.stringify(put.data));
   const get = await call('GET', '/settings?scope=platform', undefined, ownerToken);
   assert(get.status === 200 && get.data.settings.security.value.passwordMin === 10, 'settings get');
@@ -1706,6 +1706,37 @@ await test('菜单目录包含系统中心/配额/权限/菜单入口并支持�
   assert(!sqlite.prepare("SELECT id FROM mt_menus WHERE id='menu_p_quotas'").get(), 'fixture delete menu failed');
   await ensureSeed(env.ANALYTICS_DB, env, true);
   assert(sqlite.prepare("SELECT id FROM mt_menus WHERE id='menu_p_quotas'").get(), 'ensureSeed must restore missing menu on existing database');
+});
+await test('新建标签遵循 status 参数并拒绝非法状态', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  assert(adminLogin.status === 200 && adminLogin.data.token, 'tenant admin login failed');
+  const adminTok = adminLogin.data.token;
+  const stamp = Date.now().toString(36);
+  const created = await call('POST', '/tenant/tags', { type: 'tag', name: '停用标签' + stamp, status: 'disabled' }, adminTok);
+  assert(created.status === 200 && created.data.id, 'create disabled tag failed ' + JSON.stringify(created.data));
+  const list = await call('GET', '/tenant/tags', undefined, adminTok);
+  const row = (list.data.tags || []).find((t) => t.id === created.data.id);
+  assert(row && row.status === 'disabled', 'created tag must keep disabled status');
+  const bad = await call('POST', '/tenant/tags', { type: 'tag', name: '非法状态标签' + stamp, status: 'unknown' }, adminTok);
+  assert(bad.status === 400 && bad.data.error === 'status_invalid', 'invalid tag status must be rejected');
+});
+await test('设置保存必须填写操作原因', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  assert(adminLogin.status === 200 && adminLogin.data.token, 'tenant admin login failed');
+  const adminTok = adminLogin.data.token;
+  const put = await call('PUT', '/settings', { scope: 'tenant', key: 'site', value: { name: '无原因保存' } }, adminTok);
+  assert(put.status === 400 && put.data.error === 'reason_required', 'settings save without reason must fail ' + JSON.stringify(put.data));
+});
+await test('审计筛选拒绝倒置时间范围且导出提前校验原因', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  assert(adminLogin.status === 200 && adminLogin.data.token, 'tenant admin login failed');
+  const adminTok = adminLogin.data.token;
+  const reversed = await call('GET', '/audit-logs?from=2000&to=1000', undefined, adminTok);
+  assert(reversed.status === 400 && reversed.data.error === 'invalid_time_range', 'reversed audit range must fail ' + JSON.stringify(reversed.data));
+  const negative = await call('GET', '/audit-logs?from=-5', undefined, adminTok);
+  assert(negative.status === 400 && negative.data.error === 'invalid_time_range', 'negative from must fail');
+  const exportRange = await call('GET', '/audit-logs/export?reason=' + encodeURIComponent('倒置范围导出') + '&from=2000&to=1000', undefined, adminTok);
+  assert(exportRange.status === 400 && exportRange.data.error === 'invalid_time_range', 'export reversed range must fail ' + JSON.stringify(exportRange.data));
 });
 await test('平台重置租户管理员密码同时作废其公开密码重置令牌', async () => {
   const adminRow = sqlite.prepare("SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)='admin@test.example' AND deleted_at IS NULL").get(tenantId);

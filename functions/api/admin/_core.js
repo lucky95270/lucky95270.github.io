@@ -2196,8 +2196,10 @@ async function handleTenantTags(request, env, db, seg, method, url, auth) {
     if (await first(db, 'SELECT id FROM mt_user_tags WHERE tenant_id=? AND name=?', tenantId, name)) fail(409, 'tag_exists');
     const tagKind = ['manual', 'auto'].includes(body.kind) ? body.kind : 'manual';
     const tagRule = body.rule && typeof body.rule === 'object' && !Array.isArray(body.rule) ? body.rule : {};
+    const tagStatus = body.status !== undefined ? str(body.status, 20) : 'active';
+    if (!['active', 'disabled'].includes(tagStatus)) fail(400, 'status_invalid');
     try {
-      await run(db, 'INSERT INTO mt_user_tags (id, tenant_id, name, kind, rule_json, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)', id, tenantId, name, tagKind, JSON.stringify(tagRule), 'active', ts, ts);
+      await run(db, 'INSERT INTO mt_user_tags (id, tenant_id, name, kind, rule_json, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)', id, tenantId, name, tagKind, JSON.stringify(tagRule), tagStatus, ts, ts);
     } catch (e) {
       if (/unique|constraint/i.test(String(e && e.message ? e.message : e))) fail(409, 'tag_exists');
       throw e;
@@ -2664,6 +2666,8 @@ async function handleSettings(request, env, db, seg, method, url, auth) {
   }
   if (method === 'PUT') {
     const body = await readJson(request);
+    const settingReason = str(body.reason, 300);
+    if (!settingReason) fail(400, 'reason_required');
     const requestedScope = body.scope ? str(body.scope, 20) : (auth.effectiveScope === 'platform' ? 'platform' : 'tenant');
     if (!['platform', 'tenant'].includes(requestedScope)) fail(400, 'scope_invalid');
     const scope = requestedScope; const key = str(body.key, 80); if (!key) fail(400, 'key_required');
@@ -2700,7 +2704,7 @@ async function handleSettings(request, env, db, seg, method, url, auth) {
         throw e;
       }
     }
-    await audit(db, auth, 'settings.update.' + key, 'settings', key, key, str(body.reason, 300), before ? safeJson(before.value_json, {}) : null, value, { ipHash: await ipHash(request, env) });
+    await audit(db, auth, 'settings.update.' + key, 'settings', key, key, settingReason, before ? safeJson(before.value_json, {}) : null, value, { ipHash: await ipHash(request, env) });
     return respond(request, 'PUT', { ok: true, settings: { [key]: { value, updatedAt } } });
   }
   fail(405, 'method_not_allowed');
@@ -2714,6 +2718,10 @@ async function handleAudit(request, env, db, seg, method, url, auth) {
   if (method !== 'GET') fail(405, 'method_not_allowed');
   let { page, pageSize, offset } = pageParams(url, exportMode ? 100 : 30);
   if (exportMode) { page = 1; pageSize = 10000; offset = 0; }
+  const exportReason = exportMode ? str(url.searchParams.get('reason'), 300) : '';
+  if (exportMode && !exportReason) fail(400, 'reason_required');
+  const from = int(url.searchParams.get('from'), 0); const to = int(url.searchParams.get('to'), 0);
+  if (from < 0 || to < 0 || (from && to && from > to)) fail(400, 'invalid_time_range');
   const where = []; const args = [];
   if (!(auth.effectiveScope === 'platform' && !auth.supportMode)) { where.push('tenant_id=?'); args.push(auth.tenantId); }
   else {
@@ -2721,17 +2729,16 @@ async function handleAudit(request, env, db, seg, method, url, auth) {
     const tid = str(url.searchParams.get('tenantId'), 80); if (tid) { where.push('tenant_id=?'); args.push(tid); }
   }
   const q = str(url.searchParams.get('q'), 100); if (q) { where.push('(action LIKE ? OR object_label LIKE ? OR actor_name LIKE ? OR reason LIKE ?)'); const l = '%' + q + '%'; args.push(l, l, l, l); }
-  const from = int(url.searchParams.get('from'), 0); if (from) { where.push('created_at>=?'); args.push(from); }
-  const to = int(url.searchParams.get('to'), 0); if (to) { where.push('created_at<=?'); args.push(to); }
+  if (from) { where.push('created_at>=?'); args.push(from); }
+  if (to) { where.push('created_at<=?'); args.push(to); }
   const whereSql = where.length ? 'WHERE ' + where.join(' AND ') : '';
   const total = Number((await first(db, 'SELECT COUNT(*) AS c FROM mt_audit_logs ' + whereSql, ...args))?.c || 0);
   if (exportMode && total > 10000) fail(413, 'export_too_large', { total, limit: 10000 });
   const rows = await all(db, 'SELECT * FROM mt_audit_logs ' + whereSql + ' ORDER BY created_at DESC LIMIT ? OFFSET ?', ...args, pageSize, offset);
   const logs = rows.map((l) => ({ id: l.id, scope: l.scope, tenantId: l.tenant_id, actorType: l.actor_type, actorId: l.actor_id, actorName: l.actor_name, action: l.action, objectType: l.object_type, objectId: l.object_id, objectLabel: l.object_label, reason: l.reason, reasonCode: l.reason_code, before: safeJson(l.before_json, null), after: safeJson(l.after_json, null), createdAt: l.created_at }));
   if (exportMode) {
-    const reason = str(url.searchParams.get('reason'), 300); if (!reason) fail(400, 'reason_required');
     const csvRows = logs.map((l) => ({ 日志ID: l.id, 范围: l.scope, 租户ID: l.tenantId, 操作人: l.actorName, 操作: l.action, 对象: l.objectType + ':' + l.objectId, 对象名: l.objectLabel, 原因: l.reason, 时间: new Date(l.createdAt).toISOString() }));
-    await audit(db, auth, 'audit.export', 'audit', '', '审计日志导出', reason, null, { count: logs.length }, { ipHash: await ipHash(request, env) });
+    await audit(db, auth, 'audit.export', 'audit', '', '审计日志导出', exportReason, null, { count: logs.length }, { ipHash: await ipHash(request, env) });
     return textResponse(request, 'GET', '\ufeff' + csv(csvRows, ['日志ID', '范围', '租户ID', '操作人', '操作', '对象', '对象名', '原因', '时间']), 'text/csv; charset=utf-8', 'audit-logs.csv');
   }
   return respond(request, 'GET', { ok: true, logs, total, page, pageSize, pages: Math.max(1, Math.ceil(total / pageSize)) });
