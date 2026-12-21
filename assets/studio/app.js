@@ -10248,8 +10248,17 @@
     return store;
   }
   function chatNormalizeSession(s, mi) {
+    var seenMsg = Object.create(null);
+    function freshMsgId() {
+      var id;
+      do { id = 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); } while (seenMsg[id]);
+      return id;
+    }
     var msgs = Array.isArray(s.messages) ? s.messages.filter(function (m) { return m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string'; }).map(function (m, i) {
-      return { id: String(m.id || ('m' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6))), role: m.role, content: m.content, at: Number(m.at) || ((Number(s.createdAt) || Date.now()) + i * 1000), duration: Number(m.duration) || 0, updatedAt: Number(m.updatedAt) || Number(m.at) || Date.now(), quote: m.quote && typeof m.quote === 'object' ? { role: m.quote.role, content: String(m.quote.content || ''), at: Number(m.quote.at) || 0, mid: m.quote.mid || '' } : null };
+      var mid = String(m.id || freshMsgId());
+      if (seenMsg[mid]) mid = freshMsgId();
+      seenMsg[mid] = true;
+      return { id: mid, role: m.role, content: m.content, at: Number(m.at) || ((Number(s.createdAt) || Date.now()) + i * 1000), duration: Number(m.duration) || 0, updatedAt: Number(m.updatedAt) || Number(m.at) || Date.now(), quote: m.quote && typeof m.quote === 'object' ? { role: m.quote.role, content: String(m.quote.content || ''), at: Number(m.quote.at) || 0, mid: m.quote.mid || '' } : null };
     }) : [];
     return {
       id: String(s.id), title: s.title || '新对话', messages: msgs, modelId: s.modelId || '', reasoning: s.reasoning || '',
