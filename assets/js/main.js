@@ -724,9 +724,16 @@
       if (lastFocus && typeof lastFocus.focus === 'function' && document.contains(lastFocus)) { try { lastFocus.focus(); } catch (e) {} }
       lastFocus = null;
     }
+    var lightboxIndex = -1;
+    function showLightboxIndex(index) {
+      if (!imgs.length) return;
+      lightboxIndex = (index + imgs.length) % imgs.length;
+      var current = imgs[lightboxIndex];
+      lbImg.src = current.currentSrc || current.src || '';
+      lbImg.alt = current.alt || '';
+    }
     function openLightbox(img) {
-      lbImg.src = img.currentSrc || img.src || '';
-      lbImg.alt = img.alt || '';
+      showLightboxIndex(imgs.indexOf(img));
       lastFocus = document.activeElement;
       overlay.classList.add('show');
       overlay.setAttribute('aria-hidden', 'false');
@@ -754,6 +761,8 @@
     document.addEventListener('keydown', function (e) {
       if (!overlay.classList.contains('show')) return;
       if (e.key === 'Escape') { closeLightbox(); return; }
+      if (e.key === 'ArrowLeft') { e.preventDefault(); showLightboxIndex(lightboxIndex - 1); return; }
+      if (e.key === 'ArrowRight') { e.preventDefault(); showLightboxIndex(lightboxIndex + 1); return; }
       if (e.key === 'Tab') { e.preventDefault(); try { closeBtn.focus(); } catch (err) {} }
     });
   }
