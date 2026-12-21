@@ -586,7 +586,16 @@
   function showLogin() {
     var card = $('.login-card'); if (card) card.hidden = false;
     var pub = $('#studio-admin-public'); if (pub) pub.hidden = true;
-    $('#login-layer').hidden = false; $('#app').setAttribute('data-state', 'login');
+    var layer = $('#login-layer');
+    if (layer) {
+      layer.hidden = false;
+      var first = layer.querySelector('button:not([disabled]), a[href], input:not([disabled]), select:not([disabled])');
+      if (!first || first.offsetParent === null) {
+        first = Array.prototype.filter.call(layer.querySelectorAll('button:not([disabled]), a[href], input:not([disabled]), select:not([disabled])'), function (el) { return el.offsetParent !== null; })[0] || null;
+      }
+      if (first) setTimeout(function () { try { first.focus({ preventScroll: true }); } catch (e) {} }, 0);
+    }
+    $('#app').setAttribute('data-state', 'login');
     endStudioLoading();
   }
   function hideLogin() { $('#login-layer').hidden = true; $('#app').setAttribute('data-state', 'ready'); endStudioLoading(); }
