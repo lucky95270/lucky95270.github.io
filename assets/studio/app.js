@@ -11156,6 +11156,9 @@
       results.querySelectorAll('[data-chat-search-mid]').forEach(function (b) {
         b.onclick = function () {
           var sid = b.getAttribute('data-chat-search-sid'), mid = b.getAttribute('data-chat-search-mid');
+          var targetSession = chatLoadStore().sessions.find(function (ss) { return ss.id === sid; });
+          var targetMsg = targetSession && (targetSession.messages || []).some(function (mm) { return mm.id === mid; });
+          if (!targetSession || !targetMsg) { closeChatDialog(dlg); toast('目标会话或消息已不存在', 'fail'); return; }
           closeChatDialog(dlg);
           if (chatActive().id !== sid) switchChatSession(sid);
           setTimeout(function () { scrollToChatMessage(mid); }, 80);
