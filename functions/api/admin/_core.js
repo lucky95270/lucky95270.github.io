@@ -882,8 +882,8 @@ function serializeTenant(t) {
 function serializePlan(p) { return { id: p.id, name: p.name, versionKey: p.version_key, description: p.description, priceMonthCents: p.price_month_cents, priceYearCents: p.price_year_cents, features: safeJson(p.features_json, []), quotas: safeJson(p.quotas_json, {}), benefits: safeJson(p.benefits_json, []), trialDays: p.trial_days, isDefaultTrial: !!p.is_default_trial, status: p.status, tenantCount: Number(p.tenant_count || 0), createdAt: p.created_at, updatedAt: p.updated_at }; }
 function serializePlatformAdmin(p) { return { id: p.id, name: p.name, email: p.email, phone: p.phone, roleId: p.role_id, roleName: p.role_name || '', status: p.status, mustChangePassword: !!p.must_change_password, lastLoginAt: p.last_login_at, createdAt: p.created_at, updatedAt: p.updated_at }; }
 
-async function listTenants(db, url, auth, forceTrash = false) {
-  const { page, pageSize, offset } = pageParams(url, 20);
+async function listTenants(db, url, auth, forceTrash = false, exportAll = false) {
+  const { page, pageSize, offset } = exportAll ? { page: 1, pageSize: 10000, offset: 0 } : pageParams(url, 20);
   const where = []; const args = [];
   const status = str(url.searchParams.get('status'), 40);
   if (forceTrash) { where.push("t.status='trashed'"); }
@@ -907,7 +907,7 @@ async function handlePlatformTenants(request, env, db, seg, method, url) {
   if (seg[2] === 'export' && method === 'GET') {
     requirePerm(auth, 'platform.tenants.export');
     const reason = str(url.searchParams.get('reason'), 300); if (!reason) fail(400, 'reason_required');
-    const data = await listTenants(db, url, auth, url.searchParams.get('trash') === '1');
+    const data = await listTenants(db, url, auth, url.searchParams.get('trash') === '1', true);
     const rows = data.rows.map((t) => ({ 租户ID: t.id, 名称: t.name, 联系人: t.contactName, 邮箱: t.contactEmail, 套餐: t.planName, 状态: t.status, 到期时间: t.expiresAt ? new Date(t.expiresAt).toISOString() : '', 创建时间: new Date(t.createdAt).toISOString() }));
     await audit(db, auth, 'tenant.export', 'tenant', '', '租户列表导出', reason, null, { count: rows.length }, { ipHash: await ipHash(request, env) });
     return textResponse(request, 'GET', '\ufeff' + csv(rows, ['租户ID', '名称', '联系人', '邮箱', '套餐', '状态', '到期时间', '创建时间']), 'text/csv; charset=utf-8', 'tenants.csv');
@@ -1585,7 +1585,7 @@ async function handleTenantMenus(request, env, db, method, url, auth) {
     requirePerm(auth, 'tenant.menus.view');
     const rows = await all(db, "SELECT * FROM mt_menus WHERE scope='tenant' ORDER BY sort_order ASC");
     const ov = await all(db, 'SELECT menu_key, visible FROM mt_tenant_menus WHERE tenant_id=?', auth.tenantId); const om = {}; ov.forEach((o) => { om[o.menu_key] = o; });
-    return respond(request, 'GET', { ok: true, menus: rows.map((m) => ({ id: m.id, parentId: m.parent_id, key: m.menu_key, label: m.label, icon: m.icon, path: m.path, permission: m.permission_key, sortOrder: m.sort_order, defaultVisible: !!Number(m.visible), visible: om[m.menu_key] ? !!Number(om[m.menu_key].visible) : !!Number(m.visible) })) });
+    return respond(request, 'GET', { ok: true, menus: rows.map((m) => ({ id: m.id, parentId: m.parent_id, key: m.menu_key, label: m.label, icon: m.icon, path: m.path, permission: m.permission_key, sortOrder: m.sort_order, status: m.status, defaultVisible: !!Number(m.visible), visible: om[m.menu_key] ? !!Number(om[m.menu_key].visible) : !!Number(m.visible) })) });
   }
   if (method === 'PATCH') {
     requirePerm(auth, 'tenant.menus.manage');
@@ -1647,9 +1647,11 @@ async function handleAnnouncements(request, env, db, seg, method, url, auth, sco
       if (!['all', 'tenant', 'role'].includes(targetType)) fail(400, 'target_type_invalid');
       const startsAt = int(body.startsAt, 0) || null; const endsAt = int(body.endsAt, 0) || null;
       if (startsAt && endsAt && endsAt <= startsAt) fail(400, 'invalid_time_range');
+      const annStatus = body.status !== undefined ? str(body.status, 20) : 'draft';
+      if (!['draft', 'active', 'expired', 'archived'].includes(annStatus)) fail(400, 'status_invalid');
       const id = uuid(); const ts = now();
       const effectiveTargetIds = await validateAnnouncementTargets(db, targetType, body.targetIds);
-      await run(db, 'INSERT INTO mt_announcements (id, scope, tenant_id, title, content, target_type, target_ids_json, status, starts_at, ends_at, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)', id, scope === 'platform' ? 'platform' : 'platform', '', title, str(body.content, 10000), targetType, JSON.stringify(effectiveTargetIds), ['draft', 'active', 'expired', 'archived'].includes(body.status) ? body.status : 'draft', startsAt, endsAt, auth.userId, ts, ts);
+      await run(db, 'INSERT INTO mt_announcements (id, scope, tenant_id, title, content, target_type, target_ids_json, status, starts_at, ends_at, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)', id, scope === 'platform' ? 'platform' : 'platform', '', title, str(body.content, 10000), targetType, JSON.stringify(effectiveTargetIds), annStatus, startsAt, endsAt, auth.userId, ts, ts);
       await audit(db, auth, 'announcement.create', 'announcement', id, title, str(body.reason, 300), null, { title }, { ipHash: await ipHash(request, env) });
       return respond(request, 'POST', { ok: true, id });
     }
@@ -1658,7 +1660,9 @@ async function handleAnnouncements(request, env, db, seg, method, url, auth, sco
   const id = seg[0]; const row = await first(db, 'SELECT * FROM mt_announcements WHERE id=?', id); if (!row) fail(404, 'announcement_not_found');
   if (seg[1] === 'publish' && method === 'POST') {
     requirePerm(auth, 'platform.announcements.publish');
-    const body = await readJson(request); const reason = requireReason(body); const status = ['draft', 'active', 'expired', 'archived'].includes(body.status) ? body.status : 'active';
+    const body = await readJson(request); const reason = requireReason(body);
+    const status = body.status !== undefined ? str(body.status, 20) : 'active';
+    if (!['draft', 'active', 'expired', 'archived'].includes(status)) fail(400, 'status_invalid');
     const startsAt = body.startsAt !== undefined ? (int(body.startsAt, 0) || null) : row.starts_at;
     const endsAt = body.endsAt !== undefined ? (int(body.endsAt, 0) || null) : row.ends_at;
     if (startsAt && endsAt && endsAt <= startsAt) fail(400, 'invalid_time_range');
@@ -1672,7 +1676,11 @@ async function handleAnnouncements(request, env, db, seg, method, url, auth, sco
     const body = await readJson(request);
     const nextTitle = body.title !== undefined ? str(body.title, 160) : row.title;
     if (!nextTitle) fail(400, 'title_required');
-    const nextStatus = body.status !== undefined ? (['draft', 'active', 'expired', 'archived'].includes(body.status) ? body.status : row.status) : row.status;
+    let nextStatus = row.status;
+    if (body.status !== undefined) {
+      nextStatus = str(body.status, 20);
+      if (!['draft', 'active', 'expired', 'archived'].includes(nextStatus)) fail(400, 'status_invalid');
+    }
     const nextTargetType = body.targetType !== undefined ? str(body.targetType, 20) : row.target_type;
     if (!['all', 'tenant', 'role'].includes(nextTargetType)) fail(400, 'target_type_invalid');
     const nextStarts = body.startsAt !== undefined ? (int(body.startsAt, 0) || null) : row.starts_at;
@@ -1902,7 +1910,11 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
   const id = seg[0]; const row = await first(db, 'SELECT * FROM mt_tenant_users WHERE id=? AND tenant_id=? AND deleted_at IS NULL', id, tenantId); if (!row) fail(404, 'user_not_found');
   if (!seg[1] && method === 'GET') {
     requirePerm(auth, 'tenant.users.view');
-    const roles = await all(db, 'SELECT r.id, r.name, r.role_key FROM mt_tenant_user_roles ur JOIN mt_roles r ON r.id=ur.role_id WHERE ur.user_id=? AND r.scope=? AND r.tenant_id=?', id, 'tenant', tenantId);
+    const roles = await all(db, `SELECT DISTINCT r.id, r.name, r.role_key FROM (
+      SELECT ur.role_id AS rid FROM mt_tenant_user_roles ur WHERE ur.user_id=?
+      UNION
+      SELECT g.role_id AS rid FROM mt_temp_grants g WHERE g.tenant_id=? AND g.user_id=? AND g.revoked_at IS NULL AND g.expires_at>? AND g.role_id<>''
+    ) x JOIN mt_roles r ON r.id=x.rid AND r.scope='tenant' AND r.tenant_id=?`, id, tenantId, id, now(), tenantId);
     const logs = await all(db, "SELECT id, actor_name, action, object_label, reason, created_at FROM mt_audit_logs WHERE tenant_id=? AND (object_id=? OR (object_type='tenant_user' AND COALESCE(object_id,'')='' AND object_label=?)) ORDER BY created_at DESC LIMIT 20", tenantId, id, row.nickname);
     return respond(request, 'GET', { ok: true, user: serializeTenantUser(Object.assign({}, row, { role_name: (await first(db, "SELECT name FROM mt_roles WHERE id=? AND scope='tenant' AND tenant_id=?", row.role_id, tenantId))?.name || '' })), roles, logs });
   }

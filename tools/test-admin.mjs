@@ -1511,6 +1511,59 @@ await test('平台租户详情管理员列表包含临时管理员角色用户',
   assert(detail.status === 200, 'platform tenant detail failed');
   assert((detail.data.admins || []).some((a) => a.id === uid), 'platform tenant admins must include active temp tenant_admin');
 });
+await test('公告创建/更新/发布拒绝非法状态值', async () => {
+  const badCreate = await call('POST', '/platform/announcements', { title: '非法状态公告', content: 'x', status: 'publshed', targetType: 'all' }, ownerToken);
+  assert(badCreate.status === 400 && badCreate.data.error === 'status_invalid', 'invalid announcement status on create must be rejected ' + JSON.stringify(badCreate.data));
+  const ok = await call('POST', '/platform/announcements', { title: '状态校验公告' + Date.now().toString(36), content: 'x', status: 'draft', targetType: 'all' }, ownerToken);
+  assert(ok.status === 200 && ok.data.id, 'create valid announcement failed');
+  const badPublish = await call('POST', '/platform/announcements/' + ok.data.id + '/publish', { status: 'archivd', reason: '非法发布状态测试' }, ownerToken);
+  assert(badPublish.status === 400 && badPublish.data.error === 'status_invalid', 'invalid publish status must be rejected ' + JSON.stringify(badPublish.data));
+  const badPatch = await call('PATCH', '/platform/announcements/' + ok.data.id, { status: 'unknown', reason: '非法编辑状态测试' }, ownerToken);
+  assert(badPatch.status === 400 && badPatch.data.error === 'status_invalid', 'invalid patch status must be rejected ' + JSON.stringify(badPatch.data));
+});
+await test('平台租户 CSV 导出不受分页参数截断', async () => {
+  const stamp = Date.now().toString(36);
+  const now = Date.now();
+  const ins = sqlite.prepare('INSERT INTO mt_tenants (id, name, slug, contact_email, plan_id, status, quotas_json, settings_json, cancel_at_period_end, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)');
+  for (let i = 0; i < 25; i++) ins.run('exp_t_' + stamp + '_' + i, '导出分页租户' + stamp + '_' + i, 'exp-' + stamp + '-' + i, 'exp-' + stamp + '-' + i + '@example.test', 'plan_free', 'active', '{}', '{}', 0, 'test', now + i, now + i);
+  const exp = await call('GET', '/platform/tenants/export?reason=' + encodeURIComponent('导出分页测试') + '&pageSize=1', undefined, ownerToken);
+  assert(exp.status === 200 && typeof exp.data === 'string', 'tenant export failed');
+  const lines = exp.data.split(/\r?\n/).filter((l) => l.trim());
+  assert(lines.length >= 26, 'tenant export must include all tenants despite pageSize=1, got lines=' + lines.length);
+  assert(exp.data.includes('exp_t_' + stamp + '_24'), 'tenant export missing last fake tenant');
+});
+await test('租户菜单接口返回停用状态供前端展示', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  assert(adminLogin.status === 200 && adminLogin.data.token, 'tenant admin login failed');
+  const adminTok = adminLogin.data.token;
+  const menu = sqlite.prepare("SELECT id, menu_key FROM mt_menus WHERE scope='tenant' AND path<>'' LIMIT 1").get();
+  assert(menu, 'tenant menu seed missing');
+  const disable = await call('PATCH', '/menus/' + menu.id, { status: 'disabled', reason: '菜单停用状态测试' }, ownerToken);
+  assert(disable.status === 200, 'disable tenant menu failed ' + JSON.stringify(disable.data));
+  const list = await call('GET', '/tenant/menus', undefined, adminTok);
+  assert(list.status === 200, 'get tenant menus failed');
+  const row = (list.data.menus || []).find((m) => m.key === menu.menu_key);
+  assert(row && row.status === 'disabled', 'tenant menu list must include disabled status');
+  const restore = await call('PATCH', '/menus/' + menu.id, { status: 'active', reason: '菜单恢复测试' }, ownerToken);
+  assert(restore.status === 200, 'restore tenant menu failed');
+});
+await test('用户详情角色列表包含有效临时角色授权', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  assert(adminLogin.status === 200 && adminLogin.data.token, 'tenant admin login failed');
+  const adminTok = adminLogin.data.token;
+  const roles = await call('GET', '/roles?scope=tenant', undefined, adminTok);
+  const adminRole = (roles.data.roles || []).find((r) => r.roleKey === 'tenant_admin');
+  const workerRole = (roles.data.roles || []).find((r) => r.roleKey && !['tenant_reader', 'tenant_admin'].includes(r.roleKey));
+  const stamp = Date.now().toString(36);
+  const created = await call('POST', '/tenant/users', { email: 'temp-role-detail-' + stamp + '@test.example', nickname: '临时角色详情用户', roleId: workerRole.id, password: 'TempRole123!' }, adminTok);
+  assert(created.status === 200 && created.data.user, 'create temp role user failed');
+  const uid = created.data.user.id;
+  const grant = await call('POST', '/tenant/temp-grants', { userId: uid, roleId: adminRole.id, days: 7, reason: '用户详情临时角色展示测试' }, adminTok);
+  assert(grant.status === 200 && grant.data.id, 'grant temp role failed');
+  const detail = await call('GET', '/tenant/users/' + uid, undefined, adminTok);
+  assert(detail.status === 200, 'user detail failed');
+  assert((detail.data.roles || []).some((r) => r.id === adminRole.id), 'user detail roles must include active temp grant role');
+});
 await test('平台重置租户管理员密码同时作废其公开密码重置令牌', async () => {
   const adminRow = sqlite.prepare("SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)='admin@test.example' AND deleted_at IS NULL").get(tenantId);
   assert(adminRow && adminRow.id, 'tenant admin row missing');

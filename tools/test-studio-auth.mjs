@@ -795,6 +795,7 @@ await test('前端静态断言：app.js/admin.js 无浏览器 GitHub Token 存�
   assert(admin.includes("state.me.isSuper && can('platform.tenants.trash')"), 'trash/restore buttons must require super admin');
   assert(admin.includes("if (can('tenant.roles.view'))"), 'users page must guard roles fetch by permission');
   assert(admin.includes("if (can('platform.plans.view')) { try { plans = (await api('/platform/plans')).plans || []; } catch (e) {} }"), 'quotas page must guard plans fetch by permission');
+  assert(admin.includes("m.status === 'disabled'"), 'tenant menu UI must visibly mark disabled menus');
 
   assert(!githubFn.includes("request.headers.get('X-GitHub-Token')"), 'GitHub proxy reads browser token header');
   assert(!aiFn.includes("request.headers.get('Authorization')"), 'AI proxy reads browser Authorization');

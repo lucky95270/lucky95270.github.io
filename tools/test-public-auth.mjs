@@ -1078,6 +1078,12 @@ await test('参数校验、方法/CORS/响应头、CORS 来源与未初始化状
   assertEqual(noOrigin.status, 200, 'no Origin should be allowed');
   assertEqual(noOrigin.headers.get('access-control-allow-origin'), null, 'no Origin must not get ACAO');
   assertEqual(noOrigin.headers.get('access-control-allow-credentials'), null, 'no Origin must not get ACAC');
+  const noOriginPost = await callAuth('POST', '/login', { identifier: 'nobody@example.test', password: STRONG_PASSWORD }, undefined, { origin: null });
+  assertEqual(noOriginPost.status, 403, 'POST without Origin must be rejected');
+  assertEqual(noOriginPost.data.error, 'forbidden_origin', 'POST without Origin error code');
+  assert(!noOriginPost.setCookie, 'POST without Origin must not issue cookie');
+  const noOriginLogout = await callAuth('POST', '/logout', {}, undefined, { origin: null });
+  assertEqual(noOriginLogout.status, 403, 'logout POST without Origin must be rejected');
 
   const extraOriginEnv = makeEnv(db, { PUBLIC_AUTH_ALLOWED_ORIGINS: 'https://preview.example.test' });
   assertEqual((await callAuth('GET', '/health', undefined, undefined, { origin: 'https://preview.example.test', env: extraOriginEnv })).status, 200, 'configured extra origin');
