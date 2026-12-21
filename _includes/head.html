@@ -12,13 +12,14 @@
 <link rel="stylesheet" href="{{ '/assets/css/main.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 <link rel="stylesheet" href="{{ '/assets/css/v3.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 {% if page.layout == 'post' %}
-{% assign uses_tm = false %}{% if page.content contains 'data-tm' or page.content contains 'tm-code' or page.content contains '<pre' or page.article_class == 'tech-article' %}{% assign uses_tm = true %}{% endif %}
+{% assign uses_tm = false %}{% if page.content contains 'data-tm' or page.content contains 'tm-code' or page.content contains 'tm-scene3d' or page.content contains '<pre' or page.article_class == 'tech-article' %}{% assign uses_tm = true %}{% endif %}
 {% if uses_tm %}<link rel="stylesheet" href="{{ '/assets/css/tech-media.css' | relative_url }}?v={{ site.time | date: '%s' }}">{% endif %}
 {% endif %}
 <link rel="stylesheet" href="{{ '/assets/css/v4.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 <link rel="stylesheet" href="{{ '/assets/css/v5.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 <link rel="stylesheet" href="{{ '/assets/css/v6.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 <link rel="stylesheet" href="{{ '/assets/css/v6-reading.css' | relative_url }}?v={{ site.time | date: '%s' }}">
+<link rel="stylesheet" href="{{ '/assets/css/scene3d.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 {% assign is_pager_page = false %}{% if page.url == '/archive/' or page.url == '/categories/' or page.url == '/tags/' or page.url == '/series/' or page.url == '/projects/' %}{% assign is_pager_page = true %}{% endif %}
 {% if is_pager_page %}<link rel="stylesheet" href="{{ '/assets/css/pagination.css' | relative_url }}?v={{ site.time | date: '%s' }}">{% endif %}
 <link rel="stylesheet" href="{{ '/assets/css/dawn.css' | relative_url }}?v={{ site.time | date: '%s' }}">

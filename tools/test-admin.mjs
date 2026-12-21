@@ -410,6 +410,38 @@ await test('登录失败锁定与租户彻底销毁', async () => {
   const detail = await call('GET', '/platform/tenants/' + tid, undefined, ownerToken);
   assert(detail.status === 404, 'destroyed tenant should be gone');
 });
+await test('租户用户手机号/登录账号字段、搜索与唯一性校验', async () => {
+  const login = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  assert(login.status === 200 && login.data.token, 'tenant admin login failed ' + JSON.stringify(login.data));
+  const tok = login.data.token;
+  const email = 'profile-fields@test.example';
+  const created = await call('POST', '/tenant/users', { email, nickname: '字段测试用户', phone: '13800001234', loginName: 'field_tester_1', roleId: tenantRoleId, userType: 'reader', password: 'ProfilePass123!' }, tok);
+  assert(created.status === 200 && created.data.user, 'create profile user failed ' + JSON.stringify(created.data));
+  assert(created.data.user.phone === '13800001234' && created.data.user.loginName === 'field_tester_1', 'phone/loginName not serialized');
+  const dup = await call('POST', '/tenant/users', { email: 'profile-fields-2@test.example', nickname: '重名账号', loginName: 'FIELD_TESTER_1', roleId: tenantRoleId, userType: 'reader' }, tok);
+  assert(dup.status === 409 && dup.data.error === 'login_name_exists', 'duplicate loginName must fail: ' + JSON.stringify(dup.data));
+  const byPhone = await call('GET', '/tenant/users?q=13800001234', undefined, tok);
+  assert(byPhone.status === 200 && byPhone.data.users.some((u) => u.email === email && u.loginName === 'field_tester_1'), 'search by phone/loginName');
+  const patched = await call('PATCH', '/tenant/users/' + created.data.user.id, { phone: '13900005678', loginName: 'field_tester_2' }, tok);
+  assert(patched.status === 200 && patched.data.ok, 'patch profile fields failed ' + JSON.stringify(patched.data));
+  const detail = await call('GET', '/tenant/users/' + created.data.user.id, undefined, tok);
+  assert(detail.status === 200 && detail.data.user.phone === '13900005678' && detail.data.user.loginName === 'field_tester_2', 'profile fields not updated');
+});
+await test('平台配额更新、平台权限与菜单接口', async () => {
+  const upd = await call('PATCH', '/platform/tenants/' + tenantId, { quotas: { users: 88, storageMb: 2048, articles: 300, bad_key: -1 }, reason: '配额测试' }, ownerToken);
+  assert(upd.status === 200 && upd.data.ok, 'quota patch failed ' + JSON.stringify(upd.data));
+  const detail = await call('GET', '/platform/tenants/' + tenantId, undefined, ownerToken);
+  assert(detail.status === 200 && detail.data.tenant && detail.data.tenant.quotas && detail.data.tenant.quotas.users === 88 && detail.data.tenant.quotas.storageMb === 2048, 'quota not persisted ' + JSON.stringify(detail.data && detail.data.tenant && detail.data.tenant.quotas));
+  const bad = await call('PATCH', '/platform/tenants/' + tenantId, { quotas: 'oops', reason: '非法配额' }, ownerToken);
+  assert(bad.status === 400 && bad.data.error === 'invalid_quotas', 'invalid quotas must fail');
+  const perms = await call('GET', '/permissions?scope=platform', undefined, ownerToken);
+  assert(perms.status === 200 && Array.isArray(perms.data.permissions) && perms.data.permissions.length > 0, 'platform permissions');
+  const menus = await call('GET', '/menus?scope=platform', undefined, ownerToken);
+  assert(menus.status === 200 && Array.isArray(menus.data.menus) && menus.data.menus.length > 0, 'platform menus');
+  const m = menus.data.menus[0];
+  const mp = await call('PATCH', '/menus/' + m.id, { label: m.label, reason: '菜单测试' }, ownerToken);
+  assert(mp.status === 200 && mp.data.ok, 'platform menu patch failed ' + JSON.stringify(mp.data));
+});
 console.log(`\n通过 ${pass} 项，失败 ${fail} 项`);
 await rm(tmp, { recursive: true, force: true });
 if (fail) process.exitCode = 1;

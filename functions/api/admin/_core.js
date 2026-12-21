@@ -847,9 +847,20 @@ async function handlePlatformTenants(request, env, db, seg, method, url) {
     if (domain && domain !== tenant.domain && await first(db, 'SELECT id FROM mt_tenants WHERE lower(domain)=? AND id<>?', domain, id)) fail(409, 'domain_exists');
     const contactEmail = body.contactEmail !== undefined ? str(body.contactEmail, 200).toLowerCase() : tenant.contact_email;
     if (body.contactEmail !== undefined && contactEmail && !validAdminEmail(contactEmail)) fail(400, 'invalid_email');
+    let nextQuotas = tenant.quotas_json;
+    if (body.quotas !== undefined) {
+      if (!body.quotas || typeof body.quotas !== 'object' || Array.isArray(body.quotas)) fail(400, 'invalid_quotas');
+      const cleanQuotas = {};
+      Object.keys(body.quotas).slice(0, 30).forEach(function (k) {
+        if (!/^[a-zA-Z][a-zA-Z0-9_]{0,39}$/.test(k)) return;
+        const v = Number(body.quotas[k]); if (isFinite(v) && v >= 0) cleanQuotas[k] = Math.floor(v);
+      });
+      nextQuotas = JSON.stringify(cleanQuotas);
+      if (nextQuotas.length > 10000) fail(400, 'quotas_too_large');
+    }
     let tenantEditUpd;
     try {
-      tenantEditUpd = await run(db, 'UPDATE mt_tenants SET name=?, contact_name=?, contact_email=?, contact_phone=?, domain=?, updated_at=? WHERE id=? AND status=? AND updated_at=?', name, body.contactName !== undefined ? str(body.contactName, 80) : tenant.contact_name, contactEmail, body.contactPhone !== undefined ? str(body.contactPhone, 40) : tenant.contact_phone, domain, now(), id, tenant.status, tenant.updated_at);
+      tenantEditUpd = await run(db, 'UPDATE mt_tenants SET name=?, contact_name=?, contact_email=?, contact_phone=?, domain=?, quotas_json=?, updated_at=? WHERE id=? AND status=? AND updated_at=?', name, body.contactName !== undefined ? str(body.contactName, 80) : tenant.contact_name, contactEmail, body.contactPhone !== undefined ? str(body.contactPhone, 40) : tenant.contact_phone, domain, nextQuotas, now(), id, tenant.status, tenant.updated_at);
     } catch (e) {
       if (/unique|constraint/i.test(String(e && e.message ? e.message : e))) fail(409, 'domain_exists');
       throw e;
@@ -1519,7 +1530,7 @@ async function handleAnnouncements(request, env, db, seg, method, url, auth, sco
    Tenant users / invites / tags / levels / blacklists / realname / appeals
    ============================================================ */
 function serializeTenantUser(u) {
-  return { id: u.id, tenantId: u.tenant_id, nickname: u.nickname, email: u.email, roleId: u.role_id, roleName: u.role_name || '', userType: u.user_type, status: u.status, mustChangePassword: !!u.must_change_password, mutedUntil: u.muted_until, muteReason: u.mute_reason, banReason: u.ban_reason, tags: safeJson(u.tags_json, []), levelId: u.level_id, growthValue: u.growth_value, remark: u.remark, lastLoginAt: u.last_login_at, lastActiveAt: u.last_active_at, createdAt: u.created_at, updatedAt: u.updated_at, deletedAt: u.deleted_at };
+  return { id: u.id, tenantId: u.tenant_id, nickname: u.nickname, email: u.email, phone: u.phone || '', loginName: u.login_name || '', roleId: u.role_id, roleName: u.role_name || '', userType: u.user_type, status: u.status, mustChangePassword: !!u.must_change_password, mutedUntil: u.muted_until, muteReason: u.mute_reason, banReason: u.ban_reason, tags: safeJson(u.tags_json, []), levelId: u.level_id, growthValue: u.growth_value, remark: u.remark, lastLoginAt: u.last_login_at, lastActiveAt: u.last_active_at, createdAt: u.created_at, updatedAt: u.updated_at, deletedAt: u.deleted_at };
 }
 async function tenantRoleById(db, tenantId, roleId) { return first(db, "SELECT * FROM mt_roles WHERE id=? AND scope='tenant' AND tenant_id=? AND status='active'", roleId, tenantId); }
 function userTypeForRoleKey(roleKey) {
@@ -1554,8 +1565,24 @@ async function syncUserTags(db, tenantId, userId, tags) {
   }
   return list;
 }
+const _tenantUserProfileReady = new WeakMap();
+async function ensureTenantUserProfileColumns(db) {
+  if (_tenantUserProfileReady.has(db)) return;
+  const cols = await all(db, 'PRAGMA table_info(mt_tenant_users)');
+  const names = new Set(cols.map((c) => c.name));
+  if (!names.has('phone')) {
+    try { await run(db, "ALTER TABLE mt_tenant_users ADD COLUMN phone TEXT NOT NULL DEFAULT ''"); }
+    catch (e) { if (!/duplicate column/i.test(String(e && e.message || e))) throw e; }
+  }
+  if (!names.has('login_name')) {
+    try { await run(db, "ALTER TABLE mt_tenant_users ADD COLUMN login_name TEXT NOT NULL DEFAULT ''"); }
+    catch (e) { if (!/duplicate column/i.test(String(e && e.message || e))) throw e; }
+  }
+  _tenantUserProfileReady.set(db, 1);
+}
 async function handleTenantUsers(request, env, db, seg, method, url, auth) {
-   const tenantId = requireTenant(auth);
+  await ensureTenantUserProfileColumns(db);
+  const tenantId = requireTenant(auth);
   if (seg[0] === 'export' && method === 'GET') {
     requirePerm(auth, 'tenant.users.export'); const reason = str(url.searchParams.get('reason'), 300); if (!reason) fail(400, 'reason_required');
     const users = await all(db, 'SELECT u.*, r.name AS role_name FROM mt_tenant_users u LEFT JOIN mt_roles r ON r.id=u.role_id WHERE u.tenant_id=? AND u.deleted_at IS NULL ORDER BY u.created_at DESC', tenantId);
@@ -1622,7 +1649,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
   if (!seg.length) {
     if (method === 'GET') {
       requirePerm(auth, 'tenant.users.view'); const { page, pageSize, offset } = pageParams(url, 20); const where = ['u.tenant_id=?']; const args = [tenantId];
-      const q = str(url.searchParams.get('q'), 100); if (q) { where.push('(u.nickname LIKE ? OR u.email LIKE ? OR u.id LIKE ?)'); const l = '%' + q + '%'; args.push(l, l, l); }
+      const q = str(url.searchParams.get('q'), 100); if (q) { where.push('(u.nickname LIKE ? OR u.email LIKE ? OR u.id LIKE ? OR COALESCE(u.phone,\'\') LIKE ? OR COALESCE(u.login_name,\'\') LIKE ?)'); const l = '%' + q + '%'; args.push(l, l, l, l, l); }
       const status = str(url.searchParams.get('status'), 30); if (status) { where.push('u.status=?'); args.push(status); }
       else where.push('u.deleted_at IS NULL');
       const roleId = str(url.searchParams.get('roleId'), 80); if (roleId) { where.push('(u.role_id=? OR EXISTS (SELECT 1 FROM mt_tenant_user_roles ur WHERE ur.user_id=u.id AND ur.role_id=?))'); args.push(roleId, roleId); }
@@ -1647,11 +1674,14 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
       const pwd = str(body.password, 200) || strongPassword(); const id = uuid(); const ts = now();
       if (body.password) assertPasswordPolicy(pwd);
       const tags = normalizeTags(body.tags);
+      const phone = str(body.phone, 40);
+      const loginName = str(body.loginName !== undefined ? body.loginName : body.login, 80);
+      if (loginName && await first(db, 'SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(COALESCE(login_name,\'\'))=lower(?) AND deleted_at IS NULL', tenantId, loginName)) fail(409, 'login_name_exists');
       let userType = normalizeUserType(body.userType, '');
       if (!userType || (userType === 'reader' && role.role_key !== 'tenant_reader')) userType = userTypeForRoleKey(role.role_key);
       const levelId = await assertTenantLevel(db, tenantId, str(body.levelId, 80));
       try {
-        await run(db, 'INSERT INTO mt_tenant_users (id, tenant_id, nickname, email, password_hash, role_id, user_type, status, must_change_password, tags_json, level_id, growth_value, remark, invited_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', id, tenantId, nickname, email, await hashPassword(pwd), role.id, userType, 'active', 1, JSON.stringify(tags), levelId, Math.max(0, int(body.growthValue, 0)), str(body.remark, 500), auth.userId, ts, ts);
+        await run(db, 'INSERT INTO mt_tenant_users (id, tenant_id, nickname, email, phone, login_name, password_hash, role_id, user_type, status, must_change_password, tags_json, level_id, growth_value, remark, invited_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', id, tenantId, nickname, email, phone, loginName, await hashPassword(pwd), role.id, userType, 'active', 1, JSON.stringify(tags), levelId, Math.max(0, int(body.growthValue, 0)), str(body.remark, 500), auth.userId, ts, ts);
       } catch (e) {
         if (/unique|constraint/i.test(String(e && e.message ? e.message : e))) fail(409, 'email_exists');
         throw e;
@@ -1782,8 +1812,11 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
       requirePerm(auth, 'tenant.users.reset_password');
       assertPasswordPolicy(str(body.password, 200));
     }
-    let patchSql = 'UPDATE mt_tenant_users SET nickname=?, email=?, role_id=?, user_type=?, level_id=?, growth_value=?, remark=?, tags_json=?, updated_at=? WHERE id=? AND COALESCE(role_id,\'\')=? AND status=? AND tenant_id=? AND deleted_at IS NULL AND updated_at=?';
-    const patchArgs = [body.nickname !== undefined ? str(body.nickname, 80) : row.nickname, email, roleId, nextUserType, nextLevelId, body.growthValue !== undefined ? Math.max(0, int(body.growthValue, row.growth_value)) : row.growth_value, body.remark !== undefined ? str(body.remark, 500) : row.remark, JSON.stringify(tags), now(), id, row.role_id || '', row.status, tenantId, row.updated_at];
+    const nextPhone = body.phone !== undefined ? str(body.phone, 40) : (row.phone || '');
+    const nextLoginName = body.loginName !== undefined || body.login !== undefined ? str(body.loginName !== undefined ? body.loginName : body.login, 80) : (row.login_name || '');
+    if (nextLoginName && await first(db, 'SELECT id FROM mt_tenant_users WHERE tenant_id=? AND id<>? AND lower(COALESCE(login_name,\'\'))=lower(?) AND deleted_at IS NULL', tenantId, id, nextLoginName)) fail(409, 'login_name_exists');
+    let patchSql = 'UPDATE mt_tenant_users SET nickname=?, email=?, phone=?, login_name=?, role_id=?, user_type=?, level_id=?, growth_value=?, remark=?, tags_json=?, updated_at=? WHERE id=? AND COALESCE(role_id,\'\')=? AND status=? AND tenant_id=? AND deleted_at IS NULL AND updated_at=?';
+    const patchArgs = [body.nickname !== undefined ? str(body.nickname, 80) : row.nickname, email, nextPhone, nextLoginName, roleId, nextUserType, nextLevelId, body.growthValue !== undefined ? Math.max(0, int(body.growthValue, row.growth_value)) : row.growth_value, body.remark !== undefined ? str(body.remark, 500) : row.remark, JSON.stringify(tags), now(), id, row.role_id || '', row.status, tenantId, row.updated_at];
     if (demoteLastGuard) {
       patchSql += " AND (SELECT COUNT(*) FROM mt_tenant_users u JOIN mt_roles r ON r.id=u.role_id WHERE u.tenant_id=? AND u.status='active' AND u.deleted_at IS NULL AND r.scope='tenant' AND r.tenant_id=? AND r.role_key='tenant_admin') > 1";
       patchArgs.push(tenantId, tenantId);

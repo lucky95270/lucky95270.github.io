@@ -52,6 +52,7 @@ layout: null
   <link rel="stylesheet" href="{{ '/assets/studio/dawn.css' | relative_url }}?v={{ site.time | date: '%s' }}">
   <link rel="stylesheet" href="{{ '/assets/studio/public-auth.css' | relative_url }}?v={{ site.time | date: '%s' }}">
   <link rel="stylesheet" href="{{ '/assets/css/tech-media.css' | relative_url }}?v={{ site.time | date: '%s' }}">
+  <link rel="stylesheet" href="{{ '/assets/css/scene3d.css' | relative_url }}?v={{ site.time | date: '%s' }}">
   <link rel="stylesheet" href="{{ '/assets/studio/quick-controls.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 </head>
 <body class="has-studio-quickbar">
@@ -208,6 +209,8 @@ layout: null
               <div class="nav-subgroup-items">
 <button class="nav-item sub" data-view="admin" data-admin-route="/platform/admins" type="button"><span class="ni">·</span> 平台管理员</button>
 <button class="nav-item sub" data-view="admin" data-admin-route="/platform/roles" type="button"><span class="ni">·</span> 平台角色配置</button>
+<button class="nav-item sub" data-view="admin" data-admin-route="/platform/permissions" type="button"><span class="ni">·</span> 平台权限矩阵</button>
+<button class="nav-item sub" data-view="admin" data-admin-route="/platform/menus" type="button"><span class="ni">·</span> 平台菜单管理</button>
               </div>
             </div>
             <div class="nav-subgroup" data-admin-subgroup="admin-platform">
@@ -221,6 +224,8 @@ layout: null
             <div class="nav-subgroup" data-admin-subgroup="admin-platform">
               <button class="nav-subgroup-toggle" type="button" data-admin-subtoggle><span>系统配置与运维</span><span class="sg-arrow">▾</span></button>
               <div class="nav-subgroup-items">
+<button class="nav-item sub" data-view="admin" data-admin-route="/platform/system" type="button"><span class="ni">·</span> 系统管理中心</button>
+<button class="nav-item sub" data-view="admin" data-admin-route="/platform/quotas" type="button"><span class="ni">·</span> 配额管理中心</button>
 <button class="nav-item sub" data-view="admin" data-admin-route="/platform/security" type="button"><span class="ni">·</span> 全局安全配置</button>
 <button class="nav-item sub" data-view="admin" data-admin-route="/platform/ops" type="button"><span class="ni">·</span> 运维监控</button>
 <button class="nav-item sub" data-view="admin" data-admin-route="/platform/audit" type="button"><span class="ni">·</span> 全局审计日志</button>
@@ -289,6 +294,8 @@ layout: null
             <div class="nav-subgroup" data-admin-subgroup="admin-tenant">
               <button class="nav-subgroup-toggle" type="button" data-admin-subtoggle><span>站点设置与运营</span><span class="sg-arrow">▾</span></button>
               <div class="nav-subgroup-items">
+<button class="nav-item sub" data-view="admin" data-admin-route="/tenant/system" type="button"><span class="ni">·</span> 系统管理中心</button>
+<button class="nav-item sub" data-view="admin" data-admin-route="/tenant/quotas" type="button"><span class="ni">·</span> 配额与用量</button>
 <button class="nav-item sub" data-view="admin" data-admin-route="/tenant/site" type="button"><span class="ni">·</span> 站点基础信息</button>
 <button class="nav-item sub" data-view="admin" data-admin-route="/tenant/security" type="button"><span class="ni">·</span> 登录与安全设置</button>
 <button class="nav-item sub" data-view="admin" data-admin-route="/tenant/seo" type="button"><span class="ni">·</span> 内容与 SEO 设置</button>
@@ -556,16 +563,49 @@ layout: null
     <div class="scene3d-toolbar">
       <label>缩放 <input type="range" id="scene3d-zoom" min="0.5" max="2" step="0.05" value="1"><output id="scene3d-zoom-label">100%</output></label>
       <label>演示场景
-        <select id="scene3d-scene">
-          <option value="room">数字机房</option>
+        <select id="scene3d-scene" aria-label="3D 场景预设">
+          <option value="lunar-base">月球基地（大型）</option>
+          <option value="solar-system">太阳系（大型）</option>
+          <option value="city-traffic">城市交通（大型）</option>
+          <option value="digital-room">数字机房</option>
           <option value="rack">机柜阵列</option>
           <option value="stage">孪生舞台</option>
+          <option value="custom">自定义场景</option>
         </select>
       </label>
-      <span class="hint">拖动旋转 · 滚轮缩放 · 触控绘制</span>
+      <label>标题 <input type="text" id="scene3d-title" aria-label="3D 场景标题" maxlength="100" placeholder="场景标题"></label>
+      <label>缩放 <input type="range" id="scene3d-zoom" min="0.5" max="2.2" step="0.05" value="1" aria-label="场景缩放"><output id="scene3d-zoom-label">100%</output></label>
+      <label class="check"><input type="checkbox" id="scene3d-labels" checked> 显示标注</label>
+      <span class="hint">拖动旋转 · 滚轮缩放 · 点击对象查看/编辑</span>
     </div>
-    <div class="scene3d-stage"><canvas id="scene3d-canvas" width="960" height="540" aria-label="3D 场景预览"></canvas></div>
-    <p class="hint">纯本地 Canvas 3D 渲染，无需额外依赖；可切换场景、旋转缩放，插入文章后作为 PNG 图片保存。</p>
+    <div class="scene3d-editor-grid">
+      <aside class="scene3d-side">
+        <div class="scene3d-side-tabs">
+          <button type="button" id="scene3d-tab-objects" class="is-active">对象</button>
+          <button type="button" id="scene3d-tab-meta">场景数据</button>
+        </div>
+        <div class="scene3d-side-head"><span>场景对象</span><small id="scene3d-object-count">0</small></div>
+        <div class="scene3d-object-list" id="scene3d-object-list"></div>
+        <div class="scene3d-add-row">
+          <select id="scene3d-add-type" aria-label="新增对象类型">
+            <option value="box">立方体 / 建筑</option>
+            <option value="cylinder">圆柱 / 设备</option>
+            <option value="sphere">球体 / 星体</option>
+            <option value="ring">环形 / 轨道</option>
+            <option value="path">路径 / 管线</option>
+            <option value="label">标注 / 点位</option>
+          </select>
+          <button class="btn ghost" id="scene3d-add" type="button">＋ 添加</button>
+        </div>
+        <button class="btn ghost" id="scene3d-reset-data" type="button" title="仅重置当前场景数据为预设">重置为当前预设</button>
+      </aside>
+      <div class="scene3d-stage">
+        <canvas id="scene3d-canvas" width="960" height="540" aria-label="3D 场景预览"></canvas>
+        <span class="scene3d-stage-hint">点击选中对象 · 拖动旋转 · 滚轮缩放</span>
+      </div>
+      <aside class="scene3d-inspector" id="scene3d-inspector"></aside>
+    </div>
+    <p class="hint">纯本地 Canvas 3D 渲染，无需外部依赖；支持对象、数据指标、任务、仪器与动态轨道/路线/旋转；插入文章后为交互式 3D 场景（并保留 PNG 兜底图）。</p>
   </div>
 </dialog>
 
@@ -924,6 +964,7 @@ layout: null
 <script src="{{ '/assets/studio/admin.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>
 <script src="{{ '/assets/js/code-frame.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>
 <script src="{{ '/assets/js/data-table.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>
+<script src="{{ '/assets/js/scene3d.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>
 <script src="{{ '/assets/studio/app.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>
 <script src="{{ '/assets/studio/public-auth.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>
 <script src="{{ '/assets/studio/quick-controls.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>

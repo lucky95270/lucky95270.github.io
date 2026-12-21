@@ -267,6 +267,10 @@
     if (route === '/platform/announcements') return { any: ['platform.announcements.publish', 'platform.announcements.view'] };
     if (route === '/platform/audit') return { any: ['platform.audit.view'] };
     if (route === '/platform/security') return { any: ['platform.security.view', 'platform.security.manage'] };
+    if (route === '/platform/system') return { any: ['platform.ops.view', 'platform.roles.view', 'platform.security.view', 'platform.plans.view', 'platform.tenants.view'] };
+    if (route === '/platform/permissions') return { any: ['platform.roles.view', 'platform.roles.permissions'] };
+    if (route === '/platform/menus') return { any: ['platform.roles.view', 'platform.roles.edit'] };
+    if (route === '/platform/quotas') return { any: ['platform.plans.view', 'platform.billing.view', 'platform.tenants.view'] };
     if (route === '/platform/ops') return { any: ['platform.ops.view', 'platform.ops.manage'] };
     if (route === '/platform/risk') return { any: ['platform.risk.view', 'platform.risk.manage'] };
     if (route === '/platform/plugins') return { any: ['platform.plugins.view', 'platform.plugins.manage'] };
@@ -282,6 +286,8 @@
     if (route === '/tenant/permissions') return { any: ['tenant.roles.permissions', 'tenant.permissions.view', 'tenant.roles.view'] };
     if (route === '/tenant/temp-grants') return { any: ['tenant.temp_grants.view', 'tenant.temp_grants.manage'] };
     if (route === '/tenant/menus') return { any: ['tenant.menus.view', 'tenant.menus.manage'] };
+    if (route === '/tenant/system') return { any: ['tenant.dashboard.view', 'tenant.site.view', 'tenant.security.view', 'tenant.roles.view', 'tenant.menus.view', 'tenant.users.view', 'tenant.subscription.manage'] };
+    if (route === '/tenant/quotas') return { any: ['tenant.dashboard.view', 'tenant.stats.view', 'tenant.subscription.manage', 'tenant.site.view'] };
     if (route === '/tenant/site') return { any: ['tenant.site.view', 'tenant.site.manage'] };
     if (route === '/tenant/security') return { any: ['tenant.security.view', 'tenant.security.manage'] };
     if (route === '/tenant/seo') return { any: ['tenant.seo.view', 'tenant.seo.manage'] };
@@ -535,16 +541,153 @@
     var root = openModal({ title: '权限配置 · ' + (role ? role.name : roleId), body: body, wide: true, footer: '<button type="button" class="a-btn" data-modal-close>取消</button><button type="button" class="a-btn a-btn-primary" id="a-perm-save"' + (locked ? ' disabled' : '') + '>保存并生效</button>' });
     $('#a-perm-save', root).addEventListener('click', async function () {
       var list = []; $$('[data-perm-key]', root).forEach(function (cb) { if (!cb.checked) return; var key = cb.getAttribute('data-perm-key'); var sel = $('[data-perm-scope="' + key + '"]', root); list.push({ key: key, dataScope: sel ? sel.value : (scope === 'platform' ? 'platform' : 'tenant') }); });
-      try { await api('/roles/' + roleId + '/permissions', { method: 'PUT', body: { permissions: list, reason: '权限矩阵配置' } }); closeModal(); toast('权限已更新，相关用户刷新后生效'); renderRoute(scope === 'platform' ? '/platform/roles' : '/tenant/permissions', ctx.contentRoot); } catch (e) { toast(errMsg(e), 'fail'); }
+      try { await api('/roles/' + roleId + '/permissions', { method: 'PUT', body: { permissions: list, reason: '权限矩阵配置' } }); closeModal(); toast('权限已更新，相关用户刷新后生效'); renderRoute(scope === 'platform' ? '/platform/permissions' : '/tenant/permissions', ctx.contentRoot); } catch (e) { toast(errMsg(e), 'fail'); }
     });
   }
-  async function renderPermissionMatrix(root) {
-    var roles = (await api('/roles?scope=tenant')).roles || []; var params = state.query || new URLSearchParams(); var selected = params.get('role') || (roles[0] && roles[0].id) || '';
-    root.innerHTML = pageHead('权限矩阵', '按功能模块分组；每个权限可配置数据范围与对应后端接口') + '<div class="a-card"><div class="a-toolbar"><label class="a-muted">角色</label><select class="a-select a-inline" id="a-matrix-role">' + selectOpts(roles.map(function (r) { return [r.id, r.name + (r.builtin ? '（内置）' : '')]; }), selected) + '</select><button class="a-btn a-btn-primary" id="a-matrix-open">打开权限配置</button></div><p class="a-muted">内置管理员角色的权限被锁定；其他角色可保存到按钮级并设置数据范围。</p></div>';
-    $('#a-matrix-role').addEventListener('change', function () { navigate('/tenant/permissions?role=' + encodeURIComponent(this.value)); });
-    $('#a-matrix-open').addEventListener('click', function () { var role = roles.filter(function (r) { return r.id === $('#a-matrix-role').value; })[0]; openPermissionEditor($('#a-matrix-role').value, 'tenant', role); });
+  async function renderPermissionMatrix(root, scope) {
+    scope = scope === 'platform' ? 'platform' : 'tenant';
+    var baseRoute = scope === 'platform' ? '/platform/permissions' : '/tenant/permissions';
+    var roles = (await api('/roles?scope=' + scope)).roles || []; var params = state.query || new URLSearchParams(); var selected = params.get('role') || (roles[0] && roles[0].id) || '';
+    root.innerHTML = pageHead(scope === 'platform' ? '平台权限矩阵' : '租户权限矩阵', '按功能模块分组；每个权限可配置数据范围与对应后端接口') + '<div class="a-card"><div class="a-toolbar"><label class="a-muted">角色</label><select class="a-select a-inline" id="a-matrix-role">' + selectOpts(roles.map(function (r) { return [r.id, r.name + (r.builtin ? '（内置）' : '')]; }), selected) + '</select><button class="a-btn a-btn-primary" id="a-matrix-open">打开权限配置</button></div><p class="a-muted">内置管理员角色的权限被锁定；其他角色可保存到按钮级并设置数据范围。修改后用户刷新或重新登录生效。</p></div>';
+    $('#a-matrix-role').addEventListener('change', function () { navigate(baseRoute + '?role=' + encodeURIComponent(this.value)); });
+    $('#a-matrix-open').addEventListener('click', function () { var role = roles.filter(function (r) { return r.id === $('#a-matrix-role').value; })[0]; openPermissionEditor($('#a-matrix-role').value, scope, role); });
   }
 
+  function bindGoRoutesIn(root) {
+    $$('[data-go-route]', root).forEach(function (b) { b.addEventListener('click', function () { navigate(b.getAttribute('data-go-route')); }); });
+  }
+  function quotaSummary(quotas, maxKeys) {
+    var labels = { users: '用户', storageMb: '存储MB', articles: '文章', apiCalls: 'API 调用', domains: '域名', projects: '项目', mediaMb: '媒体MB', databases: '数据库', bandwidthGb: '带宽GB' };
+    var q = quotas && typeof quotas === 'object' ? quotas : {};
+    var keys = Object.keys(q);
+    if (!keys.length) return '<span class="a-faint">未设置</span>';
+    if (maxKeys && keys.length > maxKeys) keys = keys.slice(0, maxKeys);
+    return keys.map(function (k) { return '<span class="a-quota-chip"><b>' + esc(labels[k] || k) + '</b> ' + esc(String(q[k])) + '</span>'; }).join(' ');
+  }
+  async function renderSystemHub(root, isPlatform) {
+    var me = state.me || {};
+    var groups = isPlatform ? [
+      { title: '账号与权限体系', items: [
+        { route: '/platform/admins', title: '平台管理员', desc: '创建、编辑、重置密码、启停与强制下线', perm: 'platform.admins.view' },
+        { route: '/platform/roles', title: '平台角色配置', desc: '角色继承、启停、成员与删除保护', perm: 'platform.roles.view' },
+        { route: '/platform/permissions', title: '平台权限矩阵', desc: '按钮级权限与数据范围配置', perm: 'platform.roles.view' },
+        { route: '/platform/menus', title: '平台菜单管理', desc: '导航标签、图标、路径、权限与排序', perm: 'platform.roles.view' }
+      ]},
+      { title: '租户与配额', items: [
+        { route: '/platform/tenants', title: '租户管理', desc: '租户资料、管理员、套餐、状态与支持模式', perm: 'platform.tenants.view' },
+        { route: '/platform/tenant-trash', title: '租户回收站', desc: '恢复或彻底销毁被回收租户', perm: 'platform.tenants.view' },
+        { route: '/platform/quotas', title: '配额管理中心', desc: '套餐配额与租户配额可视化配置、同步', perm: 'platform.plans.view' }
+      ]},
+      { title: '计费与安全运维', items: [
+        { route: '/platform/plans', title: '套餐管理', desc: '套餐定价、试用、配额与上下架', perm: 'platform.plans.view' },
+        { route: '/platform/security', title: '全局安全配置', desc: '安全策略、登录、审计与访问控制', perm: 'platform.security.view' },
+        { route: '/platform/audit', title: '全局审计日志', desc: '不可修改的操作与导出审计', perm: 'platform.audit.view' },
+        { route: '/platform/ops', title: '运维监控', desc: '平台运行状态与任务', perm: 'platform.ops.view' }
+      ]}
+    ] : [
+      { title: '系统设置', items: [
+        { route: '/tenant/site', title: '站点基础信息', desc: '站点名称、Logo、备案、主题与导航', perm: 'tenant.site.view' },
+        { route: '/tenant/security', title: '登录与安全设置', desc: '登录方式、密码策略、会话与域名跳转', perm: 'tenant.security.view' },
+        { route: '/tenant/seo', title: '内容与 SEO 设置', desc: '发布规则、标题描述、sitemap、robots、RSS', perm: 'tenant.seo.view' },
+        { route: '/tenant/integrations', title: '第三方服务', desc: '存储、邮件、统计与支付服务', perm: 'tenant.integrations.view' }
+      ]},
+      { title: '用户、角色与权限', items: [
+        { route: '/tenant/users', title: '用户管理', desc: '创建、修改、角色、禁言、封禁、审计', perm: 'tenant.users.view' },
+        { route: '/tenant/roles', title: '角色管理', desc: '角色列表、成员、继承与启停', perm: 'tenant.roles.view' },
+        { route: '/tenant/permissions', title: '权限管理', desc: '按模块配置按钮权限与数据范围', perm: 'tenant.roles.view' },
+        { route: '/tenant/menus', title: '菜单管理', desc: '控制后台侧栏菜单显示与层级', perm: 'tenant.menus.view' },
+        { route: '/tenant/temp-grants', title: '临时授权', desc: '临时角色/权限与有效期管理', perm: 'tenant.temp_grants.view' }
+      ]},
+      { title: '配额与订阅', items: [
+        { route: '/tenant/quotas', title: '配额与用量', desc: '用户、文章、存储、API 配额与实时用量', perm: 'tenant.dashboard.view' },
+        { route: '/tenant/subscription', title: '订阅与账单', desc: '套餐、续费、升级、取消到期', perm: 'tenant.subscription.manage' }
+      ]}
+    ];
+    var html = pageHead(isPlatform ? '平台系统管理中心' : '租户系统管理中心', '统一管理' + (isPlatform ? '平台' : '租户') + '的系统设置、菜单、权限、配额、角色、租户与用户；所有操作均受服务端权限校验与审计保护');
+    var shown = 0;
+    groups.forEach(function (g) {
+      var items = g.items.filter(function (it) { return !it.perm || can(it.perm); });
+      if (!items.length) return;
+      shown += items.length;
+      html += '<div class="a-card sys-hub-group"><h2>' + esc(g.title) + '</h2><div class="a-quick-grid">' + items.map(function (it) {
+        return '<button class="a-quick sys-hub-card" type="button" data-go-route="' + esc(it.route) + '"><b>' + esc(it.title) + '</b><span>' + esc(it.desc) + '</span></button>';
+      }).join('') + '</div></div>';
+    });
+    if (!shown) html += '<div class="a-card a-empty">当前账号没有可进入的系统管理子页面。</div>';
+    root.innerHTML = html;
+    bindGoRoutesIn(root);
+  }
+  async function renderPlatformMenus(root) {
+    var data = await api('/menus?scope=platform'); var menus = data.menus || [];
+    var editable = can('platform.roles.edit');
+    root.innerHTML = pageHead('平台菜单管理', '管理平台后台导航菜单的标签、图标、路径、所需权限、排序、显示与启用状态；修改后刷新菜单生效') +
+      '<div class="a-card"><div class="a-actions" style="margin-bottom:8px"><button class="a-btn" id="plat-menu-refresh" type="button">刷新列表</button></div>' +
+      tableHtml([{ label: '标签', html: function (r) { return '<b>' + esc(r.icon || '') + ' ' + esc(r.label) + '</b><div class="a-faint a-mono">' + esc(r.key) + '</div>'; } }, { label: '路径', html: function (r) { return '<span class="a-mono">' + esc(r.path || '—') + '</span>'; } }, { label: '权限', html: function (r) { return '<span class="a-mono">' + esc(r.permission || '—') + '</span>'; } }, { label: '排序', key: 'sortOrder' }, { label: '显示', html: function (r) { return r.visible ? badge('active') : badge('disabled'); } }, { label: '状态', html: function (r) { return badge(r.status); } }, { label: '操作', html: function (r) { return editable ? '<button class="a-btn a-btn-sm" type="button" data-platform-menu-edit="' + esc(r.id) + '">编辑</button>' : '—'; } }], menus, '暂无平台菜单') + '</div>';
+    $('#plat-menu-refresh').addEventListener('click', function () { renderRoute('/platform/menus', ctx.contentRoot); });
+    $$('[data-platform-menu-edit]', root).forEach(function (b) { b.addEventListener('click', async function () {
+      var m = menus.filter(function (x) { return x.id === b.getAttribute('data-platform-menu-edit'); })[0]; if (!m) return;
+      var r = await openForm({ title: '编辑平台菜单 · ' + m.label, fields: [
+        { key: 'label', label: '菜单标签', required: true }, { key: 'icon', label: '图标 (字符/emoji)' }, { key: 'path', label: '路由路径' }, { key: 'permission', label: '所需权限标识' },
+        { key: 'sortOrder', label: '排序值（越小越靠前）', type: 'number', default: m.sortOrder }, { key: 'status', label: '启用状态', type: 'select', options: [['active', '启用'], ['disabled', '停用']] }, { key: 'visible', label: '默认显示', type: 'checkbox' }, { key: 'reason', label: '修改原因', type: 'textarea', required: true }
+      ], values: { label: m.label, icon: m.icon, path: m.path, permission: m.permission, sortOrder: m.sortOrder, status: m.status, visible: m.visible }, submitLabel: '保存菜单', onSubmit: function (d) { return api('/menus/' + m.id, { method: 'PATCH', body: d }); } });
+      if (r) { toast('菜单已更新，刷新后生效'); await refreshSession(); renderRoute('/platform/menus', ctx.contentRoot); refreshAdminBar(); }
+    }); });
+  }
+  async function renderPlatformQuotas(root) {
+    var plansData = await api('/platform/plans'); var plans = plansData.plans || [];
+    var tenants = [];
+    try { for (var p = 1; p <= 5; p++) { var d = await api('/platform/tenants?pageSize=100&page=' + p); tenants = tenants.concat(d.tenants || d.rows || []); if (p >= Number(d.pages || 1)) break; } } catch (e) {}
+    var canPlan = can('platform.plans.edit'); var canTenant = can('platform.tenants.edit');
+    var html = pageHead('配额管理中心', '统一查看与配置套餐配额、租户配额；保存后立即生效并写入平台审计日志') +
+      '<div class="a-card"><h2>套餐配额</h2>' + tableHtml([
+        { label: '套餐', html: function (r) { return '<b>' + esc(r.name) + '</b><div class="a-faint a-mono">' + esc(r.id) + '</div>'; } },
+        { label: '状态', html: function (r) { return badge(r.status); } },
+        { label: '配额配置', html: function (r) { return quotaSummary(r.quotas, 12); } },
+        { label: '操作', html: function (r) { return canPlan ? '<button class="a-btn a-btn-sm" type="button" data-quota-plan-edit="' + esc(r.id) + '">编辑配额</button>' : '—'; } }
+      ], plans, '暂无套餐') + '</div>' +
+      '<div class="a-card"><h2>租户配额</h2>' + tableHtml([
+        { label: '租户', html: function (r) { return '<b>' + esc(r.name) + '</b><div class="a-faint">' + esc(r.domain || '—') + '</div>'; } },
+        { label: '状态', html: function (r) { return badge(r.status); } },
+        { label: '套餐', key: 'planName' },
+        { label: '当前配额', html: function (r) { return quotaSummary(r.quotas, 12); } },
+        { label: '操作', html: function (r) { return canTenant ? '<button class="a-btn a-btn-sm" type="button" data-quota-tenant-edit="' + esc(r.id) + '">编辑配额</button> <button class="a-btn a-btn-sm" type="button" data-quota-tenant-sync="' + esc(r.id) + '">同步套餐配额</button>' : '—'; } }
+      ], tenants, '暂无租户') + '</div>';
+    root.innerHTML = html;
+    $$('[data-quota-plan-edit]', root).forEach(function (b) { b.addEventListener('click', async function () {
+      var pl = plans.filter(function (x) { return x.id === b.getAttribute('data-quota-plan-edit'); })[0]; if (!pl) return;
+      var r = await openForm({ title: '编辑套餐配额 · ' + pl.name, fields: [{ key: 'quotas', label: '配额（JSON）', type: 'textarea', hint: '例如 {"users":100,"storageMb":1024,"articles":100,"apiCalls":10000,"domains":1}' }, { key: 'reason', label: '修改原因', type: 'textarea', required: true }], values: { quotas: JSON.stringify(pl.quotas || {}, null, 2) }, submitLabel: '保存配额', onSubmit: function (d) { var q; try { q = d.quotas ? JSON.parse(d.quotas) : {}; } catch (e) { return Promise.reject(Object.assign(new Error('invalid_json'), { code: 'invalid_json' })); } if (!q || typeof q !== 'object' || Array.isArray(q)) return Promise.reject(new Error('invalid_quotas')); return api('/platform/plans/' + pl.id, { method: 'PATCH', body: { quotas: q, reason: d.reason } }); } });
+      if (r) { toast('套餐配额已保存'); renderRoute('/platform/quotas', ctx.contentRoot); }
+    }); });
+    $$('[data-quota-tenant-edit]', root).forEach(function (b) { b.addEventListener('click', async function () {
+      var t = tenants.filter(function (x) { return x.id === b.getAttribute('data-quota-tenant-edit'); })[0]; if (!t) return;
+      var r = await openForm({ title: '编辑租户配额 · ' + t.name, fields: [{ key: 'quotas', label: '租户配额（JSON）', type: 'textarea', hint: '例如 {"users":50,"storageMb":512,"articles":200,"apiCalls":5000,"domains":1}' }, { key: 'reason', label: '修改原因', type: 'textarea', required: true }], values: { quotas: JSON.stringify(t.quotas || {}, null, 2) }, submitLabel: '保存配额', onSubmit: function (d) { var q; try { q = d.quotas ? JSON.parse(d.quotas) : {}; } catch (e) { return Promise.reject(Object.assign(new Error('invalid_json'), { code: 'invalid_json' })); } if (!q || typeof q !== 'object' || Array.isArray(q)) return Promise.reject(new Error('invalid_quotas')); return api('/platform/tenants/' + t.id, { method: 'PATCH', body: { quotas: q, reason: d.reason } }); } });
+      if (r) { toast('租户配额已保存'); renderRoute('/platform/quotas', ctx.contentRoot); }
+    }); });
+    $$('[data-quota-tenant-sync]', root).forEach(function (b) { b.addEventListener('click', async function () {
+      var t = tenants.filter(function (x) { return x.id === b.getAttribute('data-quota-tenant-sync'); })[0]; if (!t) return;
+      var pl = plans.filter(function (x) { return x.id === t.planId; })[0]; if (!pl) { toast('租户当前套餐不存在', 'fail'); return; }
+      var r = await promptAction('同步套餐配额', '将租户配额替换为套餐「' + pl.name + '」的配额配置，是否继续？', { submitLabel: '同步配额', onConfirm: function (x) { return api('/platform/tenants/' + t.id, { method: 'PATCH', body: { quotas: pl.quotas || {}, reason: x.reason } }); } });
+      if (r) { toast('已同步套餐配额'); renderRoute('/platform/quotas', ctx.contentRoot); }
+    }); });
+  }
+  async function renderTenantQuotas(root) {
+    var d = await api('/overview'); var t = d.tenant || {}; var plansData = await api('/tenant/plans'); var plans = plansData.plans || [];
+    var quotas = t.quotas && typeof t.quotas === 'object' ? t.quotas : {};
+    var rec = d.recordCounts || {}; var usage = { users: Number(d.users && d.users.total || 0), articles: 0, projects: 0 };
+    Object.keys(rec).forEach(function (k) { var totalK = 0; if (rec[k] && typeof rec[k] === 'object') Object.keys(rec[k]).forEach(function (st) { totalK += Number(rec[k][st] || 0); }); else totalK = Number(rec[k] || 0); usage[k] = totalK; if (k === 'articles') usage.articles = totalK; if (k === 'projects') usage.projects = totalK; });
+    var labels = { users: '用户数', articles: '文章数', projects: '项目数', storageMb: '存储空间 (MB)', apiCalls: 'API 调用次数', domains: '绑定域名数', mediaMb: '媒体空间 (MB)', databases: '数据库数量' };
+    var keys = Object.keys(quotas);
+    var cards = keys.length ? keys.map(function (k) {
+      var limit = Number(quotas[k]) || 0, used = Number(usage[k] || 0), pct = limit > 0 ? Math.min(100, Math.round(used / limit * 100)) : 0;
+      return '<div class="sys-quota-card"><div class="sys-quota-head"><span>' + esc(labels[k] || k) + '</span><b>' + used + ' / ' + (limit || '∞') + '</b></div><div class="sys-quota-bar"><i style="width:' + pct + '%" class="' + (pct >= 90 ? 'is-danger' : pct >= 70 ? 'is-warn' : '') + '"></i></div><small>' + esc(k) + ' · ' + (limit ? pct + '%' : '未设置上限') + '</small></div>';
+    }).join('') : '<div class="a-empty">当前租户未设置任何配额上限。</div>';
+    var planRows = plans.map(function (p) { return { name: p.name, quotas: p.quotas, status: p.status, isCurrent: p.id === t.planId }; });
+    var html = pageHead('配额与用量', '查看当前套餐配额、实际用量与套餐可选配额；配额由平台或套餐管理配置') +
+      '<div class="a-card"><h2>当前套餐</h2><div class="a-detail-grid"><div class="a-kv"><span>套餐</span><b>' + esc(t.planName || '—') + '</b></div><div class="a-kv"><span>状态</span><b>' + badge(t.status) + '</b></div><div class="a-kv"><span>到期时间</span><b>' + esc(fmtTime(t.expiresAt)) + '</b></div><div class="a-kv"><span>自动续费取消</span><b>' + (t.cancelAtPeriodEnd ? '已设置到期取消' : '正常') + '</b></div></div><div class="a-actions" style="margin-top:10px"><button class="a-btn" data-go-route="/tenant/subscription" type="button">管理订阅</button><button class="a-btn" data-go-route="/tenant/system" type="button">系统管理</button></div></div>' +
+      '<div class="a-card"><h2>配额用量</h2><div class="sys-quota-grid">' + cards + '</div></div>' +
+      '<div class="a-card"><h2>可选套餐配额</h2>' + tableHtml([{ label: '套餐', html: function (r) { return '<b>' + esc(r.name) + '</b>' + (r.isCurrent ? ' <span class="a-badge">当前</span>' : ''); } }, { label: '状态', html: function (r) { return badge(r.status); } }, { label: '配额', html: function (r) { return quotaSummary(r.quotas, 12); } }], planRows, '暂无套餐') + '</div>';
+    root.innerHTML = html; bindGoRoutesIn(root);
+  }
   /* ---------------- tenant users ---------------- */
   async function renderUsers(root) {
     var userTypeLabels = { reader: '读者', author: '作者', editor: '编辑', admin: '管理员', moderator: '审核员', operator: '运营' };
@@ -557,11 +700,11 @@
     var users = data.users || []; var uTotal = Number(data.total) || 0, uPages = Math.max(1, Number(data.pages) || 1);
     var uCan = { create: can('tenant.users.create'), invite: can('tenant.users.invite'), export: can('tenant.users.export'), edit: can('tenant.users.edit'), toggle: can('tenant.users.toggle'), mute: can('tenant.users.mute'), ban: can('tenant.users.ban'), del: can('tenant.users.delete'), batch: can('tenant.users.batch') };
     root.innerHTML = pageHead('用户列表', '共 ' + uTotal + ' 名用户 · 创建、邀请、编辑、禁言、封禁、删除与批量处置', (uCan.invite ? '<button class="a-btn" id="a-invite-user">邀请用户</button>' : '') + (uCan.export ? '<button class="a-btn" id="a-export-users">导出 CSV</button>' : '') + (uCan.create ? '<button class="a-btn a-btn-primary" id="a-new-user">＋ 新建用户</button>' : '')) +
-      '<div class="a-card"><div class="a-toolbar"><input class="a-input a-inline" id="u-q" aria-label="搜索用户昵称、邮箱或用户ID" placeholder="昵称 / 邮箱 / 用户ID" value="' + esc(q.get('q') || '') + '"><select class="a-select a-inline" id="u-status" aria-label="按用户状态筛选">' + selectOpts([['', '全部状态'], ['active', '正常'], ['disabled', '已停用'], ['banned', '已封禁'], ['pending', '待接受']], q.get('status') || '') + '</select><select class="a-select a-inline" id="u-role" aria-label="按角色筛选">' + selectOpts(roleOptions(roles), q.get('roleId') || '', '全部角色') + '</select><select class="a-select a-inline" id="u-type" aria-label="按用户类型筛选">' + selectOpts([['', '全部类型']].concat(userTypeOptions), q.get('userType') || '') + '</select><select class="a-select a-inline" id="u-tag" aria-label="按标签筛选">' + selectOpts(tags.map(function (t) { return [t.name, t.name]; }), q.get('tag') || '', '全部标签') + '</select><button class="a-btn" id="u-search">筛选</button></div>' +
+      '<div class="a-card"><div class="a-toolbar"><input class="a-input a-inline" id="u-q" aria-label="搜索用户昵称、邮箱、手机号、登录账号或用户ID" placeholder="昵称 / 邮箱 / 手机号 / 登录账号 / ID" value="' + esc(q.get('q') || '') + '"><select class="a-select a-inline" id="u-status" aria-label="按用户状态筛选">' + selectOpts([['', '全部状态'], ['active', '正常'], ['disabled', '已停用'], ['banned', '已封禁'], ['pending', '待接受']], q.get('status') || '') + '</select><select class="a-select a-inline" id="u-role" aria-label="按角色筛选">' + selectOpts(roleOptions(roles), q.get('roleId') || '', '全部角色') + '</select><select class="a-select a-inline" id="u-type" aria-label="按用户类型筛选">' + selectOpts([['', '全部类型']].concat(userTypeOptions), q.get('userType') || '') + '</select><select class="a-select a-inline" id="u-tag" aria-label="按标签筛选">' + selectOpts(tags.map(function (t) { return [t.name, t.name]; }), q.get('tag') || '', '全部标签') + '</select><button class="a-btn" id="u-search">筛选</button></div>' +
       (uCan.batch ? '<div class="a-toolbar"><label class="a-check"><input type="checkbox" id="u-all"> 全选本页</label><select class="a-select a-inline" id="u-batch-action" aria-label="选择批量操作">' + selectOpts([['disable', '批量停用'], ['enable', '批量启用'], ['mute', '批量禁言（7天）'], ['assign_role', '批量分配角色']], 'disable') + '</select><select class="a-select a-inline" id="u-batch-role" aria-label="批量分配的角色" hidden>' + selectOpts(roleOptions(roles), '', '分配角色') + '</select><button class="a-btn" id="u-batch">执行批量操作</button></div>' : '') +
       tableHtml([
         { label: '', html: function (r) { return uCan.batch ? '<input type="checkbox" data-user-check value="' + esc(r.id) + '">' : ''; } },
-        { label: '用户', html: function (r) { return '<b>' + esc(r.nickname) + '</b><div class="a-faint">' + esc(r.email) + '</div><div class="a-faint a-mono">' + esc(r.id) + '</div>'; } },
+        { label: '用户', html: function (r) { return '<b>' + esc(r.nickname) + '</b><div class="a-faint">' + esc(r.email) + (r.phone ? ' · ' + esc(r.phone) : '') + '</div>' + (r.loginName ? '<div class="a-faint a-mono">账号：' + esc(r.loginName) + '</div>' : '') + '<div class="a-faint a-mono">' + esc(r.id) + '</div>'; } },
         { label: '角色', html: function (r) { return '<span>' + esc(r.roleName || '—') + '</span><div class="a-faint">' + esc(userTypeLabels[r.userType] || r.userType || '—') + '</div>'; } },
         { label: '状态', html: function (r) { return badge(r.status) + (r.mutedUntil ? ' ' + badge('禁言中') : (r.muteReason ? ' ' + badge('禁言中') : '')); } },
         { label: '标签', html: function (r) { return '<div class="a-chips">' + (r.tags || []).map(function (t) { return '<span class="a-tag">' + esc(t) + '</span>'; }).join('') + '</div>'; } },
@@ -587,9 +730,9 @@
     if ($('#u-all')) $('#u-all').addEventListener('change', function () { $$('[data-user-check]', root).forEach(function (c) { c.checked = this.checked; }, this); });
     async function openUserForm(user) {
       var formPromise = openForm({ title: user ? '编辑用户 · ' + user.nickname : '新建用户', fields: [
-        { key: 'nickname', label: '昵称', required: true }, { key: 'email', label: '邮箱', type: 'email', required: true }, { key: 'roleId', label: '角色', type: 'select', options: roleOptions(roles), required: true }, { key: 'userType', label: '用户类型', type: 'select', options: userTypeOptions, default: 'reader' },
+        { key: 'nickname', label: '昵称 / 姓名', required: true }, { key: 'email', label: '邮箱', type: 'email', required: true }, { key: 'phone', label: '手机号' }, { key: 'loginName', label: '登录账号（可选）', hint: '同租户内唯一，用于管理端识别' }, { key: 'roleId', label: '角色', type: 'select', options: roleOptions(roles), required: true }, { key: 'userType', label: '用户类型', type: 'select', options: userTypeOptions, default: 'reader' },
         { key: 'password', label: user ? '重置密码（留空不改）' : '初始密码（留空自动生成）', type: 'password' }, { key: 'tags', label: '标签（逗号分隔）', hint: '可输入已有或新标签' }, { key: 'levelId', label: '等级', type: 'select', options: [['', '无']].concat(levels.map(function (l) { return [l.id, l.name]; })) }, { key: 'growthValue', label: '成长值', type: 'number', default: 0 }, { key: 'remark', label: '备注', type: 'textarea' }
-      ], values: user ? { nickname: user.nickname, email: user.email, roleId: user.roleId, userType: user.userType, tags: (user.tags || []).join(', '), levelId: user.levelId, growthValue: user.growthValue, remark: user.remark } : null, submitLabel: '保存', onSubmit: function (d) { d.tags = d.tags ? String(d.tags).split(',').map(function (x) { return x.trim(); }).filter(Boolean) : []; if (user) { if (!d.password) delete d.password; return api('/tenant/users/' + user.id, { method: 'PATCH', body: d }); } return api('/tenant/users', { method: 'POST', body: d }); } });
+      ], values: user ? { nickname: user.nickname, email: user.email, phone: user.phone || '', loginName: user.loginName || '', roleId: user.roleId, userType: user.userType, tags: (user.tags || []).join(', '), levelId: user.levelId, growthValue: user.growthValue, remark: user.remark } : null, submitLabel: '保存', onSubmit: function (d) { d.tags = d.tags ? String(d.tags).split(',').map(function (x) { return x.trim(); }).filter(Boolean) : []; if (user) { if (!d.password) delete d.password; return api('/tenant/users/' + user.id, { method: 'PATCH', body: d }); } return api('/tenant/users', { method: 'POST', body: d }); } });
       setTimeout(function () {
         var roleSel = $('#a-modal-form [data-field="roleId"]'); var typeSel = $('#a-modal-form [data-field="userType"]');
         if (!roleSel || !typeSel) return;
@@ -608,7 +751,7 @@
       if (r) { if (r.temporaryPassword) openInfo('用户创建成功', '<p>初始密码仅显示一次：</p><div class="a-invite-link a-mono">' + esc(r.temporaryPassword) + '</div><p class="a-muted">首次登录必须修改密码。</p>'); else toast('已保存'); renderRoute('/tenant/users', root); }
     }
     if ($('#a-new-user')) $('#a-new-user').addEventListener('click', function () { openUserForm(null); });
-    $$('[data-user-detail]', root).forEach(function (b) { b.addEventListener('click', async function () { try { var d = await api('/tenant/users/' + b.getAttribute('data-user-detail')); var u = d.user; var html = '<div class="a-detail-grid"><div class="a-kv"><span>用户ID</span><b class="a-mono">' + esc(u.id) + '</b></div><div class="a-kv"><span>昵称</span><b>' + esc(u.nickname) + '</b></div><div class="a-kv"><span>邮箱</span><b>' + esc(u.email) + '</b></div><div class="a-kv"><span>状态</span><b>' + badge(u.status) + '</b></div><div class="a-kv"><span>角色</span><b>' + esc(u.roleName + (d.roles && d.roles.length > 1 ? ' / ' + d.roles.map(function (r) { return r.name; }).join('、') : '')) + '</b></div><div class="a-kv"><span>类型</span><b>' + esc(userTypeLabels[u.userType] || u.userType || '—') + '</b></div><div class="a-kv"><span>标签</span><b>' + esc((u.tags || []).join('、') || '—') + '</b></div><div class="a-kv"><span>成长值</span><b>' + esc(u.growthValue) + '</b></div><div class="a-kv"><span>最近登录</span><b>' + esc(fmtTime(u.lastLoginAt)) + '</b></div><div class="a-kv"><span>最近活跃</span><b>' + esc(fmtTime(u.lastActiveAt)) + '</b></div><div class="a-kv"><span>禁言至</span><b>' + esc(fmtTime(u.mutedUntil)) + (u.muteReason ? ' · ' + esc(u.muteReason) : '') + '</b></div><div class="a-kv"><span>封禁原因</span><b>' + esc(u.banReason || '—') + '</b></div><div class="a-kv"><span>备注</span><b>' + esc(u.remark || '—') + '</b></div></div><h3>最近操作/登录日志</h3>' + auditTable(d.logs || []); openInfo('用户详情 · ' + u.nickname, html, true); } catch (e) { toast(errMsg(e), 'fail'); } }); });
+    $$('[data-user-detail]', root).forEach(function (b) { b.addEventListener('click', async function () { try { var d = await api('/tenant/users/' + b.getAttribute('data-user-detail')); var u = d.user; var html = '<div class="a-detail-grid"><div class="a-kv"><span>用户ID</span><b class="a-mono">' + esc(u.id) + '</b></div><div class="a-kv"><span>昵称 / 姓名</span><b>' + esc(u.nickname) + '</b></div><div class="a-kv"><span>邮箱</span><b>' + esc(u.email) + '</b></div><div class="a-kv"><span>手机号</span><b>' + esc(u.phone || '—') + '</b></div><div class="a-kv"><span>登录账号</span><b>' + esc(u.loginName || '—') + '</b></div><div class="a-kv"><span>状态</span><b>' + badge(u.status) + '</b></div><div class="a-kv"><span>角色</span><b>' + esc(u.roleName + (d.roles && d.roles.length > 1 ? ' / ' + d.roles.map(function (r) { return r.name; }).join('、') : '')) + '</b></div><div class="a-kv"><span>类型</span><b>' + esc(userTypeLabels[u.userType] || u.userType || '—') + '</b></div><div class="a-kv"><span>标签</span><b>' + esc((u.tags || []).join('、') || '—') + '</b></div><div class="a-kv"><span>成长值</span><b>' + esc(u.growthValue) + '</b></div><div class="a-kv"><span>最近登录</span><b>' + esc(fmtTime(u.lastLoginAt)) + '</b></div><div class="a-kv"><span>最近活跃</span><b>' + esc(fmtTime(u.lastActiveAt)) + '</b></div><div class="a-kv"><span>禁言至</span><b>' + esc(fmtTime(u.mutedUntil)) + (u.muteReason ? ' · ' + esc(u.muteReason) : '') + '</b></div><div class="a-kv"><span>封禁原因</span><b>' + esc(u.banReason || '—') + '</b></div><div class="a-kv"><span>备注</span><b>' + esc(u.remark || '—') + '</b></div></div><h3>最近操作/登录日志</h3>' + auditTable(d.logs || []); openInfo('用户详情 · ' + u.nickname, html, true); } catch (e) { toast(errMsg(e), 'fail'); } }); });
     $$('[data-user-edit]', root).forEach(function (b) { b.addEventListener('click', function () { var u = users.filter(function (x) { return x.id === b.getAttribute('data-user-edit'); })[0]; openUserForm(u); }); });
     if ($('#a-invite-user')) $('#a-invite-user').addEventListener('click', async function () { var r = await openForm({ title: '邀请用户', fields: [{ key: 'emails', label: '邮箱（每行一个，最多 100 个）', type: 'textarea', required: true, rows: 4 }, { key: 'roleId', label: '默认角色', type: 'select', options: roleOptions(roles), required: true }, { key: 'reason', label: '说明', type: 'textarea' }], submitLabel: '生成邀请链接', onSubmit: function (d) { var emails = String(d.emails || '').split(/[\n,;]+/).map(function (x) { return x.trim(); }).filter(Boolean); return api('/tenant/invites', { method: 'POST', body: { emails: emails, roleId: d.roleId, reason: d.reason } }); } }); if (r) { var html = (r.invites || []).map(function (i) { return '<div class="a-field"><b>' + esc(i.email) + '</b>' + (i.token ? '<div class="a-invite-link a-mono">' + esc(location.origin + '/studio/?admin_invite=' + encodeURIComponent(i.token)) + '</div>' : '<div class="a-error">' + esc(i.error || '生成失败') + '</div>') + '</div>'; }).join(''); openInfo('邀请链接（仅显示一次）', html || '<div class="a-empty">没有生成邀请</div>', true); renderRoute('/tenant/users', root); } });
     $('#a-export-users').addEventListener('click', async function () { var r = await promptAction('导出用户 CSV', '导出将写入审计日志', { submitLabel: '导出', onConfirm: async function (x) { await download('/tenant/users/export', 'tenant-users.csv', x.reason); return true; } }); if (r) toast('导出已开始'); });
@@ -666,8 +809,26 @@
   async function renderMenus(root) {
     var data = await api('/tenant/menus'); var menus = data.menus || [];
     var menuManage = can('tenant.menus.manage');
-    root.innerHTML = pageHead('菜单管理', '控制租户后台侧栏菜单的显示/隐藏；菜单权限仍由角色权限决定', menuManage ? '' : '<span class="a-badge warn">只读</span>') + '<div class="a-card"><div class="a-grid a-grid-2">' + menus.filter(function (m) { return m.path; }).map(function (m) { return '<label class="a-check" style="justify-content:space-between;border-bottom:1px dashed var(--a-border);padding:6px 0"><span>' + esc(m.label) + ' <span class="a-faint a-mono">' + esc(m.path) + '</span></span><input type="checkbox" data-menu-key="' + esc(m.key) + '"' + (m.visible ? ' checked' : '') + (menuManage ? '' : ' disabled') + '></label>'; }).join('') + '</div>' + (menuManage ? '<div class="a-actions" style="margin-top:12px"><button class="a-btn a-btn-primary" id="a-save-menus">保存菜单显示</button></div>' : '') + '</div>';
-    if ($('#a-save-menus')) $('#a-save-menus').addEventListener('click', async function () { var items = $$('[data-menu-key]', root).map(function (c) { return { menuKey: c.getAttribute('data-menu-key'), visible: c.checked }; }); try { await api('/tenant/menus', { method: 'PATCH', body: { items: items, reason: '菜单显示配置' } }); toast('菜单已保存，刷新后生效'); await refreshSession(); await renderRoute('/tenant/menus', ctx.contentRoot); refreshAdminBar(); } catch (e) { toast(errMsg(e), 'fail'); } });
+    var rows = menus.filter(function (m) { return m.path; });
+    root.innerHTML = pageHead('租户菜单与导航管理', '共 ' + rows.length + ' 个可配置菜单 · 控制侧栏菜单显示，权限仍由角色权限二次校验', menuManage ? '' : '<span class="a-badge warn">只读</span>') +
+      '<div class="a-card"><div class="a-toolbar" style="margin-bottom:8px"><input class="a-input a-inline" id="a-menu-search" type="search" placeholder="搜索菜单名称 / 路径 / 权限…" aria-label="搜索租户菜单" style="flex:1;min-width:180px">' +
+      (menuManage ? '<button class="a-btn" id="a-menu-show-all" type="button">全部显示</button><button class="a-btn" id="a-menu-hide-all" type="button">全部隐藏</button><button class="a-btn a-btn-primary" id="a-save-menus" type="button">保存菜单显示</button>' : '') + '</div>' +
+      '<div class="a-grid a-grid-2" id="a-menu-grid">' + rows.map(function (m) {
+        var hay = (m.label + ' ' + m.path + ' ' + m.key + ' ' + (m.permission || '')).toLowerCase();
+        return '<label class="a-check a-menu-row" data-menu-search="' + esc(hay) + '" style="justify-content:space-between;border-bottom:1px dashed var(--a-border);padding:7px 2px;gap:10px"><span><b>' + esc(m.icon || '') + ' ' + esc(m.label) + '</b> <span class="a-faint a-mono">' + esc(m.path) + '</span>' + (m.permission ? '<div class="a-faint a-mono" style="font-size:10px">权限：' + esc(m.permission) + '</div>' : '') + '</span><input type="checkbox" data-menu-key="' + esc(m.key) + '"' + (m.visible ? ' checked' : '') + (menuManage ? '' : ' disabled') + '></label>';
+      }).join('') + '</div>' + (!rows.length ? '<div class="a-empty">暂无可配置菜单</div>' : '') +
+      '<p class="a-muted" style="margin:10px 0 0">修改后点击保存，刷新会话菜单立即生效；隐藏菜单不会删除角色权限，服务端接口仍会执行权限校验。</p></div>';
+    var search = $('#a-menu-search', root);
+    if (search) search.addEventListener('input', function () {
+      var q = String(this.value || '').trim().toLowerCase();
+      $$('.a-menu-row', root).forEach(function (row) { var hay = row.getAttribute('data-menu-search') || ''; row.hidden = !!q && hay.indexOf(q) < 0; });
+    });
+    if ($('#a-menu-show-all', root)) $('#a-menu-show-all', root).addEventListener('click', function () { $$('[data-menu-key]', root).forEach(function (c) { if (!c.disabled) c.checked = true; }); });
+    if ($('#a-menu-hide-all', root)) $('#a-menu-hide-all', root).addEventListener('click', function () { $$('[data-menu-key]', root).forEach(function (c) { if (!c.disabled) c.checked = false; }); });
+    if ($('#a-save-menus')) $('#a-save-menus').addEventListener('click', async function () {
+      var items = $$('[data-menu-key]', root).map(function (c) { return { menuKey: c.getAttribute('data-menu-key'), visible: c.checked }; });
+      try { await api('/tenant/menus', { method: 'PATCH', body: { items: items, reason: '菜单显示配置' } }); toast('菜单已保存，刷新后生效'); await refreshSession(); await renderRoute('/tenant/menus', ctx.contentRoot); refreshAdminBar(); } catch (e) { toast(errMsg(e), 'fail'); }
+    });
   }
   function clientPagerHtml(prefix, total, page, pages, size) {
     return '<div class="a-pager" data-' + prefix + '-pager><span class="a-pager-info">共 <b>' + total + '</b> 条 · 第 <b>' + page + '</b> / ' + pages + ' 页</span><span class="a-pager-gap"></span>' +
@@ -910,8 +1071,14 @@
     if (path === '/platform/admins') { await renderAdmins(root); return; }
     if (path === '/platform/roles') { await renderRoles(root, 'platform'); return; }
     if (path === '/tenant/roles') { await renderRoles(root, 'tenant'); return; }
-    if (path === '/tenant/permissions') { await renderPermissionMatrix(root); return; }
+    if (path === '/tenant/permissions') { await renderPermissionMatrix(root, 'tenant'); return; }
+    if (path === '/tenant/system') { await renderSystemHub(root, false); return; }
+    if (path === '/tenant/quotas') { await renderTenantQuotas(root); return; }
     if (path === '/platform/security') { await renderSettingsPage(root, 'platform', 'security', '全局安全配置', '登录安全、密码策略、滑块验证、IP 黑白名单'); return; }
+    if (path === '/platform/system') { await renderSystemHub(root, true); return; }
+    if (path === '/platform/permissions') { await renderPermissionMatrix(root, 'platform'); return; }
+    if (path === '/platform/menus') { await renderPlatformMenus(root); return; }
+    if (path === '/platform/quotas') { await renderPlatformQuotas(root); return; }
     if (path === '/platform/announcements') { await renderAnnouncements(root); return; }
     if (path === '/platform/audit' || path === '/tenant/audit') { await renderAudit(root); return; }
     if (path === '/platform/ops') { await renderPlatformOps(root); return; }

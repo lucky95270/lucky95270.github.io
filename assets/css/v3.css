@@ -236,5 +236,28 @@ body.v2 .site-footer { border-top-color: var(--v3-line); }
 .post-title { font-size: var(--post-title-size, inherit); color: var(--post-title-color, inherit); }
 
 .post-content .callout { border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 10px; padding: 10px 14px; margin: 1em 0; background: color-mix(in srgb, var(--accent) 7%, transparent); }
-.post-content .callout.warn { border-left-color: #e8b45a; background: color-mix(in srgb, #e8b45a 8%, transparent); }
+.post-content .callout.warn { --callout-accent: #e8b45a; }
 .post-content .subtitle { color: var(--muted); font-size: 1.1em; font-weight: 500; }
+
+/* 提示框：可编辑类型 / 图标 / 主题色 / 自定义背景与文字色 / 字号字体 */
+.post-content .callout {
+  border: 1px solid var(--line, rgba(148,163,184,.35));
+  border-left: 5px solid var(--callout-accent, var(--accent, #0ea5a4));
+  border-radius: var(--callout-radius, 10px);
+  padding: 12px 16px;
+  margin: 1.15em 0;
+  background: var(--callout-bg, color-mix(in srgb, var(--callout-accent, var(--accent, #0ea5a4)) 8%, transparent));
+  color: var(--callout-text, inherit);
+  line-height: 1.75;
+}
+.post-content .callout .callout-title { display: block; margin: 0 0 4px; font-weight: 700; color: inherit; }
+.post-content .callout .callout-content { margin: 0; color: inherit; }
+.post-content .callout .callout-content:first-child { margin-top: 0; }
+.post-content .callout .callout-icon { float: left; margin: 0 10px 4px 0; font-size: 1.3em; line-height: 1.15; }
+.post-content .callout::after { content: ""; display: block; clear: both; }
+.post-content .callout.info { --callout-accent: #0ea5a4; }
+.post-content .callout.tip { --callout-accent: #38bdf8; }
+.post-content .callout.warn { --callout-accent: #f59e0b; }
+.post-content .callout.success { --callout-accent: #22c55e; }
+.post-content .callout.danger { --callout-accent: #ef4444; }
+.post-content .callout.note { --callout-accent: #8b5cf6; }

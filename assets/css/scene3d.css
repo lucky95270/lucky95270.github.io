@@ -1,0 +1,171 @@
+/* 3D 场景 / 数字孪生：文章前台查看器 + Studio 编辑器共用 */
+.tm-scene3d {
+  margin: 1.25em 0;
+  border: 1px solid var(--line, rgba(148,163,184,.32));
+  border-radius: 16px;
+  overflow: hidden;
+  background: #08111f;
+  color: #e2e8f0;
+  box-shadow: 0 12px 32px rgba(2, 8, 23, .22);
+}
+.tm-scene3d > img { display: block; width: 100%; height: auto; }
+.tm-scene3d.is-enhanced > img,
+.tm-scene3d.is-enhanced .scene3d-fallback-img { display: none; }
+.scene3d-shell {
+  position: relative;
+  background: #08111f;
+  color: #e2e8f0;
+  font-family: system-ui, -apple-system, "Noto Sans SC", sans-serif;
+}
+.scene3d-overlay-head {
+  position: absolute; top: 0; left: 0; right: 0; z-index: 4;
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
+  padding: 12px 14px 24px;
+  background: linear-gradient(180deg, rgba(4, 10, 22, .82), rgba(4, 10, 22, 0));
+  pointer-events: none;
+}
+.scene3d-title-wrap { min-width: 0; pointer-events: auto; }
+.scene3d-title-wrap strong { display: block; font-size: 16px; letter-spacing: .01em; color: #f1f7ff; text-shadow: 0 1px 8px rgba(0,0,0,.5); }
+.scene3d-title-wrap small { display: block; margin-top: 4px; font-size: 11px; line-height: 1.5; color: rgba(203, 220, 240, .82); }
+.scene3d-top-actions { display: flex; gap: 6px; flex: none; pointer-events: auto; }
+.scene3d-viewport { position: relative; background: #050914; overflow: hidden; }
+.scene3d-canvas { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; touch-action: none; cursor: grab; outline: none; }
+.scene3d-canvas:active { cursor: grabbing; }
+.scene3d-canvas:focus-visible { outline: 2px solid #38bdf8; outline-offset: -3px; }
+.scene3d-mini-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 30px; padding: 4px 9px;
+  border: 1px solid rgba(148, 163, 184, .38); border-radius: 8px;
+  background: rgba(10, 20, 38, .72); color: #e2ecfb;
+  font: inherit; font-size: 12px; line-height: 1.2; cursor: pointer;
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+}
+.scene3d-mini-btn:hover, .scene3d-mini-btn:focus-visible { border-color: #38bdf8; color: #fff; background: rgba(14, 116, 144, .42); outline: none; }
+.scene3d-controls {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+  padding: 8px 10px; border-top: 1px solid rgba(148, 163, 184, .22);
+  background: rgba(8, 15, 28, .94);
+}
+.scene3d-controls input[type="range"] { width: 96px; accent-color: #38bdf8; }
+.scene3d-zoom-label { min-width: 38px; font-size: 11px; font-variant-numeric: tabular-nums; color: #b6c7df; }
+.scene3d-hint { margin-left: auto; font-size: 11px; color: rgba(165, 185, 212, .78); }
+.scene3d-info {
+  position: absolute; top: 58px; right: 12px; z-index: 5;
+  width: min(270px, calc(100% - 24px)); max-height: 58%; overflow: auto;
+  padding: 10px 12px; border-radius: 12px;
+  border: 1px solid rgba(56, 189, 248, .38);
+  background: rgba(7, 15, 30, .9); color: #e6f0ff;
+  box-shadow: 0 12px 30px rgba(0,0,0,.32);
+  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+  font-size: 12px;
+}
+.scene3d-info-head { display: flex; align-items: center; gap: 6px; }
+.scene3d-info-head strong { flex: 1; min-width: 0; font-size: 13px; }
+.scene3d-info-status { font-size: 10px; padding: 1px 5px; border: 1px solid currentColor; border-radius: 999px; white-space: nowrap; }
+.scene3d-info-close { width: 24px; height: 24px; border: 0; border-radius: 6px; background: transparent; color: #cbd5e1; font-size: 18px; line-height: 1; cursor: pointer; }
+.scene3d-info-close:hover { background: rgba(148,163,184,.2); color: #fff; }
+.scene3d-info-desc { margin: 8px 0; color: rgba(210, 225, 245, .82); line-height: 1.6; }
+.scene3d-info-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin: 8px 0; }
+.scene3d-info-metrics > div { padding: 6px 7px; border: 1px solid rgba(148,163,184,.22); border-radius: 8px; background: rgba(30, 58, 95, .28); min-width: 0; }
+.scene3d-info-metrics span { display: block; font-size: 10px; color: rgba(170, 192, 220, .82); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scene3d-info-metrics b { display: block; margin-top: 2px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scene3d-info-type { color: rgba(160, 183, 212, .75); }
+.scene3d-data-panel {
+  position: absolute; left: 12px; bottom: 12px; z-index: 4;
+  width: min(310px, calc(100% - 24px)); max-height: 48%; overflow: auto;
+  padding: 7px 10px; border-radius: 12px;
+  border: 1px solid rgba(148, 163, 184, .3);
+  background: rgba(7, 15, 30, .84); color: #e2ecfb;
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  font-size: 11px;
+}
+.scene3d-data-panel summary { cursor: pointer; font-weight: 650; font-size: 12px; color: #dbeafe; }
+.scene3d-panel-body { padding-top: 8px; }
+.scene3d-stat-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.scene3d-stat { display: flex; flex-direction: column; gap: 2px; padding: 6px 7px; border: 1px solid rgba(148,163,184,.2); border-radius: 8px; background: rgba(30, 58, 95, .25); min-width: 0; }
+.scene3d-stat span { color: rgba(174, 196, 225, .85); font-size: 10px; }
+.scene3d-stat b { font-size: 12px; color: #f0f7ff; overflow-wrap: anywhere; }
+.scene3d-panel-title { margin: 9px 0 5px; font-weight: 650; color: #cfe2fb; }
+.scene3d-chip-grid { display: flex; flex-wrap: wrap; gap: 5px; }
+.scene3d-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border: 1px solid rgba(148,163,184,.22); border-radius: 999px; background: rgba(30,58,95,.25); }
+.scene3d-dot { width: 6px; height: 6px; border-radius: 50%; background: #38bdf8; flex: none; }
+.scene3d-task-list { display: flex; flex-direction: column; gap: 6px; }
+.scene3d-task-head { display: flex; justify-content: space-between; gap: 6px; align-items: baseline; }
+.scene3d-task-head span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scene3d-task-head small { color: rgba(170, 192, 220, .8); flex: none; }
+.scene3d-progress { height: 4px; margin-top: 4px; border-radius: 999px; background: rgba(148,163,184,.22); overflow: hidden; }
+.scene3d-progress i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #0ea5a4, #38bdf8); }
+.scene3d-shell.is-fullscreen {
+  position: fixed; inset: 0; z-index: 10050; border-radius: 0;
+  display: flex; flex-direction: column; width: 100vw; height: 100dvh; max-width: none;
+  background: #050914;
+}
+.scene3d-shell.is-fullscreen .scene3d-overlay-head { position: relative; padding: 12px 16px; background: rgba(6, 12, 24, .96); border-bottom: 1px solid rgba(148,163,184,.22); }
+.scene3d-shell.is-fullscreen .scene3d-viewport { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
+.scene3d-shell.is-fullscreen .scene3d-canvas { width: 100%; height: 100%; max-height: none; aspect-ratio: auto; object-fit: contain; }
+.scene3d-shell.is-fullscreen .scene3d-controls { flex: none; padding: 9px 14px max(9px, env(safe-area-inset-bottom)); }
+body.scene3d-fullscreen-open { overflow: hidden; }
+@media (max-width: 680px) {
+  .scene3d-overlay-head { padding: 9px 10px 22px; }
+  .scene3d-title-wrap strong { font-size: 14px; }
+  .scene3d-title-wrap small { font-size: 10px; }
+  .scene3d-mini-btn { min-height: 32px; padding: 5px 8px; font-size: 11px; }
+  .scene3d-hint { width: 100%; margin-left: 0; }
+  .scene3d-data-panel { left: 8px; bottom: 8px; width: calc(100% - 16px); max-height: 44%; }
+  .scene3d-info { right: 8px; top: 50px; width: calc(100% - 16px); max-height: 52%; }
+  .scene3d-controls input[type="range"] { width: 78px; }
+}
+
+/* Studio 编辑器弹窗 */
+.dlg.scene3d-dlg { width: min(1240px, 96vw); max-width: 1240px; max-height: 94vh; }
+.scene3d-dlg .dlg-form { max-height: 92vh; overflow-y: auto; gap: 8px; }
+.scene3d-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 12px; }
+.scene3d-toolbar label { display: inline-flex; align-items: center; gap: 5px; color: var(--muted, #64748b); }
+.scene3d-toolbar input[type="text"] { min-width: 150px; }
+.scene3d-editor-grid { display: grid; grid-template-columns: 218px minmax(0, 1fr) 270px; gap: 10px; align-items: stretch; min-height: 430px; }
+.scene3d-side, .scene3d-inspector { border: 1px solid var(--line, rgba(148,163,184,.3)); border-radius: 12px; background: var(--panel-2, rgba(15,23,42,.04)); padding: 9px; overflow: auto; max-height: 56vh; }
+.scene3d-side { display: flex; flex-direction: column; gap: 7px; }
+.scene3d-side-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; font-weight: 650; color: var(--text, #1f2937); }
+.scene3d-side-head small { font-weight: 400; color: var(--muted, #64748b); }
+.scene3d-object-list { display: flex; flex-direction: column; gap: 4px; flex: 1; min-height: 120px; }
+.scene3d-obj { display: flex; align-items: center; gap: 7px; width: 100%; padding: 6px 7px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--text, #1f2937); text-align: left; font: inherit; font-size: 12px; cursor: pointer; }
+.scene3d-obj:hover { background: color-mix(in srgb, var(--accent, #0ea5a4) 9%, transparent); }
+.scene3d-obj.is-selected { border-color: var(--accent, #0ea5a4); background: color-mix(in srgb, var(--accent, #0ea5a4) 15%, transparent); }
+.scene3d-obj .scene3d-obj-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.scene3d-obj .scene3d-obj-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scene3d-obj .scene3d-obj-type { font-size: 10px; color: var(--muted, #64748b); flex: none; }
+.scene3d-add-row { display: flex; gap: 5px; }
+.scene3d-add-row select { flex: 1; min-width: 0; }
+.scene3d-add-row button { flex: none; }
+.scene3d-stage { border: 1px solid var(--line, rgba(148,163,184,.3)); border-radius: 12px; overflow: hidden; background: #050914; display: flex; align-items: center; min-height: 260px; position: relative; }
+.scene3d-stage canvas { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; touch-action: none; cursor: grab; }
+.scene3d-stage canvas:active { cursor: grabbing; }
+.scene3d-stage-hint { position: absolute; right: 8px; bottom: 7px; font-size: 10px; color: rgba(203,220,240,.7); pointer-events: none; background: rgba(5,9,20,.55); padding: 2px 6px; border-radius: 6px; }
+.scene3d-inspector { font-size: 12px; }
+.scene3d-inspector h3 { margin: 0 0 7px; font-size: 12px; font-weight: 650; color: var(--text, #1f2937); }
+.scene3d-inspector label { display: flex; flex-direction: column; gap: 3px; margin-bottom: 6px; color: var(--muted, #64748b); font-size: 11px; }
+.scene3d-inspector input, .scene3d-inspector select, .scene3d-inspector textarea { font-size: 12px; min-width: 0; }
+.scene3d-inspector-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.scene3d-inspector-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.scene3d-inspector textarea { resize: vertical; min-height: 56px; }
+.scene3d-inspector .scene3d-color-row { display: flex; align-items: center; gap: 5px; }
+.scene3d-inspector .scene3d-color-row input[type="color"] { width: 34px; height: 28px; padding: 0; flex: none; }
+.scene3d-inspector .scene3d-obj-actions { display: flex; gap: 6px; margin-top: 7px; }
+.scene3d-inspector .scene3d-obj-actions button { flex: 1; }
+.scene3d-meta-fields { display: none; }
+.scene3d-meta-fields.is-active { display: block; }
+.scene3d-object-fields.is-active { display: block; }
+.scene3d-object-fields { display: none; }
+.scene3d-side-tabs { display: flex; gap: 4px; margin-bottom: 2px; }
+.scene3d-side-tabs button { flex: 1; min-height: 26px; padding: 3px 5px; border: 1px solid var(--line, rgba(148,163,184,.3)); border-radius: 7px; background: transparent; color: var(--muted, #64748b); font: inherit; font-size: 11px; cursor: pointer; }
+.scene3d-side-tabs button.is-active { border-color: var(--accent, #0ea5a4); color: var(--accent, #0ea5a4); background: color-mix(in srgb, var(--accent, #0ea5a4) 10%, transparent); }
+@media (max-width: 980px) {
+  .scene3d-editor-grid { grid-template-columns: 180px minmax(0, 1fr); }
+  .scene3d-inspector { grid-column: 1 / -1; max-height: 36vh; }
+}
+@media (max-width: 680px) {
+  .scene3d-editor-grid { grid-template-columns: 1fr; }
+  .scene3d-side { max-height: 26vh; }
+  .scene3d-inspector { grid-column: auto; max-height: none; }
+  .dlg.scene3d-dlg { width: 98vw; max-height: 96vh; }
+}
