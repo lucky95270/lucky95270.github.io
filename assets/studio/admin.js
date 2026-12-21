@@ -586,10 +586,25 @@
     }
     if ($('#u-all')) $('#u-all').addEventListener('change', function () { $$('[data-user-check]', root).forEach(function (c) { c.checked = this.checked; }, this); });
     async function openUserForm(user) {
-      var r = await openForm({ title: user ? '编辑用户 · ' + user.nickname : '新建用户', fields: [
+      var formPromise = openForm({ title: user ? '编辑用户 · ' + user.nickname : '新建用户', fields: [
         { key: 'nickname', label: '昵称', required: true }, { key: 'email', label: '邮箱', type: 'email', required: true }, { key: 'roleId', label: '角色', type: 'select', options: roleOptions(roles), required: true }, { key: 'userType', label: '用户类型', type: 'select', options: userTypeOptions, default: 'reader' },
         { key: 'password', label: user ? '重置密码（留空不改）' : '初始密码（留空自动生成）', type: 'password' }, { key: 'tags', label: '标签（逗号分隔）', hint: '可输入已有或新标签' }, { key: 'levelId', label: '等级', type: 'select', options: [['', '无']].concat(levels.map(function (l) { return [l.id, l.name]; })) }, { key: 'growthValue', label: '成长值', type: 'number', default: 0 }, { key: 'remark', label: '备注', type: 'textarea' }
       ], values: user ? { nickname: user.nickname, email: user.email, roleId: user.roleId, userType: user.userType, tags: (user.tags || []).join(', '), levelId: user.levelId, growthValue: user.growthValue, remark: user.remark } : null, submitLabel: '保存', onSubmit: function (d) { d.tags = d.tags ? String(d.tags).split(',').map(function (x) { return x.trim(); }).filter(Boolean) : []; if (user) { if (!d.password) delete d.password; return api('/tenant/users/' + user.id, { method: 'PATCH', body: d }); } return api('/tenant/users', { method: 'POST', body: d }); } });
+      setTimeout(function () {
+        var roleSel = $('#a-modal-form [data-field="roleId"]'); var typeSel = $('#a-modal-form [data-field="userType"]');
+        if (!roleSel || !typeSel) return;
+        function impliedType() {
+          var rid = roleSel.value; var role = roles.filter(function (x) { return x.id === rid; })[0]; var rk = String((role && role.roleKey) || '');
+          return rk === 'tenant_admin' ? 'admin' : rk === 'tenant_reader' ? 'reader' : 'author';
+        }
+        function syncType() {
+          var next = impliedType();
+          if (typeSel.value === 'reader' || !typeSel.value) typeSel.value = next;
+        }
+        syncType();
+        roleSel.addEventListener('change', function () { typeSel.value = impliedType(); });
+      }, 0);
+      var r = await formPromise;
       if (r) { if (r.temporaryPassword) openInfo('用户创建成功', '<p>初始密码仅显示一次：</p><div class="a-invite-link a-mono">' + esc(r.temporaryPassword) + '</div><p class="a-muted">首次登录必须修改密码。</p>'); else toast('已保存'); renderRoute('/tenant/users', root); }
     }
     if ($('#a-new-user')) $('#a-new-user').addEventListener('click', function () { openUserForm(null); });
