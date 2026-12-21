@@ -11078,9 +11078,10 @@
       var store = chatLoadStore(), a = filters();
       totalEl.textContent = store.sessions.length;
       var arr = store.sessions.filter(function (s) { return matches(s, a); }).sort(function (x, y) { return a.dir === 'asc' ? (x.updatedAt || 0) - (y.updatedAt || 0) : (y.updatedAt || 0) - (x.updatedAt || 0); });
-      meta.textContent = '显示 ' + arr.length + ' / ' + store.sessions.length;
+      var maxRender = 300;
+      meta.textContent = '显示 ' + arr.length + ' / ' + store.sessions.length + (arr.length > maxRender ? '（仅渲染前 ' + maxRender + ' 个）' : '');
       if (!arr.length) { list.innerHTML = '<div class="home-empty">没有匹配的会话，换个条件试试</div>'; return; }
-      list.innerHTML = arr.map(function (s, i) {
+      list.innerHTML = arr.slice(0, maxRender).map(function (s, i) {
         return '<div class="cs-item' + (s.id === store.active ? ' active' : '') + '" data-cs-id="' + esc(s.id) + '"><div class="cs-num">' + (i + 1 < 10 ? '0' : '') + (i + 1) + '</div><div class="cs-main"><div class="cs-title"><b>' + esc(s.title || '新对话') + '</b><span class="cs-date">' + esc(chatFormatDateTime(s.updatedAt)) + '</span></div><div class="cs-preview">' + preview(s, a) + '</div><div class="cs-meta">' + (s.messages || []).length + ' 条消息 · 创建 ' + esc(chatFormatDateTime(s.createdAt)) + '</div></div><div class="cs-actions"><button class="cs-toggle" data-cs-toggle type="button">展开</button><button class="cs-open" data-cs-open type="button">打开</button><button class="cs-del" data-cs-del type="button">删除</button></div></div>';
       }).join('');
       list.querySelectorAll('.cs-item').forEach(function (row) {
