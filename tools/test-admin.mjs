@@ -275,7 +275,7 @@ await test('角色成员管理与租户隔离', async () => {
   assert(afterBogus.status === 200 && !afterBogus.data.members.some((m) => m.id === tenantUserId), 'unknown member action must not add membership');
 });
 await test('权限授予防提权：低权限管理员不能临时授予未持有权限', async () => {
-  const roleRes = await call('POST', '/roles', { scope: 'tenant', name: '仅临时授权角色', permissions: [{ key: 'tenant.temp_grants.manage' }, { key: 'tenant.roles.create' }, { key: 'tenant.roles.permissions' }] }, tenantAdminToken);
+  const roleRes = await call('POST', '/roles', { scope: 'tenant', name: '仅临时授权角色', permissions: [{ key: 'tenant.temp_grants.manage' }, { key: 'tenant.roles.create' }, { key: 'tenant.roles.edit' }, { key: 'tenant.roles.permissions' }] }, tenantAdminToken);
   assert(roleRes.status === 200 && roleRes.data.role && roleRes.data.role.id, 'low role create ' + JSON.stringify(roleRes.data));
   const lowRole = roleRes.data.role.id;
   const userRes = await call('POST', '/tenant/users', { email: 'lowpriv@test.example', nickname: '低权限用户', roleId: lowRole, userType: 'reader', password: 'LowPrivPass123!' }, tenantAdminToken);
@@ -291,6 +291,13 @@ await test('权限授予防提权：低权限管理员不能临时授予未持�
   assert(badRole.status === 403 && badRole.data.error === 'permission_denied', 'low user must not create role with unheld permission ' + JSON.stringify(badRole.data));
   const badPermPut = await call('PUT', '/roles/' + lowRole + '/permissions', { permissions: [{ key: 'tenant.security.manage' }], reason: '提权测试' }, lowToken);
   assert(badPermPut.status === 403 && badPermPut.data.error === 'permission_denied', 'low user must not update role with unheld permission ' + JSON.stringify(badPermPut.data));
+  const allTenantRoles = await call('GET', '/roles?scope=tenant', undefined, tenantAdminToken);
+  const highAdminRole = allTenantRoles.data.roles.find((r) => r.roleKey === 'tenant_admin');
+  assert(highAdminRole, 'tenant_admin role missing');
+  const badParentRole = await call('POST', '/roles', { scope: 'tenant', name: '父角色提权', parentId: highAdminRole.id, permissions: [] }, lowToken);
+  assert(badParentRole.status === 403, 'low user must not create role with privileged parent ' + JSON.stringify(badParentRole.data));
+  const badParentPatch = await call('PATCH', '/roles/' + lowRole, { parentId: highAdminRole.id, reason: '父角色提权' }, lowToken);
+  assert(badParentPatch.status === 403, 'low user must not attach privileged parent to role ' + JSON.stringify(badParentPatch.data));
 });
 await test('平台租户停用/启用/移入回收站/恢复/导出/支持模式', async () => {
   const suspend = await call('POST', '/platform/tenants/' + tenantId + '/actions', { action: 'suspend', reason: '测试停用' }, ownerToken);

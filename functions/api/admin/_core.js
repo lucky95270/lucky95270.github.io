@@ -1065,7 +1065,9 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
       const name = str(body.name, 80); if (!name) fail(400, 'name_required');
       if (await first(db, 'SELECT id FROM mt_roles WHERE scope=? AND tenant_id=? AND name=?', scope, targetTenant, name)) fail(409, 'role_exists');
       let parent = ''; if (body.parentId) {
-        const p = await first(db, 'SELECT * FROM mt_roles WHERE id=? AND scope=? AND tenant_id=?', body.parentId, scope, targetTenant); if (!p) fail(400, 'parent_invalid'); parent = p.id;
+        const p = await first(db, 'SELECT * FROM mt_roles WHERE id=? AND scope=? AND tenant_id=?', body.parentId, scope, targetTenant); if (!p || p.status !== 'active') fail(400, 'parent_invalid');
+        await assertCanGrantRole(db, auth, p);
+        parent = p.id;
       }
       const permList = Array.isArray(body.permissions) ? body.permissions : [];
       const plannedPerms = [];
@@ -1159,7 +1161,8 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
     let parent = body.parentId !== undefined ? str(body.parentId, 80) : role.parent_id;
     if (parent) {
       if (parent === id) fail(400, 'parent_cycle');
-      const p = await first(db, 'SELECT * FROM mt_roles WHERE id=? AND scope=? AND tenant_id=?', parent, role.scope, role.tenant_id); if (!p) fail(400, 'parent_invalid');
+      const p = await first(db, 'SELECT * FROM mt_roles WHERE id=? AND scope=? AND tenant_id=?', parent, role.scope, role.tenant_id); if (!p || p.status !== 'active') fail(400, 'parent_invalid');
+      if (parent !== (role.parent_id || '')) await assertCanGrantRole(db, auth, p);
       let cur = p; const seenParents = new Set();
       while (cur && cur.parent_id) {
         if (cur.parent_id === id || seenParents.has(cur.id)) fail(400, 'parent_cycle');
