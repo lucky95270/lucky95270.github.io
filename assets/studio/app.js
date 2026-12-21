@@ -557,6 +557,8 @@
     var pagePane = $('#pagePane'); if (pagePane) pagePane.innerHTML = '';
     var previewBody = $('#preview-body'); if (previewBody) previewBody.innerHTML = '';
     var previewTitle = $('#preview-title'); if (previewTitle) previewTitle.textContent = '';
+    try { document.querySelectorAll('dialog[open]').forEach(function (d) { try { d.close(); } catch (e) {} }); } catch (e) {}
+    var dropZone = $('#drop-zone'); if (dropZone) { dropZone.hidden = true; dropZone.setAttribute('aria-hidden', 'true'); }
   }
   function sessionRequest(path, opts) {
     opts = opts || {};
