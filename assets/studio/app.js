@@ -5751,6 +5751,7 @@
           var ph = Array.from(up.getElementsByTagName('*')).filter(function (n) { return ln(n) === 'ph'; })[0];
           if (ph && /title/i.test(String(ph.getAttribute('type') || ''))) title = true;
         }
+        text = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         return { text: text, title: title };
       }).filter(function (x) { return x.text; });
       if (!items.length) continue;
@@ -5858,7 +5859,8 @@
         html += '<tr>' + cells.map(function (c) { return '<td>' + (esc(c) || '<br>') + '</td>'; }).join('') + '</tr>';
       });
       html += '</tbody></table></div>';
-      parts.push('## ' + String(sheet.name || ('Sheet' + (si + 1))).replace(/[#\[\]]/g, '') + '\n\n' + html);
+      var safeSheetName = String(sheet.name || ('Sheet' + (si + 1))).replace(/[#\[\]]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      parts.push('## ' + safeSheetName + '\n\n' + html);
     }
     if (!parts.length) throw new Error('XLSX 中没有可读取的数据');
     return { body: parts.join('\n\n') };
@@ -5891,6 +5893,7 @@
         else if (n === 'noBreakHyphen') text += '-';
       });
       if (!text) return '';
+      text = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
       if (text.indexOf('\n') >= 0) return text;
       var rPr = childByName(run, 'rPr');
       var bold = flagOn(rPr, 'b'), italic = flagOn(rPr, 'i');
@@ -6021,7 +6024,7 @@
           title = String(pptx.title || baseTitle); fm = { title: title }; body = pptx.body;
         } else if (ext === 'txt') {
           var textTxt = await file.text();
-          fm = { title: baseTitle }; title = baseTitle; body = textTxt;
+          fm = { title: baseTitle }; title = baseTitle; body = textTxt.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         } else if (ext === 'html' || ext === 'htm') {
           if (!window.TurndownService) throw new Error('HTML 转换组件未加载');
           var cleanHtml = DOMPurify.sanitize(await file.text(), { WHOLE_DOCUMENT: true, ADD_ATTR: ['target'] });
