@@ -10889,7 +10889,13 @@
   }
   function chatNearBottom(log) { if (!log) return true; return (log.scrollHeight - log.scrollTop - log.clientHeight) < 90; }
   function updateChatBubble(session, msg) {
-    var el = document.querySelector('[data-mid="' + String(msg.id).replace(/"/g, '') + '"] .ai-msg-body');
+    var targetId = String(msg.id);
+    var wrap = null;
+    var all = document.querySelectorAll('.ai-msg[data-mid]');
+    for (var wi = 0; wi < all.length; wi++) {
+      if (all[wi].getAttribute('data-mid') === targetId) { wrap = all[wi]; break; }
+    }
+    var el = wrap ? wrap.querySelector('.ai-msg-body') : null;
     if (!el) return;
     if (state.view !== 'ai-chat' || chatActive().id !== session.id) return;
     msg.updatedAt = Date.now();
@@ -10897,7 +10903,6 @@
     var log = $('#page-chat-log'), near = chatNearBottom(log);
     el.innerHTML = chatContentHtml(msg.content, msg.id);
     highlightChatCodeBlocks(el);
-    var wrap = el.closest('.ai-msg');
     if (wrap) {
       var stats = chatMsgStats(msg.content), stEl = wrap.querySelector('.ai-msg-stats'), fmtEl = wrap.querySelector('.ai-msg-format');
       if (stEl) stEl.textContent = stats.lines + ' 行 · ' + stats.chars + ' 字符';
