@@ -805,7 +805,8 @@ async function handleAuth(request, env, db, seg, method) {
   if (!auth) fail(401, 'unauthorized');
   if (action === 'me' && method === 'GET') {
     const menus = await menuTreeForAuth(db, auth);
-    const roles = auth.roleIds.length ? await all(db, 'SELECT id, name, role_key, scope FROM mt_roles WHERE id IN (' + auth.roleIds.map(() => '?').join(',') + ')', ...auth.roleIds) : [];
+    const roleRows = auth.roleIds.length ? await all(db, 'SELECT id, name, role_key, scope, tenant_id, status FROM mt_roles WHERE id IN (' + auth.roleIds.map(() => '?').join(',') + ')', ...auth.roleIds) : [];
+    const roles = roleRows.filter((r) => r.status === 'active' && (auth.effectiveScope === 'tenant' ? (r.scope === 'tenant' && r.tenant_id === auth.tenantId) : r.scope === 'platform')).map((r) => ({ id: r.id, name: r.name, role_key: r.role_key, scope: r.scope }));
     const noticeRows = await all(db, "SELECT id, title, content AS body, scope, target_type, target_ids_json, starts_at, ends_at FROM mt_announcements WHERE status='active' AND (scope='platform' OR tenant_id=?) AND (starts_at IS NULL OR starts_at<=?) AND (ends_at IS NULL OR ends_at>=?) ORDER BY created_at DESC LIMIT 100", auth.tenantId || '', now(), now());
     let noticeRoleIds = new Set(Array.isArray(auth.roleIds) ? auth.roleIds : []);
     if (auth.userType === 'tenant' && auth.tenantId) {

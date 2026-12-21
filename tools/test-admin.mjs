@@ -1779,6 +1779,30 @@ await test('用户详情返回临时授权且角色筛选包含临时角色用�
   const filtered = await call('GET', '/tenant/users?roleId=' + adminRole.id, undefined, adminTok);
   assert(filtered.status === 200 && (filtered.data.users || []).some((u) => u.id === uid), 'role filter must include active temp role grant');
 });
+await test('/auth/me 角色列表过滤已停用与跨范围角色', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  assert(adminLogin.status === 200 && adminLogin.data.token, 'tenant admin login failed');
+  const adminTok = adminLogin.data.token;
+  const roles = await call('GET', '/roles?scope=tenant', undefined, adminTok);
+  const workerRole = (roles.data.roles || []).find((r) => r.roleKey && !['tenant_reader', 'tenant_admin'].includes(r.roleKey));
+  const stamp = Date.now().toString(36);
+  const disabledRole = await call('POST', '/roles', { scope: 'tenant', name: '待停用角色' + stamp, permissions: [{ key: 'tenant.users.view', dataScope: 'tenant' }], reason: '创建停用角色测试' }, adminTok);
+  assert(disabledRole.status === 200 && disabledRole.data.role, 'create role for disable failed');
+  const drid = disabledRole.data.role.id;
+  const toggle = await call('POST', '/roles/' + drid + '/actions', { reason: '停用角色测试' }, adminTok);
+  assert(toggle.status === 200 && toggle.data.status === 'disabled', 'disable role failed ' + JSON.stringify(toggle.data));
+  const email = 'role-status-me-' + stamp + '@test.example';
+  const created = await call('POST', '/tenant/users', { email, nickname: '角色过滤用户', roleId: workerRole.id, password: 'RoleStatus123!' }, adminTok);
+  assert(created.status === 200 && created.data.user, 'create role status user failed');
+  const uid = created.data.user.id;
+  const add = await call('POST', '/roles/' + drid + '/members', { userId: uid, action: 'add', reason: '附加停用角色测试' }, adminTok);
+  assert(add.status === 200, 'add disabled role member failed ' + JSON.stringify(add.data));
+  const ulogin = await call('POST', '/auth/login', { email, password: 'RoleStatus123!' });
+  assert(ulogin.status === 200 && ulogin.data.token, 'role status user login failed');
+  const me = await call('GET', '/auth/me', undefined, ulogin.data.token);
+  assert(me.status === 200, 'role status user me failed');
+  assert(!(me.data.roles || []).some((r) => r.id === drid), 'auth/me must not list disabled role');
+});
 await test('平台重置租户管理员密码同时作废其公开密码重置令牌', async () => {
   const adminRow = sqlite.prepare("SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)='admin@test.example' AND deleted_at IS NULL").get(tenantId);
   assert(adminRow && adminRow.id, 'tenant admin row missing');

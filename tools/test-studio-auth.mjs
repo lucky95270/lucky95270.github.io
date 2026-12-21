@@ -827,6 +827,10 @@ await test('前端静态断言：app.js/admin.js 无浏览器 GitHub Token 存�
   assert(admin.includes("[['', '无（不继承）']]"), 'role create form must default to no parent role');
   assert(admin.includes('a-perm-reason') && admin.includes('id="au-from"') && admin.includes('id="au-to"'), 'role permission reason and audit date filters');
   assert(admin.includes('tempGrants') && admin.includes('roleNames.indexOf(r.name) < 0'), 'user detail must dedupe roles and show temp grants');
+  assert(admin.includes("['lume-dark', '流光暗色']") && admin.includes("['aurora', '极光']"), 'site settings must expose all supported themes');
+  assert(admin.includes("perm: 'tenant.subscription.view'") && admin.includes("route: '/tenant/audit'") && admin.includes("route: '/tenant/backups'"), 'system hub cards must match routes and expose audit/backups');
+  assert(admin.includes("adminFields.push({ key: 'reason', label: '操作原因'") && admin.includes("hint: '留空自动生成，首次登录强制修改' }, { key: 'reason'") && admin.includes("{ key: 'features', label: '功能权限集（JSON 数组）', type: 'textarea' }, { key: 'reason'"), 'tenant/plan/admin forms must collect audit reason');
+  assert(admin.includes('descendants[x.id]'), 'role edit parent select must exclude descendants');
 
   assert(!githubFn.includes("request.headers.get('X-GitHub-Token')"), 'GitHub proxy reads browser token header');
   assert(!aiFn.includes("request.headers.get('Authorization')"), 'AI proxy reads browser Authorization');
