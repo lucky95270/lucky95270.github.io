@@ -23,7 +23,11 @@ function now() { return Date.now(); }
 function uuid() { return crypto.randomUUID(); }
 function safeJson(text, fallback) { try { const v = JSON.parse(text); return v == null ? fallback : v; } catch (e) { return fallback; } }
 function str(v, max = 500) { return String(v == null ? '' : v).trim().slice(0, max); }
-function int(v, def = 0) { const n = Number(v); return Number.isFinite(n) ? Math.round(n) : def; }
+function int(v, def = 0) {
+  if (v === null || v === undefined || v === '') return def;
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.round(n) : def;
+}
 function bool(v) { return v === true || v === 'true' || v === 1 || v === '1'; }
 const TENANT_BLOCKED_STATUSES = ['trashed', 'destroyed', 'suspended', 'expired'];
 function isTenantBlocked(tenant) { return !!(tenant && (TENANT_BLOCKED_STATUSES.includes(tenant.status) || (tenant.expires_at && Number(tenant.expires_at) <= Date.now()))); }
@@ -2147,8 +2151,11 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
 async function handleTenantInvites(request, env, db, seg, method, url, auth) {
    const tenantId = requireTenant(auth);
   if (!seg.length && method === 'GET') {
-    requirePerm(auth, 'tenant.users.view'); const rows = await all(db, "SELECT i.*, r.name AS role_name FROM mt_invites i LEFT JOIN mt_roles r ON r.id=i.role_id AND r.scope='tenant' AND r.tenant_id=i.tenant_id WHERE i.tenant_id=? ORDER BY i.created_at DESC", tenantId);
-    return respond(request, 'GET', { ok: true, invites: rows.map((i) => ({ id: i.id, email: i.email, roleId: i.role_id, roleName: i.role_name || '', status: i.status === 'pending' && Number(i.expires_at) <= Date.now() ? 'expired' : i.status, expiresAt: i.expires_at, createdAt: i.created_at, acceptedAt: i.accepted_at })) });
+    requirePerm(auth, 'tenant.users.view');
+    const { page, pageSize, offset } = pageParams(url, 100);
+    const total = Number((await first(db, 'SELECT COUNT(*) AS c FROM mt_invites WHERE tenant_id=?', tenantId))?.c || 0);
+    const rows = await all(db, "SELECT i.*, r.name AS role_name FROM mt_invites i LEFT JOIN mt_roles r ON r.id=i.role_id AND r.scope='tenant' AND r.tenant_id=i.tenant_id WHERE i.tenant_id=? ORDER BY i.created_at DESC LIMIT ? OFFSET ?", tenantId, pageSize, offset);
+    return respond(request, 'GET', { ok: true, invites: rows.map((i) => ({ id: i.id, email: i.email, roleId: i.role_id, roleName: i.role_name || '', status: i.status === 'pending' && Number(i.expires_at) <= Date.now() ? 'expired' : i.status, expiresAt: i.expires_at, createdAt: i.created_at, acceptedAt: i.accepted_at })), total, page, pageSize, pages: Math.max(1, Math.ceil(total / pageSize)) });
   }
   if (method === 'POST') {
     requirePerm(auth, 'tenant.users.invite'); const body = await readJson(request);
@@ -2370,7 +2377,7 @@ async function handleTenantRealname(request, env, db, seg, method, url, auth) {
       if (!['pending', 'passed', 'failed'].includes(faceResult)) fail(400, 'invalid_face_result');
       const rnIns = await run(db, "INSERT INTO mt_realname_requests (id, tenant_id, user_id, real_name, id_type, id_number_masked, id_number_hash, face_result, status, submitted_at) SELECT ?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM mt_realname_requests WHERE tenant_id=? AND user_id=? AND status='pending')", newId, tenantId, userId, str(body.realName, 80), str(body.idType, 30) || 'id_card', num ? '****' + num.slice(-4) : '', idNumberHash, faceResult, 'pending', rnNow, tenantId, userId);
       if (!rnIns || !rnIns.meta || Number(rnIns.meta.changes) !== 1) fail(409, 'realname_pending_exists');
-      await audit(db, auth, 'realname.submit', 'realname', newId, body.realName || userId, '', null, { userId }, { ipHash: await ipHash(request, env) }); return respond(request, 'POST', { ok: true, id: newId });
+      await audit(db, auth, 'realname.submit', 'realname', newId, body.realName || userId, str(body.reason, 300), null, { userId }, { ipHash: await ipHash(request, env) }); return respond(request, 'POST', { ok: true, id: newId });
     }
     requirePerm(auth, 'tenant.realname.manage'); const reason = requireReason(body); const row = await first(db, 'SELECT * FROM mt_realname_requests WHERE id=? AND tenant_id=?', id, tenantId); if (!row) fail(404, 'request_not_found');
     if (row.status !== 'pending') fail(409, 'request_not_pending');
@@ -2401,7 +2408,7 @@ async function handleTenantAppeals(request, env, db, seg, method, url, auth) {
       const id = uuid(); const apNow = now();
       const apIns = await run(db, "INSERT INTO mt_appeals (id, tenant_id, user_id, kind, target_id, reason, evidence_json, status, created_at) SELECT ?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM mt_appeals WHERE tenant_id=? AND user_id=? AND kind=? AND target_id=? AND status='pending')", id, tenantId, userId, appealKind, appealTarget, str(body.reason, 2000), JSON.stringify(Array.isArray(body.evidence) ? body.evidence : []), 'pending', apNow, tenantId, userId, appealKind, appealTarget);
       if (!apIns || !apIns.meta || Number(apIns.meta.changes) !== 1) fail(409, 'appeal_pending_exists');
-      await audit(db, auth, 'appeal.submit', 'appeal', id, userId, '', null, { userId }, { ipHash: await ipHash(request, env) }); return respond(request, 'POST', { ok: true, id });
+      await audit(db, auth, 'appeal.submit', 'appeal', id, userId, str(body.reason, 300), null, { userId }, { ipHash: await ipHash(request, env) }); return respond(request, 'POST', { ok: true, id });
     }
     requirePerm(auth, 'tenant.appeals.manage'); const id = str(body.id, 80); const row = await first(db, 'SELECT * FROM mt_appeals WHERE id=? AND tenant_id=?', id, tenantId); if (!row) fail(404, 'appeal_not_found');
     if (row.status !== 'pending') fail(409, 'appeal_not_pending');
@@ -2805,10 +2812,16 @@ async function handleOverview(request, env, db, seg, method, url, auth) {
 }
 
 async function handleNotifications(request, env, db, seg, method, url, auth) {
-   const scope = auth.effectiveScope === 'platform' && !auth.supportMode ? 'platform' : 'tenant'; const tid = scope === 'tenant' ? auth.tenantId : '';
+  const isPlatform = auth.effectiveScope === 'platform' && !auth.supportMode;
+  const scope = isPlatform ? 'platform' : 'tenant'; const tid = isPlatform ? '' : auth.tenantId;
   requirePerm(auth, scope === 'platform' ? 'platform.ops.view' : 'tenant.users.view');
+  const scopeSql = isPlatform ? 'scope=?' : 'scope=? AND tenant_id=?';
+  const scopeArgs = isPlatform ? ['platform'] : ['tenant', tid];
+  const email = String((auth.user && auth.user.email) || '').toLowerCase();
+  const recipientSql = "(user_id=? OR (recipient_email<>'' AND lower(recipient_email)=?) OR (COALESCE(user_id,'')='' AND COALESCE(recipient_email,'')='' AND channel='in_app'))";
+  const recipientArgs = [auth.userId, email];
   if (!seg.length && method === 'GET') {
-    const rows = await all(db, 'SELECT * FROM mt_notifications WHERE scope=? AND tenant_id=? AND (user_id=? OR recipient_email=?) ORDER BY created_at DESC LIMIT 100', scope, tid, auth.userId, (auth.user && auth.user.email) || '');
+    const rows = await all(db, 'SELECT * FROM mt_notifications WHERE ' + scopeSql + ' AND ' + recipientSql + ' ORDER BY created_at DESC LIMIT 100', ...scopeArgs, ...recipientArgs);
     return respond(request, 'GET', { ok: true, notifications: rows.map((n) => {
       // 历史数据中可能残留含重置令牌的链接；通知接口永不回传原始令牌。
       const hasResetToken = /(?:admin_invite|admin_reset|public_reset)=/.test(String(n.link || '') + ' ' + String(n.body || ''));
@@ -2816,12 +2829,12 @@ async function handleNotifications(request, env, db, seg, method, url, auth) {
     }) });
   }
   if (seg[0] === 'read-all' && method === 'POST') {
-    await run(db, 'UPDATE mt_notifications SET status=?, read_at=? WHERE scope=? AND tenant_id=? AND (user_id=? OR recipient_email=?) AND status=?', 'read', now(), scope, tid, auth.userId, (auth.user && auth.user.email) || '', 'unread');
+    await run(db, 'UPDATE mt_notifications SET status=?, read_at=? WHERE ' + scopeSql + ' AND ' + recipientSql + ' AND status=?', 'read', now(), ...scopeArgs, ...recipientArgs, 'unread');
     return respond(request, 'POST', { ok: true });
   }
   if (seg.length === 1 && method === 'POST') {
     const notifId = str(seg[0], 100);
-    const readUpd = await run(db, 'UPDATE mt_notifications SET status=?, read_at=? WHERE id=? AND scope=? AND tenant_id=? AND (user_id=? OR recipient_email=?)', 'read', now(), notifId, scope, tid, auth.userId, (auth.user && auth.user.email) || '');
+    const readUpd = await run(db, 'UPDATE mt_notifications SET status=?, read_at=? WHERE id=? AND ' + scopeSql + ' AND ' + recipientSql, 'read', now(), notifId, ...scopeArgs, ...recipientArgs);
     if (!readUpd || !readUpd.meta || Number(readUpd.meta.changes) !== 1) fail(404, 'notification_not_found');
     return respond(request, 'POST', { ok: true });
   }

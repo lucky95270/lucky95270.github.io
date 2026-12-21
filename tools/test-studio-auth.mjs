@@ -845,6 +845,9 @@ await test('前端静态断言：app.js/admin.js 无浏览器 GitHub Token 存�
   assert(admin.includes('me.notices') && admin.includes('a-notices'), 'admin bar must render tenant/platform announcements');
   assert(admin.includes('var artCounts = d.recordCounts.articles || {}') && admin.includes('Object.keys(artCounts).reduce'), 'topbar article quota must count all non-deleted statuses');
   assert(admin.includes('status: d.status, reason: d.reason') && admin.includes('privileges: d.privileges, reason: d.reason'), 'tag/level forms must send audit reason');
+  assert(admin.includes('id="admin-notifications"') && admin.includes('data-notif-read') && admin.includes('a-notif-readall'), 'dashboard must show notification center with mark read');
+  assert(admin.includes('id="a-new-rn"') && admin.includes('id="a-new-appeal"'), 'realname and appeals pages must expose admin create entries');
+  assert(admin.includes("api('/tenant/invites?page=' + invitePage") && admin.includes('id="inv-page-size"'), 'invite records must use server pagination');
 
   assert(!githubFn.includes("request.headers.get('X-GitHub-Token')"), 'GitHub proxy reads browser token header');
   assert(!aiFn.includes("request.headers.get('Authorization')"), 'AI proxy reads browser Authorization');
