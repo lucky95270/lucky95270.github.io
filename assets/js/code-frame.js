@@ -112,7 +112,21 @@
     var done = function () { restore('已复制', true); };
     var failed = function () { restore('复制失败', false); };
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(done).catch(function () { fallback(text, done, failed); });
+      var settled = false;
+      var timer = setTimeout(function () {
+        if (settled) return;
+        settled = true; fallback(text, done, failed);
+      }, 1200);
+      var fail = function () {
+        if (settled) return;
+        settled = true; clearTimeout(timer); fallback(text, done, failed);
+      };
+      try {
+        navigator.clipboard.writeText(text).then(function () {
+          if (settled) return;
+          settled = true; clearTimeout(timer); done();
+        }, fail);
+      } catch (e) { fail(); }
     } else fallback(text, done, failed);
   }
   function fallback(text, done, failed) {
