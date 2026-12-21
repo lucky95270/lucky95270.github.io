@@ -996,9 +996,11 @@ async function handlePlatformPlans(request, env, db, seg, method, url, auth) {
       const planStatus = ['active', 'inactive'].includes(body.status) ? body.status : 'active';
       const makeDefault = bool(body.isDefaultTrial);
       if (makeDefault && planStatus !== 'active') fail(400, 'default_plan_must_be_active');
-      await run(db, 'INSERT INTO mt_plans (id, name, version_key, description, price_month_cents, price_year_cents, features_json, quotas_json, benefits_json, trial_days, is_default_trial, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      const createPlanStmt = db.prepare('INSERT INTO mt_plans (id, name, version_key, description, price_month_cents, price_year_cents, features_json, quotas_json, benefits_json, trial_days, is_default_trial, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(
         id, name, str(body.versionKey, 40), str(body.description, 500), Math.max(0, int(body.priceMonthCents, 0)), Math.max(0, int(body.priceYearCents, 0)), JSON.stringify((function (f) { const a = Array.isArray(f) ? f : safeJson(f, []); return Array.isArray(a) ? a : []; })(body.features)), JSON.stringify(body.quotas && typeof body.quotas === 'object' && !Array.isArray(body.quotas) ? body.quotas : {}), JSON.stringify(Array.isArray(body.benefits) ? body.benefits : []), Math.max(0, int(body.trialDays, 3)), bool(body.isDefaultTrial) ? 1 : 0, planStatus, ts, ts);
-      if (makeDefault) await run(db, 'UPDATE mt_plans SET is_default_trial=0 WHERE id<>?', id);
+      if (makeDefault) await db.batch([createPlanStmt, db.prepare('UPDATE mt_plans SET is_default_trial=0 WHERE id<>?').bind(id)]);
+      else await run(db, 'INSERT INTO mt_plans (id, name, version_key, description, price_month_cents, price_year_cents, features_json, quotas_json, benefits_json, trial_days, is_default_trial, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+        id, name, str(body.versionKey, 40), str(body.description, 500), Math.max(0, int(body.priceMonthCents, 0)), Math.max(0, int(body.priceYearCents, 0)), JSON.stringify((function (f) { const a = Array.isArray(f) ? f : safeJson(f, []); return Array.isArray(a) ? a : []; })(body.features)), JSON.stringify(body.quotas && typeof body.quotas === 'object' && !Array.isArray(body.quotas) ? body.quotas : {}), JSON.stringify(Array.isArray(body.benefits) ? body.benefits : []), Math.max(0, int(body.trialDays, 3)), 0, planStatus, ts, ts);
       await audit(db, auth, 'plan.create', 'plan', id, name, str(body.reason, 300), null, { id, name }, { ipHash: await ipHash(request, env) });
       return respond(request, 'POST', { ok: true, plan: serializePlan(await first(db, 'SELECT * FROM mt_plans WHERE id=?', id)) });
     }
@@ -1010,9 +1012,13 @@ async function handlePlatformPlans(request, env, db, seg, method, url, auth) {
     if (action === 'default') {
       requirePerm(auth, 'platform.plans.default');
       if (plan.status !== 'active') fail(400, 'default_plan_must_be_active');
-      const setDefaultUpd = await run(db, 'UPDATE mt_plans SET is_default_trial=1, updated_at=? WHERE id=? AND status=?', now(), id, 'active');
-      if (!setDefaultUpd || !setDefaultUpd.meta || Number(setDefaultUpd.meta.changes) !== 1) fail(409, 'plan_state_changed');
-      await run(db, 'UPDATE mt_plans SET is_default_trial=0 WHERE id<>?', id);
+      const defaultTs = now();
+      await db.batch([
+        db.prepare('UPDATE mt_plans SET is_default_trial=1, updated_at=? WHERE id=? AND status=?').bind(defaultTs, id, 'active'),
+        db.prepare('UPDATE mt_plans SET is_default_trial=0 WHERE id<>? AND EXISTS (SELECT 1 FROM mt_plans WHERE id=? AND is_default_trial=1 AND updated_at=?)').bind(id, id, defaultTs)
+      ]);
+      const defaultNow = await first(db, 'SELECT is_default_trial, updated_at FROM mt_plans WHERE id=?', id);
+      if (!defaultNow || !Number(defaultNow.is_default_trial) || Number(defaultNow.updated_at) !== defaultTs) fail(409, 'plan_state_changed');
     } else if (action === 'toggle') {
       requirePerm(auth, 'platform.plans.toggle');
       if (plan.status === 'active') {
