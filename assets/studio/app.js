@@ -5491,6 +5491,11 @@
   async function publishDoc() {
     if (!state.current) return;
     if (state.saving) { toast('正在保存，请稍候再发布', 'fail'); return; }
+    if (state.current.fmError) {
+      toast('文档 front matter 解析失败，已阻止发布以避免覆盖原元数据，请先修复 YAML 格式', 'fail');
+      var errEl = $('#save-state'); if (errEl) { errEl.className = 'save-state dirty'; errEl.textContent = '格式错误'; }
+      return;
+    }
     if (!state.current.draft) return saveDoc(true);
     var doc = state.current;
     state.saving = true;
@@ -5568,6 +5573,7 @@
     for (var i = 0; i < paths.length; i++) {
       var doc = state.docs.filter(function (x) { return x.path === paths[i]; })[0];
       if (!doc) continue;
+      if (doc.fmError) { toast('包含 front matter 解析失败的文档，已取消移动以避免覆盖原元数据', 'fail'); return false; }
       var base = doc.path.split('/').pop();
       var target = (doc.draft ? '_drafts/' : '_posts/' + (folder === 'root' ? '' : folder + '/')) + base;
       if (target === doc.path) continue;
