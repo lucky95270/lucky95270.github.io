@@ -211,6 +211,8 @@ await test('租户订阅升级与到期取消标记', async () => {
   assert(ov.status === 200 && ov.data.tenant.cancelAtPeriodEnd === true, 'overview cancel flag');
   const resume = await call('POST', '/tenant/subscription/actions', { action: 'resume', reason: '测试恢复' }, tenantAdminToken);
   assert(resume.status === 200 && resume.data.cancelAtPeriodEnd === false, 'resume');
+  const resumeAgain = await call('POST', '/tenant/subscription/actions', { action: 'resume', reason: '重复恢复' }, tenantAdminToken);
+  assert(resumeAgain.status === 409, 'resume when not canceled should fail ' + JSON.stringify(resumeAgain.data));
 });
 await test('角色成员管理与租户隔离', async () => {
   const add = await call('POST', '/roles/' + tenantRoleId + '/members', { userId: tenantUserId, action: 'add', reason: '测试加入角色' }, tenantAdminToken);

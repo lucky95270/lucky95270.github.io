@@ -1857,6 +1857,7 @@ async function handleTenantSubscription(request, env, db, seg, method, url, auth
    const tenantId = requireTenant(auth); requirePerm(auth, 'tenant.subscription.manage');
   if (method !== 'POST' || seg[0] !== 'actions') fail(405, 'method_not_allowed');
   const body = await readJson(request); const action = str(body.action, 30); const reason = requireReason(body); const tenant = await first(db, 'SELECT * FROM mt_tenants WHERE id=?', tenantId); if (!tenant) fail(404, 'tenant_not_found');
+  if (['trashed', 'destroyed', 'suspended'].includes(tenant.status)) fail(409, 'tenant_unavailable');
   const ts = now();
   if (action === 'upgrade' || action === 'renew') {
     const plan = body.planId ? await first(db, 'SELECT * FROM mt_plans WHERE id=?', body.planId) : await first(db, 'SELECT * FROM mt_plans WHERE id=?', tenant.plan_id);
@@ -1884,6 +1885,8 @@ async function handleTenantSubscription(request, env, db, seg, method, url, auth
     return respond(request, 'POST', { ok: true, cancelAtPeriodEnd: true });
   }
   if (action === 'resume') {
+    if (tenant.status === 'expired' || !tenant.expires_at || Number(tenant.expires_at) <= ts) fail(409, 'subscription_expired');
+    if (!tenant.cancel_at_period_end) fail(409, 'not_canceled');
     await run(db, 'UPDATE mt_tenants SET cancel_at_period_end=0, updated_at=? WHERE id=?', ts, tenantId);
     await audit(db, auth, 'subscription.resume', 'tenant', tenantId, tenant.name, reason, { cancelAtPeriodEnd: tenant.cancel_at_period_end || 0 }, { cancelAtPeriodEnd: 0 }, { ipHash: await ipHash(request, env) });
     return respond(request, 'POST', { ok: true, cancelAtPeriodEnd: false });
