@@ -10473,10 +10473,18 @@
     });
     return out;
   }
+  function chatMessageExportBody(m) {
+    var out = '';
+    if (m.quote) {
+      var quoteLines = String(m.quote.content || '').split('\n').map(function (line) { return '> ' + line; }).join('\n');
+      out += '> 引用' + (m.quote.role === 'user' ? '我的消息' : '机器人回复') + (m.quote.at ? ' · ' + chatFormatDateTime(m.quote.at) : '') + '：\n' + quoteLines + '\n\n';
+    }
+    return out + String(m.content || '') + '\n\n';
+  }
   function chatToMarkdown(session) {
     var out = '# ' + (session.title || '对话') + '\n\n';
     (session.messages || []).forEach(function (m) {
-      out += '## ' + (m.role === 'user' ? '我' : 'AI') + '\n\n' + m.content + '\n\n';
+      out += '## ' + (m.role === 'user' ? '我' : 'AI') + ' · ' + chatFormatDateTime(m.at) + '\n\n' + chatMessageExportBody(m);
     });
     return out;
   }
@@ -10783,7 +10791,7 @@
     var s = chatActive();
     if (!s.messages.length) { toast('当前对话还是空的'); return; }
     var md = '# ' + s.title + '\n\n';
-    s.messages.forEach(function (m) { md += '**' + (m.role === 'user' ? '我' : 'AI') + '**\n\n' + m.content + '\n\n---\n\n'; });
+    s.messages.forEach(function (m) { md += '**' + (m.role === 'user' ? '我' : 'AI') + ' · ' + chatFormatDateTime(m.at) + '**\n\n' + chatMessageExportBody(m) + '---\n\n'; });
     downloadBlob(new Blob([md], { type: 'text/markdown;charset=utf-8' }), 'ai-chat-' + slugify(s.title || '对话') + '.md');
     toast('对话已导出');
   }
