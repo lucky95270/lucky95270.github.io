@@ -2190,8 +2190,8 @@
     } else {
       var start = state.linkMdRange ? state.linkMdRange.start : mdEl().selectionStart;
       var end = state.linkMdRange ? state.linkMdRange.end : mdEl().selectionEnd;
-      var safeText = text.replace(/([\\\[\]])/g, '\\$1');
-      var safeUrl = url.replace(/\)/g, '%29').replace(/\s/g, '%20');
+      var safeText = text.replace(/\r?\n/g, ' ').replace(/([\\\[\]])/g, '\\$1');
+      var safeUrl = url.replace(/[()<>]/g, function (c) { return c === '(' ? '%28' : c === ')' ? '%29' : c === '<' ? '%3C' : '%3E'; }).replace(/\s/g, '%20');
       var md = '[' + safeText + '](' + safeUrl + ')';
       mdReplaceRange(start, end, md, start + md.length, start + md.length);
     }
@@ -6340,8 +6340,9 @@
     });
   }
   function downloadBlob(blob, name) {
+    var safeName = String(name || 'download').replace(/[\/:*?"<>|\r\n\u0000-\u001f]+/g, '-').replace(/^\.+/, '').replace(/^[\s-]+|[\s-]+$/g, '').slice(0, 180) || 'download';
     var a = document.createElement('a');
-    a.href = URL.createObjectURL(blob); a.download = name;
+    a.href = URL.createObjectURL(blob); a.download = safeName;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
   }
