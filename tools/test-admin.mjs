@@ -2243,6 +2243,12 @@ await test('菜单更新接口强制要求操作原因', async () => {
   const pm = pmenus.data.menus[0];
   const missingPlatform = await call('PATCH', '/menus/' + pm.id, { label: pm.label }, ownerToken);
   assert(missingPlatform.status === 400 && missingPlatform.data.error === 'reason_required', 'platform menu patch without reason must fail');
+  const badScope = await call('GET', '/menus?scope=unknown', undefined, ownerToken);
+  assert(badScope.status === 400 && badScope.data.error === 'scope_invalid', 'menu invalid scope must fail');
+  const tenantScopeByPlatform = await call('GET', '/menus?scope=tenant', undefined, ownerToken);
+  assert(tenantScopeByPlatform.status === 403, 'platform admin without tenant context must not read tenant menu scope');
+  const tenantScopeByTenant = await call('GET', '/menus?scope=tenant', undefined, adminTok);
+  assert(tenantScopeByTenant.status === 200, 'tenant admin can read own menu scope');
 });
 await test('套餐下架/删除遵守未完成订单保护', async () => {
   const stamp = Date.now().toString(36);

@@ -605,7 +605,7 @@
     var data = null; try { data = await res.json(); } catch (e) {}
     if (!res.ok || !data || data.ok === false) {
       var err = new Error((data && (data.error || data.message)) || ('http_' + res.status));
-      err.code = data && data.error; err.status = res.status;
+      err.code = data && data.error; err.status = res.status; err.data = data && typeof data === 'object' ? data : null;
       throw err;
     }
     return data;
@@ -740,7 +740,12 @@
       }
     } catch (e) {
       state.authenticated = false; state.sessionExpiresAt = 0; state.user = null;
-      toast('Token 无效或没有仓库权限', 'fail');
+      var loginMsg = 'Token 无效或没有仓库权限';
+      if (e && e.code === 'too_many_attempts') { var retry = Number(e.data && e.data.retryAfter) || 0; loginMsg = '登录尝试过于频繁，请稍后再试' + (retry > 0 ? '（约 ' + Math.ceil(retry / 60) + ' 分钟）' : ''); }
+      else if (e && e.code === 'github_token_invalid') loginMsg = 'GitHub 令牌无效或已过期';
+      else if (e && e.code === 'forbidden_origin') loginMsg = '当前域名不允许登录，请从博客站点打开 Studio';
+      else if (e && e.code === 'github_token_lookup_failed') loginMsg = '暂时无法验证 GitHub 令牌，请稍后重试';
+      toast(loginMsg, 'fail');
     }
   }
 

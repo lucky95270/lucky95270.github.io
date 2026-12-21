@@ -1606,8 +1606,9 @@ async function handleMenus(request, env, db, seg, method, url, auth) {
 
   if (!seg.length && method === 'GET') {
     const scope = url.searchParams.get('scope') || auth.effectiveScope;
+    if (!['platform', 'tenant'].includes(scope)) fail(400, 'scope_invalid');
     if (scope === 'platform') { requirePlatform(auth); requirePerm(auth, 'platform.roles.view'); }
-    else requirePerm(auth, 'tenant.menus.view');
+    else { requireTenant(auth); requirePerm(auth, 'tenant.menus.view'); }
     const rows = await all(db, "SELECT * FROM mt_menus WHERE scope=? ORDER BY sort_order ASC", scope);
     let overrides = [];
     if (scope === 'tenant' && auth.tenantId) overrides = await all(db, 'SELECT menu_key, visible, sort_order FROM mt_tenant_menus WHERE tenant_id=?', auth.tenantId);

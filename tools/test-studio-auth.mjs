@@ -16,7 +16,7 @@ import {
 } from '../functions/api/studio/_core.js';
 import { onRequest as githubProxy, githubPathAllowed } from '../functions/api/github/[[path]].js';
 import { onRequestGet as legacyOAuthCallback } from '../functions/api/callback.js';
-import { onRequest as aiProxy } from '../functions/api/ai/[[path]].js';
+import { onRequest as aiProxy, aiPathAllowed } from '../functions/api/ai/[[path]].js';
 import { onRequest as mediaProxy, mediaPathAllowed, mediaForwardRequestHeaders, mediaCopyResponseHeaders } from '../functions/api/media/[[path]].js';
 import { handleAdmin } from '../functions/api/admin/_core.js';
 
@@ -683,6 +683,22 @@ await test('AI 代理从会话注入 GitHub token，忽略浏览器 Authorizatio
   assert(!allowHeaders.includes('authorization') && !allowHeaders.includes('x-github-token'), 'AI OPTIONS allows credential headers');
 });
 
+await test('AI 代理限制上游路径并拒绝重定向', async () => {
+  const { cookie } = await createStudioSession(OWNER_TOKEN);
+  assert(aiPathAllowed('/chat') && aiPathAllowed('/private/repos/acme/vault'), 'allowed AI paths');
+  assert(!aiPathAllowed('/admin') && !aiPathAllowed('/private/repos/../secret') && !aiPathAllowed('/chat//x'), 'blocked AI paths');
+  fetchHandler = async () => new Response(null, { status: 302, headers: { Location: 'https://evil.example/steal' } });
+  const redirectRes = await aiProxy({ request: studioRequest('/api/ai/chat', { method: 'POST', cookie, body: {} }), env, params: { path: ['chat'] } });
+  assertEqual(redirectRes.status, 502, 'AI redirect status');
+  assertEqual((await redirectRes.json()).error, 'ai_unexpected_redirect', 'AI redirect code');
+  let called = false;
+  fetchHandler = async () => { called = true; throw new Error('unexpected'); };
+  const blocked = await aiProxy({ request: studioRequest('/api/ai/not-allowed', { method: 'POST', cookie, body: {} }), env, params: { path: ['not-allowed'] } });
+  assertEqual(blocked.status, 403, 'AI blocked path status');
+  assertEqual((await blocked.json()).error, 'ai_path_not_allowed', 'AI blocked path code');
+  assert(!called, 'blocked AI path must not call upstream');
+});
+
 await test('Admin github-session 用同一 Studio 会话签发站长后台会话与 CORS credentials', async () => {
   const { cookie } = await createStudioSession(OWNER_TOKEN);
   const request = await adminRequest('/auth/github-session', {
@@ -839,6 +855,8 @@ await test('前端静态断言：app.js/admin.js 无浏览器 GitHub Token 存�
   const studioHtml = await readFile(path.join(ROOT, 'studio/index.html'), 'utf8');
   assert((studioHtml.match(/id="scene3d-zoom"/g) || []).length === 1, '3D zoom control id must be unique');
   assert(admin.includes("can('tenant.articles.edit') && s !== 'trash'"), 'trashed articles must not expose edit button');
+  assert(app.includes('登录尝试过于频繁') && app.includes("e.code === 'github_token_invalid'"), 'studio token login errors must be localized');
+  assert(admin.includes('assignableRoleOptions') && admin.includes('recordStatusLabel'), 'role options and record status labels UI policies');
 
   assert(!app.includes('X-GitHub-Token'), 'app.js still sends X-GitHub-Token');
   assert(!app.includes('studio_gh_token'), 'app.js still references GitHub token storage');
@@ -873,7 +891,7 @@ await test('前端静态断言：app.js/admin.js 无浏览器 GitHub Token 存�
   assert(admin.includes("if (!isRenew) body.planId = x.planId;") && admin.includes("if (route === '/tenant/subscription') return { any: ['tenant.subscription.view'] };"), 'subscription route and renew form plan guard');
   assert(admin.includes("if (route === '/platform/risk') return { any: ['platform.risk.view'] };") && admin.includes("if (route === '/tenant/blacklists') return { any: ['tenant.blacklists.view'] };"), 'record route permissions must match view API');
   assert(admin.includes('isPlatformAudit') && admin.includes('data-appeal-view'), 'audit scope filter and appeal evidence viewer');
-  assert(admin.includes('function roleOptions(roles, activeOnly, keepId)') && admin.includes("roleOptions(roles, true, user ? user.roleId : '')"), 'admin forms must filter inactive roles while keeping current role');
+  assert(admin.includes('function roleOptions(roles, activeOnly, keepId)') && admin.includes("assignableRoleOptions(roles, true, user ? user.roleId : '')"), 'admin forms must filter inactive roles while keeping current role');
   assert(admin.includes("plans.filter(function (p) { return p.status === 'active'; })"), 'tenant create/upgrade forms must filter inactive plans');
   assert(admin.includes("[['', '无（不继承）']]"), 'role create form must default to no parent role');
   assert(admin.includes('a-perm-reason') && admin.includes('id="au-from"') && admin.includes('id="au-to"'), 'role permission reason and audit date filters');

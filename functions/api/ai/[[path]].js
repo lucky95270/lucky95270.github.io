@@ -4,6 +4,16 @@ import { loadStudioSession } from '../studio/_core.js';
 
 const ALLOWED_ORIGINS_DEFAULT = ['https://lucky95270.github.io', 'https://lucky95270-blog.pages.dev'];
 const AI_WORKER = 'https://studio-ai.gmyyds2022.workers.dev';
+const AI_ALLOWED_PATHS = ['/chat', '/config', '/models', '/test', '/sync/op', '/sync/state', '/sync/ticket'];
+export function aiPathAllowed(path) {
+  const raw = String(path || '');
+  if (!raw.startsWith('/')) return false;
+  let decoded = '';
+  try { decoded = decodeURIComponent(raw); } catch (e) { return false; }
+  if (!decoded || decoded.includes('\\') || decoded.includes('//') || /(^|\/)\.\.(\/|$)/.test(decoded)) return false;
+  if (AI_ALLOWED_PATHS.includes(decoded)) return true;
+  return /^\/private\/repos\/[A-Za-z0-9._~-]+(?:\/[A-Za-z0-9._~-]+)*$/.test(decoded);
+}
 
 function configuredOrigins(env) {
   const extra = String((env && env.STUDIO_ALLOWED_ORIGINS) || '').split(',').map((item) => item.trim()).filter(Boolean);
@@ -85,6 +95,11 @@ export async function onRequest(context) {
   const rest = '/' + (Array.isArray(segs) ? segs.join('/') : String(segs || ''));
   const url = new URL(request.url);
   const target = AI_WORKER + rest + url.search;
+  let canonicalPath = '';
+  try { canonicalPath = decodeURIComponent(new URL(target).pathname); } catch (e) { canonicalPath = ''; }
+  if (!canonicalPath || /(\.\.|%2e|%2f|%5c|\\|\/\/)/i.test(rest) || !aiPathAllowed(canonicalPath)) {
+    return jsonError(request, env, 403, 'ai_path_not_allowed');
+  }
   const declaredLength = Number(request.headers.get('Content-Length') || 0);
   if (Number.isFinite(declaredLength) && declaredLength > 4 * 1024 * 1024) {
     return jsonError(request, env, 413, 'body_too_large');
@@ -112,10 +127,11 @@ export async function onRequest(context) {
       return jsonError(request, env, 400, 'body_read_failed');
     }
   }
-  const init = { method: request.method, headers, redirect: 'follow', signal: controller.signal };
+  const init = { method: request.method, headers, redirect: 'manual', signal: controller.signal };
   if (bodyBytes) init.body = bodyBytes;
   try {
     const upstream = await fetch(target, init);
+    if (upstream.status >= 300 && upstream.status < 400) return jsonError(request, env, 502, 'ai_unexpected_redirect');
     const out = new Headers(cors(request, env));
     const upstreamType = upstream.headers.get('Content-Type') || 'application/json';
     out.set('Content-Type', upstreamType);
