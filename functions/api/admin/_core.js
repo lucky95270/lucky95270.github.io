@@ -1050,7 +1050,11 @@ async function handlePlatformAdmins(request, env, db, seg, method, url, auth) {
       if (disabling && id === auth.userId) fail(400, 'cannot_disable_self');
       if (disabling && role && role.role_key === 'super_admin' && superCount <= 1) fail(400, 'cannot_disable_last_super_admin');
       const next = disabling ? 'disabled' : 'active';
-      await run(db, 'UPDATE mt_platform_users SET status=?, updated_at=? WHERE id=?', next, now(), id); await revokeSessions(db, 'platform', id);
+      const toggleUpd = (disabling && role && role.role_key === 'super_admin')
+        ? await run(db, "UPDATE mt_platform_users SET status=?, updated_at=? WHERE id=? AND status=? AND (SELECT COUNT(*) FROM mt_platform_users p JOIN mt_roles r ON r.id=p.role_id WHERE r.role_key='super_admin' AND p.status='active') > 1", next, now(), id, row.status)
+        : await run(db, 'UPDATE mt_platform_users SET status=?, updated_at=? WHERE id=? AND status=?', next, now(), id, row.status);
+      if (!toggleUpd || !toggleUpd.meta || Number(toggleUpd.meta.changes) !== 1) fail(409, disabling && role && role.role_key === 'super_admin' ? 'cannot_disable_last_super_admin' : 'admin_state_changed');
+      await revokeSessions(db, 'platform', id);
       await audit(db, auth, 'platform_admin.toggle', 'platform_user', id, row.name, reason, { status: row.status }, { status: next }, { ipHash: await ipHash(request, env) });
       return respond(request, 'POST', { ok: true, status: next });
     }
