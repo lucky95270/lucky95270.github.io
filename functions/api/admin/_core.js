@@ -940,7 +940,10 @@ async function handlePlatformPlans(request, env, db, seg, method, url, auth) {
     if (action === 'default') {
       requirePerm(auth, 'platform.plans.default');
       if (plan.status !== 'active') fail(400, 'default_plan_must_be_active');
-      await run(db, 'UPDATE mt_plans SET is_default_trial=0 WHERE id<>?', id); await run(db, 'UPDATE mt_plans SET is_default_trial=1, updated_at=? WHERE id=?', now(), id);
+      await db.batch([
+        db.prepare('UPDATE mt_plans SET is_default_trial=0 WHERE id<>?').bind(id),
+        db.prepare('UPDATE mt_plans SET is_default_trial=1, updated_at=? WHERE id=?').bind(now(), id)
+      ]);
     } else if (action === 'toggle') {
       requirePerm(auth, 'platform.plans.toggle');
       if (plan.status === 'active') {
@@ -977,12 +980,13 @@ async function handlePlatformPlans(request, env, db, seg, method, url, auth) {
     const nextQuotas = body.quotas !== undefined ? JSON.stringify(body.quotas && typeof body.quotas === 'object' && !Array.isArray(body.quotas) ? body.quotas : {}) : plan.quotas_json;
     const nextBenefits = body.benefits !== undefined ? JSON.stringify(Array.isArray(body.benefits) ? body.benefits : []) : plan.benefits_json;
     const nextTrialDays = body.trialDays !== undefined ? Math.max(0, Math.min(3650, int(body.trialDays, plan.trial_days))) : plan.trial_days;
-    await run(db, 'UPDATE mt_plans SET name=?, version_key=?, description=?, price_month_cents=?, price_year_cents=?, features_json=?, quotas_json=?, benefits_json=?, trial_days=?, is_default_trial=?, status=?, updated_at=? WHERE id=?',
+    const planStmts = [db.prepare('UPDATE mt_plans SET name=?, version_key=?, description=?, price_month_cents=?, price_year_cents=?, features_json=?, quotas_json=?, benefits_json=?, trial_days=?, is_default_trial=?, status=?, updated_at=? WHERE id=?').bind(
       name, body.versionKey !== undefined ? str(body.versionKey, 40) : plan.version_key, body.description !== undefined ? str(body.description, 500) : plan.description,
       body.priceMonthCents !== undefined ? Math.max(0, int(body.priceMonthCents, 0)) : plan.price_month_cents, body.priceYearCents !== undefined ? Math.max(0, int(body.priceYearCents, 0)) : plan.price_year_cents,
       nextFeatures, nextQuotas, nextBenefits,
-      nextTrialDays, isDefault, nextStatus, now(), id);
-    if (isDefault) await run(db, 'UPDATE mt_plans SET is_default_trial=0 WHERE id<>?', id);
+      nextTrialDays, isDefault, nextStatus, now(), id)];
+    if (isDefault) planStmts.push(db.prepare('UPDATE mt_plans SET is_default_trial=0 WHERE id<>?').bind(id));
+    await db.batch(planStmts);
     await audit(db, auth, 'plan.edit', 'plan', id, name, str(body.reason, 300), before, serializePlan(await first(db, 'SELECT * FROM mt_plans WHERE id=?', id)), { ipHash: await ipHash(request, env) });
     return respond(request, 'PATCH', { ok: true, plan: serializePlan(await first(db, 'SELECT * FROM mt_plans WHERE id=?', id)) });
   }
