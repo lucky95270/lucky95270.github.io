@@ -525,6 +525,14 @@
       sync.connected = false; sync.connecting = false;
     } catch (e) {}
     state.aiSessions = null;
+    try { if (state.aiStream) abortChatStream(); } catch (e) {}
+    state.chatQuote = null;
+    state.chatNavIndex = null;
+    try {
+      localStorage.removeItem('studio_ai_sessions_v2');
+      localStorage.removeItem('studio_ai_sessions_v2_corrupt_backup');
+      sessionStorage.removeItem('studio_ai_client_id');
+    } catch (e) {}
     if (state.aiSync) { state.aiSync.repos = []; state.aiSync.backupRepo = ''; state.aiSync.backupEnabled = false; state.aiSync.loadError = ''; state.aiSync.lastBackup = 0; state.aiSync.connected = false; state.aiSync.connecting = false; }
     state.aiConfig = null; state.aiEditingId = ''; state.aiProviderModal = null;
     var app = $('#app'); if (app) app.classList.remove('admin-only');
