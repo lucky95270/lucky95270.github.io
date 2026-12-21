@@ -824,6 +824,9 @@ await test('前端静态断言：app.js/admin.js 无浏览器 GitHub Token 存�
   assert(admin.includes('isPlatformAudit') && admin.includes('data-appeal-view'), 'audit scope filter and appeal evidence viewer');
   assert(admin.includes('function roleOptions(roles, activeOnly, keepId)') && admin.includes("roleOptions(roles, true, user ? user.roleId : '')"), 'admin forms must filter inactive roles while keeping current role');
   assert(admin.includes("plans.filter(function (p) { return p.status === 'active'; })"), 'tenant create/upgrade forms must filter inactive plans');
+  assert(admin.includes("[['', '无（不继承）']]"), 'role create form must default to no parent role');
+  assert(admin.includes('a-perm-reason') && admin.includes('id="au-from"') && admin.includes('id="au-to"'), 'role permission reason and audit date filters');
+  assert(admin.includes('tempGrants') && admin.includes('roleNames.indexOf(r.name) < 0'), 'user detail must dedupe roles and show temp grants');
 
   assert(!githubFn.includes("request.headers.get('X-GitHub-Token')"), 'GitHub proxy reads browser token header');
   assert(!aiFn.includes("request.headers.get('Authorization')"), 'AI proxy reads browser Authorization');

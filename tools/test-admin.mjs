@@ -1738,6 +1738,47 @@ await test('审计筛选拒绝倒置时间范围且导出提前校验原因', as
   const exportRange = await call('GET', '/audit-logs/export?reason=' + encodeURIComponent('倒置范围导出') + '&from=2000&to=1000', undefined, adminTok);
   assert(exportRange.status === 400 && exportRange.data.error === 'invalid_time_range', 'export reversed range must fail ' + JSON.stringify(exportRange.data));
 });
+await test('角色删除与邀请撤销审计保留操作原因', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  assert(adminLogin.status === 200 && adminLogin.data.token, 'tenant admin login failed');
+  const adminTok = adminLogin.data.token;
+  const stamp = Date.now().toString(36);
+  const role = await call('POST', '/roles', { scope: 'tenant', name: '审计原因待删角色' + stamp, permissions: [], reason: '角色创建原因测试' }, adminTok);
+  assert(role.status === 200 && role.data.role, 'create role for audit delete failed ' + JSON.stringify(role.data));
+  const rid = role.data.role.id;
+  const delRole = await call('DELETE', '/roles/' + rid, { reason: '删除角色原因测试' }, adminTok);
+  assert(delRole.status === 200, 'delete role failed ' + JSON.stringify(delRole.data));
+  const roleAudit = sqlite.prepare("SELECT reason FROM mt_audit_logs WHERE action='role.delete' AND object_id=?").get(rid);
+  assert(roleAudit && roleAudit.reason === '删除角色原因测试', 'role delete audit must keep reason');
+  const invite = await call('POST', '/tenant/invites', { emails: ['audit-revoke-' + stamp + '@test.example'], reason: '创建待撤销邀请' }, adminTok);
+  assert(invite.status === 200 && invite.data.invites && invite.data.invites[0].id, 'create invite for revoke audit failed ' + JSON.stringify(invite.data));
+  const iid = invite.data.invites[0].id;
+  const revoke = await call('DELETE', '/tenant/invites/' + iid, { reason: '撤销邀请原因测试' }, adminTok);
+  assert(revoke.status === 200, 'revoke invite failed ' + JSON.stringify(revoke.data));
+  const invAudit = sqlite.prepare("SELECT reason FROM mt_audit_logs WHERE action='user.invite.revoke' AND object_id=?").get(iid);
+  assert(invAudit && invAudit.reason === '撤销邀请原因测试', 'invite revoke audit must keep reason');
+});
+await test('用户详情返回临时授权且角色筛选包含临时角色用户', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  assert(adminLogin.status === 200 && adminLogin.data.token, 'tenant admin login failed');
+  const adminTok = adminLogin.data.token;
+  const roles = await call('GET', '/roles?scope=tenant', undefined, adminTok);
+  const adminRole = (roles.data.roles || []).find((r) => r.roleKey === 'tenant_admin');
+  const workerRole = (roles.data.roles || []).find((r) => r.roleKey && !['tenant_reader', 'tenant_admin'].includes(r.roleKey));
+  const stamp = Date.now().toString(36);
+  const created = await call('POST', '/tenant/users', { email: 'temp-detail-list-' + stamp + '@test.example', nickname: '临时授权详情筛选', roleId: workerRole.id, password: 'TempList123!' }, adminTok);
+  assert(created.status === 200 && created.data.user, 'create temp detail user failed');
+  const uid = created.data.user.id;
+  const g1 = await call('POST', '/tenant/temp-grants', { userId: uid, roleId: adminRole.id, days: 7, reason: '临时角色筛选测试' }, adminTok);
+  const g2 = await call('POST', '/tenant/temp-grants', { userId: uid, permissionKey: 'tenant.users.view', days: 7, reason: '临时权限详情测试' }, adminTok);
+  assert(g1.status === 200 && g2.status === 200, 'grant temp role/permission failed');
+  const detail = await call('GET', '/tenant/users/' + uid, undefined, adminTok);
+  assert(detail.status === 200, 'user detail failed');
+  assert((detail.data.roles || []).some((r) => r.id === adminRole.id), 'detail roles must include temp role');
+  assert((detail.data.tempGrants || []).some((g) => g.permissionKey === 'tenant.users.view'), 'detail must include temp permission grant');
+  const filtered = await call('GET', '/tenant/users?roleId=' + adminRole.id, undefined, adminTok);
+  assert(filtered.status === 200 && (filtered.data.users || []).some((u) => u.id === uid), 'role filter must include active temp role grant');
+});
 await test('平台重置租户管理员密码同时作废其公开密码重置令牌', async () => {
   const adminRow = sqlite.prepare("SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)='admin@test.example' AND deleted_at IS NULL").get(tenantId);
   assert(adminRow && adminRow.id, 'tenant admin row missing');
