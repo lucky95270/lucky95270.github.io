@@ -8731,11 +8731,30 @@
       mdTa.addEventListener('paste', async function (e) {
         var items = Array.prototype.slice.call((e.clipboardData && e.clipboardData.items) || []);
         var img = items.filter(function (it) { return it.type && it.type.indexOf('image/') === 0; })[0];
-        if (!img) return;
-        var f = img.getAsFile(); if (!f) return;
-        e.preventDefault(); mdRememberSelection();
-        try { var url = await uploadBlob(f, f.name || 'paste.png'); insertImageUrl(url, '粘贴图片'); toast('图片已插入'); }
-        catch (err) { toast('粘贴图片失败：' + err.message, 'fail'); }
+        if (img) {
+          var f = img.getAsFile(); if (!f) return;
+          e.preventDefault(); mdRememberSelection();
+          try { var url = await uploadBlob(f, f.name || 'paste.png'); insertImageUrl(url, '粘贴图片'); toast('图片已插入'); }
+          catch (err) { toast('粘贴图片失败：' + err.message, 'fail'); }
+          return;
+        }
+        // 从网页/富文本编辑器复制的 HTML：先净化并转换为 Markdown，避免把整段 HTML 当纯文本粘贴。
+        var clipHtml = '';
+        try { clipHtml = (e.clipboardData && e.clipboardData.getData) ? e.clipboardData.getData('text/html') : ''; } catch (err) {}
+        if (!clipHtml || !window.TurndownService) return;
+        try {
+          var cleanPaste = DOMPurify.sanitize(clipHtml);
+          var pasteTd = new TurndownService({ headingStyle: 'atx', codeBlockStyle: 'fenced', bulletListMarker: '-', emDelimiter: '*', strongDelimiter: '**' });
+          if (window.turndownPluginGfm) pasteTd.use(turndownPluginGfm.gfm);
+          pasteTd.remove(['script', 'style', 'noscript', 'iframe']);
+          var converted = String(pasteTd.turndown(cleanPaste) || '').trim();
+          if (!converted) return;
+          e.preventDefault(); mdRememberSelection();
+          var pasteRange = mdRange();
+          if (pasteRange) mdReplaceRange(pasteRange.start, pasteRange.end, converted, pasteRange.start + converted.length, pasteRange.start + converted.length);
+          else insertMarkdownAtCursor(converted);
+          toast('已粘贴并转换为 Markdown');
+        } catch (err) { /* 转换失败时保留浏览器默认粘贴行为 */ }
       });
       mdTa.addEventListener('keydown', function (e) {
         var mod = e.metaKey || e.ctrlKey;
