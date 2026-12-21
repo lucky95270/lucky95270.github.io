@@ -6128,15 +6128,21 @@
       try {
         var z = await JSZip.loadAsync(zip);
         var mdFiles = [];
-        var names = Object.keys(z.files);
+        var names = Object.keys(z.files).filter(function (n) { return !z.files[n].dir && /\.(md|markdown|txt|html|htm|docx|xlsx|pptx)$/i.test(n); });
+        if (names.length > 500) throw new Error('ZIP 内可导入文档数量超过 500 上限');
+        var totalExtracted = 0;
         for (var i = 0; i < names.length; i++) {
           var name = names[i];
-          if (!/\.(md|markdown|txt|html|htm|docx|xlsx|pptx)$/i.test(name) || z.files[name].dir) continue;
           var zf;
           if (/\.(docx|xlsx|pptx)$/i.test(name)) {
-            zf = new File([await z.files[name].async('uint8array')], name.split('/').pop(), { type: /\.pptx$/i.test(name) ? 'application/vnd.openxmlformats-officedocument.presentationml.presentation' : /\.xlsx$/i.test(name) ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+            var bytes = await z.files[name].async('uint8array');
+            totalExtracted += bytes.byteLength;
+            if (totalExtracted > 50 * 1024 * 1024) throw new Error('ZIP 解压内容超过 50MB 上限');
+            zf = new File([bytes], name.split('/').pop(), { type: /\.pptx$/i.test(name) ? 'application/vnd.openxmlformats-officedocument.presentationml.presentation' : /\.xlsx$/i.test(name) ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
           } else {
             var text = await z.files[name].async('string');
+            totalExtracted += text.length * 2;
+            if (totalExtracted > 50 * 1024 * 1024) throw new Error('ZIP 解压内容超过 50MB 上限');
             var extType = /\.txt$/i.test(name) ? 'text/plain' : /\.html?$/i.test(name) ? 'text/html' : 'text/markdown';
             zf = new File([text], name.split('/').pop(), { type: extType });
           }
