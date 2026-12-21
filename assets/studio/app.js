@@ -4942,19 +4942,19 @@
     var altText = img.getAttribute('alt') || '';
     var rotate = parseInt(fig.getAttribute('data-rotate') || '0', 10) || 0;
     var flipX = fig.getAttribute('data-flipx') === '1'; var flipY = fig.getAttribute('data-flipy') === '1';
-    function colorInputs(id, val) { return '<input type="color" id="' + id + '" value="' + (val === 'transparent' ? '#ffffff' : val) + '"><button class="btn ghost" data-img-clear="' + id + '" type="button">透明</button>'; }
-    var html = '<div class="field-row"><label>宽度</label><input type="range" id="img-width" min="20" max="100" value="' + width + '"><span id="img-width-v" class="hint">' + width + '%</span></div>' +
-      '<div class="field-row"><label>透明度</label><input type="range" id="img-opacity" min="10" max="100" value="' + Math.round(opacity*100) + '"><span id="img-opacity-v" class="hint">' + Math.round(opacity*100) + '%</span></div>' +
-      '<div class="field-row"><label>边框宽度</label><input type="range" id="img-border" min="0" max="16" value="' + border + '"><span id="img-border-v" class="hint">' + border + 'px</span></div>' +
-      '<div class="field-row"><label>边框色</label>' + colorInputs('img-border-color', borderColor) + '</div>' +
-      '<div class="field-row"><label>背景色</label>' + colorInputs('img-bg', bg) + '</div>' +
-      '<div class="field-row"><label>裁剪比例</label><select id="img-aspect"><option value="auto">原始比例</option><option value="1/1">1:1 方形</option><option value="4/3">4:3</option><option value="16/9">16:9</option><option value="3/4">3:4 竖版</option><option value="9/16">9:16 竖屏</option></select></div>' +
-      '<div class="field-row"><label>裁剪位置</label><input type="range" id="img-posx" min="0" max="100" value="' + posx + '"><span class="hint" id="img-posx-v">左右 ' + posx + '%</span></div>' +
-      '<div class="field-row"><label>上下位置</label><input type="range" id="img-posy" min="0" max="100" value="' + posy + '"><span class="hint" id="img-posy-v">上下 ' + posy + '%</span></div>' +
-      '<div class="field-row"><label>替代文字（alt）</label><input type="text" id="img-alt" value="' + esc(altText) + '" placeholder="图片内容描述，便于无障碍与 SEO"></div>' +
-      '<div class="field-row"><label>旋转角度</label><select id="img-rotate"><option value="0">0°</option><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select></div>' +
+    function colorInputs(id, val, label) { return '<input type="color" id="' + id + '" aria-label="' + label + '" value="' + (val === 'transparent' ? '#ffffff' : val) + '"><button class="btn ghost" data-img-clear="' + id + '" type="button" aria-label="将' + label + '设为透明">透明</button>'; }
+    var html = '<div class="field-row"><label>宽度</label><input type="range" id="img-width" aria-label="图片宽度百分比" min="20" max="100" value="' + width + '"><span id="img-width-v" class="hint">' + width + '%</span></div>' +
+      '<div class="field-row"><label>透明度</label><input type="range" id="img-opacity" aria-label="图片透明度百分比" min="10" max="100" value="' + Math.round(opacity*100) + '"><span id="img-opacity-v" class="hint">' + Math.round(opacity*100) + '%</span></div>' +
+      '<div class="field-row"><label>边框宽度</label><input type="range" id="img-border" aria-label="图片边框宽度" min="0" max="16" value="' + border + '"><span id="img-border-v" class="hint">' + border + 'px</span></div>' +
+      '<div class="field-row"><label>边框色</label>' + colorInputs('img-border-color', borderColor, '图片边框色') + '</div>' +
+      '<div class="field-row"><label>背景色</label>' + colorInputs('img-bg', bg, '图片背景色') + '</div>' +
+      '<div class="field-row"><label>裁剪比例</label><select id="img-aspect" aria-label="图片裁剪比例"><option value="auto">原始比例</option><option value="1/1">1:1 方形</option><option value="4/3">4:3</option><option value="16/9">16:9</option><option value="3/4">3:4 竖版</option><option value="9/16">9:16 竖屏</option></select></div>' +
+      '<div class="field-row"><label>裁剪位置</label><input type="range" id="img-posx" aria-label="图片水平裁剪位置" min="0" max="100" value="' + posx + '"><span class="hint" id="img-posx-v">左右 ' + posx + '%</span></div>' +
+      '<div class="field-row"><label>上下位置</label><input type="range" id="img-posy" aria-label="图片垂直裁剪位置" min="0" max="100" value="' + posy + '"><span class="hint" id="img-posy-v">上下 ' + posy + '%</span></div>' +
+      '<div class="field-row"><label>替代文字（alt）</label><input type="text" id="img-alt" aria-label="图片替代文字" value="' + esc(altText) + '" placeholder="图片内容描述，便于无障碍与 SEO"></div>' +
+      '<div class="field-row"><label>旋转角度</label><select id="img-rotate" aria-label="图片旋转角度"><option value="0">0°</option><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select></div>' +
       '<div class="field-row"><label>翻转</label><div class="swatches"><label class="check"><input type="checkbox" id="img-flipx"> 水平翻转</label><label class="check"><input type="checkbox" id="img-flipy"> 垂直翻转</label></div></div>' +
-      '<div class="field-row"><label>图片说明</label><input type="text" id="img-caption" value="' + esc(caption) + '"></div>' +
+      '<div class="field-row"><label>图片说明</label><input type="text" id="img-caption" aria-label="图片说明" value="' + esc(caption) + '"></div>' +
       '<div class="panel-actions"><button class="btn ghost" id="img-reset" type="button">恢复默认</button><button class="btn primary" id="img-done" type="button">完成</button></div>';
     openEdSheet('图片设置', html);
     $('#img-aspect').value = aspect;
