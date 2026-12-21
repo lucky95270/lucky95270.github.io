@@ -6068,6 +6068,35 @@
     if (failedCount) toast('已导入 ' + ok + ' 个文档，失败 ' + failedCount + ' 个', 'fail');
     else toast('已导入 ' + ok + ' 个 Markdown / TXT / HTML / DOCX / XLSX / PPTX 文档');
   }
+  function bindDropImport() {
+    var depth = 0;
+    function hasFiles(e) { return !!(e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], 'Files') >= 0); }
+    function show(on) { var zone = $('#drop-zone'); if (zone) { zone.hidden = !on; zone.setAttribute('aria-hidden', String(!on)); } }
+    document.addEventListener('dragenter', function (e) {
+      if (!hasFiles(e)) return;
+      if (state.authenticated) e.preventDefault();
+      depth++;
+      if (state.authenticated) show(true);
+    });
+    document.addEventListener('dragover', function (e) {
+      if (!hasFiles(e) || !state.authenticated) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+    });
+    document.addEventListener('dragleave', function (e) {
+      if (!hasFiles(e)) return;
+      depth = Math.max(0, depth - 1);
+      if (!depth) show(false);
+    });
+    document.addEventListener('drop', function (e) {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      depth = 0; show(false);
+      if (!state.authenticated) { toast('请先登录后再导入文档', 'fail'); return; }
+      var files = Array.prototype.slice.call((e.dataTransfer && e.dataTransfer.files) || []);
+      if (files.length) importFiles(files);
+    });
+  }
   function downloadBlob(blob, name) {
     var a = document.createElement('a');
     a.href = URL.createObjectURL(blob); a.download = name;
@@ -8293,6 +8322,7 @@
     if ($('#btn-side-export')) $('#btn-side-export').addEventListener('click', function () { exportDocs(state.docs.map(function (d) { return d.path; }), 'blog-all-markdown.zip'); });
     if ($('#btn-export-all')) $('#btn-export-all').addEventListener('click', function () { exportDocs(state.docs.map(function (d) { return d.path; }), 'blog-all-markdown.zip'); });
     $('#file-import').addEventListener('change', function () { importFiles(Array.prototype.slice.call(this.files || [])); this.value = ''; });
+    bindDropImport();
     $('#file-resource').addEventListener('change', function () { resourceUpload(Array.prototype.slice.call(this.files || [])); this.value = ''; });
     $('#filter-folder').addEventListener('change', function () { state.folder = this.value || 'all'; resetPage('doc'); renderList(); });
     $('#filter-field').addEventListener('change', function () { state.searchField = this.value; renderList(); });
