@@ -1207,6 +1207,8 @@ async function handlePlatformPlans(request, env, db, seg, method, url, auth) {
   }
   if (method === 'DELETE') {
     requirePerm(auth, 'platform.plans.edit');
+    const planDelBody = await readJson(request).catch(() => ({}));
+    const planDelReason = str(planDelBody.reason !== undefined ? planDelBody.reason : request.headers.get('X-Reason'), 300);
     if (Number(plan.is_default_trial)) {
       const otherDefault = await first(db, "SELECT id FROM mt_plans WHERE id<>? AND is_default_trial=1 AND status='active'", id);
       if (!otherDefault) fail(409, 'default_plan_required');
@@ -1220,7 +1222,7 @@ async function handlePlatformPlans(request, env, db, seg, method, url, auth) {
       if (stillDefault) fail(409, 'default_plan_required');
       fail(404, 'plan_not_found');
     }
-    await audit(db, auth, 'plan.delete', 'plan', id, plan.name, str(request.headers.get('X-Reason'), 300), null, null, { ipHash: await ipHash(request, env) });
+    await audit(db, auth, 'plan.delete', 'plan', id, plan.name, planDelReason, null, null, { ipHash: await ipHash(request, env) });
     return respond(request, 'DELETE', { ok: true });
   }
   fail(405, 'method_not_allowed');
@@ -1342,6 +1344,7 @@ async function handlePlatformAdmins(request, env, db, seg, method, url, auth) {
   }
   if (method === 'DELETE') {
     if (!auth.isSuper) fail(403, 'super_admin_required');
+    const adminDelBody = await readJson(request).catch(() => ({}));
     const role = await first(db, 'SELECT role_key FROM mt_roles WHERE id=?', row.role_id);
     if (role && role.role_key === 'super_admin') fail(400, 'cannot_delete_super_admin');
     if (id === auth.userId) fail(400, 'cannot_delete_self');
@@ -1349,7 +1352,7 @@ async function handlePlatformAdmins(request, env, db, seg, method, url, auth) {
     if (!adminDel || !adminDel.meta || Number(adminDel.meta.changes) !== 1) fail(409, 'admin_state_changed');
     await revokeSessions(db, 'platform', id);
     await run(db, 'DELETE FROM mt_password_resets WHERE scope=? AND user_id=?', 'platform', id);
-    await audit(db, auth, 'platform_admin.delete', 'platform_user', id, row.name, '', { email: row.email }, null, { ipHash: await ipHash(request, env) });
+    await audit(db, auth, 'platform_admin.delete', 'platform_user', id, row.name, str(adminDelBody.reason, 300), { email: row.email }, null, { ipHash: await ipHash(request, env) });
     return respond(request, 'DELETE', { ok: true });
   }
   fail(405, 'method_not_allowed');

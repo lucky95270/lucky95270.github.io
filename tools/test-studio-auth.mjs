@@ -854,6 +854,7 @@ await test('前端静态断言：app.js/admin.js 无浏览器 GitHub Token 存�
   assert(admin.includes('id="rn-page-size"') && admin.includes('id="ap-page-size"'), 'realname and appeals lists must use server pagination');
   assert(admin.includes('var muteText =') && admin.includes('<span>禁言状态</span>'), 'user detail must show accurate muted state');
   assert(admin.includes('id="notif-page-size"') && admin.includes('id="tg-page-size"') && admin.includes('id="bl-page-size"') && admin.includes('id="sg-page-size"'), 'notification/temp-grant/blacklist/support-grant lists must use server pagination');
+  assert(admin.includes('data-plan-del') && admin.includes('data-admin-delete'), 'plan and platform admin pages must expose delete actions');
 
   assert(!githubFn.includes("request.headers.get('X-GitHub-Token')"), 'GitHub proxy reads browser token header');
   assert(!aiFn.includes("request.headers.get('Authorization')"), 'AI proxy reads browser Authorization');

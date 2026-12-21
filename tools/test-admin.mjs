@@ -2060,6 +2060,23 @@ await test('通知/临时授权/黑名单/支持授权列表返回服务端分�
   const notif2 = await call('GET', '/notifications?npage=2&npsize=1', undefined, adminTok);
   assert(notif2.status === 200 && Number(notif2.data.page) === 2, 'notification page 2 must be reachable');
 });
+await test('套餐与平台管理员删除审计保留操作原因', async () => {
+  const stamp = Date.now().toString(36);
+  const plan = await call('POST', '/platform/plans', { name: '待删套餐' + stamp, versionKey: 'del' + stamp, quotas: { users: 5 }, trialDays: 0, reason: '创建待删套餐' }, ownerToken);
+  assert(plan.status === 200 && plan.data.plan && plan.data.plan.id, 'create plat for delete failed ' + JSON.stringify(plan.data));
+  const pid = plan.data.plan.id;
+  const delPlan = await call('DELETE', '/platform/plans/' + pid, { reason: '删除套餐原因测试' }, ownerToken);
+  assert(delPlan.status === 200, 'delete plan failed ' + JSON.stringify(delPlan.data));
+  const planAudit = sqlite.prepare("SELECT reason FROM mt_audit_logs WHERE action='plan.delete' AND object_id=?").get(pid);
+  assert(planAudit && planAudit.reason === '删除套餐原因测试', 'plan delete audit must keep reason');
+  const admin = await call('POST', '/platform/admins', { name: '待删管理员' + stamp, email: 'del-admin-' + stamp + '@test.example', password: 'DelAdmin123!', roleId: 'role_platform_ops_admin', reason: '创建待删管理员' }, ownerToken);
+  assert(admin.status === 200 && admin.data.admin && admin.data.admin.id, 'create platform admin for delete failed ' + JSON.stringify(admin.data));
+  const aid = admin.data.admin.id;
+  const delAdmin = await call('DELETE', '/platform/admins/' + aid, { reason: '删除管理员原因测试' }, ownerToken);
+  assert(delAdmin.status === 200, 'delete platform admin failed ' + JSON.stringify(delAdmin.data));
+  const adminAudit = sqlite.prepare("SELECT reason FROM mt_audit_logs WHERE action='platform_admin.delete' AND object_id=?").get(aid);
+  assert(adminAudit && adminAudit.reason === '删除管理员原因测试', 'platform admin delete audit must keep reason');
+});
 await test('平台重置租户管理员密码同时作废其公开密码重置令牌', async () => {
   const adminRow = sqlite.prepare("SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)='admin@test.example' AND deleted_at IS NULL").get(tenantId);
   assert(adminRow && adminRow.id, 'tenant admin row missing');

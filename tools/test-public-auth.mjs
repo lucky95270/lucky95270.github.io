@@ -593,8 +593,14 @@ await test('公开账号修改密码校验旧密码、CSRF并撤销其他会话'
   const weak = await callAuth('POST', '/change-password', { oldPassword: oldPwd, newPassword: '12345678' }, sessionA);
   assertEqual(weak.status, 400, 'weak new password');
   assertEqual(weak.data.error, 'weak_password', 'weak new password code');
+  const changeUser = userByEmail(email);
+  const nowCp = Date.now();
+  db.sqlite.prepare('INSERT INTO public_password_resets (id, tenant_id, user_id, token_hash, expires_at, used_at, created_at, requested_ip_hash) VALUES (?,?,?,?,?,NULL,?,?)').run('cp-pub-' + nowCp, changeUser.tenant_id, changeUser.id, 'cp-pub-hash-' + nowCp, nowCp + 3600000, nowCp, 'test');
+  db.sqlite.prepare('INSERT INTO mt_password_resets (id, scope, user_id, token_hash, expires_at, used_at, created_at) VALUES (?,?,?,?,?,NULL,?)').run('cp-legacy-' + nowCp, 'tenant', changeUser.id, 'cp-legacy-hash-' + nowCp, nowCp + 3600000, nowCp);
   const ok = await callAuth('POST', '/change-password', { oldPassword: oldPwd, newPassword: newPwd }, sessionA);
   assertEqual(ok.status, 200, 'change password success');
+  assert(db.sqlite.prepare('SELECT used_at FROM public_password_resets WHERE id=?').get('cp-pub-' + nowCp).used_at, 'change password must invalidate public reset tokens');
+  assert(db.sqlite.prepare('SELECT used_at FROM mt_password_resets WHERE id=?').get('cp-legacy-' + nowCp).used_at, 'change password must invalidate legacy reset tokens');
   const meA = await callAuth('GET', '/me', undefined, sessionA);
   assertEqual(meA.status, 200, 'current session remains valid');
   const meB = await callAuth('GET', '/me', undefined, sessionB);
@@ -603,6 +609,40 @@ await test('公开账号修改密码校验旧密码、CSRF并撤销其他会话'
   assertEqual(oldLogin.status, 401, 'old password must not login');
   const newLogin = await login(email, newPwd);
   assertEqual(newLogin.status, 200, 'new password must login');
+});
+
+await test('公开重置密码作废遗留管理员重置令牌', async () => {
+  const email = 'reset.legacy@example.test';
+  const pwd = 'Harbor#92Lamp';
+  const reg = await register(email, pwd, '重置令牌用户');
+  assertEqual(reg.status, 200, 'register reset token user');
+  const forgot = await callAuth('POST', '/forgot-password', { email }, undefined);
+  assertEqual(forgot.status, 200, 'forgot password for legacy token test');
+  const { token, user } = latestResetToken(email);
+  const ts = Date.now();
+  db.sqlite.prepare('INSERT INTO mt_password_resets (id, scope, user_id, token_hash, expires_at, used_at, created_at) VALUES (?,?,?,?,?,NULL,?)').run('reset-legacy-' + ts, 'tenant', user.id, 'reset-legacy-hash-' + ts, ts + 3600000, ts);
+  db.sqlite.prepare('INSERT INTO public_password_resets (id, tenant_id, user_id, token_hash, expires_at, used_at, created_at, requested_ip_hash) VALUES (?,?,?,?,?,NULL,?,?)').run('reset-other-' + ts, user.tenant_id, user.id, 'reset-other-hash-' + ts, ts + 3600000, ts, 'test');
+  const reset = await callAuth('POST', '/reset-password', { token, password: 'ResetHarbor#94Lamp' }, undefined);
+  assertEqual(reset.status, 200, 'public reset password success');
+  assert(db.sqlite.prepare('SELECT used_at FROM mt_password_resets WHERE id=?').get('reset-legacy-' + ts).used_at, 'public reset must invalidate legacy admin reset tokens');
+  assert(db.sqlite.prepare('SELECT used_at FROM public_password_resets WHERE id=?').get('reset-other-' + ts).used_at, 'public reset must invalidate other public reset tokens');
+});
+
+await test('公开账号修改密码接口按用户限流', async () => {
+  const email = 'change.limit@example.test';
+  const pwd = 'Harbor#92Lamp';
+  const reg = await register(email, pwd, '改密限流用户');
+  assertEqual(reg.status, 200, 'register change limit user');
+  const logged = await login(email, pwd);
+  assertEqual(logged.status, 200, 'login change limit user');
+  const limitEnv = makeEnv(db, { PUBLIC_AUTH_CHANGE_PASSWORD_LIMIT: '1', PUBLIC_AUTH_CHANGE_PASSWORD_WINDOW_SEC: '900' });
+  const first = await callAuth('POST', '/change-password', { oldPassword: 'Wrong#Pass92!', newPassword: 'NewHarbor#93Lamp' }, logged.session, { env: limitEnv });
+  assertEqual(first.status, 400, 'first wrong old password');
+  assertEqual(first.data.error, 'old_password_invalid', 'first wrong old password code');
+  const second = await callAuth('POST', '/change-password', { oldPassword: 'Wrong#Pass92!', newPassword: 'NewHarbor#93Lamp' }, logged.session, { env: limitEnv });
+  assertEqual(second.status, 429, 'second change password attempt should be limited');
+  assertEqual(second.data.error, 'too_many_attempts', 'change password rate limit code');
+  assert(Number(second.data.retryAfter) >= 1, 'change password rate limit retryAfter');
 });
 
 await test('Studio 公开账号面板不存储会话令牌并携带 Cookie/CSRF 凭据', async () => {
