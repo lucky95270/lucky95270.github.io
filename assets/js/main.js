@@ -559,8 +559,15 @@
     var btn = $('[data-share]');
     if (!btn) return;
     function markCopied() {
+      var original = btn.getAttribute('data-share-original');
+      if (!original || btn.textContent !== '已复制') { original = btn.textContent || '分享'; btn.setAttribute('data-share-original', original); }
       btn.textContent = '已复制'; toast('链接已复制');
-      setTimeout(function () { btn.textContent = '分享'; }, 1500);
+      if (btn._shareResetTimer) clearTimeout(btn._shareResetTimer);
+      btn._shareResetTimer = setTimeout(function () {
+        btn._shareResetTimer = null;
+        var label = btn.getAttribute('data-share-original') || original;
+        btn.textContent = label;
+      }, 1500);
     }
     function fallbackCopy() {
       var ta = document.createElement('textarea');
