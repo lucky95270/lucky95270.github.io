@@ -738,6 +738,10 @@
         state.current = null; state.dirty = false;
         $('#editorPane').hidden = true; $('#landing').hidden = false; setPane('list');
         toast('当前文章已在远端被移动或删除，已关闭编辑器', 'fail');
+      } else if (state.current) {
+        // 保持当前打开文档与 state.docs 使用同一对象引用，避免后续保存只更新 state.current 导致侧栏显示旧标题/日期。
+        var curDocIdx = docs.findIndex(function (d) { return d.path === state.current.path; });
+        if (curDocIdx >= 0) docs[curDocIdx] = state.current;
       }
       var ids = {};
       state.folders.forEach(function (f) { ids[f.id] = 1; });
@@ -5537,13 +5541,14 @@
       var content = stringifyDoc(fm, md);
       await commitAtomic([{ path: target, content: content }], [doc.path], 'studio: 发布《' + fm.title + '》');
       clearAutosave(doc.path);
-      state.dirty = false;
+      var stillCurrent = state.current === doc;
+      if (stillCurrent) state.dirty = false;
       toast('已发布');
       var f = await getFile(target);
       var fresh = docFromFile(target, f.text, f.sha);
       state.docs = state.docs.filter(function (d) { return d.path !== doc.path; });
       state.docs.push(fresh);
-      await openDoc(target);
+      if (state.current === doc) await openDoc(target);
       renderList();
       await loadAll();
       return true;
