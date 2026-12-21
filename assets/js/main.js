@@ -356,15 +356,24 @@
   function loadSearch() {
     if (searchData) return Promise.resolve(searchData);
     if (searchLoading) return searchLoading;
-    searchLoading = fetch(searchUrl(), { cache: 'no-cache' }).then(function (r) {
+    var controller = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    var timer = null;
+    var opts = { cache: 'no-cache' };
+    if (controller) {
+      opts.signal = controller.signal;
+      timer = setTimeout(function () { try { controller.abort(); } catch (e) {} }, 10000);
+    }
+    searchLoading = fetch(searchUrl(), opts).then(function (r) {
       if (!r.ok) throw new Error('search_http_' + r.status);
       return r.json();
     }).then(function (data) {
+      if (timer) { clearTimeout(timer); timer = null; }
       if (!Array.isArray(data)) throw new Error('search_invalid');
       searchData = data;
       searchLoading = null;
       return searchData;
     }).catch(function () {
+      if (timer) { clearTimeout(timer); timer = null; }
       searchData = null;
       searchLoading = null;
       return null;
