@@ -8045,8 +8045,16 @@
     if (e.target.closest('[data-ai-sessions-open]')) { openChatSessions(); return; }
     if (e.target.closest('[data-ai-session-new]')) { abortChatStream(); state.chatQuote = null; var st = chatLoadStore(), ns = chatMakeSession(); st.sessions.unshift(ns); st.active = ns.id; chatPersist(); renderAIChatPage(); return; }
     if (e.target.closest('[data-ai-chat-clear]')) {
+      var clearSid = chatLoadStore().active;
       confirmAction('清空对话', '清空当前对话中的全部消息？此操作只影响本机保存。').then(function (ok) {
-        if (!ok) return; abortChatStream(); var ss = chatActive(); ss.messages = []; ss.title = '新对话'; ss.updatedAt = Date.now(); chatPersist(); renderAIChatPage();
+        if (!ok) return;
+        var stClear = chatLoadStore();
+        var liveClear = stClear.sessions.find(function (x) { return x.id === clearSid; });
+        if (!liveClear) { toast('目标会话已不存在', 'fail'); renderAIChatPage(); return; }
+        if (liveClear.id !== stClear.active) { stClear.active = liveClear.id; chatPersist(); }
+        if (state.aiStream && state.aiStream.sessionId === liveClear.id) abortChatStream();
+        liveClear.messages = []; liveClear.title = '新对话'; liveClear.updatedAt = Date.now();
+        chatPersist(); renderAIChatPage();
       });
       return;
     }
