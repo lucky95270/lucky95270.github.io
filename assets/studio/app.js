@@ -531,6 +531,12 @@
     try {
       localStorage.removeItem('studio_ai_sessions_v2');
       localStorage.removeItem('studio_ai_sessions_v2_corrupt_backup');
+      localStorage.removeItem('studio_upload_token');
+      Object.keys(localStorage).forEach(function (k) {
+        if (k.indexOf('studio_auto_') === 0 || ['studio_fav_projects', 'studio_fav_resources', 'studio_library_folders', 'studio_projects_custom', 'studio_folder_collapsed'].indexOf(k) >= 0) {
+          try { localStorage.removeItem(k); } catch (e) {}
+        }
+      });
       sessionStorage.removeItem('studio_ai_client_id');
     } catch (e) {}
     if (state.aiSync) { state.aiSync.repos = []; state.aiSync.backupRepo = ''; state.aiSync.backupEnabled = false; state.aiSync.loadError = ''; state.aiSync.lastBackup = 0; state.aiSync.connected = false; state.aiSync.connecting = false; }
