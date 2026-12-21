@@ -1920,7 +1920,9 @@ async function handleRecords(request, env, db, seg, method, url, auth, resource)
       if (!allowed) { errors.push({ id, error: 'state_not_allowed' }); continue; }
       if (status === 'published' && !data.publishedAt) data.publishedAt = ts;
       data.status = status;
-      await run(db, 'UPDATE mt_records SET status=?, data_json=?, updated_by=?, updated_at=? WHERE id=?', status, JSON.stringify(data), auth.userId, ts, id); changed++;
+      const batchUpd = await run(db, 'UPDATE mt_records SET status=?, data_json=?, updated_by=?, updated_at=? WHERE id=? AND status=? AND deleted_at IS NULL', status, JSON.stringify(data), auth.userId, ts, id, row.status);
+      if (!batchUpd || !batchUpd.meta || Number(batchUpd.meta.changes) !== 1) { errors.push({ id, error: 'state_not_allowed' }); continue; }
+      changed++;
     }
     await audit(db, auth, 'article.batch.' + action, 'articles', '', '批量操作文章', reason, null, { ids, changed, errors }, { ipHash: await ipHash(request, env) });
     return respond(request, 'POST', { ok: true, changed, errors });
@@ -1962,12 +1964,20 @@ async function handleRecords(request, env, db, seg, method, url, auth, resource)
     else if (action === 'offline') { if (row.status !== 'published') fail(409, 'state_not_allowed'); status = 'offline'; data.offlineReason = reason; }
     else if (action === 'trash') { if (row.status === 'trash') fail(409, 'state_not_allowed'); status = 'trash'; data.trashReason = reason; }
     else if (action === 'restore') { if (row.status !== 'trash') fail(409, 'state_not_allowed'); status = 'draft'; }
-    else if (action === 'delete') { if (row.status !== 'trash') fail(409, 'state_not_allowed'); data.status = 'deleted'; await run(db, 'UPDATE mt_records SET deleted_at=?, deleted_by=?, updated_by=?, updated_at=?, data_json=? WHERE id=?', now(), auth.userId, auth.userId, now(), JSON.stringify(data), id); await audit(db, auth, 'article.delete', 'articles', id, row.name, reason, { status: row.status }, { deleted: true }, { ipHash: await ipHash(request, env) }); return respond(request, 'POST', { ok: true, status: 'deleted' }); }
+    else if (action === 'delete') {
+      if (row.status !== 'trash') fail(409, 'state_not_allowed');
+      data.status = 'deleted';
+      const delUpd = await run(db, 'UPDATE mt_records SET deleted_at=?, deleted_by=?, updated_by=?, updated_at=?, data_json=? WHERE id=? AND status=? AND deleted_at IS NULL', now(), auth.userId, auth.userId, now(), JSON.stringify(data), id, 'trash');
+      if (!delUpd || !delUpd.meta || Number(delUpd.meta.changes) !== 1) fail(409, 'state_not_allowed');
+      await audit(db, auth, 'article.delete', 'articles', id, row.name, reason, { status: row.status }, { deleted: true }, { ipHash: await ipHash(request, env) });
+      return respond(request, 'POST', { ok: true, status: 'deleted' });
+    }
     else if (action === 'pin') { data.pinned = !data.pinned; data.pinExpiresAt = int(body.expiresAt, 0) || null; status = row.status; }
     else if (action === 'recommend') { data.recommended = !data.recommended; data.recommendSort = int(body.sort, 0); status = row.status; }
     else if (action === 'schedule') { const at = int(body.scheduledAt, 0); if (!at) fail(400, 'scheduled_at_required'); data.scheduledAt = at; data.status = row.status; status = row.status; }
     data.status = status;
-    await run(db, 'UPDATE mt_records SET status=?, data_json=?, updated_by=?, updated_at=? WHERE id=?', status, JSON.stringify(data), auth.userId, now(), id);
+    const actionUpd = await run(db, 'UPDATE mt_records SET status=?, data_json=?, updated_by=?, updated_at=? WHERE id=? AND status=? AND deleted_at IS NULL', status, JSON.stringify(data), auth.userId, now(), id, row.status);
+    if (!actionUpd || !actionUpd.meta || Number(actionUpd.meta.changes) !== 1) fail(409, 'state_not_allowed');
     await audit(db, auth, 'article.' + action, 'articles', id, row.name, reason, { status: row.status }, { status, data: allowAuditData(data) }, { ipHash: await ipHash(request, env) });
     return respond(request, 'POST', { ok: true, record: recordRow(await first(db, 'SELECT * FROM mt_records WHERE id=?', id)) });
   }
