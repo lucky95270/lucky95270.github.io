@@ -51,6 +51,7 @@
       settings_changed: '设置已被其他管理员更新，请刷新页面后重新编辑', expected_updated_at_required: '页面版本已过期，请刷新页面后重新编辑', expected_updated_at_invalid: '设置版本参数无效',
       label_required: '菜单名称不能为空', path_invalid: '菜单路径不合法，必须以 / 开头且不能包含 .. 或 //', permission_invalid: '菜单所需权限不存在或不属于当前范围', status_invalid: '状态值不合法', tenant_trial: '试用租户需通过续费/升级转正，不能直接启用',
       notification_not_found: '通知不存在或无权访问',
+      role_changed: '角色已被其他管理员修改，请刷新页面后重试', target_invalid: '公告定向对象不存在，请检查租户或角色 ID',
       builtin_role_cannot_delete: '内置角色不可删除', builtin_admin_role_locked: '内置管理员角色不可修改权限', invalid_json: '请求格式错误',
       missing_fields: '请填写必填字段', confirm_name_mismatch: '确认名称不匹配', super_admin_required: '仅超级管理员可执行该操作', internal_error: '服务器内部错误',
       too_many_attempts: '登录失败次数过多，请稍后再试', password_change_required: '首次登录必须先修改密码',
@@ -532,6 +533,10 @@
   }
 
   async function openPermissionEditor(roleId, scope, role) {
+    if (!role) {
+      try { var roleList = (await api('/roles?scope=' + scope)).roles || []; role = roleList.filter(function (r) { return r.id === roleId; })[0]; } catch (e) {}
+    }
+    var roleVersion = role ? Number(role.updatedAt || 0) : 0;
     var perms = (await api('/permissions?scope=' + scope)).permissions || []; var cur = (await api('/roles/' + roleId + '/permissions')).permissions || []; var curMap = {}; cur.forEach(function (p) { curMap[p.key] = p.dataScope; });
     var groups = {}; perms.forEach(function (p) { (groups[p.module] = groups[p.module] || []).push(p); });
     var locked = role && ['super_admin', 'tenant_admin'].indexOf(role.roleKey) >= 0;
@@ -545,7 +550,7 @@
     var root = openModal({ title: '权限配置 · ' + (role ? role.name : roleId), body: body, wide: true, footer: '<button type="button" class="a-btn" data-modal-close>取消</button><button type="button" class="a-btn a-btn-primary" id="a-perm-save"' + (locked ? ' disabled' : '') + '>保存并生效</button>' });
     $('#a-perm-save', root).addEventListener('click', async function () {
       var list = []; $$('[data-perm-key]', root).forEach(function (cb) { if (!cb.checked) return; var key = cb.getAttribute('data-perm-key'); var sel = $('[data-perm-scope="' + key + '"]', root); list.push({ key: key, dataScope: sel ? sel.value : (scope === 'platform' ? 'platform' : 'tenant') }); });
-      try { await api('/roles/' + roleId + '/permissions', { method: 'PUT', body: { permissions: list, reason: '权限矩阵配置' } }); closeModal(); toast('权限已更新，相关用户刷新后生效'); renderRoute(scope === 'platform' ? '/platform/permissions' : '/tenant/permissions', ctx.contentRoot); } catch (e) { toast(errMsg(e), 'fail'); }
+      try { await api('/roles/' + roleId + '/permissions', { method: 'PUT', body: { permissions: list, reason: '权限矩阵配置', expectedUpdatedAt: roleVersion } }); closeModal(); toast('权限已更新，相关用户刷新后生效'); renderRoute(scope === 'platform' ? '/platform/permissions' : '/tenant/permissions', ctx.contentRoot); } catch (e) { toast(errMsg(e), 'fail'); }
     });
   }
   async function renderPermissionMatrix(root, scope) {

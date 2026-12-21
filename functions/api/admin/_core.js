@@ -661,6 +661,8 @@ async function handleAuth(request, env, db, seg, method) {
     const body = await readJson(request);
     const email = str(body.email, 200).toLowerCase();
     if (!email) fail(400, 'email_required');
+    const forgotKey = await sha256Hex('forgot:' + (await ipHash(request, env)) + ':' + email);
+    await loginLimitCheck(db, forgotKey);
     const p = await first(db, 'SELECT * FROM mt_platform_users WHERE lower(email)=?', email);
     const u = p ? null : await first(db, 'SELECT * FROM mt_tenant_users WHERE lower(email)=? AND deleted_at IS NULL', email);
     const userType = p ? 'platform' : 'tenant'; const userId = p ? p.id : u && u.id;
@@ -669,6 +671,7 @@ async function handleAuth(request, env, db, seg, method) {
       // 管理员密码需由平台管理员在「平台管理员」中重置；邮件投递接入前此处只记录请求。
       await queueNotification(db, { scope: userType === 'platform' ? 'platform' : 'tenant', tenantId: u ? u.tenant_id : '', userId, email, channel: 'email', type: 'password_reset', title: '密码重置请求', body: '已受理管理员密码重置请求，请联系平台管理员重置密码。', link: '' });
     }
+    await loginLimitFail(db, forgotKey);
     return respond(request, 'POST', { ok: true, message: '如果该邮箱存在，重置请求已受理' });
   }
 
@@ -768,7 +771,22 @@ async function handleAuth(request, env, db, seg, method) {
   if (action === 'me' && method === 'GET') {
     const menus = await menuTreeForAuth(db, auth);
     const roles = auth.roleIds.length ? await all(db, 'SELECT id, name, role_key, scope FROM mt_roles WHERE id IN (' + auth.roleIds.map(() => '?').join(',') + ')', ...auth.roleIds) : [];
-    const notices = await all(db, "SELECT id, title, content AS body, starts_at, ends_at FROM mt_announcements WHERE status='active' AND (scope='platform' OR tenant_id=?) AND (starts_at IS NULL OR starts_at<=?) AND (ends_at IS NULL OR ends_at>=?) ORDER BY created_at DESC LIMIT 5", auth.tenantId || '', now(), now());
+    const noticeRows = await all(db, "SELECT id, title, content AS body, scope, target_type, target_ids_json, starts_at, ends_at FROM mt_announcements WHERE status='active' AND (scope='platform' OR tenant_id=?) AND (starts_at IS NULL OR starts_at<=?) AND (ends_at IS NULL OR ends_at>=?) ORDER BY created_at DESC LIMIT 100", auth.tenantId || '', now(), now());
+    let noticeRoleIds = new Set(Array.isArray(auth.roleIds) ? auth.roleIds : []);
+    if (auth.userType === 'tenant' && auth.tenantId) {
+      const activeRoles = await all(db, "SELECT id FROM mt_roles WHERE scope='tenant' AND tenant_id=? AND status='active'", auth.tenantId);
+      const activeSet = new Set(activeRoles.map((r) => r.id));
+      noticeRoleIds = new Set(Array.from(noticeRoleIds).filter((rid) => activeSet.has(rid)));
+    }
+    const notices = noticeRows.filter((n) => {
+      if (n.scope !== 'platform' || (auth.effectiveScope === 'platform' && !auth.supportMode)) return true;
+      if (n.target_type === 'all') return true;
+      const ids = safeJson(n.target_ids_json, []);
+      if (!Array.isArray(ids) || !ids.length) return false;
+      if (n.target_type === 'tenant') return !!(auth.tenantId && ids.includes(auth.tenantId));
+      if (n.target_type === 'role') return ids.some((rid) => noticeRoleIds.has(rid));
+      return false;
+    }).slice(0, 5).map((n) => ({ id: n.id, title: n.title, body: n.body, startsAt: n.starts_at, endsAt: n.ends_at }));
     let tenant = auth.tenant;
     let user = auth.user;
     // 权限目录快照只用于前端菜单/按钮的提前禁用（接口仍会二次校验）：
@@ -1323,6 +1341,7 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
     if (method === 'PUT') {
       requirePerm(auth, role.scope === 'platform' ? 'platform.roles.permissions' : 'tenant.roles.permissions');
       if (['super_admin', 'tenant_admin'].includes(role.role_key)) fail(409, 'builtin_admin_role_locked');
+      await assertCanGrantRole(db, auth, role);
       const body = await readJson(request); const items = Array.isArray(body.permissions) ? body.permissions : [];
       const valid = await all(db, 'SELECT permission_key FROM mt_permissions WHERE scope=?', role.scope); const validKeys = new Set(valid.map((x) => x.permission_key));
       const before = rolePermView(await collectRolePerms(db, [id], role.scope, {}));
@@ -1334,10 +1353,21 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
         assertCanGrantPermission(auth, key, ds);
         plannedPerms.push({ key, ds });
       }
-      const stmts = [db.prepare('DELETE FROM mt_role_permissions WHERE role_id=? AND EXISTS (SELECT 1 FROM mt_roles WHERE id=? AND scope=? AND tenant_id=?)').bind(id, id, role.scope, role.tenant_id)];
-      for (const p of plannedPerms) stmts.push(db.prepare('INSERT OR IGNORE INTO mt_role_permissions (role_id, permission_key, data_scope) SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM mt_roles WHERE id=? AND scope=? AND tenant_id=?)').bind(id, p.key, p.ds, id, role.scope, role.tenant_id));
-      await db.batch(stmts);
-      const roleStill = await first(db, 'SELECT id FROM mt_roles WHERE id=?', id); if (!roleStill) fail(404, 'role_not_found');
+      const hasExpected = body.expectedUpdatedAt !== undefined && body.expectedUpdatedAt !== null && body.expectedUpdatedAt !== '';
+      const expected = hasExpected ? Number(body.expectedUpdatedAt) : NaN;
+      if (!hasExpected) fail(428, 'expected_updated_at_required', { updatedAt: role.updated_at });
+      if (!Number.isFinite(expected) || expected < 0) fail(400, 'expected_updated_at_invalid');
+      if (Math.floor(expected) !== Number(role.updated_at)) fail(409, 'role_changed', { updatedAt: role.updated_at });
+      const nextTs = Math.max(now(), Number(role.updated_at || 0) + 1);
+      const stmts = [db.prepare('DELETE FROM mt_role_permissions WHERE role_id=? AND EXISTS (SELECT 1 FROM mt_roles WHERE id=? AND scope=? AND tenant_id=? AND updated_at=?)').bind(id, id, role.scope, role.tenant_id, role.updated_at)];
+      for (const p of plannedPerms) stmts.push(db.prepare('INSERT OR IGNORE INTO mt_role_permissions (role_id, permission_key, data_scope) SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM mt_roles WHERE id=? AND scope=? AND tenant_id=? AND updated_at=?)').bind(id, p.key, p.ds, id, role.scope, role.tenant_id, role.updated_at));
+      stmts.push(db.prepare('UPDATE mt_roles SET updated_at=? WHERE id=? AND scope=? AND tenant_id=? AND updated_at=?').bind(nextTs, id, role.scope, role.tenant_id, role.updated_at));
+      let permBatch;
+      try { permBatch = await db.batch(stmts); } catch (e) { throw e; }
+      const versionUpd = permBatch && permBatch[permBatch.length - 1];
+      if (!versionUpd || !versionUpd.meta || Number(versionUpd.meta.changes) !== 1) fail(409, 'role_changed', { updatedAt: role.updated_at });
+      const roleAfter = await first(db, 'SELECT updated_at FROM mt_roles WHERE id=?', id);
+      if (!roleAfter || Number(roleAfter.updated_at) !== nextTs) fail(409, 'role_changed', { updatedAt: roleAfter ? roleAfter.updated_at : 0 });
       await audit(db, auth, 'role.permissions', 'role', id, role.name, str(body.reason, 300), before, rolePermView(await collectRolePerms(db, [id], role.scope, {})), { ipHash: await ipHash(request, env) });
       return respond(request, 'PUT', { ok: true });
     }
@@ -1354,7 +1384,7 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
       if (role.builtin && role.role_key === 'tenant_admin') fail(409, 'builtin_admin_role_locked');
       const body = await readJson(request); const uid = str(body.userId, 80); const action = str(body.action, 20) || 'add';
       if (action !== 'add' && action !== 'remove') fail(400, 'unknown_action');
-      if (action === 'add') await assertCanGrantRole(db, auth, role);
+      await assertCanGrantRole(db, auth, role);
       const u = await first(db, 'SELECT * FROM mt_tenant_users WHERE id=? AND tenant_id=? AND deleted_at IS NULL', uid, role.tenant_id); if (!u) fail(400, 'user_invalid');
       if (action === 'remove') await run(db, 'DELETE FROM mt_tenant_user_roles WHERE user_id=? AND role_id=?', uid, id);
       else {
@@ -1386,6 +1416,7 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
   }
   if (!seg[1] && method === 'PATCH') {
     requirePerm(auth, role.scope === 'platform' ? 'platform.roles.edit' : 'tenant.roles.edit');
+    await assertCanGrantRole(db, auth, role);
     const body = await readJson(request); if (role.builtin && role.scope === 'tenant' && body.name !== undefined && str(body.name, 80) !== role.name) fail(409, 'builtin_name_locked');
     const name = body.name !== undefined ? str(body.name, 80) : role.name; if (!name) fail(400, 'name_required');
     if (name !== role.name && await first(db, 'SELECT id FROM mt_roles WHERE scope=? AND tenant_id=? AND name=? AND id<>?', role.scope, role.tenant_id, name, id)) fail(409, 'role_exists');
@@ -1401,7 +1432,13 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
         cur = await first(db, 'SELECT * FROM mt_roles WHERE id=?', cur.parent_id);
       }
     }
-    const roleEditUpd = await run(db, 'UPDATE mt_roles SET name=?, parent_id=?, description=?, updated_at=? WHERE id=? AND scope=? AND tenant_id=? AND updated_at=?', name, parent, body.description !== undefined ? str(body.description, 500) : role.description, now(), id, role.scope, role.tenant_id, role.updated_at);
+    let roleEditUpd;
+    try {
+      roleEditUpd = await run(db, 'UPDATE mt_roles SET name=?, parent_id=?, description=?, updated_at=? WHERE id=? AND scope=? AND tenant_id=? AND updated_at=?', name, parent, body.description !== undefined ? str(body.description, 500) : role.description, now(), id, role.scope, role.tenant_id, role.updated_at);
+    } catch (e) {
+      if (/unique|constraint/i.test(String(e && e.message ? e.message : e))) fail(409, 'role_exists');
+      throw e;
+    }
     if (!roleEditUpd || !roleEditUpd.meta || Number(roleEditUpd.meta.changes) !== 1) fail(409, 'role_changed');
     await audit(db, auth, 'role.edit', 'role', id, name, str(body.reason, 300), { name: role.name, parentId: role.parent_id }, { name, parentId: parent }, { ipHash: await ipHash(request, env) });
     return respond(request, 'PATCH', { ok: true });
@@ -1516,6 +1553,21 @@ function normalizeAnnouncementTargetIds(value) {
   }
   return out;
 }
+async function validateAnnouncementTargets(db, targetType, targetIds) {
+  const ids = normalizeAnnouncementTargetIds(targetIds);
+  if (targetType === 'all') return [];
+  if (!ids.length) fail(400, 'target_ids_required');
+  for (const id of ids) {
+    if (targetType === 'tenant') {
+      const row = await first(db, "SELECT id FROM mt_tenants WHERE id=? AND status<>'destroyed'", id);
+      if (!row) fail(400, 'target_invalid', { targetId: id });
+    } else if (targetType === 'role') {
+      const row = await first(db, "SELECT id FROM mt_roles WHERE id=? AND scope='tenant'", id);
+      if (!row) fail(400, 'target_invalid', { targetId: id });
+    }
+  }
+  return ids;
+}
 async function handleAnnouncements(request, env, db, seg, method, url, auth, scope) {
   requirePlatform(auth);
   if (!seg.length) {
@@ -1532,9 +1584,7 @@ async function handleAnnouncements(request, env, db, seg, method, url, auth, sco
       const startsAt = int(body.startsAt, 0) || null; const endsAt = int(body.endsAt, 0) || null;
       if (startsAt && endsAt && endsAt <= startsAt) fail(400, 'invalid_time_range');
       const id = uuid(); const ts = now();
-      const targetIds = normalizeAnnouncementTargetIds(body.targetIds);
-      const effectiveTargetIds = targetType === 'all' ? [] : targetIds;
-      if (targetType !== 'all' && !effectiveTargetIds.length) fail(400, 'target_ids_required');
+      const effectiveTargetIds = await validateAnnouncementTargets(db, targetType, body.targetIds);
       await run(db, 'INSERT INTO mt_announcements (id, scope, tenant_id, title, content, target_type, target_ids_json, status, starts_at, ends_at, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)', id, scope === 'platform' ? 'platform' : 'platform', '', title, str(body.content, 10000), targetType, JSON.stringify(effectiveTargetIds), ['draft', 'active', 'expired', 'archived'].includes(body.status) ? body.status : 'draft', startsAt, endsAt, auth.userId, ts, ts);
       await audit(db, auth, 'announcement.create', 'announcement', id, title, str(body.reason, 300), null, { title }, { ipHash: await ipHash(request, env) });
       return respond(request, 'POST', { ok: true, id });
@@ -1562,9 +1612,13 @@ async function handleAnnouncements(request, env, db, seg, method, url, auth, sco
     const nextStarts = body.startsAt !== undefined ? (int(body.startsAt, 0) || null) : row.starts_at;
     const nextEnds = body.endsAt !== undefined ? (int(body.endsAt, 0) || null) : row.ends_at;
     if (nextStarts && nextEnds && nextEnds <= nextStarts) fail(400, 'invalid_time_range');
-    const normalizedNextTargetIds = body.targetIds !== undefined ? normalizeAnnouncementTargetIds(body.targetIds) : safeJson(row.target_ids_json, []);
-    const effectiveNextTargetIds = nextTargetType === 'all' ? [] : normalizedNextTargetIds;
-    if (nextTargetType !== 'all' && !effectiveNextTargetIds.length) fail(400, 'target_ids_required');
+    const rawNextTargetIds = body.targetIds !== undefined ? body.targetIds : safeJson(row.target_ids_json, []);
+    let effectiveNextTargetIds = nextTargetType === 'all' ? [] : normalizeAnnouncementTargetIds(rawNextTargetIds);
+    if (body.targetType !== undefined || body.targetIds !== undefined) {
+      effectiveNextTargetIds = await validateAnnouncementTargets(db, nextTargetType, rawNextTargetIds);
+    } else if (nextTargetType !== 'all' && !effectiveNextTargetIds.length) {
+      fail(400, 'target_ids_required');
+    }
     const nextTargetIds = JSON.stringify(effectiveNextTargetIds);
     const annUpd = await run(db, 'UPDATE mt_announcements SET title=?, content=?, target_type=?, target_ids_json=?, status=?, starts_at=?, ends_at=?, updated_at=? WHERE id=? AND updated_at=?', nextTitle, body.content !== undefined ? str(body.content, 10000) : row.content, nextTargetType, nextTargetIds, nextStatus, nextStarts, nextEnds, now(), id, row.updated_at);
     if (!annUpd || !annUpd.meta || Number(annUpd.meta.changes) !== 1) fail(409, 'announcement_changed');
@@ -2157,8 +2211,9 @@ async function handleTenantRealname(request, env, db, seg, method, url, auth) {
       if (!hasPerm(auth, 'tenant.users.edit')) fail(403, 'permission_denied', { permission: 'tenant.users.edit' });
       const userId = str(body.userId, 80); const u = await first(db, 'SELECT id FROM mt_tenant_users WHERE id=? AND tenant_id=? AND deleted_at IS NULL', userId, tenantId); if (!u) fail(400, 'user_invalid');
       if (!str(body.realName, 80)) fail(400, 'realname_required');
-      if (await first(db, "SELECT id FROM mt_realname_requests WHERE tenant_id=? AND user_id=? AND status='pending'", tenantId, userId)) fail(409, 'realname_pending_exists');
-      const newId = uuid(); const num = str(body.idNumber, 200); await run(db, 'INSERT INTO mt_realname_requests (id, tenant_id, user_id, real_name, id_type, id_number_masked, id_number_hash, face_result, status, submitted_at) VALUES (?,?,?,?,?,?,?,?,?,?)', newId, tenantId, userId, str(body.realName, 80), str(body.idType, 30) || 'id_card', num ? '****' + num.slice(-4) : '', num ? await sha256Hex('realname:' + num) : '', str(body.faceResult, 60) || 'pending', 'pending', now());
+      const newId = uuid(); const num = str(body.idNumber, 200); const rnNow = now();
+      const rnIns = await run(db, "INSERT INTO mt_realname_requests (id, tenant_id, user_id, real_name, id_type, id_number_masked, id_number_hash, face_result, status, submitted_at) SELECT ?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM mt_realname_requests WHERE tenant_id=? AND user_id=? AND status='pending')", newId, tenantId, userId, str(body.realName, 80), str(body.idType, 30) || 'id_card', num ? '****' + num.slice(-4) : '', num ? await sha256Hex('realname:' + num) : '', str(body.faceResult, 60) || 'pending', 'pending', rnNow, tenantId, userId);
+      if (!rnIns || !rnIns.meta || Number(rnIns.meta.changes) !== 1) fail(409, 'realname_pending_exists');
       await audit(db, auth, 'realname.submit', 'realname', newId, body.realName || userId, '', null, { userId }, { ipHash: await ipHash(request, env) }); return respond(request, 'POST', { ok: true, id: newId });
     }
     requirePerm(auth, 'tenant.realname.manage'); const reason = requireReason(body); const row = await first(db, 'SELECT * FROM mt_realname_requests WHERE id=? AND tenant_id=?', id, tenantId); if (!row) fail(404, 'request_not_found');
@@ -2187,8 +2242,9 @@ async function handleTenantAppeals(request, env, db, seg, method, url, auth) {
       if (!str(body.reason, 2000)) fail(400, 'reason_required');
       const appealKind = str(body.kind, 30) || 'account';
       const appealTarget = str(body.targetId, 100);
-      if (await first(db, "SELECT id FROM mt_appeals WHERE tenant_id=? AND user_id=? AND kind=? AND target_id=? AND status='pending'", tenantId, userId, appealKind, appealTarget)) fail(409, 'appeal_pending_exists');
-      const id = uuid(); await run(db, 'INSERT INTO mt_appeals (id, tenant_id, user_id, kind, target_id, reason, evidence_json, status, created_at) VALUES (?,?,?,?,?,?,?,?,?)', id, tenantId, userId, appealKind, appealTarget, str(body.reason, 2000), JSON.stringify(Array.isArray(body.evidence) ? body.evidence : []), 'pending', now());
+      const id = uuid(); const apNow = now();
+      const apIns = await run(db, "INSERT INTO mt_appeals (id, tenant_id, user_id, kind, target_id, reason, evidence_json, status, created_at) SELECT ?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM mt_appeals WHERE tenant_id=? AND user_id=? AND kind=? AND target_id=? AND status='pending')", id, tenantId, userId, appealKind, appealTarget, str(body.reason, 2000), JSON.stringify(Array.isArray(body.evidence) ? body.evidence : []), 'pending', apNow, tenantId, userId, appealKind, appealTarget);
+      if (!apIns || !apIns.meta || Number(apIns.meta.changes) !== 1) fail(409, 'appeal_pending_exists');
       await audit(db, auth, 'appeal.submit', 'appeal', id, userId, '', null, { userId }, { ipHash: await ipHash(request, env) }); return respond(request, 'POST', { ok: true, id });
     }
     requirePerm(auth, 'tenant.appeals.manage'); const id = str(body.id, 80); const row = await first(db, 'SELECT * FROM mt_appeals WHERE id=? AND tenant_id=?', id, tenantId); if (!row) fail(404, 'appeal_not_found');
