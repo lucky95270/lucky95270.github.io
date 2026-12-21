@@ -182,8 +182,10 @@
     });
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') {
+        var hadLayer = $$('.dropdown.open, .nav-item.open').length > 0 || !searchOverlay.hidden;
         $$('.dropdown.open, .nav-item.open').forEach(function (d) { d.classList.remove('open'); });
         if (!searchOverlay.hidden) closeSearch();
+        if (hadLayer) { e.preventDefault(); e.stopImmediatePropagation(); }
       }
     });
   }
