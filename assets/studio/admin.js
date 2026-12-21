@@ -60,7 +60,13 @@
       invalid_email: '邮箱格式不正确', request_timeout: '请求超时，请检查网络后重试', export_too_large: '导出数据过多，请先缩小筛选范围',
       scope_invalid: '设置范围无效', invalid_option: '选项值不合法', invalid_time_range: '结束时间不能早于开始时间',
       github_path_not_allowed: '该 GitHub 接口不允许通过代理访问', github_timeout: 'GitHub 请求超时，请稍后重试',
-      ticket_replayed: '登录票据已使用，请重新登录', ticket_expired: '登录票据已过期，请重新登录'
+      ticket_replayed: '登录票据已使用，请重新登录', ticket_expired: '登录票据已过期，请重新登录',
+      invalid_setting_key: '设置键不合法', invalid_face_result: '人脸核验结果不合法', use_unban_action: '请使用解封操作', primary_role_locked: '主角色成员请通过用户编辑调整角色',
+      tenant_changed: '租户已被其他管理员修改，请刷新后重试', user_state_changed: '用户状态已变化，请刷新后重试', role_exists: '角色名称已存在', tag_exists: '标签名称已存在', level_exists: '等级名称已存在',
+      grant_exists: '已有有效授权', login_name_exists: '登录账号已被使用', announcement_changed: '公告已被其他管理员修改，请刷新后重试', user_has_articles: '该用户仍有文章，暂不能删除',
+      cannot_demote_last_admin: '不能降级最后一个租户管理员', cannot_disable_last_admin: '不能停用最后一个租户管理员', cannot_ban_last_admin: '不能封禁最后一个租户管理员',
+      invalid_or_expired_token: '令牌无效或已过期', invalid_or_expired_invite: '邀请无效或已过期', plan_exists: '套餐已存在', plan_unavailable: '套餐不可用', plan_in_use: '套餐正在使用中',
+      default_plan_required: '必须保留一个默认试用套餐', tag_changed: '标签已被其他管理员修改，请刷新后重试', level_changed: '等级已被其他管理员修改，请刷新后重试'
     };
     return map[code] || (code + (e && e.fields && e.fields.length ? '：' + e.fields.join(', ') : ''));
   }
@@ -527,7 +533,7 @@
         } while (cursorPage <= pages && cursorPage <= 100);
       } catch (e) {}
     }
-    var html = (locked ? '<div class="a-error">内置租户管理员角色的成员入口已锁定，请通过用户列表调整管理员角色。</div>' : '<div class="a-field"><label>添加成员</label><div class="a-actions"><select class="a-select a-inline" id="a-member-user">' + selectOpts(allUsers.map(function (u) { return [u.id, u.nickname + ' · ' + u.email]; })) + '</select><button type="button" class="a-btn" id="a-member-add">添加</button></div></div>') + tableHtml([{ label: '成员', html: function (r) { return '<b>' + esc(r.nickname) + '</b><div class="a-faint">' + esc(r.email) + '</div>'; } }, { label: '状态', html: function (r) { return badge(r.status); } }, { label: '操作', html: function (r) { return locked ? '—' : '<button class="a-btn a-btn-sm a-btn-danger" data-member-del="' + esc(r.id) + '">移除</button>'; } }], members, '暂无成员') + '<div id="a-member-err" class="a-error" hidden></div>';
+    var html = (locked ? '<div class="a-error">内置租户管理员角色的成员入口已锁定，请通过用户列表调整管理员角色。</div>' : '<div class="a-field"><label>添加成员</label><div class="a-actions"><select class="a-select a-inline" id="a-member-user">' + selectOpts(allUsers.map(function (u) { return [u.id, u.nickname + ' · ' + u.email]; })) + '</select><button type="button" class="a-btn" id="a-member-add">添加</button></div></div>') + tableHtml([{ label: '成员', html: function (r) { return '<b>' + esc(r.nickname) + '</b>' + (r.isPrimary ? ' <span class="a-badge">主角色</span>' : '') + '<div class="a-faint">' + esc(r.email) + '</div>'; } }, { label: '状态', html: function (r) { return badge(r.status); } }, { label: '操作', html: function (r) { return (locked || r.isPrimary) ? '—' : '<button class="a-btn a-btn-sm a-btn-danger" data-member-del="' + esc(r.id) + '">移除</button>'; } }], members, '暂无成员') + '<div id="a-member-err" class="a-error" hidden></div>';
     var root = openModal({ title: '成员管理 · ' + role.name, body: html, wide: true, footer: '<button type="button" class="a-btn" data-modal-close>关闭</button>' });
     if ($('#a-member-add', root)) $('#a-member-add', root).addEventListener('click', async function () { try { await api('/roles/' + roleId + '/members', { method: 'POST', body: { userId: $('#a-member-user', root).value, action: 'add', reason: '角色成员管理' } }); toast('已添加'); closeModal(); openRoleMembers(roleId, role).catch(function (e) { toast(errMsg(e), 'fail'); }); } catch (e) { var el = $('#a-member-err', root); el.hidden = false; el.textContent = errMsg(e); } });
     $$('[data-member-del]', root).forEach(function (b) { b.addEventListener('click', async function () { try { await api('/roles/' + roleId + '/members', { method: 'POST', body: { userId: b.getAttribute('data-member-del'), action: 'remove', reason: '角色成员管理' } }); toast('已移除'); closeModal(); openRoleMembers(roleId, role).catch(function (e) { toast(errMsg(e), 'fail'); }); } catch (e) { var el = $('#a-member-err', root); el.hidden = false; el.textContent = errMsg(e); } }); });
@@ -751,10 +757,14 @@
     if ($('#u-all')) $('#u-all').addEventListener('change', function () { $$('[data-user-check]', root).forEach(function (c) { c.checked = this.checked; }, this); });
     $$('[data-invite-revoke]', root).forEach(function (b) { b.addEventListener('click', async function () { var r = await promptAction('撤销邀请', '撤销后该邀请链接立即失效。', { danger: true, submitLabel: '撤销', onConfirm: function (x) { return api('/tenant/invites/' + encodeURIComponent(b.getAttribute('data-invite-revoke')), { method: 'DELETE', body: { reason: x.reason } }); } }); if (r) { toast('已撤销'); renderRoute('/tenant/users', root); } }); });
     async function openUserForm(user) {
-      var formPromise = openForm({ title: user ? '编辑用户 · ' + user.nickname : '新建用户', fields: [
-        { key: 'nickname', label: '昵称 / 姓名', required: true }, { key: 'email', label: '邮箱', type: 'email', required: true }, { key: 'phone', label: '手机号' }, { key: 'loginName', label: '登录账号（可选）', hint: '同租户内唯一，用于管理端识别' }, { key: 'roleId', label: '角色', type: 'select', options: roleOptions(roles), required: true }, { key: 'userType', label: '用户类型', type: 'select', options: userTypeOptions, default: 'reader' },
-        { key: 'password', label: user ? '重置密码（留空不改）' : '初始密码（留空自动生成）', type: 'password' }, { key: 'tags', label: '标签（逗号分隔）', hint: '可输入已有或新标签' }, { key: 'levelId', label: '等级', type: 'select', options: [['', '无']].concat(levels.map(function (l) { return [l.id, l.name]; })) }, { key: 'growthValue', label: '成长值', type: 'number', default: 0 }, { key: 'remark', label: '备注', type: 'textarea' }
-      ], values: user ? { nickname: user.nickname, email: user.email, phone: user.phone || '', loginName: user.loginName || '', roleId: user.roleId, userType: user.userType, tags: (user.tags || []).join(', '), levelId: user.levelId, growthValue: user.growthValue, remark: user.remark } : null, submitLabel: '保存', onSubmit: function (d) { d.tags = d.tags ? String(d.tags).split(',').map(function (x) { return x.trim(); }).filter(Boolean) : []; if (user) { if (!d.password) delete d.password; return api('/tenant/users/' + user.id, { method: 'PATCH', body: d }); } return api('/tenant/users', { method: 'POST', body: d }); } });
+      var userFields = [
+        { key: 'nickname', label: '昵称 / 姓名', required: true }, { key: 'email', label: '邮箱', type: 'email', required: true }, { key: 'phone', label: '手机号' }, { key: 'loginName', label: '登录账号（可选）', hint: '同租户内唯一，用于管理端识别' }, { key: 'roleId', label: '角色', type: 'select', options: roleOptions(roles), required: true }, { key: 'userType', label: '用户类型', type: 'select', options: userTypeOptions, default: 'reader' }
+      ];
+      var canResetPwd = can('tenant.users.reset_password') || (!user && can('tenant.users.create'));
+      if (canResetPwd) userFields.push({ key: 'password', label: user ? '重置密码（留空不改）' : '初始密码（留空自动生成）', type: 'password' });
+      userFields.push({ key: 'tags', label: '标签（逗号分隔）', hint: '可输入已有或新标签' }, { key: 'levelId', label: '等级', type: 'select', options: [['', '无']].concat(levels.map(function (l) { return [l.id, l.name]; })) }, { key: 'growthValue', label: '成长值', type: 'number', default: 0 }, { key: 'remark', label: '备注', type: 'textarea' });
+      var formPromise = openForm({ title: user ? '编辑用户 · ' + user.nickname : '新建用户', fields: userFields,
+        values: user ? { nickname: user.nickname, email: user.email, phone: user.phone || '', loginName: user.loginName || '', roleId: user.roleId, userType: user.userType, tags: (user.tags || []).join(', '), levelId: user.levelId, growthValue: user.growthValue, remark: user.remark } : null, submitLabel: '保存', onSubmit: function (d) { d.tags = d.tags ? String(d.tags).split(',').map(function (x) { return x.trim(); }).filter(Boolean) : []; if (user) { if (!d.password) delete d.password; return api('/tenant/users/' + user.id, { method: 'PATCH', body: d }); } return api('/tenant/users', { method: 'POST', body: d }); } });
       setTimeout(function () {
         var roleSel = $('#a-modal-form [data-field="roleId"]'); var typeSel = $('#a-modal-form [data-field="userType"]');
         if (!roleSel || !typeSel) return;

@@ -815,6 +815,10 @@ await test('前端静态断言：app.js/admin.js 无浏览器 GitHub Token 存�
   assert(admin.includes("if (can('platform.plans.view')) { try { plans = (await api('/platform/plans')).plans || []; } catch (e) {} }"), 'quotas page must guard plans fetch by permission');
   assert(admin.includes("m.status === 'disabled'"), 'tenant menu UI must visibly mark disabled menus');
   assert(admin.includes("if (route === '/platform/ops') return { any: ['platform.ops.view'] };"), 'platform ops route must match overview view permission');
+  assert(admin.includes('r.isPrimary ?'), 'role members UI must mark primary role members');
+  assert(admin.includes("primary_role_locked: '主角色成员请通过用户编辑调整角色'"), 'error map must translate primary role lock');
+  assert(admin.includes("invalid_setting_key: '设置键不合法'"), 'error map must translate invalid setting key');
+  assert(admin.includes("canResetPwd = can('tenant.users.reset_password')"), 'user form password field must respect reset password permission');
 
   assert(!githubFn.includes("request.headers.get('X-GitHub-Token')"), 'GitHub proxy reads browser token header');
   assert(!aiFn.includes("request.headers.get('Authorization')"), 'AI proxy reads browser Authorization');

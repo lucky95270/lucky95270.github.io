@@ -403,7 +403,12 @@ async function revokeSessions(db, userType, userId) {
   }
 }
 async function invalidatePublicPasswordResets(db, tenantId, userId) {
-  await run(db, 'UPDATE public_password_resets SET used_at=? WHERE tenant_id=? AND user_id=? AND used_at IS NULL', now(), tenantId, userId);
+  const ts = now();
+  await run(db, 'UPDATE public_password_resets SET used_at=? WHERE tenant_id=? AND user_id=? AND used_at IS NULL', ts, tenantId, userId);
+  await run(db, 'UPDATE mt_password_resets SET used_at=? WHERE scope=? AND user_id=? AND used_at IS NULL', ts, 'tenant', userId);
+}
+async function invalidatePlatformPasswordResets(db, userId) {
+  await run(db, 'UPDATE mt_password_resets SET used_at=? WHERE scope=? AND user_id=? AND used_at IS NULL', now(), 'platform', userId);
 }
 
 /* ---------------- users / tenants ---------------- */
@@ -1028,6 +1033,7 @@ async function handlePlatformTenants(request, env, db, seg, method, url) {
       for (const table of ['mt_temp_grants', 'mt_invites', 'mt_user_tag_links', 'mt_user_tags', 'mt_levels', 'mt_blacklists', 'mt_realname_requests', 'mt_appeals', 'mt_tenant_menus', 'mt_records', 'mt_notifications', 'mt_support_grants', 'mt_announcements', 'mt_settings', 'public_sessions', 'public_password_resets', 'public_auth_deliveries', 'public_account_names']) {
         destroyStmts.push(db.prepare('DELETE FROM ' + table + ' WHERE tenant_id=?').bind(id));
       }
+      destroyStmts.push(db.prepare("DELETE FROM mt_password_resets WHERE scope='tenant' AND user_id IN (SELECT id FROM mt_tenant_users WHERE tenant_id=?)").bind(id));
       destroyStmts.push(db.prepare('DELETE FROM mt_sessions WHERE user_type=? AND user_id IN (SELECT id FROM mt_tenant_users WHERE tenant_id=?)').bind('tenant', id));
       destroyStmts.push(db.prepare("DELETE FROM mt_sessions WHERE user_type='platform' AND support_mode=1 AND support_tenant_id=?").bind(id));
       destroyStmts.push(db.prepare('DELETE FROM mt_role_permissions WHERE role_id IN (SELECT id FROM mt_roles WHERE tenant_id=?)').bind(id));
@@ -1262,6 +1268,7 @@ async function handlePlatformAdmins(request, env, db, seg, method, url, auth) {
       const pwdUpd = await run(db, 'UPDATE mt_platform_users SET password_hash=?, must_change_password=1, updated_at=? WHERE id=? AND status=?', await hashPassword(pwd), now(), id, 'active');
       if (!pwdUpd || !pwdUpd.meta || Number(pwdUpd.meta.changes) !== 1) fail(409, 'admin_not_active');
       await revokeSessions(db, 'platform', id);
+      await invalidatePlatformPasswordResets(db, id);
       await audit(db, auth, 'platform_admin.reset_password', 'platform_user', id, row.name, reason, null, { id }, { ipHash: await ipHash(request, env) });
       return respond(request, 'POST', { ok: true, temporaryPassword: pwd });
     }
@@ -1278,6 +1285,7 @@ async function handlePlatformAdmins(request, env, db, seg, method, url, auth) {
         : await run(db, 'UPDATE mt_platform_users SET status=?, updated_at=? WHERE id=? AND status=?', next, now(), id, row.status);
       if (!toggleUpd || !toggleUpd.meta || Number(toggleUpd.meta.changes) !== 1) fail(409, disabling && role && role.role_key === 'super_admin' ? 'cannot_disable_last_super_admin' : 'admin_state_changed');
       await revokeSessions(db, 'platform', id);
+      if (disabling) await invalidatePlatformPasswordResets(db, id);
       await audit(db, auth, 'platform_admin.toggle', 'platform_user', id, row.name, reason, { status: row.status }, { status: next }, { ipHash: await ipHash(request, env) });
       return respond(request, 'POST', { ok: true, status: next });
     }
@@ -1324,7 +1332,10 @@ async function handlePlatformAdmins(request, env, db, seg, method, url, auth) {
       if (/unique|constraint/i.test(String(e && e.message ? e.message : e))) fail(409, 'email_exists');
       throw e;
     }
-    if ((role && role.id !== row.role_id) || nextEmail !== row.email) await revokeSessions(db, 'platform', id);
+    if ((role && role.id !== row.role_id) || nextEmail !== row.email) {
+      await revokeSessions(db, 'platform', id);
+      if (nextEmail !== row.email) await invalidatePlatformPasswordResets(db, id);
+    }
     await audit(db, auth, 'platform_admin.edit', 'platform_user', id, row.name, str(body.reason, 300), { name: row.name, email: row.email, roleId: row.role_id }, { email: nextEmail, roleId: role ? role.id : row.role_id }, { ipHash: await ipHash(request, env) });
     return respond(request, 'PATCH', { ok: true, admin: serializePlatformAdmin(await first(db, "SELECT p.*, r.name AS role_name FROM mt_platform_users p LEFT JOIN mt_roles r ON r.id=p.role_id AND r.scope='platform' WHERE p.id=?", id)) });
   }
@@ -1336,6 +1347,7 @@ async function handlePlatformAdmins(request, env, db, seg, method, url, auth) {
     const adminDel = await run(db, 'DELETE FROM mt_platform_users WHERE id=? AND role_id=?', id, row.role_id);
     if (!adminDel || !adminDel.meta || Number(adminDel.meta.changes) !== 1) fail(409, 'admin_state_changed');
     await revokeSessions(db, 'platform', id);
+    await run(db, 'DELETE FROM mt_password_resets WHERE scope=? AND user_id=?', 'platform', id);
     await audit(db, auth, 'platform_admin.delete', 'platform_user', id, row.name, '', { email: row.email }, null, { ipHash: await ipHash(request, env) });
     return respond(request, 'DELETE', { ok: true });
   }
@@ -1440,8 +1452,8 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
   if (seg[1] === 'members') {
     if (role.scope !== 'tenant') fail(400, 'tenant_role_required');
     if (method === 'GET') {
-      const rows = await all(db, 'SELECT u.id, u.nickname, u.email, u.status, u.user_type FROM mt_tenant_users u JOIN mt_tenant_user_roles ur ON ur.user_id=u.id WHERE ur.role_id=? AND u.tenant_id=? AND u.deleted_at IS NULL', id, role.tenant_id);
-      return respond(request, 'GET', { ok: true, members: rows });
+      const rows = await all(db, 'SELECT u.id, u.nickname, u.email, u.status, u.user_type, CASE WHEN u.role_id=? THEN 1 ELSE 0 END AS is_primary FROM mt_tenant_users u JOIN mt_tenant_user_roles ur ON ur.user_id=u.id WHERE ur.role_id=? AND u.tenant_id=? AND u.deleted_at IS NULL', id, id, role.tenant_id);
+      return respond(request, 'GET', { ok: true, members: rows.map((m) => Object.assign({}, m, { isPrimary: !!Number(m.is_primary) })) });
     }
     if (method === 'POST') {
       requirePerm(auth, 'tenant.roles.members');
@@ -1450,7 +1462,10 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
       if (action !== 'add' && action !== 'remove') fail(400, 'unknown_action');
       await assertCanGrantRole(db, auth, role);
       const u = await first(db, 'SELECT * FROM mt_tenant_users WHERE id=? AND tenant_id=? AND deleted_at IS NULL', uid, role.tenant_id); if (!u) fail(400, 'user_invalid');
-      if (action === 'remove') await run(db, 'DELETE FROM mt_tenant_user_roles WHERE user_id=? AND role_id=?', uid, id);
+      if (action === 'remove') {
+        if (u.role_id === role.id) fail(409, 'primary_role_locked');
+        await run(db, 'DELETE FROM mt_tenant_user_roles WHERE user_id=? AND role_id=?', uid, id);
+      }
       else {
         await run(db, 'INSERT OR IGNORE INTO mt_tenant_user_roles (user_id, role_id, created_at) SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM mt_roles WHERE id=? AND scope=? AND tenant_id=?)', uid, id, now(), id, 'tenant', role.tenant_id);
         const roleStill = await first(db, 'SELECT id FROM mt_roles WHERE id=? AND scope=? AND tenant_id=?', id, 'tenant', role.tenant_id);
@@ -2108,6 +2123,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
     await run(db, 'DELETE FROM mt_realname_requests WHERE tenant_id=? AND user_id=?', tenantId, id);
     await run(db, 'DELETE FROM mt_appeals WHERE tenant_id=? AND user_id=?', tenantId, id);
     await run(db, 'DELETE FROM mt_blacklists WHERE tenant_id=? AND kind=? AND value=?', tenantId, 'user', id);
+    await run(db, 'DELETE FROM mt_password_resets WHERE scope=? AND user_id=?', 'tenant', id);
     await run(db, 'UPDATE mt_invites SET status=? WHERE tenant_id=? AND lower(email)=? AND status=?', 'revoked', tenantId, String(row.email || '').toLowerCase(), 'pending');
     await audit(db, auth, 'user.delete', 'tenant_user', id, row.nickname, reason, { email: row.email }, { deleted: true }, { ipHash: await ipHash(request, env) });
     return respond(request, 'DELETE', { ok: true });
@@ -2648,7 +2664,7 @@ async function handleSettings(request, env, db, seg, method, url, auth) {
     else { requireTenant(auth); }
     const key = str(url.searchParams.get('key'), 80);
     const rows = await all(db, 'SELECT * FROM mt_settings WHERE scope=? AND tenant_id=? ORDER BY key', scope, scope === 'tenant' ? auth.tenantId : '');
-    const out = {}; for (const r of rows) { if (key && r.key !== key) continue; if (!settingPermission(auth, scope, r.key, 'view')) continue; out[r.key] = { value: safeJson(r.value_json, {}), updatedAt: r.updated_at, updatedBy: r.updated_by }; }
+    const out = {}; for (const r of rows) { if (key && r.key !== key) continue; if (!settingPermission(auth, scope, r.key, 'view') && !settingPermission(auth, scope, r.key, 'manage')) continue; out[r.key] = { value: safeJson(r.value_json, {}), updatedAt: r.updated_at, updatedBy: r.updated_by }; }
     return respond(request, 'GET', { ok: true, scope, settings: out });
   }
   if (method === 'PUT') {
