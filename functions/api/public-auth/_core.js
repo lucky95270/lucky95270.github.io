@@ -941,9 +941,12 @@ async function handleForgot(request, env, db, runtime) {
     const ttlMinutes = envInt(env, 'PUBLIC_RESET_TTL_MINUTES', 30, 1, 1440);
     const expiresAt = ts + resetTtlMs(env);
     const id = uuid();
-    await run(db, 'UPDATE public_password_resets SET used_at=? WHERE tenant_id=? AND user_id=? AND used_at IS NULL', ts, tenant.id, user.id);
-    await run(db, 'INSERT INTO public_password_resets (id, tenant_id, user_id, token_hash, expires_at, created_at, requested_ip_hash) VALUES (?,?,?,?,?,?,?)',
-      id, tenant.id, user.id, tokenHash, expiresAt, ts, ip);
+    // 原子批处理：先废除此用户所有未使用重置令牌再插入新令牌；并发找回时事务串行化，最终仅最新令牌有效。
+    await db.batch([
+      db.prepare('UPDATE public_password_resets SET used_at=? WHERE tenant_id=? AND user_id=? AND used_at IS NULL').bind(ts, tenant.id, user.id),
+      db.prepare('INSERT INTO public_password_resets (id, tenant_id, user_id, token_hash, expires_at, created_at, requested_ip_hash) VALUES (?,?,?,?,?,?,?)')
+        .bind(id, tenant.id, user.id, tokenHash, expiresAt, ts, ip)
+    ]);
     const link = resetLinkBase(env) + '/studio/?public_reset=' + encodeURIComponent(rawToken);
     // 原始重置链接只在内存中交给邮件投递（或测试 runtime 钩子），绝不写入
     // mt_notifications / public_auth_deliveries 等可被后台 API 读取的表。

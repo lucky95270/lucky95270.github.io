@@ -52,6 +52,7 @@
       label_required: '菜单名称不能为空', path_invalid: '菜单路径不合法，必须以 / 开头且不能包含 .. 或 //', permission_invalid: '菜单所需权限不存在或不属于当前范围', status_invalid: '状态值不合法', tenant_trial: '试用租户需通过续费/升级转正，不能直接启用',
       notification_not_found: '通知不存在或无权访问',
       role_changed: '角色已被其他管理员修改，请刷新页面后重试', target_invalid: '公告定向对象不存在，请检查租户或角色 ID',
+      permission_scope_invalid: '权限数据范围与角色类型不匹配',
       builtin_role_cannot_delete: '内置角色不可删除', builtin_admin_role_locked: '内置管理员角色不可修改权限', invalid_json: '请求格式错误',
       missing_fields: '请填写必填字段', confirm_name_mismatch: '确认名称不匹配', super_admin_required: '仅超级管理员可执行该操作', internal_error: '服务器内部错误',
       too_many_attempts: '登录失败次数过多，请稍后再试', password_change_required: '首次登录必须先修改密码',

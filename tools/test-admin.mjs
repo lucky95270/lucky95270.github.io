@@ -845,6 +845,77 @@ await test('后台改密同时撤销同一租户用户的公开读者会话', as
   const me = await call('GET', '/auth/me', undefined, login.data.token);
   assert(me.status === 200 && me.data.ok, 'current admin session must remain valid after password change');
 });
+await test('租户用户 CSV 导出包含手机号登录账号最近登录', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  assert(adminLogin.status === 200 && adminLogin.data.token, 'tenant admin login failed');
+  const adminTok = adminLogin.data.token;
+  const roles = await call('GET', '/roles?scope=tenant', undefined, adminTok);
+  const workerRole = (roles.data.roles || []).find((r) => r.roleKey && !['tenant_reader', 'tenant_admin'].includes(r.roleKey));
+  assert(workerRole, 'worker role missing');
+  const stamp = Date.now().toString(36);
+  const loginName = 'export_check_' + stamp;
+  const created = await call('POST', '/tenant/users', { email: 'export-check-' + stamp + '@test.example', nickname: '导出字段用户', phone: '13600001234', loginName, roleId: workerRole.id, password: 'ExportPass123!' }, adminTok);
+  assert(created.status === 200 && created.data.user, 'create export user failed ' + JSON.stringify(created.data));
+  const exp = await call('GET', '/tenant/users/export?reason=' + encodeURIComponent('导出字段测试'), undefined, adminTok);
+  assert(exp.status === 200 && typeof exp.data === 'string', 'export request failed');
+  assert(exp.data.includes('手机号') && exp.data.includes('登录账号') && exp.data.includes('最近登录'), 'export header missing new profile fields');
+  assert(exp.data.includes('13600001234') && exp.data.includes(loginName), 'export row missing phone/loginName');
+});
+await test('角色创建与权限矩阵拒绝非法 scope 和跨范围 dataScope', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  assert(adminLogin.status === 200 && adminLogin.data.token, 'tenant admin login failed');
+  const adminTok = adminLogin.data.token;
+  const stamp = Date.now().toString(36);
+  const badScope = await call('POST', '/roles', { scope: 'hacked', name: '非法scope角色' + stamp, permissions: [] }, ownerToken);
+  assert(badScope.status === 400 && badScope.data.error === 'scope_invalid', 'invalid role scope must fail ' + JSON.stringify(badScope.data));
+  const badTenantDs = await call('POST', '/roles', { scope: 'tenant', name: '跨范围角色' + stamp, permissions: [{ key: 'tenant.security.view', dataScope: 'platform' }] }, adminTok);
+  assert(badTenantDs.status === 400 && badTenantDs.data.error === 'permission_scope_invalid', 'tenant role platform scope must fail ' + JSON.stringify(badTenantDs.data));
+  const badPlatformDs = await call('POST', '/roles', { scope: 'platform', name: '平台跨范围角色' + stamp, permissions: [{ key: 'platform.tenants.view', dataScope: 'tenant' }] }, ownerToken);
+  assert(badPlatformDs.status === 400 && badPlatformDs.data.error === 'permission_scope_invalid', 'platform role tenant scope must fail ' + JSON.stringify(badPlatformDs.data));
+  const role = await call('POST', '/roles', { scope: 'tenant', name: '范围校验角色' + stamp, permissions: [{ key: 'tenant.security.view', dataScope: 'tenant' }] }, adminTok);
+  assert(role.status === 200 && role.data.role, 'create valid role failed ' + JSON.stringify(role.data));
+  const badPut = await call('PUT', '/roles/' + role.data.role.id + '/permissions', { permissions: [{ key: 'tenant.security.view', dataScope: 'platform' }], reason: '跨范围更新', expectedUpdatedAt: role.data.role.updatedAt }, adminTok);
+  assert(badPut.status === 400 && badPut.data.error === 'permission_scope_invalid', 'tenant permission platform scope update must fail ' + JSON.stringify(badPut.data));
+  const got = await call('GET', '/roles/' + role.data.role.id + '/permissions', undefined, adminTok);
+  assert(got.status === 200 && (got.data.permissions || []).some((p) => p.key === 'tenant.security.view' && p.dataScope === 'tenant'), 'failed scope update must not change permissions');
+});
+await test('并发创建相同支持授权仅保留一条有效记录', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  assert(adminLogin.status === 200 && adminLogin.data.token, 'tenant admin login failed');
+  const adminTok = adminLogin.data.token;
+  const payload = { platformUserId: 'p_owner', hours: 1, reason: '并发支持授权测试' };
+  const [s1, s2] = await Promise.all([call('POST', '/tenant/support-grants', payload, adminTok), call('POST', '/tenant/support-grants', payload, adminTok)]);
+  const statuses = [s1.status, s2.status].sort();
+  assert(statuses[0] === 200 && statuses[1] === 409, 'concurrent support grants must yield 200/409, got ' + JSON.stringify([s1.data, s2.data]));
+  const fail = s1.status === 409 ? s1 : s2;
+  assert(fail.data.error === 'grant_exists', 'duplicate support grant error mismatch');
+  const list = await call('GET', '/tenant/support-grants', undefined, adminTok);
+  const active = (list.data.grants || []).filter((g) => g.platformUserId === 'p_owner' && !g.revokedAt && g.expiresAt > Date.now());
+  assert(active.length === 1, 'only one active support grant may exist, got ' + active.length);
+});
+await test('并发修改用户邮箱冲突返回 409 而非 500', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  assert(adminLogin.status === 200 && adminLogin.data.token, 'tenant admin login failed');
+  const adminTok = adminLogin.data.token;
+  const roles = await call('GET', '/roles?scope=tenant', undefined, adminTok);
+  const workerRole = (roles.data.roles || []).find((r) => r.roleKey && !['tenant_reader', 'tenant_admin'].includes(r.roleKey));
+  assert(workerRole, 'worker role missing');
+  const stamp = Date.now().toString(36);
+  const u1 = await call('POST', '/tenant/users', { email: 'email-race-a-' + stamp + '@test.example', nickname: '邮箱并发用户A', roleId: workerRole.id, password: 'EmailRace123!' }, adminTok);
+  const u2 = await call('POST', '/tenant/users', { email: 'email-race-b-' + stamp + '@test.example', nickname: '邮箱并发用户B', roleId: workerRole.id, password: 'EmailRace123!' }, adminTok);
+  assert(u1.status === 200 && u1.data.user && u2.status === 200 && u2.data.user, 'create email race users failed ' + JSON.stringify([u1.data, u2.data]));
+  const target = 'email-race-target-' + stamp + '@test.example';
+  const [p1, p2] = await Promise.all([
+    call('PATCH', '/tenant/users/' + u1.data.user.id, { email: target }, adminTok),
+    call('PATCH', '/tenant/users/' + u2.data.user.id, { email: target }, adminTok)
+  ]);
+  const statuses = [p1.status, p2.status].sort();
+  assert(statuses[0] === 200 && statuses[1] === 409, 'concurrent email update must yield 200/409, got ' + JSON.stringify([p1.data, p2.data]));
+  const fail = p1.status === 409 ? p1 : p2;
+  assert(fail.data.error === 'email_exists', 'concurrent email conflict must return email_exists');
+  const list = await call('GET', '/tenant/users?q=' + encodeURIComponent(target), undefined, adminTok);
+  assert((list.data.users || []).length === 1, 'only one user may hold target email');
+});
 console.log(`\n通过 ${pass} 项，失败 ${fail} 项`);
 await rm(tmp, { recursive: true, force: true });
 if (fail) process.exitCode = 1;

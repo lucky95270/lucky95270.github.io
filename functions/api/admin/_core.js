@@ -1301,6 +1301,7 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
     }
     if (method === 'POST') {
       const body = await readJson(request); const scope = str(body.scope, 20) || auth.effectiveScope;
+      if (!['platform', 'tenant'].includes(scope)) fail(400, 'scope_invalid');
       const targetTenant = scope === 'platform' ? '' : requireTenant(auth);
       if (scope === 'platform') { requirePlatform(auth); requirePerm(auth, 'platform.roles.create'); } else requirePerm(auth, 'tenant.roles.create');
       const name = str(body.name, 80); if (!name) fail(400, 'name_required');
@@ -1317,6 +1318,7 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
         const key = str(item.key || item.permissionKey, 120); const allowed = await first(db, 'SELECT scope FROM mt_permissions WHERE permission_key=?', key);
         if (!allowed || allowed.scope !== scope) continue;
         const ds = ['self', 'group', 'category', 'tenant', 'platform'].includes(item.dataScope) ? item.dataScope : (scope === 'platform' ? 'platform' : 'tenant');
+        if ((scope === 'platform' && ds !== 'platform') || (scope === 'tenant' && ds === 'platform')) fail(400, 'permission_scope_invalid');
         assertCanGrantPermission(auth, key, ds);
         plannedPerms.push({ key, ds });
       }
@@ -1352,6 +1354,7 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
         if (!it || typeof it !== 'object') continue;
         const key = str(it.key || it.permissionKey, 120); if (!validKeys.has(key)) continue;
         const ds = ['self', 'group', 'category', 'tenant', 'platform'].includes(it.dataScope) ? it.dataScope : (role.scope === 'platform' ? 'platform' : 'tenant');
+        if ((role.scope === 'platform' && ds !== 'platform') || (role.scope === 'tenant' && ds === 'platform')) fail(400, 'permission_scope_invalid');
         assertCanGrantPermission(auth, key, ds);
         plannedPerms.push({ key, ds });
       }
@@ -1709,9 +1712,9 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
   if (seg[0] === 'export' && method === 'GET') {
     requirePerm(auth, 'tenant.users.export'); const reason = str(url.searchParams.get('reason'), 300); if (!reason) fail(400, 'reason_required');
     const users = await all(db, 'SELECT u.*, r.name AS role_name FROM mt_tenant_users u LEFT JOIN mt_roles r ON r.id=u.role_id WHERE u.tenant_id=? AND u.deleted_at IS NULL ORDER BY u.created_at DESC', tenantId);
-    const rows = users.map((u) => ({ 用户ID: u.id, 昵称: u.nickname, 邮箱: u.email, 角色: u.role_name || '', 类型: u.user_type, 状态: u.status, 标签: safeJson(u.tags_json, []).join(' '), 注册时间: new Date(u.created_at).toISOString() }));
+    const rows = users.map((u) => ({ 用户ID: u.id, 昵称: u.nickname, 邮箱: u.email, 手机号: u.phone || '', 登录账号: u.login_name || '', 角色: u.role_name || '', 类型: u.user_type, 状态: u.status, 标签: safeJson(u.tags_json, []).join(' '), 最近登录: u.last_login_at ? new Date(u.last_login_at).toISOString() : '', 注册时间: new Date(u.created_at).toISOString() }));
     await audit(db, auth, 'user.export', 'tenant_user', '', '用户列表导出', reason, null, { count: rows.length }, { ipHash: await ipHash(request, env) });
-    return textResponse(request, 'GET', '\ufeff' + csv(rows, ['用户ID', '昵称', '邮箱', '角色', '类型', '状态', '标签', '注册时间']), 'text/csv; charset=utf-8', 'tenant-users.csv');
+    return textResponse(request, 'GET', '\ufeff' + csv(rows, ['用户ID', '昵称', '邮箱', '手机号', '登录账号', '角色', '类型', '状态', '标签', '最近登录', '注册时间']), 'text/csv; charset=utf-8', 'tenant-users.csv');
   }
   if (seg[0] === 'batch' && method === 'POST') {
     requirePerm(auth, 'tenant.users.batch'); const body = await readJson(request); const ids = Array.isArray(body.ids) ? body.ids.map((x) => str(x, 80)).slice(0, 500) : []; if (!ids.length) fail(400, 'ids_required');
@@ -1957,7 +1960,12 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
       patchSql += " AND (SELECT COUNT(*) FROM mt_tenant_users u JOIN mt_roles r ON r.id=u.role_id WHERE u.tenant_id=? AND u.status='active' AND u.deleted_at IS NULL AND r.scope='tenant' AND r.tenant_id=? AND r.role_key='tenant_admin') > 1";
       patchArgs.push(tenantId, tenantId);
     }
-    const patchUpd = await run(db, patchSql, ...patchArgs);
+    let patchUpd;
+    try { patchUpd = await run(db, patchSql, ...patchArgs); }
+    catch (e) {
+      if (/unique|constraint/i.test(String(e && e.message ? e.message : e))) fail(409, 'email_exists');
+      throw e;
+    }
     if (!patchUpd || !patchUpd.meta || Number(patchUpd.meta.changes) !== 1) fail(409, demoteLastGuard ? 'cannot_demote_last_admin' : 'user_state_changed');
     if (body.roleId !== undefined && roleId !== row.role_id) {
       await run(db, 'DELETE FROM mt_tenant_user_roles WHERE user_id=? AND role_id=?', id, row.role_id);
@@ -2306,9 +2314,9 @@ async function handleTenantSupportGrants(request, env, db, seg, method, url, aut
   }
   if (method === 'POST') {
     requirePerm(auth, 'tenant.security.manage'); const body = await readJson(request); const p = await first(db, 'SELECT id FROM mt_platform_users WHERE id=? AND status=?', str(body.platformUserId, 80), 'active'); if (!p) fail(400, 'platform_user_invalid'); const reason = requireReason(body); const hours = Math.max(1, Math.min(72, int(body.hours, 1))); const ts = now(); const expiresAt = ts + hours * 3600000;
-    if (await first(db, 'SELECT id FROM mt_support_grants WHERE tenant_id=? AND platform_user_id=? AND revoked_at IS NULL AND expires_at>?', tenantId, p.id, ts)) fail(409, 'grant_exists');
     const id = uuid();
-    await run(db, 'INSERT INTO mt_support_grants (id, tenant_id, platform_user_id, reason, granted_by, expires_at, created_at) VALUES (?,?,?,?,?,?,?)', id, tenantId, p.id, reason, auth.userId, expiresAt, ts);
+    const sgIns = await run(db, "INSERT INTO mt_support_grants (id, tenant_id, platform_user_id, reason, granted_by, expires_at, created_at) SELECT ?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM mt_support_grants WHERE tenant_id=? AND platform_user_id=? AND revoked_at IS NULL AND expires_at>?)", id, tenantId, p.id, reason, auth.userId, expiresAt, ts, tenantId, p.id, ts);
+    if (!sgIns || !sgIns.meta || Number(sgIns.meta.changes) !== 1) fail(409, 'grant_exists');
     await audit(db, auth, 'support_grant.create', 'support_grant', id, p.id, reason, null, { expiresAt }, { ipHash: await ipHash(request, env) });
     return respond(request, 'POST', { ok: true, id });
   }

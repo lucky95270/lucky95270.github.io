@@ -760,6 +760,29 @@ await test('找回密码令牌一次性、过期、重发失效与提升会话�
   assertEqual((await callAuth('POST', '/reset-password', { token: fourthToken, password: 'Reset#FifthPass92!' }, undefined, { env: resetEnv, ip: nextIp() })).status, 200, 'latest reset token should work');
 });
 
+await test('并发找回密码仅保留一个有效重置令牌', async () => {
+  const email = 'concurrent.reset@example.test';
+  const oldPassword = 'Harbor#92Lamp';
+  const newPassword = 'Lantern#84Cloud';
+  await register(email, oldPassword, '并发重置用户');
+  const before = capturedResetLinks.length;
+  const [f1, f2] = await Promise.all([
+    callAuth('POST', '/forgot-password', { email }),
+    callAuth('POST', '/forgot-password', { email })
+  ]);
+  assertEqual(f1.status, 200, 'forgot 1 status');
+  assertEqual(f2.status, 200, 'forgot 2 status');
+  const links = capturedResetLinks.slice(before);
+  assertEqual(links.length, 2, 'two reset links expected');
+  const tokens = links.map((link) => new URL(link).searchParams.get('public_reset'));
+  assert(tokens.every(Boolean), 'reset tokens missing');
+  const results = await Promise.all(tokens.map((token) => callAuth('POST', '/reset-password', { token, password: newPassword })));
+  const okCount = results.filter((r) => r.status === 200).length;
+  const badCount = results.filter((r) => r.status === 400 && r.data && r.data.error === 'invalid_or_expired_token').length;
+  assertEqual(okCount, 1, 'exactly one reset token may remain valid');
+  assertEqual(badCount, 1, 'the older invalidated token must be rejected');
+});
+
 await test('公开配置端点与 Turnstile 显式降级/失败关闭', async () => {
   const defaultConfig = await callAuth('GET', '/config');
   assertEqual(defaultConfig.status, 200, 'config status');
