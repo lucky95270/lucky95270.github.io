@@ -858,6 +858,10 @@ await test('前端静态断言：app.js/admin.js 无浏览器 GitHub Token 存�
   assert(admin.includes("var labels = { active: '启用'") && admin.includes('function actionLabel'), 'admin badges and audit actions must be localized');
   assert(admin.includes('data-record-check') && admin.includes('record-batch-go') && admin.includes('actionLabel(r.action)'), 'article batch UI and audit action labels must be wired');
   assert(admin.includes('r.isTemporary') && admin.includes('userBatchActions.push([\'assign_role\'') , 'role temp members and batch role options UI');
+  assert(admin.includes('existingMemberIds') && admin.includes('roleInactive'), 'role member dialog must exclude existing/inactive users and disable add for inactive roles');
+  assert(admin.includes("label: '处理结果'"), 'appeal table must display resolution');
+  assert(admin.includes('未统计实际用量'), 'tenant quota page must not fabricate zero usage for untracked metrics');
+  assert(admin.includes("if (r.status === 'trashed')") && admin.includes("data-ts aria-label=\"按状态筛选租户\">' + selectOpts(trash ?"), 'tenant trash filter and restore affordance');
 
   assert(!githubFn.includes("request.headers.get('X-GitHub-Token')"), 'GitHub proxy reads browser token header');
   assert(!aiFn.includes("request.headers.get('Authorization')"), 'AI proxy reads browser Authorization');

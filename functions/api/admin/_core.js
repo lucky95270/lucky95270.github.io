@@ -696,20 +696,25 @@ async function handleAuth(request, env, db, seg, method) {
     const hash = await sha256Hex('reset:' + raw);
     const row = await first(db, 'SELECT * FROM mt_password_resets WHERE token_hash=? AND used_at IS NULL AND expires_at > ?', hash, now());
     if (!row) fail(400, 'invalid_or_expired_token');
-    assertPasswordPolicy(password);
-    const newHash = await hashPassword(password); const ts = now();
+    const ts = now();
     let targetUserId = row.user_id;
+    let pwdContext = {};
     if (row.scope === 'platform') {
-      const targetPlatform = await first(db, 'SELECT id FROM mt_platform_users WHERE id=? AND status=?', row.user_id, 'active');
+      const targetPlatform = await first(db, 'SELECT id, email, name FROM mt_platform_users WHERE id=? AND status=?', row.user_id, 'active');
       if (!targetPlatform) fail(400, 'invalid_or_expired_token');
+      pwdContext = { email: targetPlatform.email, nickname: targetPlatform.name || '' };
     } else if (row.scope === 'tenant') {
-      const targetTenantUser = await first(db, "SELECT u.id, u.tenant_id FROM mt_tenant_users u JOIN mt_tenants t ON t.id=u.tenant_id WHERE u.id=? AND u.status='active' AND u.deleted_at IS NULL AND t.status NOT IN ('suspended','trashed','destroyed','expired') AND (t.expires_at IS NULL OR t.expires_at>?)", row.user_id, ts);
+      const targetTenantUser = await first(db, "SELECT u.id, u.tenant_id, u.email, u.nickname, u.login_name FROM mt_tenant_users u JOIN mt_tenants t ON t.id=u.tenant_id WHERE u.id=? AND u.status='active' AND u.deleted_at IS NULL AND t.status NOT IN ('suspended','trashed','destroyed','expired') AND (t.expires_at IS NULL OR t.expires_at>?)", row.user_id, ts);
       if (!targetTenantUser) fail(400, 'invalid_or_expired_token');
       targetUserId = targetTenantUser.id;
+      pwdContext = { email: targetTenantUser.email, nickname: targetTenantUser.nickname || '', username: targetTenantUser.login_name || '' };
     } else fail(400, 'invalid_or_expired_token');
+    assertPasswordPolicy(password, pwdContext);
+    const newHash = await hashPassword(password);
     // 令牌消费、改密与撤销会话同批原子完成，保证一次性令牌不可重放。
     const resetStmts = [
       db.prepare('UPDATE mt_password_resets SET used_at=? WHERE id=? AND used_at IS NULL AND expires_at>? AND (EXISTS (SELECT 1 FROM mt_platform_users WHERE id=? AND status=\'active\') OR EXISTS (SELECT 1 FROM mt_tenant_users u JOIN mt_tenants t ON t.id=u.tenant_id WHERE u.id=? AND u.status=\'active\' AND u.deleted_at IS NULL AND t.status NOT IN (\'suspended\',\'trashed\',\'destroyed\',\'expired\') AND (t.expires_at IS NULL OR t.expires_at>?)))').bind(ts, row.id, ts, targetUserId, targetUserId, ts),
+      db.prepare("UPDATE mt_password_resets SET used_at=? WHERE scope=? AND user_id=? AND used_at IS NULL AND EXISTS (SELECT 1 FROM mt_password_resets WHERE id=? AND used_at=?)").bind(ts, row.scope, row.user_id, row.id, ts),
       row.scope === 'platform'
         ? db.prepare("UPDATE mt_platform_users SET password_hash=?, must_change_password=0, updated_at=? WHERE id=? AND status='active' AND EXISTS (SELECT 1 FROM mt_password_resets WHERE id=? AND used_at=? AND scope='platform')").bind(newHash, ts, row.user_id, row.id, ts)
         : db.prepare("UPDATE mt_tenant_users SET password_hash=?, must_change_password=0, updated_at=? WHERE id=? AND status='active' AND deleted_at IS NULL AND EXISTS (SELECT 1 FROM mt_password_resets WHERE id=? AND used_at=? AND scope='tenant')").bind(newHash, ts, row.user_id, row.id, ts),
@@ -1474,7 +1479,6 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
     if (method === 'POST') {
       requirePerm(auth, 'tenant.roles.members');
       if (role.builtin && role.role_key === 'tenant_admin') fail(409, 'builtin_admin_role_locked');
-      if (role.status !== 'active') fail(409, 'role_state_changed');
       const body = await readJson(request); const uid = str(body.userId, 80); const action = str(body.action, 20) || 'add';
       if (action !== 'add' && action !== 'remove') fail(400, 'unknown_action');
       await assertCanGrantRole(db, auth, role);
@@ -1484,6 +1488,8 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
         await run(db, 'DELETE FROM mt_tenant_user_roles WHERE user_id=? AND role_id=?', uid, id);
       }
       else {
+        if (role.status !== 'active') fail(409, 'role_state_changed');
+        if (u.status !== 'active') fail(409, 'account_unavailable');
         const addRes = await run(db, 'INSERT OR IGNORE INTO mt_tenant_user_roles (user_id, role_id, created_at) SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM mt_roles WHERE id=? AND scope=? AND tenant_id=? AND status=?)', uid, id, now(), id, 'tenant', role.tenant_id, 'active');
         if (!addRes || !addRes.meta || Number(addRes.meta.changes) !== 1) {
           const stillActive = await first(db, 'SELECT id FROM mt_roles WHERE id=? AND scope=? AND tenant_id=? AND status=?', id, 'tenant', role.tenant_id, 'active');
