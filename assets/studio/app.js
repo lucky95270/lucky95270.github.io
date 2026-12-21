@@ -5571,7 +5571,7 @@
       var target = (doc.draft ? '_drafts/' : '_posts/' + (folder === 'root' ? '' : folder + '/')) + base;
       if (target === doc.path) continue;
       var k = 1;
-      while (state.docs.some(function (d) { return d.path === target; })) { target = target.replace(/(-\d+)?\.md$/, '-' + (++k) + '.md'); }
+      while (state.docs.some(function (d) { return d.path === target; }) || adds.some(function (a) { return a.path === target; })) { target = target.replace(/(-\d+)?\.md$/, '-' + (++k) + '.md'); }
       var content = stringifyDoc(doc.fm, doc.body);
       if (state.current === doc) {
         content = stringifyDoc(collectFm(), serializeEditor());
@@ -5584,6 +5584,7 @@
     try { await commitAtomic(adds, deletes, 'studio: 移动 ' + adds.length + ' 篇文章'); }
     catch (e) { toast('移动失败：' + ((e && e.message) || '未知错误'), 'fail'); return false; }
     toast('已移动 ' + adds.length + ' 篇');
+    deletes.forEach(function (p) { clearAutosave(p); });
     if (movedCurrentFrom) {
       try { localStorage.removeItem('studio_auto_' + movedCurrentFrom); } catch (e) {}
       state.current = null; state.dirty = false; state.baseline = '';
