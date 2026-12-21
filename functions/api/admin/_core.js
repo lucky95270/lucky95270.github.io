@@ -634,10 +634,12 @@ async function handleAuth(request, env, db, seg, method) {
       if (!invitedRole) fail(400, 'invite_role_invalid');
       invitedUserType = userTypeForRoleKey(invitedRole.role_key);
     }
+    const existingInviteUser = await first(db, 'SELECT * FROM mt_tenant_users WHERE tenant_id=? AND lower(email)=? AND deleted_at IS NULL', inv.tenant_id, inv.email.toLowerCase());
+    if (existingInviteUser && existingInviteUser.status !== 'active') fail(403, 'account_unavailable');
     const claimedTs = now();
     const claimed = await run(db, 'UPDATE mt_invites SET status=?, accepted_at=? WHERE id=? AND status=? AND expires_at>?', 'accepted', claimedTs, inv.id, 'pending', claimedTs);
     if (!claimed || !claimed.meta || Number(claimed.meta.changes) !== 1) fail(400, 'invalid_or_expired_invite');
-    let u = await first(db, 'SELECT * FROM mt_tenant_users WHERE tenant_id=? AND lower(email)=?', inv.tenant_id, inv.email.toLowerCase());
+    let u = existingInviteUser;
     const ts = claimedTs; const ph = await hashPassword(password);
     if (!u) {
       const id = uuid();

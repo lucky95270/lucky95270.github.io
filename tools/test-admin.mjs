@@ -178,6 +178,14 @@ await test('租户邀请链接与接受邀请', async () => {
   assert(acc.status === 200 && acc.data.ok, 'accept invite ' + JSON.stringify(acc.data));
   const invitedLogin = await call('POST', '/auth/login', { email: 'invite@test.example', password: 'InvitePass123!' });
   assert(invitedLogin.status === 200 && invitedLogin.data.token, 'invited role user must be able to login, not be stuck as reader: ' + JSON.stringify(invitedLogin.data));
+  const invOld = await call('POST', '/tenant/invites', { email: 'invite-banned@test.example', roleId: tenantRoleId }, tenantAdminToken);
+  assert(invOld.status === 200 && invOld.data.invites[0].token, 'old invite ' + JSON.stringify(invOld.data));
+  const bannedPre = await call('POST', '/tenant/users', { email: 'invite-banned@test.example', nickname: '邀请后被封禁', roleId: tenantRoleId, password: 'BannedInvite123!' }, tenantAdminToken);
+  assert(bannedPre.status === 200 && bannedPre.data.user, 'pre-create banned target ' + JSON.stringify(bannedPre.data));
+  const bannedAction = await call('POST', '/tenant/users/' + bannedPre.data.user.id + '/actions', { action: 'ban', reason: '邀请后封禁' }, tenantAdminToken);
+  assert(bannedAction.status === 200, 'ban pre-created user ' + JSON.stringify(bannedAction.data));
+  const acceptBanned = await call('POST', '/auth/accept-invite', { token: invOld.data.invites[0].token, password: 'InvitePass123!', nickname: '不应解封' });
+  assert(acceptBanned.status === 403 && acceptBanned.data.error === 'account_unavailable', 'invite acceptance must not reactivate banned user ' + JSON.stringify(acceptBanned.data));
 });
 await test('文章状态机与租户隔离（越权访问另一租户）', async () => {
   const create = await call('POST', '/records/articles', { title: '状态机测试文章', status: 'draft', body: 'hello' }, tenantAdminToken);
