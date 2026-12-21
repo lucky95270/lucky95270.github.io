@@ -8228,6 +8228,7 @@
       }
       updateChatBubble(session, placeholder);
     } finally {
+      var newerStreamActive = !!(state.aiStream && state.aiStream !== stream);
       if (state.aiStream === stream) state.aiStream = null;
       placeholder.duration = Date.now() - startedAt;
       session.updatedAt = Date.now();
@@ -8235,7 +8236,7 @@
       if (state.view === 'ai-chat') updateChatControls();
       updateChatBubble(session, placeholder);
       if (hadStream) toast('已插话');
-      chatReleaseLease(session.id);
+      if (!newerStreamActive) chatReleaseLease(session.id);
     }
   }
 
