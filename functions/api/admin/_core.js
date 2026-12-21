@@ -1207,8 +1207,9 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
     requirePerm(auth, role.scope === 'platform' ? 'platform.roles.edit' : 'tenant.roles.toggle');
     if (['super_admin', 'tenant_admin'].includes(role.role_key)) fail(409, 'builtin_admin_role_locked');
     await assertCanGrantRole(db, auth, role);
-    const body = await readJson(request); const next = role.status === 'active' ? 'disabled' : 'active';
-    await run(db, 'UPDATE mt_roles SET status=?, updated_at=? WHERE id=?', next, now(), id);
+    const body = await readJson(request); const reason = requireReason(body); const next = role.status === 'active' ? 'disabled' : 'active';
+    const roleUpd = await run(db, 'UPDATE mt_roles SET status=?, updated_at=? WHERE id=? AND status=?', next, now(), id, role.status);
+    if (!roleUpd || !roleUpd.meta || Number(roleUpd.meta.changes) !== 1) fail(409, 'role_state_changed');
     if (next === 'disabled') {
       if (role.scope === 'platform') {
         await run(db, "UPDATE mt_sessions SET revoked_at=? WHERE user_type='platform' AND revoked_at IS NULL AND user_id IN (SELECT id FROM mt_platform_users WHERE role_id=?)", now(), id);
@@ -1216,7 +1217,7 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
         await run(db, "UPDATE mt_sessions SET revoked_at=? WHERE user_type='tenant' AND revoked_at IS NULL AND user_id IN (SELECT id FROM mt_tenant_users WHERE role_id=? UNION SELECT user_id FROM mt_tenant_user_roles WHERE role_id=?)", now(), id, id);
       }
     }
-    await audit(db, auth, 'role.toggle', 'role', id, role.name, requireReason(body), { status: role.status }, { status: next }, { ipHash: await ipHash(request, env) });
+    await audit(db, auth, 'role.toggle', 'role', id, role.name, reason, { status: role.status }, { status: next }, { ipHash: await ipHash(request, env) });
     return respond(request, 'POST', { ok: true, status: next });
   }
   if (!seg[1] && method === 'PATCH') {
