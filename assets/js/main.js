@@ -623,6 +623,7 @@
   function initSearch() {
     if (!searchOverlay) return;
     $$('[data-search-open]').forEach(function (btn) { btn.addEventListener('click', function () { openSearch(''); }); });
+    $$('[data-search-close]', searchOverlay).forEach(function (btn) { btn.addEventListener('click', closeSearch); });
     var input = searchInput();
     if (input) {
       input.addEventListener('input', filterSearch);

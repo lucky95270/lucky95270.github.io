@@ -551,3 +551,10 @@ input::selection, textarea::selection { background: var(--text, #111); color: va
 .pager[hidden] {
   display: none !important;
 }
+
+/* 搜索弹层可见关闭按钮（移动端无 Esc 时可用） */
+.search-panel { position: relative; }
+.search-panel .search-input { padding-right: 2.9rem; }
+.search-close { position: absolute; top: 0.75rem; right: 0.75rem; width: 34px; height: 34px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-soft); color: var(--text); font-size: 1.25rem; line-height: 1; cursor: pointer; }
+.search-close:hover, .search-close:focus-visible { border-color: var(--accent); color: var(--accent); outline: none; }
+@media (max-width: 640px) { .search-close { width: 40px; height: 40px; font-size: 1.4rem; } }
