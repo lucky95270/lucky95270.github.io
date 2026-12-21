@@ -163,6 +163,8 @@ await test('租户用户生命周期：新建、禁言、封禁、解锁、删�
   assert(ban.status === 200 && ban.data.status === 'banned', 'ban ' + JSON.stringify(ban.data));
   const bypassUnban = await call('POST', '/tenant/users/' + tenantUserId + '/actions', { action: 'enable', reason: '试图绕过封禁权限' }, tenantAdminToken);
   assert(bypassUnban.status === 409, 'enable must not unban a banned user ' + JSON.stringify(bypassUnban.data));
+  const batchBypassUnban = await call('POST', '/tenant/users/batch', { ids: [tenantUserId], action: 'enable', reason: '批量绕过封禁' }, tenantAdminToken);
+  assert(batchBypassUnban.status === 200 && batchBypassUnban.data.changed === 0 && batchBypassUnban.data.errors.some((e) => e.error === 'use_unban_action'), 'batch enable must not unban banned user ' + JSON.stringify(batchBypassUnban.data));
   const unban = await call('POST', '/tenant/users/' + tenantUserId + '/actions', { action: 'unban', reason: '测试解封' }, tenantAdminToken);
   assert(unban.status === 200 && unban.data.status === 'active', 'unban ' + JSON.stringify(unban.data));
   const weakPatch = await call('PATCH', '/tenant/users/' + tenantUserId, { nickname: '弱密码更新不应落盘', password: '123' }, tenantAdminToken);
@@ -299,7 +301,7 @@ await test('角色成员管理与租户隔离', async () => {
   assert(afterBogus.status === 200 && !afterBogus.data.members.some((m) => m.id === tenantUserId), 'unknown member action must not add membership');
 });
 await test('权限授予防提权：低权限管理员不能临时授予未持有权限', async () => {
-  const roleRes = await call('POST', '/roles', { scope: 'tenant', name: '仅临时授权角色', permissions: [{ key: 'tenant.temp_grants.manage' }, { key: 'tenant.roles.create' }, { key: 'tenant.roles.edit' }, { key: 'tenant.roles.permissions' }] }, tenantAdminToken);
+  const roleRes = await call('POST', '/roles', { scope: 'tenant', name: '仅临时授权角色', permissions: [{ key: 'tenant.temp_grants.manage' }, { key: 'tenant.roles.create' }, { key: 'tenant.roles.edit' }, { key: 'tenant.roles.permissions' }, { key: 'tenant.users.batch' }] }, tenantAdminToken);
   assert(roleRes.status === 200 && roleRes.data.role && roleRes.data.role.id, 'low role create ' + JSON.stringify(roleRes.data));
   const lowRole = roleRes.data.role.id;
   const userRes = await call('POST', '/tenant/users', { email: 'lowpriv@test.example', nickname: '低权限用户', roleId: lowRole, userType: 'reader', password: 'LowPrivPass123!' }, tenantAdminToken);
@@ -322,6 +324,10 @@ await test('权限授予防提权：低权限管理员不能临时授予未持�
   assert(badParentRole.status === 403, 'low user must not create role with privileged parent ' + JSON.stringify(badParentRole.data));
   const badParentPatch = await call('PATCH', '/roles/' + lowRole, { parentId: highAdminRole.id, reason: '父角色提权' }, lowToken);
   assert(badParentPatch.status === 403, 'low user must not attach privileged parent to role ' + JSON.stringify(badParentPatch.data));
+  const highCustom = await call('POST', '/roles', { scope: 'tenant', name: '批量提权测试角色', permissions: [{ key: 'tenant.security.manage' }] }, tenantAdminToken);
+  assert(highCustom.status === 200 && highCustom.data.role, 'high custom role create ' + JSON.stringify(highCustom.data));
+  const batchEscalate = await call('POST', '/tenant/users/batch', { ids: [tenantUserId], action: 'assign_role', roleId: highCustom.data.role.id, reason: '批量角色提权' }, lowToken);
+  assert(batchEscalate.status === 200 && batchEscalate.data.changed === 0 && batchEscalate.data.errors.some((e) => /permission_denied/.test(e.error)), 'low user must not batch assign higher role ' + JSON.stringify(batchEscalate.data));
 });
 await test('平台租户停用/启用/移入回收站/恢复/导出/支持模式', async () => {
   const suspend = await call('POST', '/platform/tenants/' + tenantId + '/actions', { action: 'suspend', reason: '测试停用' }, ownerToken);
