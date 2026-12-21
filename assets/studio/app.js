@@ -7003,10 +7003,15 @@
     }
     if (navigator.clipboard && navigator.clipboard.writeText) {
       var settled = false;
-      var timer = setTimeout(function () { if (!settled) { settled = true; textFallback(); } }, 1300);
+      var finish = function (ok) {
+        if (settled) return;
+        settled = true; clearTimeout(timer);
+        if (ok) success(); else textFallback();
+      };
+      var timer = setTimeout(function () { finish(false); }, 1300);
       try {
-        navigator.clipboard.writeText(text).then(function () { settled = true; clearTimeout(timer); success(); }, function () { settled = true; clearTimeout(timer); textFallback(); });
-      } catch (e) { settled = true; clearTimeout(timer); textFallback(); }
+        navigator.clipboard.writeText(text).then(function () { finish(true); }, function () { finish(false); });
+      } catch (e) { finish(false); }
     } else if (!selOk) textFallback();
   }
   function execCopySelection(el) {
