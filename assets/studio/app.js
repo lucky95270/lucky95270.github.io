@@ -77,7 +77,7 @@
     aiSessions: null,
     aiSync: { ws: null, clientId: '', leases: {}, connecting: false, connected: false, applying: false, pendingLease: {}, lastBackup: 0 },
     aiStream: null,
-    aiWrap: localStorage.getItem('studio_ai_wrap') !== '0',
+    aiWrap: safeGet('studio_ai_wrap', '1') !== '0',
     aiSidebarOpen: false,
     aiSideExpanded: {},
     refresh: null,
@@ -85,9 +85,9 @@
     aiHistory: { qTitle: '', qUser: '', qBot: '', quick: '', match: 'and', sort: 'desc', dirId: '', categoryId: '', tag: '', createdFrom: '', createdTo: '', msgFrom: '', msgTo: '', conditions: [], selected: Object.create(null), filterOn: false, filterOpen: false, viewMode: 'list', sideTab: 'dir', page: 1, pageSize: 10, sorts: [{ key: 'updatedAt', dir: 'desc' }] },
     articleMoreOpen: false,
     libraryMoreOpen: false,
-    pageDefault: Number(localStorage.getItem('studio_page_size_default') || 10) || 10,
+    pageDefault: Number(safeGet('studio_page_size_default', '10')) || 10,
     viewModes: (function () { try { return JSON.parse(localStorage.getItem('studio_view_modes_v1') || '{}') || {}; } catch (e) { return {}; } })(),
-    paging: { doc: { page: 1, size: Number(localStorage.getItem('studio_page_size_default') || 10) || 10 }, media: { page: 1, size: Number(localStorage.getItem('studio_page_size_default') || 10) || 10 }, hist: { page: 1, size: Number(localStorage.getItem('studio_page_size_default') || 10) || 10 } },
+    paging: { doc: { page: 1, size: Number(safeGet('studio_page_size_default', '10')) || 10 }, media: { page: 1, size: Number(safeGet('studio_page_size_default', '10')) || 10 }, hist: { page: 1, size: Number(safeGet('studio_page_size_default', '10')) || 10 } },
     sorts: { doc: [{ key: 'date', dir: 'desc' }], media: [{ key: 'uploaded', dir: 'desc' }], hist: [{ key: 'updatedAt', dir: 'desc' }] },
     aiTrashSelected: Object.create(null),
     chatQuote: null,
@@ -97,14 +97,14 @@
     libraryFolder: '',
     libraryQuery: '',
     librarySelected: new Set(),
-    outlineOpen: window.innerWidth > 1440 ? localStorage.getItem('studio_outline') !== '0' : false,
-    sidebarCollapsed: localStorage.getItem('studio_sidebar_collapsed') === '1',
-    hideExcerpt: localStorage.getItem('studio_hide_excerpt') === '1',
+    outlineOpen: window.innerWidth > 1440 ? safeGet('studio_outline', '1') !== '0' : false,
+    sidebarCollapsed: safeGet('studio_sidebar_collapsed', '0') === '1',
+    hideExcerpt: safeGet('studio_hide_excerpt', '0') === '1',
     favTab: 'article',
     searchField: 'all',
     dragPath: '',
     returnView: null,
-    chartType: localStorage.getItem('studio_chart_type') || 'bar',
+    chartType: safeGet('studio_chart_type', 'bar') || 'bar',
     folderMode: 'article',
     current: null,
     view: 'home',
@@ -117,7 +117,7 @@
     query: '',
     sort: 'updated',
     editor: null,
-    mode: localStorage.getItem(LS.mode) || 'wysiwyg',
+    mode: safeGet(LS.mode, 'wysiwyg') || 'wysiwyg',
     dirty: false,
     saving: false,
     loading: false,
@@ -197,6 +197,7 @@
   function localArray(key) {
     try { var a = JSON.parse(localStorage.getItem(key) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; }
   }
+  function safeGet(key, fallback) { try { var v = localStorage.getItem(key); return v === null || v === undefined ? fallback : v; } catch (e) { return fallback; } }
   function safeStore(key, value) { try { localStorage.setItem(key, value); return true; } catch (e) { return false; } }
   function b64encode(text) {
     var bytes = new TextEncoder().encode(text), bin = '';
@@ -6908,10 +6909,10 @@
     // 不把 Token 预填进对话框 DOM：GitHub Token 只由服务端加密保存，对话框留空表示保持当前登录。
     if ($('#set-gh-token')) $('#set-gh-token').value = '';
     if ($('#set-upload-token')) $('#set-upload-token').value = '';
-    $('#set-theme').value = localStorage.getItem(LS.theme) || 'light';
-    $('#set-default-size').value = localStorage.getItem('studio_default_size') || 16;
-    $('#set-default-leading').value = localStorage.getItem('studio_default_leading') || 1.9;
-    $('#set-default-width').value = localStorage.getItem('studio_default_width') || 760;
+    $('#set-theme').value = safeGet(LS.theme, 'light') || 'light';
+    $('#set-default-size').value = safeGet('studio_default_size', '16') || 16;
+    $('#set-default-leading').value = safeGet('studio_default_leading', '1.9') || 1.9;
+    $('#set-default-width').value = safeGet('studio_default_width', '760') || 760;
     loadSiteThemeSetting();
     $('#dlg-settings').showModal();
   }
