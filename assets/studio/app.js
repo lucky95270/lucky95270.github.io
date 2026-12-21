@@ -9181,9 +9181,9 @@
         if (document.querySelector('dialog[open]')) return; // 原生 dialog 自己处理 Esc
         var findBar = $('#md-findbar');
         if (findBar && !findBar.hidden) { e.preventDefault(); closeFindBar(); return; }
+        if (document.body.classList.contains('chat-fullscreen')) { e.preventDefault(); toggleChatFullscreen(false); return; }
         if (typing) return; // 输入框/可编辑区内的 Esc 不改变全局布局状态
         closeSidebar(); if ($('#app').classList.contains('focus-mode')) toggleFocus(false);
-        if (document.body.classList.contains('chat-fullscreen')) toggleChatFullscreen(false);
       }
       else if (!mod && !typing && !document.querySelector('dialog[open]') && e.key.toLowerCase() === 'n') { e.preventDefault(); openNew(); }
     });
