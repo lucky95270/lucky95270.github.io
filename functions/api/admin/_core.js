@@ -1652,7 +1652,15 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
       if (String(ad.authorId || '') === id || (Array.isArray(ad.authorIds) && ad.authorIds.map(String).includes(id))) ownedArticles++;
     }
     if (ownedArticles > 0) fail(409, 'user_has_articles', { count: ownedArticles });
-    await run(db, 'UPDATE mt_tenant_users SET deleted_at=?, status=?, email=?, password_hash=?, updated_at=? WHERE id=?', now(), 'deleted', 'deleted.' + id + '.' + row.email, '', now(), id);
+    const delTargetRole = await first(db, "SELECT role_key FROM mt_roles WHERE id=? AND scope='tenant' AND tenant_id=?", row.role_id || '', tenantId);
+    let delUpd;
+    if (delTargetRole && delTargetRole.role_key === 'tenant_admin') {
+      delUpd = await run(db, "UPDATE mt_tenant_users SET deleted_at=?, status=?, email=?, password_hash=?, updated_at=? WHERE id=? AND deleted_at IS NULL AND status=? AND (SELECT COUNT(*) FROM mt_tenant_users u JOIN mt_roles r ON r.id=u.role_id WHERE u.tenant_id=? AND u.status='active' AND u.deleted_at IS NULL AND r.scope='tenant' AND r.tenant_id=? AND r.role_key='tenant_admin') > 1", now(), 'deleted', 'deleted.' + id + '.' + row.email, '', now(), id, row.status, tenantId, tenantId);
+      if (!delUpd || !delUpd.meta || Number(delUpd.meta.changes) !== 1) fail(409, 'cannot_delete_last_admin');
+    } else {
+      delUpd = await run(db, 'UPDATE mt_tenant_users SET deleted_at=?, status=?, email=?, password_hash=?, updated_at=? WHERE id=? AND deleted_at IS NULL', now(), 'deleted', 'deleted.' + id + '.' + row.email, '', now(), id);
+      if (!delUpd || !delUpd.meta || Number(delUpd.meta.changes) !== 1) fail(409, 'user_state_changed');
+    }
     await revokeSessions(db, 'tenant', id);
     await run(db, 'DELETE FROM mt_tenant_user_roles WHERE user_id=?', id);
     await run(db, 'DELETE FROM mt_user_tag_links WHERE tenant_id=? AND user_id=?', tenantId, id);
