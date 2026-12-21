@@ -5075,9 +5075,9 @@
     });
   }
   function openCalloutPanel() {
-    var html = '<div class="field-row"><label>类型</label><select id="callout-kind"><option value="info">信息 / 提示</option><option value="warn">注意 / 警告</option></select></div>' +
-      '<div class="field-row"><label>标题</label><input type="text" id="callout-title" value="提示" placeholder="可留空"></div>' +
-      '<div class="field-row" style="align-items:flex-start"><label>内容</label><textarea id="callout-text" rows="4" placeholder="写一段提示、注意事项或结论…"></textarea></div>' +
+    var html = '<div class="field-row"><label>类型</label><select id="callout-kind" aria-label="提示框类型"><option value="info">信息 / 提示</option><option value="warn">注意 / 警告</option></select></div>' +
+      '<div class="field-row"><label>标题</label><input type="text" id="callout-title" aria-label="提示框标题" value="提示" placeholder="可留空"></div>' +
+      '<div class="field-row" style="align-items:flex-start"><label>内容</label><textarea id="callout-text" aria-label="提示框内容" rows="4" placeholder="写一段提示、注意事项或结论…"></textarea></div>' +
       '<div class="panel-actions"><button class="btn primary" id="callout-insert" type="button">插入提示框</button></div>';
     openEdSheet('提示框', html);
     $('#callout-insert').addEventListener('click', function () {
@@ -5140,9 +5140,9 @@
     if (inferredType === 'bar' && existingFig && existingFig.querySelector('.tm-chart-bars.is-line')) inferredType = 'line';
     var labels = Array.isArray(oldData.labels) && oldData.labels.length ? oldData.labels : ['2020', '2022', '2024', '2026'];
     var type = ['line', 'bar', 'area'].indexOf(inferredType) >= 0 ? inferredType : 'bar';
-    var html = '<div class="field-row"><label>标题</label><input type="text" id="chart-title" value="' + esc(oldData.title || '趋势示意图') + '"></div>' +
-      '<div class="field-row"><label>类型</label><select id="chart-type"><option value="bar"' + (type === 'bar' ? ' selected' : '') + '>柱状图</option><option value="line"' + (type === 'line' ? ' selected' : '') + '>折线图</option><option value="area"' + (type === 'area' ? ' selected' : '') + '>面积图</option></select></div>' +
-      '<div class="field-row"><label>标签</label><input type="text" id="chart-labels" value="' + esc(labels.join(', ')) + '" placeholder="用逗号分隔"></div>' +
+    var html = '<div class="field-row"><label>标题</label><input type="text" id="chart-title" aria-label="图表标题" value="' + esc(oldData.title || '趋势示意图') + '"></div>' +
+      '<div class="field-row"><label>类型</label><select id="chart-type" aria-label="图表类型"><option value="bar"' + (type === 'bar' ? ' selected' : '') + '>柱状图</option><option value="line"' + (type === 'line' ? ' selected' : '') + '>折线图</option><option value="area"' + (type === 'area' ? ' selected' : '') + '>面积图</option></select></div>' +
+      '<div class="field-row"><label>标签</label><input type="text" id="chart-labels" aria-label="图表标签" value="' + esc(labels.join(', ')) + '" placeholder="用逗号分隔"></div>' +
       '<div class="field-row chart-series-head"><label>数据系列</label><button class="btn ghost" id="chart-add-series" type="button">＋ 添加系列</button></div>' +
       '<div id="chart-series-list">' + chartSeriesRowsHtml(defaultSeries) + '</div>' +
       '<p class="hint">每个系列的数值数量必须与标签数量一致；支持多系列、自定义颜色、折线/面积/柱状图。' + (wasEditing ? '点击图表即可修改。' : '') + '</p>' +
