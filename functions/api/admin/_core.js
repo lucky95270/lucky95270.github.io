@@ -944,7 +944,11 @@ async function handlePlatformPlans(request, env, db, seg, method, url, auth) {
     } else if (action === 'toggle') {
       requirePerm(auth, 'platform.plans.toggle');
       if (plan.status === 'active') {
-        const pending = await first(db, "SELECT id FROM mt_records WHERE resource='orders' AND data_json LIKE ? AND status='pending'", '%' + id + '%');
+        const pendingOrders = await all(db, "SELECT id, data_json FROM mt_records WHERE resource='orders' AND status='pending'");
+        const pending = pendingOrders.find(function (orow) {
+          let od = {}; try { od = JSON.parse(orow.data_json) || {}; } catch (e) { od = {}; }
+          return String(od.planId || '') === id;
+        });
         if (pending) fail(409, 'pending_orders_exist');
         if (Number(plan.is_default_trial)) {
           const otherDefault = await first(db, "SELECT id FROM mt_plans WHERE id<>? AND is_default_trial=1 AND status='active'", id);
