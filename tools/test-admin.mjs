@@ -181,6 +181,12 @@ await test('租户菜单显隐、标签/等级、临时授权、审计日志', a
   assert(level.status === 200, 'level create');
   const grant = await call('POST', '/tenant/temp-grants', { userId: tenantUserId, permissionKey: 'tenant.users.view', days: 1, reason: '测试临时授权' }, tenantAdminToken);
   assert(grant.status === 200, 'temp grant');
+  const dupGrant = await call('POST', '/tenant/temp-grants', { userId: tenantUserId, permissionKey: 'tenant.users.view', days: 1, reason: '重复临时授权' }, tenantAdminToken);
+  assert(dupGrant.status === 409, 'duplicate active grant should fail ' + JSON.stringify(dupGrant.data));
+  const revokeGrant = await call('DELETE', '/tenant/temp-grants/' + grant.data.id, { reason: '测试撤销' }, tenantAdminToken);
+  assert(revokeGrant.status === 200, 'revoke temp grant ' + JSON.stringify(revokeGrant.data));
+  const revokeAgain = await call('DELETE', '/tenant/temp-grants/' + grant.data.id, { reason: '重复撤销' }, tenantAdminToken);
+  assert(revokeAgain.status === 409, 'repeat revoke should fail ' + JSON.stringify(revokeAgain.data));
   const logs = await call('GET', '/audit-logs?scope=tenant', undefined, tenantAdminToken);
   assert(logs.status === 200 && logs.data.logs.length > 0, 'audit logs');
 });

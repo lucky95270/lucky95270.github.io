@@ -1679,12 +1679,14 @@ async function handleTenantTempGrants(request, env, db, seg, method, url, auth) 
       permissionKey = p.permission_key;
     }
     if (!roleId && !permissionKey) fail(400, 'role_or_permission_required');
+    if (await first(db, "SELECT id FROM mt_temp_grants WHERE tenant_id=? AND user_id=? AND COALESCE(role_id,'')=? AND COALESCE(permission_key,'')=? AND revoked_at IS NULL AND expires_at>?", tenantId, userId, roleId, permissionKey, now())) fail(409, 'grant_exists');
     const id = uuid(); await run(db, 'INSERT INTO mt_temp_grants (id, tenant_id, user_id, role_id, permission_key, reason, granted_by, expires_at, created_at) VALUES (?,?,?,?,?,?,?,?,?)', id, tenantId, userId, roleId, permissionKey, reason, auth.userId, expiresAt, now());
     await audit(db, auth, 'temp_grant.create', 'temp_grant', id, userId, reason, null, { roleId, permissionKey, expiresAt }, { ipHash: await ipHash(request, env) });
     return respond(request, 'POST', { ok: true, id, expiresAt });
   }
   if (seg.length === 1 && method === 'DELETE') {
     requirePerm(auth, 'tenant.temp_grants.manage'); const row = await first(db, 'SELECT * FROM mt_temp_grants WHERE id=? AND tenant_id=?', seg[0], tenantId); if (!row) fail(404, 'grant_not_found');
+    if (row.revoked_at) fail(409, 'grant_already_revoked');
     const body = await readJson(request).catch(() => ({})); await run(db, 'UPDATE mt_temp_grants SET revoked_at=? WHERE id=?', now(), row.id);
     await audit(db, auth, 'temp_grant.revoke', 'temp_grant', row.id, row.user_id, str(body.reason, 300), null, null, { ipHash: await ipHash(request, env) });
     return respond(request, 'DELETE', { ok: true });
