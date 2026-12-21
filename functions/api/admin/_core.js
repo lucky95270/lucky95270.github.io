@@ -1087,16 +1087,18 @@ async function handlePlatformPlans(request, env, db, seg, method, url, auth) {
       if (body.id && !/^[a-z0-9][a-z0-9_-]{1,79}$/.test(id)) fail(400, 'invalid_plan_id');
       if (await first(db, 'SELECT id FROM mt_plans WHERE id=?', id)) fail(409, 'plan_exists');
       const ts = now();
-      const planStatus = ['active', 'inactive'].includes(body.status) ? body.status : 'active';
+      const planStatus = body.status !== undefined ? str(body.status, 20) : 'active';
+      if (!['active', 'inactive'].includes(planStatus)) fail(400, 'status_invalid');
+      const trialDays = Math.max(0, Math.min(3650, int(body.trialDays, 3)));
       const makeDefault = bool(body.isDefaultTrial);
       if (makeDefault && planStatus !== 'active') fail(400, 'default_plan_must_be_active');
       const createQuotas = sanitizeQuotas(body.quotas !== undefined ? body.quotas : {}) || {};
       const createPlanStmt = db.prepare('INSERT INTO mt_plans (id, name, version_key, description, price_month_cents, price_year_cents, features_json, quotas_json, benefits_json, trial_days, is_default_trial, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(
-        id, name, str(body.versionKey, 40), str(body.description, 500), Math.max(0, int(body.priceMonthCents, 0)), Math.max(0, int(body.priceYearCents, 0)), JSON.stringify((function (f) { const a = Array.isArray(f) ? f : safeJson(f, []); return Array.isArray(a) ? a : []; })(body.features)), JSON.stringify(createQuotas), JSON.stringify(Array.isArray(body.benefits) ? body.benefits : []), Math.max(0, int(body.trialDays, 3)), bool(body.isDefaultTrial) ? 1 : 0, planStatus, ts, ts);
+        id, name, str(body.versionKey, 40), str(body.description, 500), Math.max(0, int(body.priceMonthCents, 0)), Math.max(0, int(body.priceYearCents, 0)), JSON.stringify((function (f) { const a = Array.isArray(f) ? f : safeJson(f, []); return Array.isArray(a) ? a : []; })(body.features)), JSON.stringify(createQuotas), JSON.stringify(Array.isArray(body.benefits) ? body.benefits : []), trialDays, bool(body.isDefaultTrial) ? 1 : 0, planStatus, ts, ts);
       try {
         if (makeDefault) await db.batch([createPlanStmt, db.prepare('UPDATE mt_plans SET is_default_trial=0 WHERE id<>?').bind(id)]);
         else await run(db, 'INSERT INTO mt_plans (id, name, version_key, description, price_month_cents, price_year_cents, features_json, quotas_json, benefits_json, trial_days, is_default_trial, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-          id, name, str(body.versionKey, 40), str(body.description, 500), Math.max(0, int(body.priceMonthCents, 0)), Math.max(0, int(body.priceYearCents, 0)), JSON.stringify((function (f) { const a = Array.isArray(f) ? f : safeJson(f, []); return Array.isArray(a) ? a : []; })(body.features)), JSON.stringify(createQuotas), JSON.stringify(Array.isArray(body.benefits) ? body.benefits : []), Math.max(0, int(body.trialDays, 3)), 0, planStatus, ts, ts);
+          id, name, str(body.versionKey, 40), str(body.description, 500), Math.max(0, int(body.priceMonthCents, 0)), Math.max(0, int(body.priceYearCents, 0)), JSON.stringify((function (f) { const a = Array.isArray(f) ? f : safeJson(f, []); return Array.isArray(a) ? a : []; })(body.features)), JSON.stringify(createQuotas), JSON.stringify(Array.isArray(body.benefits) ? body.benefits : []), trialDays, 0, planStatus, ts, ts);
       } catch (e) {
         if (/unique|constraint/i.test(String(e && e.message ? e.message : e))) fail(409, 'plan_exists');
         throw e;
@@ -1635,10 +1637,12 @@ async function handleAnnouncements(request, env, db, seg, method, url, auth, sco
   if (seg[1] === 'publish' && method === 'POST') {
     requirePerm(auth, 'platform.announcements.publish');
     const body = await readJson(request); const reason = requireReason(body); const status = ['draft', 'active', 'expired', 'archived'].includes(body.status) ? body.status : 'active';
-    const startsAt = int(body.startsAt, 0) || null, endsAt = int(body.endsAt, 0) || null;
+    const startsAt = body.startsAt !== undefined ? (int(body.startsAt, 0) || null) : row.starts_at;
+    const endsAt = body.endsAt !== undefined ? (int(body.endsAt, 0) || null) : row.ends_at;
     if (startsAt && endsAt && endsAt <= startsAt) fail(400, 'invalid_time_range');
-    await run(db, 'UPDATE mt_announcements SET status=?, starts_at=COALESCE(?, starts_at), ends_at=COALESCE(?, ends_at), updated_at=? WHERE id=?', status, startsAt, endsAt, now(), id);
-    await audit(db, auth, 'announcement.publish', 'announcement', id, row.title, reason, { status: row.status }, { status }, { ipHash: await ipHash(request, env) });
+    const published = await run(db, 'UPDATE mt_announcements SET status=?, starts_at=?, ends_at=?, updated_at=? WHERE id=? AND updated_at=?', status, startsAt, endsAt, now(), id, row.updated_at);
+    if (!published || !published.meta || Number(published.meta.changes) !== 1) fail(409, 'announcement_changed');
+    await audit(db, auth, 'announcement.publish', 'announcement', id, row.title, reason, { status: row.status, startsAt: row.starts_at, endsAt: row.ends_at }, { status, startsAt, endsAt }, { ipHash: await ipHash(request, env) });
     return respond(request, 'POST', { ok: true, status });
   }
   if (method === 'PATCH') {
@@ -2282,7 +2286,9 @@ async function handleTenantRealname(request, env, db, seg, method, url, auth) {
       const userId = str(body.userId, 80); const u = await first(db, 'SELECT id FROM mt_tenant_users WHERE id=? AND tenant_id=? AND deleted_at IS NULL', userId, tenantId); if (!u) fail(400, 'user_invalid');
       if (!str(body.realName, 80)) fail(400, 'realname_required');
       const newId = uuid(); const num = str(body.idNumber, 200); const rnNow = now();
-      const rnIns = await run(db, "INSERT INTO mt_realname_requests (id, tenant_id, user_id, real_name, id_type, id_number_masked, id_number_hash, face_result, status, submitted_at) SELECT ?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM mt_realname_requests WHERE tenant_id=? AND user_id=? AND status='pending')", newId, tenantId, userId, str(body.realName, 80), str(body.idType, 30) || 'id_card', num ? '****' + num.slice(-4) : '', num ? await sha256Hex('realname:' + num) : '', str(body.faceResult, 60) || 'pending', 'pending', rnNow, tenantId, userId);
+      const rnSalt = String(env.ADMIN_SALT || env.PUBLIC_AUTH_SALT || env.ANALYTICS_SALT || '');
+      const idNumberHash = num && rnSalt.length >= 16 ? await sha256Hex('realname:v2:' + rnSalt + ':' + num) : '';
+      const rnIns = await run(db, "INSERT INTO mt_realname_requests (id, tenant_id, user_id, real_name, id_type, id_number_masked, id_number_hash, face_result, status, submitted_at) SELECT ?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM mt_realname_requests WHERE tenant_id=? AND user_id=? AND status='pending')", newId, tenantId, userId, str(body.realName, 80), str(body.idType, 30) || 'id_card', num ? '****' + num.slice(-4) : '', idNumberHash, str(body.faceResult, 60) || 'pending', 'pending', rnNow, tenantId, userId);
       if (!rnIns || !rnIns.meta || Number(rnIns.meta.changes) !== 1) fail(409, 'realname_pending_exists');
       await audit(db, auth, 'realname.submit', 'realname', newId, body.realName || userId, '', null, { userId }, { ipHash: await ipHash(request, env) }); return respond(request, 'POST', { ok: true, id: newId });
     }
@@ -2342,7 +2348,7 @@ async function handleTenantTempGrants(request, env, db, seg, method, url, auth) 
     return respond(request, 'GET', { ok: true, grants: rows.map((g) => ({ id: g.id, userId: g.user_id, user: g.nickname || '', email: g.email || '', roleId: g.role_id, roleName: g.role_name || '', permissionKey: g.permission_key, reason: g.reason, expiresAt: g.expires_at, revokedAt: g.revoked_at, createdAt: g.created_at })) });
   }
   if (method === 'POST') {
-    requirePerm(auth, 'tenant.temp_grants.manage'); const body = await readJson(request); const userId = str(body.userId, 80); const u = await first(db, 'SELECT id FROM mt_tenant_users WHERE id=? AND tenant_id=? AND deleted_at IS NULL', userId, tenantId); if (!u) fail(400, 'user_invalid'); const reason = requireReason(body); const days = Math.max(1, Math.min(365, int(body.days, 7))); const maxExpires = now() + days * 86400000; const requestedExpires = int(body.expiresAt, 0); const expiresAt = requestedExpires > 0 ? Math.min(requestedExpires, maxExpires) : maxExpires; if (expiresAt <= now()) fail(400, 'expires_invalid');
+    requirePerm(auth, 'tenant.temp_grants.manage'); const body = await readJson(request); const userId = str(body.userId, 80); const u = await first(db, 'SELECT id FROM mt_tenant_users WHERE id=? AND tenant_id=? AND deleted_at IS NULL AND status=?', userId, tenantId, 'active'); if (!u) fail(400, 'user_invalid'); const reason = requireReason(body); const days = Math.max(1, Math.min(365, int(body.days, 7))); const maxExpires = now() + days * 86400000; const requestedExpires = int(body.expiresAt, 0); const expiresAt = requestedExpires > 0 ? Math.min(requestedExpires, maxExpires) : maxExpires; if (expiresAt <= now()) fail(400, 'expires_invalid');
     let roleId = ''; let permissionKey = '';
     if (body.roleId) { const role = await tenantRoleById(db, tenantId, body.roleId); if (!role) fail(400, 'role_invalid'); await assertCanGrantRole(db, auth, role); roleId = role.id; }
     if (body.permissionKey) {

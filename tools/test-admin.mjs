@@ -1254,6 +1254,58 @@ await test('删除用户同时吊销同邮箱待处理邀请', async () => {
   const active = sqlite.prepare('SELECT COUNT(*) AS c FROM mt_tenant_users WHERE tenant_id=? AND lower(email)=? AND deleted_at IS NULL').get(tenantId, email);
   assert(Number(active.c || 0) === 0, 'deleted user invite must not recreate active account');
 });
+await test('套餐创建校验状态枚举并限制试用天数上限', async () => {
+  const stamp = Date.now().toString(36);
+  const badStatus = await call('POST', '/platform/plans', { name: '非法状态套餐' + stamp, status: 'hacked' }, ownerToken);
+  assert(badStatus.status === 400 && badStatus.data.error === 'status_invalid', 'invalid plan status must be rejected ' + JSON.stringify(badStatus.data));
+  const huge = await call('POST', '/platform/plans', { name: '试用上限套餐' + stamp, status: 'inactive', trialDays: 999999 }, ownerToken);
+  assert(huge.status === 200 && huge.data.plan && huge.data.plan.trialDays === 3650, 'plan trialDays must be clamped to 3650 ' + JSON.stringify(huge.data));
+});
+await test('公告发布支持清除时间窗并带版本条件防并发覆盖', async () => {
+  const stamp = Date.now().toString(36);
+  const starts = Date.now() + 3600000;
+  const ends = starts + 3600000;
+  const ann = await call('POST', '/platform/announcements', { title: '时间窗清除公告' + stamp, content: '公告时间窗测试', status: 'draft', targetType: 'all', startsAt: starts, endsAt: ends }, ownerToken);
+  assert(ann.status === 200 && ann.data.id, 'create scheduled announcement failed ' + JSON.stringify(ann.data));
+  const pub = await call('POST', '/platform/announcements/' + ann.data.id + '/publish', { status: 'active', startsAt: null, endsAt: null, reason: '清除时间窗并发布' }, ownerToken);
+  assert(pub.status === 200 && pub.data.status === 'active', 'publish clear time failed ' + JSON.stringify(pub.data));
+  const list = await call('GET', '/platform/announcements', undefined, ownerToken);
+  const found = (list.data.announcements || []).find((a) => a.id === ann.data.id);
+  assert(found && found.status === 'active' && found.startsAt === null && found.endsAt === null, 'published announcement time window must be cleared');
+});
+await test('临时授权不能授予禁用用户', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  assert(adminLogin.status === 200 && adminLogin.data.token, 'tenant admin login failed');
+  const adminTok = adminLogin.data.token;
+  const roles = await call('GET', '/roles?scope=tenant', undefined, adminTok);
+  const workerRole = (roles.data.roles || []).find((r) => r.roleKey && !['tenant_reader', 'tenant_admin'].includes(r.roleKey));
+  const stamp = Date.now().toString(36);
+  const created = await call('POST', '/tenant/users', { email: 'temp-grant-disabled-' + stamp + '@test.example', nickname: '禁用临时授权用户', roleId: workerRole.id, password: 'TempGrant123!' }, adminTok);
+  assert(created.status === 200 && created.data.user, 'create temp grant user failed');
+  const uid = created.data.user.id;
+  const dis = await call('POST', '/tenant/users/' + uid + '/actions', { action: 'disable', reason: '禁用后禁止临时授权测试' }, adminTok);
+  assert(dis.status === 200 && dis.data.ok, 'disable user failed');
+  const grant = await call('POST', '/tenant/temp-grants', { userId: uid, permissionKey: 'tenant.users.view', days: 7, reason: '不应成功' }, adminTok);
+  assert(grant.status === 400 && grant.data.error === 'user_invalid', 'temp grant to disabled user must fail ' + JSON.stringify(grant.data));
+});
+await test('实名认证证件号哈希使用服务端盐且不保存明文', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  assert(adminLogin.status === 200 && adminLogin.data.token, 'tenant admin login failed');
+  const adminTok = adminLogin.data.token;
+  const roles = await call('GET', '/roles?scope=tenant', undefined, adminTok);
+  const workerRole = (roles.data.roles || []).find((r) => r.roleKey && !['tenant_reader', 'tenant_admin'].includes(r.roleKey));
+  const stamp = Date.now().toString(36);
+  const created = await call('POST', '/tenant/users', { email: 'realname-hash-' + stamp + '@test.example', nickname: '实名哈希用户', roleId: workerRole.id, password: 'RealnameHash123!' }, adminTok);
+  assert(created.status === 200 && created.data.user, 'create realname user failed');
+  const uid = created.data.user.id;
+  const idNum = '110101199001011234';
+  const rn = await call('POST', '/tenant/realname', { action: 'create', userId: uid, realName: '张三', idNumber: idNum, faceResult: 'pending' }, adminTok);
+  assert(rn.status === 200 && rn.data.id, 'create realname request failed ' + JSON.stringify(rn.data));
+  const row = sqlite.prepare('SELECT id_number_hash, id_number_masked FROM mt_realname_requests WHERE id=?').get(rn.data.id);
+  const unsalted = createHash('sha256').update('realname:' + idNum).digest('hex');
+  assert(row && row.id_number_hash && row.id_number_hash.length === 64 && row.id_number_hash !== unsalted, 'realname id hash must be salted and must not equal unsalted hash');
+  assert(row.id_number_masked === '****1234' && !String(row.id_number_masked).includes(idNum), 'realname id mask must not contain full id');
+});
 await test('平台重置租户管理员密码同时作废其公开密码重置令牌', async () => {
   const adminRow = sqlite.prepare("SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)='admin@test.example' AND deleted_at IS NULL").get(tenantId);
   assert(adminRow && adminRow.id, 'tenant admin row missing');

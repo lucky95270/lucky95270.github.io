@@ -571,6 +571,18 @@ await test('未配置存储、缺失数据库/盐与公开仓库失败关闭', a
   assert(!JSON.stringify(publicRepo.data).includes(STORAGE_TOKEN), 'error response must not leak token');
 });
 
+await test('公开存储访问更新用户最近活跃时间', async () => {
+  addUser('tenant_default', 'user_last_active', 'last.active@example.test');
+  const session = makeSession('tenant_default', 'user_last_active');
+  const fake = createFakeGitHub();
+  db.sqlite.prepare('UPDATE mt_tenant_users SET last_active_at=0, updated_at=0 WHERE id=?').run('user_last_active');
+  db.sqlite.prepare('UPDATE public_sessions SET last_seen_at=0 WHERE token_hash=?').run(hashSessionToken(session.token));
+  const res = await callStorage(fake, 'GET', '/list', undefined, session);
+  assertEqual(res.status, 200, 'storage list session status');
+  const user = db.sqlite.prepare('SELECT last_active_at, updated_at FROM mt_tenant_users WHERE id=?').get('user_last_active');
+  assert(Number(user.last_active_at) > 0 && Number(user.updated_at) > 0, 'storage access must update tenant user activity timestamps');
+});
+
 await test('Studio 账号面板静态断言：storage 端点、CSRF、无 token 存储', () => {
   const source = readFileSync(path.join(ROOT, 'assets/studio/public-auth.js'), 'utf8');
   const css = readFileSync(path.join(ROOT, 'assets/studio/public-auth.css'), 'utf8');
