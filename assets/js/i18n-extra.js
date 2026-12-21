@@ -27,11 +27,20 @@
       markBase(lang);
       var done = Promise.resolve(D[lang]);
       var url = base.replace(/\/?$/, '/') + encodeURIComponent(lang) + '.json';
-      var extra = fetch(url, { cache: 'no-cache' }).then(function (r) { return r.ok ? r.json() : {}; }).then(function (data) {
+      var extraCtrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+      var extraTimer = extraCtrl ? setTimeout(function () { try { extraCtrl.abort(); } catch (e) {} }, 2800) : null;
+      var extraOpts = { cache: 'no-cache' };
+      if (extraCtrl) extraOpts.signal = extraCtrl.signal;
+      var extra = fetch(url, extraOpts).then(function (r) { return r.ok ? r.json() : {}; }).then(function (data) {
+        if (extraTimer) clearTimeout(extraTimer);
         Object.keys(data || {}).forEach(function (k) { if (D[lang][k] === undefined) D[lang][k] = data[k]; });
         loaded[lang] = true;
+        try { window.dispatchEvent(new CustomEvent('mg-i18n-extra', { detail: { lang: lang } })); } catch (e) {}
         return D[lang];
-      }).catch(function () { return D[lang]; });
+      }).catch(function () {
+        if (extraTimer) clearTimeout(extraTimer);
+        return D[lang];
+      });
       pending[lang] = extra;
       return done;
     }

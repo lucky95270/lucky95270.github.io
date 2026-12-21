@@ -14,6 +14,11 @@
   function prefGet() { try { return (window.MG_PREFS && window.MG_PREFS.get && window.MG_PREFS.get()) || {}; } catch (e) { return {}; } }
   function prefSet(patch, opts) { try { if (window.MG_PREFS && window.MG_PREFS.set) window.MG_PREFS.set(patch, opts); } catch (e) {} }
   function prefSetFlush() { try { if (window.MG_PREFS && window.MG_PREFS.flush) window.MG_PREFS.flush(true); } catch (e) {} }
+  window.addEventListener('mg-i18n-extra', function (e) {
+    var lang = e && e.detail && e.detail.lang;
+    if (!lang || (root.getAttribute('data-lang') || 'zh') !== lang) return;
+    applyLang(lang, { persist: false });
+  });
   function scrollBehavior() { try { return (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) ? 'auto' : 'smooth'; } catch (e) { return 'smooth'; } }
 
   /* ---------- 语言 ---------- */
