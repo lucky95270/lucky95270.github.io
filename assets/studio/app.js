@@ -575,7 +575,12 @@
     state.view = 'home';
     ['#md-input', '#ed-title', '#ed-path'].forEach(function (sel) { var el = $(sel); if (el) el.value = ''; });
     try { if (state.tinymce) state.tinymce.setContent(''); } catch (e) {}
-    var pagePane = $('#pagePane'); if (pagePane) pagePane.innerHTML = '';
+    var pagePane = $('#pagePane');
+    if (pagePane) { pagePane.innerHTML = ''; pagePane.classList.remove('chat-page'); }
+    try {
+      var appRoot = $('#app'); if (appRoot) appRoot.classList.remove('focus-mode');
+      document.body.classList.remove('studio-focus-mode', 'chat-fullscreen', 'chat-page');
+    } catch (e) {}
     var previewBody = $('#preview-body'); if (previewBody) previewBody.innerHTML = '';
     var previewTitle = $('#preview-title'); if (previewTitle) previewTitle.textContent = '';
     try { document.querySelectorAll('dialog[open]').forEach(function (d) { try { d.close(); } catch (e) {} }); } catch (e) {}
