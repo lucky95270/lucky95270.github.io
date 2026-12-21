@@ -2804,3 +2804,21 @@ body.chat-fullscreen .ai-chat-bar { padding-right: calc(var(--studio-quick-safe,
   .drop-zone b { font-size: 15px; }
   .drop-zone span { font-size: 11px; line-height: 1.6; }
 }
+
+/* 多系列图表编辑器：输入行使用主题化网格并防止手机溢出 */
+.chart-series-head { align-items: center; }
+.chart-series-head .btn { min-height: 30px; padding: 4px 9px; font-size: 11px; }
+.chart-series-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; padding: 7px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); }
+.chart-series-row input[type="text"] { min-height: 34px; min-width: 0; padding: 6px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-soft); color: var(--text); font: inherit; font-size: 12px; }
+.chart-series-row input[type="text"]:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent); }
+.chart-series-row .chart-series-name { flex: 1 1 100px; }
+.chart-series-row .chart-series-values { flex: 2 1 180px; }
+.chart-series-row .chart-series-color { flex: 0 0 38px; width: 38px; height: 34px; padding: 2px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); cursor: pointer; }
+.chart-series-row .eq-btn { flex: 0 0 32px; width: 32px; min-height: 32px; }
+@media (max-width: 640px) {
+  .chart-series-row { padding: 6px; gap: 5px; }
+  .chart-series-row input[type="text"] { flex: 1 1 100%; min-height: 38px; font-size: 16px; }
+  .chart-series-row .chart-series-color { flex: 1 1 46px; width: auto; height: 38px; }
+  .chart-series-row .eq-btn { flex: 0 0 38px; width: 38px; min-height: 38px; }
+  .chart-series-head { flex-wrap: wrap; }
+}
