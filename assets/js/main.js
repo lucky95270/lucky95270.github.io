@@ -330,7 +330,8 @@
     var input = searchInput();
     var q = typeof initialQuery === 'string' ? initialQuery : searchQueryParam();
     if (input) input.value = q;
-    loadSearch().then(function () {
+    loadSearch().then(function (data) {
+      if (!data) { renderSearchError(); return; }
       var el = searchInput();
       if (el && el.value.trim()) filterSearch(); else renderResults([]);
     });
@@ -350,24 +351,38 @@
     if (searchData) return Promise.resolve(searchData);
     if (searchLoading) return searchLoading;
     searchLoading = fetch(searchUrl(), { cache: 'no-cache' }).then(function (r) {
-      return r.ok ? r.json() : [];
+      if (!r.ok) throw new Error('search_http_' + r.status);
+      return r.json();
     }).then(function (data) {
-      searchData = Array.isArray(data) ? data : [];
+      if (!Array.isArray(data)) throw new Error('search_invalid');
+      searchData = data;
       searchLoading = null;
       return searchData;
     }).catch(function () {
-      searchData = [];
+      searchData = null;
       searchLoading = null;
-      return searchData;
+      return null;
     });
     return searchLoading;
+  }
+  function renderSearchError() {
+    var box = $('[data-search-results]'); if (!box) return;
+    box.innerHTML = '';
+    var p = document.createElement('div');
+    p.className = 'search-result';
+    p.textContent = '搜索索引加载失败，请检查网络后重试';
+    box.appendChild(p);
+    searchIndex = -1;
   }
   function filterSearch() {
     var input = searchInput();
     if (!input) return;
     var q = input.value.trim().toLowerCase();
     if (!q) { renderResults([]); return; }
-    if (!searchData) { loadSearch().then(filterSearch); return; }
+    if (!searchData) {
+      loadSearch().then(function (data) { if (data) filterSearch(); else renderSearchError(); });
+      return;
+    }
     var terms = q.split(/\s+/).filter(Boolean);
     var ranked = [];
     searchData.forEach(function (p) {
