@@ -1572,8 +1572,14 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
   if (!seg[1] && method === 'DELETE') {
     requirePerm(auth, 'tenant.users.delete'); if (id === auth.userId) fail(400, 'cannot_delete_self');
     const body = await readJson(request); const reason = requireReason(body);
-    const arts = await first(db, "SELECT COUNT(*) AS c FROM mt_records WHERE scope='tenant' AND tenant_id=? AND resource='articles' AND deleted_at IS NULL AND data_json LIKE ?", tenantId, '%"' + id + '"%');
-    if (Number(arts?.c || 0) > 0) fail(409, 'user_has_articles', { count: Number(arts.c) });
+    const artCandidates = await all(db, "SELECT id, created_by, data_json FROM mt_records WHERE scope='tenant' AND tenant_id=? AND resource='articles' AND deleted_at IS NULL AND (created_by=? OR data_json LIKE ?)", tenantId, id, '%' + id + '%');
+    let ownedArticles = 0;
+    for (const ar of artCandidates) {
+      if (ar.created_by === id) { ownedArticles++; continue; }
+      let ad = {}; try { ad = JSON.parse(ar.data_json) || {}; } catch (e) { ad = {}; }
+      if (String(ad.authorId || '') === id || (Array.isArray(ad.authorIds) && ad.authorIds.map(String).includes(id))) ownedArticles++;
+    }
+    if (ownedArticles > 0) fail(409, 'user_has_articles', { count: ownedArticles });
     await run(db, 'UPDATE mt_tenant_users SET deleted_at=?, status=?, email=?, password_hash=?, updated_at=? WHERE id=?', now(), 'deleted', 'deleted.' + id + '.' + row.email, '', now(), id);
     await revokeSessions(db, 'tenant', id);
     await run(db, 'DELETE FROM mt_tenant_user_roles WHERE user_id=?', id);
