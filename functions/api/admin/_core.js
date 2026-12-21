@@ -1301,8 +1301,12 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
         plannedPerms.push({ key, ds });
       }
       const id = uuid(); const ts = now();
-      await run(db, 'INSERT INTO mt_roles (id, scope, tenant_id, name, role_key, builtin, parent_id, status, description, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)', id, scope, targetTenant, name, '', 0, parent, 'active', str(body.description, 500), ts, ts);
-      for (const p of plannedPerms) await run(db, 'INSERT OR IGNORE INTO mt_role_permissions (role_id, permission_key, data_scope) VALUES (?,?,?)', id, p.key, p.ds);
+      const roleCreateStmts = [db.prepare('INSERT INTO mt_roles (id, scope, tenant_id, name, role_key, builtin, parent_id, status, description, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)').bind(id, scope, targetTenant, name, '', 0, parent, 'active', str(body.description, 500), ts, ts)];
+      for (const p of plannedPerms) roleCreateStmts.push(db.prepare('INSERT OR IGNORE INTO mt_role_permissions (role_id, permission_key, data_scope) VALUES (?,?,?)').bind(id, p.key, p.ds));
+      try { await db.batch(roleCreateStmts); } catch (e) {
+        if (/unique|constraint/i.test(String(e && e.message ? e.message : e))) fail(409, 'role_exists');
+        throw e;
+      }
       await audit(db, auth, 'role.create', 'role', id, name, str(body.reason, 300), null, { scope, name }, { ipHash: await ipHash(request, env) });
       return respond(request, 'POST', { ok: true, role: (await roleList(db, scope, targetTenant, auth)).find((r) => r.id === id) });
     }
@@ -1602,6 +1606,16 @@ async function assertCanGrantRole(db, auth, role) {
     else if (!unrestricted && permissionScopeRank(perms[key]) > permissionScopeRank(auth.permissions[key])) fail(403, 'permission_scope_denied', { permission: key });
   }
 }
+async function assertCanGrantUserRoles(db, auth, tenantId, userId, primaryRoleId) {
+  const ids = new Set();
+  if (primaryRoleId) ids.add(primaryRoleId);
+  const extra = await all(db, 'SELECT role_id FROM mt_tenant_user_roles WHERE user_id=?', userId);
+  extra.forEach((r) => { if (r.role_id) ids.add(r.role_id); });
+  for (const rid of ids) {
+    const role = await first(db, "SELECT * FROM mt_roles WHERE id=? AND scope='tenant' AND tenant_id=?", rid, tenantId);
+    if (role) await assertCanGrantRole(db, auth, role);
+  }
+}
 async function defaultReaderRole(db, tenantId) {
   return (await first(db, "SELECT * FROM mt_roles WHERE scope='tenant' AND tenant_id=? AND role_key='tenant_reader' LIMIT 1", tenantId)) || (await first(db, "SELECT * FROM mt_roles WHERE scope='tenant' AND tenant_id=? AND role_key='tenant_ops' LIMIT 1", tenantId)) || (await first(db, "SELECT * FROM mt_roles WHERE scope='tenant' AND tenant_id=? ORDER BY builtin DESC LIMIT 1", tenantId));
 }
@@ -1649,6 +1663,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
     for (const id of ids) {
       const u = await first(db, 'SELECT * FROM mt_tenant_users WHERE id=? AND tenant_id=? AND deleted_at IS NULL', id, tenantId); if (!u) { errors.push({ id, error: 'not_found' }); continue; }
       try {
+        await assertCanGrantUserRoles(db, auth, tenantId, u.id, u.role_id);
         if (action === 'disable') {
           if (id === auth.userId) throw new Error('cannot_disable_self');
           const tr = await first(db, "SELECT role_key FROM mt_roles WHERE id=? AND scope='tenant' AND tenant_id=?", u.role_id, tenantId);
@@ -1762,6 +1777,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
   }
   if (seg[1] === 'actions' && method === 'POST') {
     const body = await readJson(request); const action = str(body.action, 30); const reason = requireReason(body); const ts = now(); const ip = await ipHash(request, env);
+    await assertCanGrantUserRoles(db, auth, tenantId, id, row.role_id);
     const before = { status: row.status, mutedUntil: row.muted_until, banReason: row.ban_reason };
     if (action === 'set_password') {
       requirePerm(auth, 'tenant.users.reset_password'); const pwd = strongPassword(); const userPwd = await hashPassword(pwd);
@@ -1840,6 +1856,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
   }
   if (!seg[1] && method === 'PATCH') {
     requirePerm(auth, 'tenant.users.edit'); const body = await readJson(request);
+    await assertCanGrantUserRoles(db, auth, tenantId, id, row.role_id);
     const email = body.email !== undefined ? str(body.email, 200).toLowerCase() : row.email;
     if (body.email !== undefined && !validAdminEmail(email)) fail(400, 'invalid_email');
     if (email !== row.email && await first(db, 'SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)=? AND id<>?', tenantId, email, id)) fail(409, 'email_exists');
@@ -1897,6 +1914,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
   }
   if (!seg[1] && method === 'DELETE') {
     requirePerm(auth, 'tenant.users.delete'); if (id === auth.userId) fail(400, 'cannot_delete_self');
+    await assertCanGrantUserRoles(db, auth, tenantId, id, row.role_id);
     const body = await readJson(request); const reason = requireReason(body);
     const artCandidates = await all(db, "SELECT id, created_by, data_json FROM mt_records WHERE scope='tenant' AND tenant_id=? AND resource='articles' AND deleted_at IS NULL AND (created_by=? OR data_json LIKE ?)", tenantId, id, '%' + id + '%');
     let ownedArticles = 0;
@@ -2110,8 +2128,9 @@ async function handleTenantBlacklists(request, env, db, seg, method, url, auth) 
     }
     const expiresAt = int(body.expiresAt, 0) || null;
     if (expiresAt && expiresAt <= now()) fail(400, 'expires_invalid');
-    if (await first(db, "SELECT id FROM mt_blacklists WHERE tenant_id=? AND kind=? AND lower(value)=lower(?) AND (expires_at IS NULL OR expires_at>?)", tenantId, kind, value, now())) fail(409, 'blacklist_exists');
-    const id = uuid(); await run(db, 'INSERT INTO mt_blacklists (id, tenant_id, kind, value, reason, expires_at, created_by, created_at) VALUES (?,?,?,?,?,?,?,?)', id, tenantId, kind, value, reason, expiresAt, auth.userId, now());
+    const id = uuid(); const blNow = now();
+    const blIns = await run(db, "INSERT INTO mt_blacklists (id, tenant_id, kind, value, reason, expires_at, created_by, created_at) SELECT ?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM mt_blacklists WHERE tenant_id=? AND kind=? AND lower(value)=lower(?) AND (expires_at IS NULL OR expires_at>?))", id, tenantId, kind, value, reason, expiresAt, auth.userId, blNow, tenantId, kind, value, blNow);
+    if (!blIns || !blIns.meta || Number(blIns.meta.changes) !== 1) fail(409, 'blacklist_exists');
     await audit(db, auth, 'blacklist.create', 'blacklist', id, value, reason, null, { kind, value }, { ipHash: await ipHash(request, env) });
     return respond(request, 'POST', { ok: true, id });
   }
@@ -2202,8 +2221,10 @@ async function handleTenantTempGrants(request, env, db, seg, method, url, auth) 
       permissionKey = p.permission_key;
     }
     if (!roleId && !permissionKey) fail(400, 'role_or_permission_required');
-    if (await first(db, "SELECT id FROM mt_temp_grants WHERE tenant_id=? AND user_id=? AND COALESCE(role_id,'')=? AND COALESCE(permission_key,'')=? AND revoked_at IS NULL AND expires_at>?", tenantId, userId, roleId, permissionKey, now())) fail(409, 'grant_exists');
-    const id = uuid(); await run(db, 'INSERT INTO mt_temp_grants (id, tenant_id, user_id, role_id, permission_key, reason, granted_by, expires_at, created_at) VALUES (?,?,?,?,?,?,?,?,?)', id, tenantId, userId, roleId, permissionKey, reason, auth.userId, expiresAt, now());
+    const id = uuid(); const grantNow = now();
+    // 条件 INSERT 在同一条 SQL 中完成“无有效同授权才插入”，并发重复授权只会有一个成功，避免叠加多条有效授权。
+    const grantIns = await run(db, "INSERT INTO mt_temp_grants (id, tenant_id, user_id, role_id, permission_key, reason, granted_by, expires_at, created_at) SELECT ?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM mt_temp_grants WHERE tenant_id=? AND user_id=? AND COALESCE(role_id,'')=? AND COALESCE(permission_key,'')=? AND revoked_at IS NULL AND expires_at>?)", id, tenantId, userId, roleId, permissionKey, reason, auth.userId, expiresAt, grantNow, tenantId, userId, roleId, permissionKey, grantNow);
+    if (!grantIns || !grantIns.meta || Number(grantIns.meta.changes) !== 1) fail(409, 'grant_exists');
     await audit(db, auth, 'temp_grant.create', 'temp_grant', id, userId, reason, null, { roleId, permissionKey, expiresAt }, { ipHash: await ipHash(request, env) });
     return respond(request, 'POST', { ok: true, id, expiresAt });
   }
@@ -2564,7 +2585,9 @@ async function handleNotifications(request, env, db, seg, method, url, auth) {
     return respond(request, 'POST', { ok: true });
   }
   if (seg.length === 1 && method === 'POST') {
-    await run(db, 'UPDATE mt_notifications SET status=?, read_at=? WHERE id=? AND scope=? AND tenant_id=? AND (user_id=? OR recipient_email=?)', 'read', now(), seg[0], scope, tid, auth.userId, (auth.user && auth.user.email) || '');
+    const notifId = str(seg[0], 100);
+    const readUpd = await run(db, 'UPDATE mt_notifications SET status=?, read_at=? WHERE id=? AND scope=? AND tenant_id=? AND (user_id=? OR recipient_email=?)', 'read', now(), notifId, scope, tid, auth.userId, (auth.user && auth.user.email) || '');
+    if (!readUpd || !readUpd.meta || Number(readUpd.meta.changes) !== 1) fail(404, 'notification_not_found');
     return respond(request, 'POST', { ok: true });
   }
   fail(405, 'method_not_allowed');
