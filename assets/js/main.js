@@ -707,11 +707,11 @@
       if (!overlay.classList.contains('show')) return;
       overlay.classList.remove('show');
       overlay.setAttribute('aria-hidden', 'true');
-      if (lastFocus && typeof lastFocus.focus === 'function') { try { lastFocus.focus(); } catch (e) {} }
+      if (lastFocus && typeof lastFocus.focus === 'function' && document.contains(lastFocus)) { try { lastFocus.focus(); } catch (e) {} }
       lastFocus = null;
     }
     function openLightbox(img) {
-      lbImg.src = img.src;
+      lbImg.src = img.currentSrc || img.src || '';
       lbImg.alt = img.alt || '';
       lastFocus = document.activeElement;
       overlay.classList.add('show');
