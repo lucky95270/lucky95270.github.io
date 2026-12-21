@@ -38,6 +38,24 @@ function cors(request, env) {
   }
   return headers;
 }
+async function readBodyLimited(request, limit) {
+  if (!request.body) return new Uint8Array(0);
+  const reader = request.body.getReader();
+  const chunks = []; let total = 0;
+  try {
+    while (true) {
+      const part = await reader.read();
+      if (part.done) break;
+      if (!part.value) continue;
+      total += part.value.byteLength;
+      if (total > limit) { try { await reader.cancel(); } catch (e) {} return null; }
+      chunks.push(part.value);
+    }
+  } finally { try { reader.releaseLock(); } catch (e) {} }
+  const out = new Uint8Array(total); let offset = 0;
+  for (const chunk of chunks) { out.set(chunk, offset); offset += chunk.byteLength; }
+  return out;
+}
 function jsonError(request, env, status, error) {
   return new Response(JSON.stringify({ ok: false, error }), {
     status,
@@ -83,8 +101,18 @@ export async function onRequest(context) {
   const onClientAbort = function () { controller.abort(); };
   try { request.signal.addEventListener('abort', onClientAbort, { once: true }); } catch (e) {}
   if (request.signal && request.signal.aborted) controller.abort();
+  let bodyBytes = null;
+  if (!['GET', 'HEAD'].includes(request.method)) {
+    try {
+      bodyBytes = await readBodyLimited(request, 4 * 1024 * 1024);
+      if (bodyBytes === null) return jsonError(request, env, 413, 'body_too_large');
+    } catch (e) {
+      if (request.signal && request.signal.aborted) return jsonError(request, env, 499, 'request_aborted');
+      return jsonError(request, env, 400, 'body_read_failed');
+    }
+  }
   const init = { method: request.method, headers, redirect: 'follow', signal: controller.signal };
-  if (!['GET', 'HEAD'].includes(request.method)) init.body = request.body;
+  if (bodyBytes) init.body = bodyBytes;
   try {
     const upstream = await fetch(target, init);
     const out = new Headers(cors(request, env));
