@@ -63,7 +63,12 @@ export async function onRequest(context) {
   headers.Authorization = 'Bearer ' + serverToken;
   const ct = request.headers.get('Content-Type');
   if (ct) headers['Content-Type'] = ct;
-  const init = { method: request.method, headers, redirect: 'manual' };
+  const controller = new AbortController();
+  const timer = setTimeout(function () { controller.abort(); }, 120000);
+  const onClientAbort = function () { controller.abort(); };
+  try { request.signal.addEventListener('abort', onClientAbort, { once: true }); } catch (e) {}
+  if (request.signal && request.signal.aborted) controller.abort();
+  const init = { method: request.method, headers, redirect: 'manual', signal: controller.signal };
   if (!['GET', 'HEAD'].includes(request.method)) init.body = request.body;
   try {
     const upstream = await fetch(target, init);
@@ -76,10 +81,25 @@ export async function onRequest(context) {
     out.set('Referrer-Policy', 'no-referrer');
     return new Response(upstream.body, { status: upstream.status, headers: out });
   } catch (e) {
+    if (request.signal && request.signal.aborted) {
+      return new Response(JSON.stringify({ ok: false, error: 'media_request_aborted' }), {
+        status: 499,
+        headers: { 'Content-Type': 'application/json', ...cors(request) },
+      });
+    }
+    if (controller.signal.aborted) {
+      return new Response(JSON.stringify({ ok: false, error: 'media_upstream_timeout' }), {
+        status: 504,
+        headers: { 'Content-Type': 'application/json', ...cors(request) },
+      });
+    }
     try { console.error('[media-proxy] upstream failed', e); } catch (err) {}
     return new Response(JSON.stringify({ ok: false, error: 'media_upstream_failed' }), {
       status: 502,
       headers: { 'Content-Type': 'application/json', ...cors(request) },
     });
+  } finally {
+    clearTimeout(timer);
+    // 保留 abort 监听到响应流结束，客户端取消时中止上游媒体请求。
   }
 }
