@@ -63,6 +63,15 @@ export async function onRequest(context) {
   headers.Authorization = 'Bearer ' + serverToken;
   const ct = request.headers.get('Content-Type');
   if (ct) headers['Content-Type'] = ct;
+  if (!['GET', 'HEAD'].includes(request.method)) {
+    const declaredLength = Number(request.headers.get('Content-Length') || 0);
+    if (Number.isFinite(declaredLength) && declaredLength > 100 * 1024 * 1024) {
+      return new Response(JSON.stringify({ ok: false, error: 'media_body_too_large' }), {
+        status: 413,
+        headers: { 'Content-Type': 'application/json; charset=utf-8', ...cors(request), 'Cache-Control': 'no-store' },
+      });
+    }
+  }
   const controller = new AbortController();
   const timer = setTimeout(function () { controller.abort(); }, 120000);
   const onClientAbort = function () { controller.abort(); };
