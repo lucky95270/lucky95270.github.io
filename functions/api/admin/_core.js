@@ -811,6 +811,7 @@ async function handlePlatformTenants(request, env, db, seg, method, url) {
   }
   if (!seg[3] && method === 'PATCH') {
     requirePerm(auth, 'platform.tenants.edit');
+    if (['trashed', 'destroyed'].includes(tenant.status)) fail(409, 'tenant_trashed');
     const body = await readJson(request); const before = serializeTenant(tenant);
     const name = body.name !== undefined ? str(body.name, 80) : tenant.name; if (!name) fail(400, 'name_required');
     const domain = body.domain !== undefined ? str(body.domain, 200).toLowerCase() : tenant.domain;
@@ -818,7 +819,14 @@ async function handlePlatformTenants(request, env, db, seg, method, url) {
     if (domain && domain !== tenant.domain && await first(db, 'SELECT id FROM mt_tenants WHERE lower(domain)=? AND id<>?', domain, id)) fail(409, 'domain_exists');
     const contactEmail = body.contactEmail !== undefined ? str(body.contactEmail, 200).toLowerCase() : tenant.contact_email;
     if (body.contactEmail !== undefined && contactEmail && !validAdminEmail(contactEmail)) fail(400, 'invalid_email');
-    await run(db, 'UPDATE mt_tenants SET name=?, contact_name=?, contact_email=?, contact_phone=?, domain=?, updated_at=? WHERE id=?', name, body.contactName !== undefined ? str(body.contactName, 80) : tenant.contact_name, contactEmail, body.contactPhone !== undefined ? str(body.contactPhone, 40) : tenant.contact_phone, domain, now(), id);
+    let tenantEditUpd;
+    try {
+      tenantEditUpd = await run(db, 'UPDATE mt_tenants SET name=?, contact_name=?, contact_email=?, contact_phone=?, domain=?, updated_at=? WHERE id=? AND status=? AND updated_at=?', name, body.contactName !== undefined ? str(body.contactName, 80) : tenant.contact_name, contactEmail, body.contactPhone !== undefined ? str(body.contactPhone, 40) : tenant.contact_phone, domain, now(), id, tenant.status, tenant.updated_at);
+    } catch (e) {
+      if (/unique|constraint/i.test(String(e && e.message ? e.message : e))) fail(409, 'domain_exists');
+      throw e;
+    }
+    if (!tenantEditUpd || !tenantEditUpd.meta || Number(tenantEditUpd.meta.changes) !== 1) fail(409, 'tenant_changed');
     const after = await first(db, 'SELECT * FROM mt_tenants WHERE id=?', id);
     await audit(db, auth, 'tenant.edit', 'tenant', id, name, str(body.reason, 300), before, serializeTenant(after), { ipHash: await ipHash(request, env) });
     return respond(request, 'PATCH', { ok: true, tenant: serializeTenant(after) });
