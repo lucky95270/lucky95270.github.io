@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /* 多租户后台 API 进程内回归（node:sqlite 模拟 D1，不触达线上） */
 import { DatabaseSync } from 'node:sqlite';
+import { createHash } from 'node:crypto';
 import { readFile, readdir, mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
@@ -1067,6 +1068,100 @@ await test('平台管理员支持修改邮箱并校验唯一性', async () => {
   assert(invalid.status === 400 && invalid.data.error === 'invalid_email', 'invalid platform admin email must fail');
   const duplicate = await call('PATCH', '/platform/admins/' + id, { email: 'owner@example.test' }, ownerToken);
   assert(duplicate.status === 409 && duplicate.data.error === 'email_exists', 'duplicate platform admin email must fail');
+});
+await test('批量停用用户同时作废公开密码重置令牌', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  assert(adminLogin.status === 200 && adminLogin.data.token, 'tenant admin login failed');
+  const adminTok = adminLogin.data.token;
+  const roles = await call('GET', '/roles?scope=tenant', undefined, adminTok);
+  const workerRole = (roles.data.roles || []).find((r) => r.roleKey && !['tenant_reader', 'tenant_admin'].includes(r.roleKey));
+  assert(workerRole, 'worker role missing');
+  const stamp = Date.now().toString(36);
+  const created = await call('POST', '/tenant/users', { email: 'batch-disable-reset-' + stamp + '@test.example', nickname: '批量停用作废令牌', roleId: workerRole.id, password: 'BatchDisable123!' }, adminTok);
+  assert(created.status === 200 && created.data.user, 'create batch disable user failed');
+  const uid = created.data.user.id;
+  const tokenHash = 'batch-disable-reset-' + stamp;
+  const now = Date.now();
+  sqlite.prepare('INSERT INTO public_password_resets (id, tenant_id, user_id, token_hash, expires_at, used_at, created_at, requested_ip_hash) VALUES (?,?,?,?,?,NULL,?,?)').run('bdr-' + stamp, tenantId, uid, tokenHash, now + 3600000, now, '');
+  const batch = await call('POST', '/tenant/users/batch', { ids: [uid], action: 'disable', reason: '批量停用作废令牌测试' }, adminTok);
+  assert(batch.status === 200 && batch.data.changed === 1, 'batch disable failed ' + JSON.stringify(batch.data));
+  assert(sqlite.prepare('SELECT used_at FROM public_password_resets WHERE token_hash=?').get(tokenHash).used_at, 'batch disable must invalidate public reset token');
+});
+await test('已存在用户接受邀请不能降级最后一个租户管理员', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  assert(adminLogin.status === 200 && adminLogin.data.token, 'tenant admin login failed');
+  const adminTok = adminLogin.data.token;
+  const adminRow = sqlite.prepare("SELECT u.id, u.email, u.role_id FROM mt_tenant_users u JOIN mt_roles r ON r.id=u.role_id WHERE u.tenant_id=? AND u.deleted_at IS NULL AND u.status='active' AND r.scope='tenant' AND r.tenant_id=? AND r.role_key='tenant_admin'").get(tenantId, tenantId);
+  assert(adminRow, 'tenant admin row missing');
+  const adminCount = Number(sqlite.prepare("SELECT COUNT(*) AS c FROM mt_tenant_users u JOIN mt_roles r ON r.id=u.role_id WHERE u.tenant_id=? AND u.status='active' AND u.deleted_at IS NULL AND r.scope='tenant' AND r.tenant_id=? AND r.role_key='tenant_admin'").get(tenantId, tenantId).c || 0);
+  assert(adminCount === 1, 'test requires exactly one tenant admin, got ' + adminCount);
+  const roles = await call('GET', '/roles?scope=tenant', undefined, adminTok);
+  const reader = (roles.data.roles || []).find((r) => r.roleKey === 'tenant_reader');
+  assert(reader, 'reader role missing');
+  const stamp = Date.now().toString(36);
+  const rawToken = 'demote-last-admin-' + stamp;
+  const hash = createHash('sha256').update('invite:' + rawToken).digest('hex');
+  const now = Date.now();
+  sqlite.prepare('INSERT INTO mt_invites (id, tenant_id, email, role_id, token_hash, status, invited_by, expires_at, created_at) VALUES (?,?,?,?,?,?,?,?,?)').run('demote-inv-' + stamp, tenantId, adminRow.email, reader.id, hash, 'pending', adminRow.id, now + 3600000, now);
+  const accept = await call('POST', '/auth/accept-invite', { token: rawToken, password: 'Harbor#92Lamp', nickname: '试图降级自己' });
+  assert(accept.status === 409 && accept.data.error === 'cannot_demote_last_admin', 'accept invite must not demote last admin ' + JSON.stringify(accept.data));
+  const afterAdmin = sqlite.prepare('SELECT role_id FROM mt_tenant_users WHERE id=?').get(adminRow.id);
+  assert(afterAdmin && afterAdmin.role_id === adminRow.role_id, 'last tenant admin role must remain unchanged');
+  const inv = sqlite.prepare('SELECT status FROM mt_invites WHERE token_hash=?').get(hash);
+  assert(inv && inv.status === 'pending', 'failed last-admin guard must not consume invite');
+});
+await test('黑白名单列表不返回已过期记录', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  assert(adminLogin.status === 200 && adminLogin.data.token, 'tenant admin login failed');
+  const adminTok = adminLogin.data.token;
+  const stamp = Date.now().toString(36);
+  const activeValue = '198.51.100.' + String(100 + (Date.now() % 100));
+  const created = await call('POST', '/tenant/blacklists', { kind: 'ip', value: activeValue, reason: '有效黑名单测试', expiresAt: Date.now() + 3600000 }, adminTok);
+  assert(created.status === 200 && created.data.id, 'create active blacklist failed ' + JSON.stringify(created.data));
+  const expiredValue = '203.0.113.' + String(150 + ((Date.now() + 3) % 100));
+  const now = Date.now();
+  const actor = sqlite.prepare("SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)='admin@test.example'").get(tenantId);
+  sqlite.prepare('INSERT INTO mt_blacklists (id, tenant_id, kind, value, reason, expires_at, created_by, created_at) VALUES (?,?,?,?,?,?,?,?)').run('bl-exp-' + stamp, tenantId, 'ip', expiredValue, '已过期黑名单测试', now - 1000, actor ? actor.id : '', now - 2000);
+  const list = await call('GET', '/tenant/blacklists', undefined, adminTok);
+  assert(list.status === 200, 'list blacklists failed');
+  const values = (list.data.blacklists || []).map((b) => b.value);
+  assert(values.includes(activeValue), 'active blacklist should be listed');
+  assert(!values.includes(expiredValue), 'expired blacklist must not be listed');
+});
+await test('用户详情角色列表只返回本租户角色', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  assert(adminLogin.status === 200 && adminLogin.data.token, 'tenant admin login failed');
+  const adminTok = adminLogin.data.token;
+  const roles = await call('GET', '/roles?scope=tenant', undefined, adminTok);
+  const workerRole = (roles.data.roles || []).find((r) => r.roleKey && !['tenant_reader', 'tenant_admin'].includes(r.roleKey));
+  const stamp = Date.now().toString(36);
+  const created = await call('POST', '/tenant/users', { email: 'role-iso-' + stamp + '@test.example', nickname: '角色隔离测试', roleId: workerRole.id, password: 'RoleIso123!' }, adminTok);
+  assert(created.status === 200 && created.data.user, 'create role isolation user failed');
+  const uid = created.data.user.id;
+  const foreignRoleId = 'role_foreign_' + stamp;
+  const now = Date.now();
+  sqlite.prepare("INSERT INTO mt_roles (id, scope, tenant_id, name, role_key, builtin, parent_id, status, description, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)").run(foreignRoleId, 'tenant', 'foreign_tenant_' + stamp, '外租户角色', '', 0, '', 'active', '', now, now);
+  sqlite.prepare('INSERT INTO mt_tenant_user_roles (user_id, role_id, created_at) VALUES (?,?,?)').run(uid, foreignRoleId, now);
+  const detail = await call('GET', '/tenant/users/' + uid, undefined, adminTok);
+  assert(detail.status === 200, 'user detail failed');
+  assert(!(detail.data.roles || []).some((r) => r.id === foreignRoleId), 'user detail must not include foreign-tenant role');
+  assert(detail.data.user.roleName, 'user primary roleName should still be present');
+});
+await test('用户列表 status 筛选仍排除软删除用户', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  assert(adminLogin.status === 200 && adminLogin.data.token, 'tenant admin login failed');
+  const adminTok = adminLogin.data.token;
+  const roles = await call('GET', '/roles?scope=tenant', undefined, adminTok);
+  const workerRole = (roles.data.roles || []).find((r) => r.roleKey && !['tenant_reader', 'tenant_admin'].includes(r.roleKey));
+  const stamp = Date.now().toString(36);
+  const created = await call('POST', '/tenant/users', { email: 'soft-deleted-filter-' + stamp + '@test.example', nickname: '软删除过滤测试', roleId: workerRole.id, password: 'SoftDelete123!' }, adminTok);
+  assert(created.status === 200 && created.data.user, 'create soft delete user failed');
+  const uid = created.data.user.id;
+  const del = await call('DELETE', '/tenant/users/' + uid, { reason: '软删除过滤测试' }, adminTok);
+  assert(del.status === 200 && del.data.ok, 'delete user failed ' + JSON.stringify(del.data));
+  const list = await call('GET', '/tenant/users?status=deleted', undefined, adminTok);
+  assert(list.status === 200, 'list users status=deleted failed');
+  assert(!(list.data.users || []).some((u) => u.id === uid), 'status filter must not expose soft-deleted users');
 });
 await test('平台重置租户管理员密码同时作废其公开密码重置令牌', async () => {
   const adminRow = sqlite.prepare("SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)='admin@test.example' AND deleted_at IS NULL").get(tenantId);

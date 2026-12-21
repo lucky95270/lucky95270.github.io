@@ -719,13 +719,22 @@ async function handleAuth(request, env, db, seg, method) {
     if (tenant.status === 'expired') fail(403, 'tenant_expired');
     const invitedRoleId = inv.role_id || '';
     let invitedUserType = 'reader';
+    let invitedRoleKey = '';
     if (invitedRoleId) {
       const invitedRole = await first(db, 'SELECT id, role_key FROM mt_roles WHERE id=? AND scope=? AND tenant_id=? AND status=?', invitedRoleId, 'tenant', inv.tenant_id, 'active');
       if (!invitedRole) fail(400, 'invite_role_invalid');
+      invitedRoleKey = invitedRole.role_key || '';
       invitedUserType = userTypeForRoleKey(invitedRole.role_key);
     }
     const existingInviteUser = await first(db, 'SELECT * FROM mt_tenant_users WHERE tenant_id=? AND lower(email)=? AND deleted_at IS NULL', inv.tenant_id, inv.email.toLowerCase());
     if (existingInviteUser && existingInviteUser.status !== 'active') fail(403, 'account_unavailable');
+    if (existingInviteUser && invitedRoleId) {
+      const existingRole = await first(db, 'SELECT role_key FROM mt_roles WHERE id=? AND scope=? AND tenant_id=?', existingInviteUser.role_id || '', 'tenant', inv.tenant_id);
+      if (existingRole && existingRole.role_key === 'tenant_admin' && invitedRoleKey !== 'tenant_admin') {
+        const adminCount = Number((await first(db, "SELECT COUNT(*) AS c FROM mt_tenant_users u JOIN mt_roles r ON r.id=u.role_id WHERE u.tenant_id=? AND u.status='active' AND u.deleted_at IS NULL AND r.scope='tenant' AND r.tenant_id=? AND r.role_key='tenant_admin'", inv.tenant_id, inv.tenant_id))?.c || 0);
+        if (adminCount <= 1) fail(409, 'cannot_demote_last_admin');
+      }
+    }
     const inviteQuotaLimit = existingInviteUser ? null : await tenantQuotaLimit(db, inv.tenant_id, 'users');
     if (inviteQuotaLimit !== null) {
       const usedNow = Number((await first(db, 'SELECT COUNT(*) AS c FROM mt_tenant_users WHERE tenant_id=? AND deleted_at IS NULL', inv.tenant_id))?.c || 0);
@@ -1759,6 +1768,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
             if (!disUpd || !disUpd.meta || Number(disUpd.meta.changes) !== 1) throw new Error('user_state_changed');
           }
           await revokeSessions(db, 'tenant', id);
+          await invalidatePublicPasswordResets(db, tenantId, id);
         }
         else if (action === 'enable') {
           if (u.status === 'banned') throw new Error('use_unban_action');
@@ -1799,10 +1809,9 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
   }
   if (!seg.length) {
     if (method === 'GET') {
-      requirePerm(auth, 'tenant.users.view'); const { page, pageSize, offset } = pageParams(url, 20); const where = ['u.tenant_id=?']; const args = [tenantId];
+      requirePerm(auth, 'tenant.users.view'); const { page, pageSize, offset } = pageParams(url, 20); const where = ['u.tenant_id=?', 'u.deleted_at IS NULL']; const args = [tenantId];
       const q = str(url.searchParams.get('q'), 100); if (q) { where.push('(u.nickname LIKE ? OR u.email LIKE ? OR u.id LIKE ? OR COALESCE(u.phone,\'\') LIKE ? OR COALESCE(u.login_name,\'\') LIKE ?)'); const l = '%' + q + '%'; args.push(l, l, l, l, l); }
       const status = str(url.searchParams.get('status'), 30); if (status) { where.push('u.status=?'); args.push(status); }
-      else where.push('u.deleted_at IS NULL');
       const roleId = str(url.searchParams.get('roleId'), 80); if (roleId) { where.push('(u.role_id=? OR EXISTS (SELECT 1 FROM mt_tenant_user_roles ur WHERE ur.user_id=u.id AND ur.role_id=?))'); args.push(roleId, roleId); }
       const userType = str(url.searchParams.get('userType'), 30); if (userType) { where.push('u.user_type=?'); args.push(userType); }
       const tag = str(url.searchParams.get('tag'), 60); if (tag) { where.push('EXISTS (SELECT 1 FROM mt_user_tag_links l JOIN mt_user_tags t ON t.id=l.tag_id WHERE l.tenant_id=u.tenant_id AND l.user_id=u.id AND t.name=?)'); args.push(tag); }
@@ -1861,9 +1870,9 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
   const id = seg[0]; const row = await first(db, 'SELECT * FROM mt_tenant_users WHERE id=? AND tenant_id=? AND deleted_at IS NULL', id, tenantId); if (!row) fail(404, 'user_not_found');
   if (!seg[1] && method === 'GET') {
     requirePerm(auth, 'tenant.users.view');
-    const roles = await all(db, 'SELECT r.id, r.name, r.role_key FROM mt_tenant_user_roles ur JOIN mt_roles r ON r.id=ur.role_id WHERE ur.user_id=?', id);
+    const roles = await all(db, 'SELECT r.id, r.name, r.role_key FROM mt_tenant_user_roles ur JOIN mt_roles r ON r.id=ur.role_id WHERE ur.user_id=? AND r.scope=? AND r.tenant_id=?', id, 'tenant', tenantId);
     const logs = await all(db, "SELECT id, actor_name, action, object_label, reason, created_at FROM mt_audit_logs WHERE tenant_id=? AND (object_id=? OR (object_type='tenant_user' AND COALESCE(object_id,'')='' AND object_label=?)) ORDER BY created_at DESC LIMIT 20", tenantId, id, row.nickname);
-    return respond(request, 'GET', { ok: true, user: serializeTenantUser(Object.assign({}, row, { role_name: (await first(db, 'SELECT name FROM mt_roles WHERE id=?', row.role_id))?.name || '' })), roles, logs });
+    return respond(request, 'GET', { ok: true, user: serializeTenantUser(Object.assign({}, row, { role_name: (await first(db, "SELECT name FROM mt_roles WHERE id=? AND scope='tenant' AND tenant_id=?", row.role_id, tenantId))?.name || '' })), roles, logs });
   }
   if (seg[1] === 'actions' && method === 'POST') {
     const body = await readJson(request); const action = str(body.action, 30); const reason = requireReason(body); const ts = now(); const ip = await ipHash(request, env);
@@ -2201,7 +2210,7 @@ async function handleTenantTags(request, env, db, seg, method, url, auth) {
 async function handleTenantBlacklists(request, env, db, seg, method, url, auth) {
    const tenantId = requireTenant(auth);
   if (!seg.length && method === 'GET') {
-    requirePerm(auth, 'tenant.blacklists.view'); const rows = await all(db, 'SELECT * FROM mt_blacklists WHERE tenant_id=? ORDER BY created_at DESC', tenantId);
+    requirePerm(auth, 'tenant.blacklists.view'); const rows = await all(db, 'SELECT * FROM mt_blacklists WHERE tenant_id=? AND (expires_at IS NULL OR expires_at>?) ORDER BY created_at DESC', tenantId, now());
     return respond(request, 'GET', { ok: true, blacklists: rows.map((r) => ({ id: r.id, kind: r.kind, value: r.value, reason: r.reason, expiresAt: r.expires_at, createdAt: r.created_at, createdBy: r.created_by })) });
   }
   if (method === 'POST') {
