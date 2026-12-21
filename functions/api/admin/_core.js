@@ -1081,6 +1081,7 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
       if (role.builtin && role.role_key === 'tenant_admin') fail(409, 'builtin_admin_role_locked');
       const body = await readJson(request); const uid = str(body.userId, 80); const action = str(body.action, 20) || 'add';
       if (action !== 'add' && action !== 'remove') fail(400, 'unknown_action');
+      if (action === 'add') await assertCanGrantRole(db, auth, role);
       const u = await first(db, 'SELECT * FROM mt_tenant_users WHERE id=? AND tenant_id=? AND deleted_at IS NULL', uid, role.tenant_id); if (!u) fail(400, 'user_invalid');
       if (action === 'remove') await run(db, 'DELETE FROM mt_tenant_user_roles WHERE user_id=? AND role_id=?', uid, id);
       else await run(db, 'INSERT OR IGNORE INTO mt_tenant_user_roles (user_id, role_id, created_at) VALUES (?,?,?)', uid, id, now());
@@ -1257,6 +1258,17 @@ function serializeTenantUser(u) {
   return { id: u.id, tenantId: u.tenant_id, nickname: u.nickname, email: u.email, roleId: u.role_id, roleName: u.role_name || '', userType: u.user_type, status: u.status, mustChangePassword: !!u.must_change_password, mutedUntil: u.muted_until, muteReason: u.mute_reason, banReason: u.ban_reason, tags: safeJson(u.tags_json, []), levelId: u.level_id, growthValue: u.growth_value, remark: u.remark, lastLoginAt: u.last_login_at, lastActiveAt: u.last_active_at, createdAt: u.created_at, updatedAt: u.updated_at, deletedAt: u.deleted_at };
 }
 async function tenantRoleById(db, tenantId, roleId) { return first(db, "SELECT * FROM mt_roles WHERE id=? AND scope='tenant' AND tenant_id=? AND status='active'", roleId, tenantId); }
+async function assertCanGrantRole(db, auth, role) {
+  if (!role) return;
+  var perms = await collectRolePerms(db, [role.id], role.scope || 'tenant', {});
+  var unrestricted = !!(auth && auth.permissions && auth.permissions['*']);
+  var keys = Object.keys(perms);
+  for (var i = 0; i < keys.length; i++) {
+    var key = keys[i];
+    if (key === '*') { if (!unrestricted) fail(403, 'permission_denied'); }
+    else if (!hasPerm(auth, key)) fail(403, 'permission_denied', { permission: key });
+  }
+}
 async function defaultReaderRole(db, tenantId) {
   return (await first(db, "SELECT * FROM mt_roles WHERE scope='tenant' AND tenant_id=? AND role_key='tenant_reader' LIMIT 1", tenantId)) || (await first(db, "SELECT * FROM mt_roles WHERE scope='tenant' AND tenant_id=? AND role_key='tenant_ops' LIMIT 1", tenantId)) || (await first(db, "SELECT * FROM mt_roles WHERE scope='tenant' AND tenant_id=? ORDER BY builtin DESC LIMIT 1", tenantId));
 }
@@ -1343,6 +1355,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
       let role = body.roleId ? await tenantRoleById(db, tenantId, body.roleId) : await defaultReaderRole(db, tenantId); if (!role) fail(400, 'role_required');
       const callerAdmin = !!(auth.isSuper || (auth.permissions && auth.permissions['*']));
       if (role.role_key === 'tenant_admin' && !callerAdmin) fail(403, 'tenant_admin_required');
+      await assertCanGrantRole(db, auth, role);
       const pwd = str(body.password, 200) || strongPassword(); const id = uuid(); const ts = now();
       if (body.password) assertPasswordPolicy(pwd);
       const tags = normalizeTags(body.tags);
@@ -1414,6 +1427,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
       const oldRole = await first(db, 'SELECT role_key FROM mt_roles WHERE id=? AND scope=?', row.role_id || '', 'tenant');
       const callerAdmin = !!(auth.isSuper || (auth.permissions && auth.permissions['*']));
       if ((role.role_key === 'tenant_admin' || (oldRole && oldRole.role_key === 'tenant_admin')) && role.role_key !== (oldRole && oldRole.role_key) && !callerAdmin) fail(403, 'tenant_admin_required');
+      await assertCanGrantRole(db, auth, role);
       if (oldRole && oldRole.role_key === 'tenant_admin' && role.role_key !== 'tenant_admin' && row.status === 'active' && !row.deleted_at) {
         const count = await first(db, "SELECT COUNT(*) AS c FROM mt_tenant_users u JOIN mt_roles r ON r.id=u.role_id WHERE u.tenant_id=? AND u.status='active' AND u.deleted_at IS NULL AND r.scope='tenant' AND r.tenant_id=? AND r.role_key='tenant_admin'", tenantId, tenantId);
         if (Number(count && count.c || 0) <= 1) fail(400, 'cannot_demote_last_admin');
@@ -1473,6 +1487,7 @@ async function handleTenantInvites(request, env, db, seg, method, url, auth) {
     let role = roleId ? await tenantRoleById(db, tenantId, roleId) : await defaultReaderRole(db, tenantId); if (!role) fail(400, 'role_required');
     const callerAdmin = !!(auth.isSuper || (auth.permissions && auth.permissions['*']));
     if (role.role_key === 'tenant_admin' && !callerAdmin) fail(403, 'tenant_admin_required');
+    await assertCanGrantRole(db, auth, role);
     const out = []; const ts = now();
     for (const rawEmail of emails.slice(0, 100)) {
       const email = validAdminEmail(rawEmail); if (!email) { out.push({ email: str(rawEmail, 200), error: 'invalid_email' }); continue; }
@@ -1641,8 +1656,13 @@ async function handleTenantTempGrants(request, env, db, seg, method, url, auth) 
   if (method === 'POST') {
     requirePerm(auth, 'tenant.temp_grants.manage'); const body = await readJson(request); const userId = str(body.userId, 80); const u = await first(db, 'SELECT id FROM mt_tenant_users WHERE id=? AND tenant_id=? AND deleted_at IS NULL', userId, tenantId); if (!u) fail(400, 'user_invalid'); const reason = requireReason(body); const days = Math.max(1, Math.min(365, int(body.days, 7))); const maxExpires = now() + days * 86400000; const requestedExpires = int(body.expiresAt, 0); const expiresAt = requestedExpires > 0 ? Math.min(requestedExpires, maxExpires) : maxExpires; if (expiresAt <= now()) fail(400, 'expires_invalid');
     let roleId = ''; let permissionKey = '';
-    if (body.roleId) { const role = await tenantRoleById(db, tenantId, body.roleId); if (!role) fail(400, 'role_invalid'); roleId = role.id; }
-    if (body.permissionKey) { const p = await first(db, "SELECT permission_key FROM mt_permissions WHERE permission_key=? AND scope='tenant'", str(body.permissionKey, 120)); if (!p) fail(400, 'permission_invalid'); permissionKey = p.permission_key; }
+    if (body.roleId) { const role = await tenantRoleById(db, tenantId, body.roleId); if (!role) fail(400, 'role_invalid'); await assertCanGrantRole(db, auth, role); roleId = role.id; }
+    if (body.permissionKey) {
+      const p = await first(db, "SELECT permission_key FROM mt_permissions WHERE permission_key=? AND scope='tenant'", str(body.permissionKey, 120));
+      if (!p) fail(400, 'permission_invalid');
+      if (!hasPerm(auth, p.permission_key)) fail(403, 'permission_denied', { permission: p.permission_key });
+      permissionKey = p.permission_key;
+    }
     if (!roleId && !permissionKey) fail(400, 'role_or_permission_required');
     const id = uuid(); await run(db, 'INSERT INTO mt_temp_grants (id, tenant_id, user_id, role_id, permission_key, reason, granted_by, expires_at, created_at) VALUES (?,?,?,?,?,?,?,?,?)', id, tenantId, userId, roleId, permissionKey, reason, auth.userId, expiresAt, now());
     await audit(db, auth, 'temp_grant.create', 'temp_grant', id, userId, reason, null, { roleId, permissionKey, expiresAt }, { ipHash: await ipHash(request, env) });

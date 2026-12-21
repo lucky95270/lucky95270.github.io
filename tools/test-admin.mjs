@@ -204,6 +204,20 @@ await test('角色成员管理与租户隔离', async () => {
   const afterBogus = await call('GET', '/roles/' + tenantRoleId + '/members', undefined, tenantAdminToken);
   assert(afterBogus.status === 200 && !afterBogus.data.members.some((m) => m.id === tenantUserId), 'unknown member action must not add membership');
 });
+await test('权限授予防提权：低权限管理员不能临时授予未持有权限', async () => {
+  const roleRes = await call('POST', '/roles', { scope: 'tenant', name: '仅临时授权角色', permissions: [{ key: 'tenant.temp_grants.manage' }] }, tenantAdminToken);
+  assert(roleRes.status === 200 && roleRes.data.role && roleRes.data.role.id, 'low role create ' + JSON.stringify(roleRes.data));
+  const lowRole = roleRes.data.role.id;
+  const userRes = await call('POST', '/tenant/users', { email: 'lowpriv@test.example', nickname: '低权限用户', roleId: lowRole, userType: 'operator', password: 'LowPrivPass123!' }, tenantAdminToken);
+  assert(userRes.status === 200 && userRes.data.user && userRes.data.user.id, 'low user create ' + JSON.stringify(userRes.data));
+  const loginRes = await call('POST', '/auth/login', { email: 'lowpriv@test.example', password: 'LowPrivPass123!' });
+  assert(loginRes.status === 200 && loginRes.data.token, 'low user login ' + JSON.stringify(loginRes.data));
+  const lowToken = loginRes.data.token;
+  const changed = await call('POST', '/auth/change-password', { oldPassword: 'LowPrivPass123!', newPassword: 'LowPrivPass456!' }, lowToken);
+  assert(changed.status === 200, 'low user change initial password ' + JSON.stringify(changed.data));
+  const bad = await call('POST', '/tenant/temp-grants', { userId: tenantUserId, permissionKey: 'tenant.security.manage', days: 1, reason: '提权测试' }, lowToken);
+  assert(bad.status === 403 && bad.data.error === 'permission_denied', 'low user must not grant unheld permission ' + JSON.stringify(bad.data));
+});
 await test('平台租户停用/启用/移入回收站/恢复/导出/支持模式', async () => {
   const suspend = await call('POST', '/platform/tenants/' + tenantId + '/actions', { action: 'suspend', reason: '测试停用' }, ownerToken);
   assert(suspend.status === 200 && suspend.data.status === 'suspended', 'suspend');
