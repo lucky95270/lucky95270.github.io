@@ -191,21 +191,28 @@ export function createGitHubUserStorage(env = {}, options = {}) {
     if (!fetchImpl) failStorage('storage_unavailable', 'Fetch is unavailable in this runtime', 502);
     const headers = authHeaders(config);
     if (body !== undefined) headers['Content-Type'] = 'application/json';
-    let response;
+    const controller = new AbortController();
+    const timer = setTimeout(function () { controller.abort(); }, 20000);
     try {
-      response = await fetchImpl(url, {
-        method,
-        headers,
-        body: body === undefined ? undefined : JSON.stringify(body)
-      });
-    } catch (e) {
-      failStorage('storage_unavailable', 'GitHub storage request failed', 502);
+      let response;
+      try {
+        response = await fetchImpl(url, {
+          method,
+          headers,
+          body: body === undefined ? undefined : JSON.stringify(body),
+          signal: controller.signal
+        });
+      } catch (e) {
+        failStorage('storage_unavailable', 'GitHub storage request failed', 502);
+      }
+      if (response.status === 404 && allow404) return { ok: false, status: 404, data: null };
+      let payload = null;
+      try { payload = await response.json(); } catch (e) { payload = null; }
+      if (!response.ok) throw errorFromResponse(response, payload);
+      return { ok: true, status: response.status, data: payload };
+    } finally {
+      clearTimeout(timer);
     }
-    if (response.status === 404 && allow404) return { ok: false, status: 404, data: null };
-    let payload = null;
-    try { payload = await response.json(); } catch (e) { payload = null; }
-    if (!response.ok) throw errorFromResponse(response, payload);
-    return { ok: true, status: response.status, data: payload };
   }
 
   async function ensurePrivateRepository() {
