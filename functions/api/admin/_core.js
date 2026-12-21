@@ -1027,8 +1027,15 @@ async function handlePlatformPlans(request, env, db, seg, method, url, auth) {
           const otherDefault = await first(db, "SELECT id FROM mt_plans WHERE id<>? AND is_default_trial=1 AND status='active'", id);
           if (!otherDefault) fail(409, 'default_plan_required');
         }
-        await run(db, 'UPDATE mt_plans SET status=?, updated_at=? WHERE id=?', 'inactive', now(), id);
-      } else await run(db, 'UPDATE mt_plans SET status=?, updated_at=? WHERE id=?', 'active', now(), id);
+      } else {
+        const nextPlanStatus = plan.status === 'active' ? 'inactive' : 'active';
+        const planToggleUpd = await run(db, 'UPDATE mt_plans SET status=?, updated_at=? WHERE id=? AND status=?', nextPlanStatus, now(), id, plan.status);
+        if (!planToggleUpd || !planToggleUpd.meta || Number(planToggleUpd.meta.changes) !== 1) fail(409, 'plan_state_changed');
+      }
+      if (plan.status === 'active') {
+        const planToggleUpd = await run(db, 'UPDATE mt_plans SET status=?, updated_at=? WHERE id=? AND status=?', 'inactive', now(), id, plan.status);
+        if (!planToggleUpd || !planToggleUpd.meta || Number(planToggleUpd.meta.changes) !== 1) fail(409, 'plan_state_changed');
+      }
     } else fail(400, 'unknown_action');
     await audit(db, auth, 'plan.' + action, 'plan', id, plan.name, reason, { status: plan.status }, { status: (await first(db, 'SELECT status FROM mt_plans WHERE id=?', id)).status }, { ipHash: await ipHash(request, env) });
     return respond(request, 'POST', { ok: true, plan: serializePlan(await first(db, 'SELECT * FROM mt_plans WHERE id=?', id)) });
