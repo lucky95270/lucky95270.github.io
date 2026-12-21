@@ -296,7 +296,14 @@
       mode: 'cors'
     };
     if (keepalive) opts.keepalive = true;
+    var saveController = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    var saveTimer = null;
+    if (saveController) {
+      opts.signal = saveController.signal;
+      saveTimer = setTimeout(function () { try { saveController.abort(); } catch (e) {} }, 15000);
+    }
     saveChain = fetch(prefsUrl(), opts).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+      if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
       saving = false;
       inflight = null;
       if (d && d.ok) { resetRetry(); syncJournal(); status('saved'); return true; }
@@ -307,6 +314,7 @@
       retrySoon();
       return false;
     }).catch(function () {
+      if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
       saving = false;
       inflight = null;
       pending = merge(data, pending || {});
