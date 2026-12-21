@@ -116,6 +116,8 @@
   "time.s": "초",
   "search.empty": "일치하는 글이 없습니다",
   "search.error": "검색 색인을 불러오지 못했습니다. 연결을 확인한 후 다시 시도하세요.",
+  "ui.zoomInReading": "읽기 글자 크기 확대",
+  "ui.zoomOutReading": "읽기 글자 크기 축소",
   "ui.toc": "목차",
   "ui.tocShow": "목차 표시",
   "ui.fullscreenRead": "전체 화면 읽기",

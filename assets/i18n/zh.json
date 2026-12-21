@@ -116,6 +116,8 @@
   "time.s": "秒",
   "search.empty": "没有找到相关文章",
   "search.error": "搜索索引加载失败，请检查网络后重试",
+  "ui.zoomInReading": "放大阅读字号",
+  "ui.zoomOutReading": "缩小阅读字号",
   "ui.toc": "目录",
   "ui.tocShow": "显示目录",
   "ui.fullscreenRead": "全屏阅读",

@@ -116,6 +116,8 @@
   "time.s": "秒",
   "search.empty": "該当する記事が見つかりません",
   "search.error": "検索インデックスの読み込みに失敗しました。接続を確認して再試行してください。",
+  "ui.zoomInReading": "読書用文字サイズを拡大",
+  "ui.zoomOutReading": "読書用文字サイズを縮小",
   "ui.toc": "目次",
   "ui.tocShow": "目次を表示",
   "ui.fullscreenRead": "全画面で読む",

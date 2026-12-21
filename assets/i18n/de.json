@@ -116,6 +116,8 @@
   "time.s": "Sek",
   "search.empty": "Keine passenden Artikel",
   "search.error": "Suchindex konnte nicht geladen werden. Verbindung prüfen und erneut versuchen.",
+  "ui.zoomInReading": "Leseschrift vergrößern",
+  "ui.zoomOutReading": "Leseschrift verkleinern",
   "ui.toc": "Inhaltsverzeichnis",
   "ui.tocShow": "Inhaltsverzeichnis anzeigen",
   "ui.fullscreenRead": "Vollbildlesen",

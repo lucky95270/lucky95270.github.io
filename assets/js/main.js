@@ -660,6 +660,10 @@
       if (zoomOut) zoomOut.disabled = zoom <= 0.86;
       if (zoomIn) zoomIn.disabled = zoom >= 1.59;
     }
+    function applyZoomLabels() {
+      if (zoomIn) { var zin = t('ui.zoomInReading'); zoomIn.setAttribute('aria-label', zin); zoomIn.setAttribute('title', zin); }
+      if (zoomOut) { var zout = t('ui.zoomOutReading'); zoomOut.setAttribute('aria-label', zout); zoomOut.setAttribute('title', zout); }
+    }
     function setFullscreen(on) {
       on = !!on;
       document.body.classList.toggle('post-fullscreen', on);
@@ -683,7 +687,9 @@
       var on = document.body.classList.contains('post-fullscreen');
       if (btn) btn.textContent = on ? t('ui.exitFullscreen') : t('ui.fullscreenRead');
       if (exitBtn) exitBtn.textContent = t('ui.exitFullscreen');
+      applyZoomLabels();
     });
+    applyZoomLabels();
     setFullscreen(false);
     applyZoom();
   }

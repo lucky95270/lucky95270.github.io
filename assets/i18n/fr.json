@@ -116,6 +116,8 @@
   "time.s": "s",
   "search.empty": "Aucun article trouvé",
   "search.error": "Échec du chargement de l’index de recherche. Vérifiez la connexion et réessayez.",
+  "ui.zoomInReading": "Augmenter la taille de lecture",
+  "ui.zoomOutReading": "Réduire la taille de lecture",
   "ui.toc": "Sommaire",
   "ui.tocShow": "Afficher le sommaire",
   "ui.fullscreenRead": "Lecture en plein écran",

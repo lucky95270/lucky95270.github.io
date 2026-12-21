@@ -116,6 +116,8 @@
   "time.s": "s",
   "search.empty": "No se encontraron artículos",
   "search.error": "No se pudo cargar el índice de búsqueda. Comprueba la conexión e inténtalo de nuevo.",
+  "ui.zoomInReading": "Aumentar tamaño de letra de lectura",
+  "ui.zoomOutReading": "Reducir tamaño de letra de lectura",
   "ui.toc": "Índice",
   "ui.tocShow": "Mostrar índice",
   "ui.fullscreenRead": "Lectura a pantalla completa",
