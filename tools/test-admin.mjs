@@ -2004,6 +2004,44 @@ await test('缺省数字参数使用默认值：分页默认20条且默认禁言
   const mute = await call('POST', '/tenant/users/' + created.data.user.id + '/actions', { action: 'mute', reason: '缺省时长禁言测试' }, adminTok);
   assert(mute.status === 200 && Number(mute.data.mutedUntil) > before + 6 * 86400000, 'mute without durationDays must default to about 7 days, not permanent: ' + JSON.stringify(mute.data));
 });
+await test('仅持有 dashboard 权限的管理员也可读取自己的通知', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  assert(adminLogin.status === 200 && adminLogin.data.token, 'tenant admin login failed');
+  const adminTok = adminLogin.data.token;
+  const stamp = Date.now().toString(36);
+  const role = await call('POST', '/roles', { scope: 'tenant', name: '仅仪表盘角色' + stamp, permissions: [{ key: 'tenant.dashboard.view', dataScope: 'tenant' }], reason: '创建仅仪表盘角色' }, adminTok);
+  assert(role.status === 200 && role.data.role, 'create dashboard-only role failed ' + JSON.stringify(role.data));
+  const email = 'dash-notif-' + stamp + '@test.example';
+  const created = await call('POST', '/tenant/users', { email, nickname: '仅仪表盘用户', roleId: role.data.role.id, password: 'DashNotify123!' }, adminTok);
+  assert(created.status === 200 && created.data.user, 'create dashboard-only user failed');
+  const login = await call('POST', '/auth/login', { email, password: 'DashNotify123!' });
+  assert(login.status === 200 && login.data.token, 'dashboard-only login failed');
+  const pwd = await call('POST', '/auth/change-password', { oldPassword: 'DashNotify123!', newPassword: 'DashNotify456!' }, login.data.token);
+  assert(pwd.status === 200, 'dashboard-only change password failed ' + JSON.stringify(pwd.data));
+  const list = await call('GET', '/notifications', undefined, login.data.token);
+  assert(list.status === 200 && Array.isArray(list.data.notifications), 'dashboard-only user must read own notifications ' + JSON.stringify(list.data));
+});
+await test('实名/申诉支持按邮箱代创建并返回分页元数据', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  assert(adminLogin.status === 200 && adminLogin.data.token, 'tenant admin login failed');
+  const adminTok = adminLogin.data.token;
+  const roles = await call('GET', '/roles?scope=tenant', undefined, adminTok);
+  const workerRole = (roles.data.roles || []).find((r) => r.roleKey && !['tenant_reader', 'tenant_admin'].includes(r.roleKey));
+  const stamp = Date.now().toString(36);
+  const email = 'email-create-' + stamp + '@test.example';
+  const created = await call('POST', '/tenant/users', { email, nickname: '邮箱代创建用户', roleId: workerRole.id, password: 'EmailCreate123!' }, adminTok);
+  assert(created.status === 200 && created.data.user, 'create email target user failed');
+  const rn = await call('POST', '/tenant/realname', { action: 'create', userEmail: email, realName: '邮箱实名测试', idNumber: '110101199001011234', faceResult: 'pending', reason: '邮箱代实名测试' }, adminTok);
+  assert(rn.status === 200 && rn.data.id, 'create realname by email failed ' + JSON.stringify(rn.data));
+  const ap = await call('POST', '/tenant/appeals', { action: 'create', userEmail: email, kind: 'account', reason: '邮箱代申诉测试' }, adminTok);
+  assert(ap.status === 200 && ap.data.id, 'create appeal by email failed ' + JSON.stringify(ap.data));
+  const bad = await call('POST', '/tenant/realname', { action: 'create', userEmail: 'none-' + stamp + '@test.example', realName: '不存在用户', reason: '未知邮箱测试' }, adminTok);
+  assert(bad.status === 400 && bad.data.error === 'user_invalid', 'unknown email must be rejected');
+  const rnList = await call('GET', '/tenant/realname?page=1&pageSize=1', undefined, adminTok);
+  assert(rnList.status === 200 && rnList.data.requests.length <= 1 && Number(rnList.data.total) >= 1 && Number(rnList.data.pages) >= 1 && Number(rnList.data.pageSize) === 1, 'realname pagination meta missing ' + JSON.stringify(rnList.data).slice(0, 200));
+  const apList = await call('GET', '/tenant/appeals?page=1&pageSize=1', undefined, adminTok);
+  assert(apList.status === 200 && apList.data.appeals.length <= 1 && Number(apList.data.total) >= 1 && Number(apList.data.pages) >= 1 && Number(apList.data.pageSize) === 1, 'appeal pagination meta missing ' + JSON.stringify(apList.data).slice(0, 200));
+});
 await test('平台重置租户管理员密码同时作废其公开密码重置令牌', async () => {
   const adminRow = sqlite.prepare("SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)='admin@test.example' AND deleted_at IS NULL").get(tenantId);
   assert(adminRow && adminRow.id, 'tenant admin row missing');

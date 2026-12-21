@@ -2361,14 +2361,23 @@ async function handleTenantBlacklists(request, env, db, seg, method, url, auth) 
 async function handleTenantRealname(request, env, db, seg, method, url, auth) {
    const tenantId = requireTenant(auth);
   if (!seg.length && method === 'GET') {
-    requirePerm(auth, 'tenant.realname.view'); const rows = await all(db, 'SELECT r.*, u.nickname, u.email FROM mt_realname_requests r LEFT JOIN mt_tenant_users u ON u.id=r.user_id AND u.tenant_id=r.tenant_id WHERE r.tenant_id=? ORDER BY r.submitted_at DESC', tenantId);
-    return respond(request, 'GET', { ok: true, requests: rows.map((r) => ({ id: r.id, userId: r.user_id, user: r.nickname || '', email: r.email || '', realName: r.real_name, idType: r.id_type, idMasked: r.id_number_masked, faceResult: r.face_result, status: r.status, reason: r.reason, submittedAt: r.submitted_at, reviewedAt: r.reviewed_at })) });
+    requirePerm(auth, 'tenant.realname.view');
+    const { page, pageSize, offset } = pageParams(url, 20);
+    const total = Number((await first(db, 'SELECT COUNT(*) AS c FROM mt_realname_requests WHERE tenant_id=?', tenantId))?.c || 0);
+    const rows = await all(db, 'SELECT r.*, u.nickname, u.email FROM mt_realname_requests r LEFT JOIN mt_tenant_users u ON u.id=r.user_id AND u.tenant_id=r.tenant_id WHERE r.tenant_id=? ORDER BY r.submitted_at DESC LIMIT ? OFFSET ?', tenantId, pageSize, offset);
+    return respond(request, 'GET', { ok: true, requests: rows.map((r) => ({ id: r.id, userId: r.user_id, user: r.nickname || '', email: r.email || '', realName: r.real_name, idType: r.id_type, idMasked: r.id_number_masked, faceResult: r.face_result, status: r.status, reason: r.reason, submittedAt: r.submitted_at, reviewedAt: r.reviewed_at })), total, page, pageSize, pages: Math.max(1, Math.ceil(total / pageSize)) });
   }
   if (method === 'POST') {
     const body = await readJson(request); const id = str(body.id, 80);
-    if (body.action === 'create' || body.userId) {
+    if (body.action === 'create' || body.userId || body.userEmail) {
       if (!hasPerm(auth, 'tenant.users.edit')) fail(403, 'permission_denied', { permission: 'tenant.users.edit' });
-      const userId = str(body.userId, 80); const u = await first(db, 'SELECT id FROM mt_tenant_users WHERE id=? AND tenant_id=? AND deleted_at IS NULL', userId, tenantId); if (!u) fail(400, 'user_invalid');
+      const rnEmail = str(body.userEmail, 200).toLowerCase();
+      const rnUserId = str(body.userId, 80);
+      const u = rnEmail
+        ? await first(db, "SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)=? AND status='active' AND deleted_at IS NULL", tenantId, rnEmail)
+        : await first(db, 'SELECT id FROM mt_tenant_users WHERE id=? AND tenant_id=? AND deleted_at IS NULL', rnUserId, tenantId);
+      if (!u) fail(400, 'user_invalid');
+      const userId = u.id;
       if (!str(body.realName, 80)) fail(400, 'realname_required');
       const newId = uuid(); const num = str(body.idNumber, 200); const rnNow = now();
       const rnSalt = String(env.ADMIN_SALT || env.PUBLIC_AUTH_SALT || env.ANALYTICS_SALT || '');
@@ -2394,14 +2403,23 @@ async function handleTenantRealname(request, env, db, seg, method, url, auth) {
 async function handleTenantAppeals(request, env, db, seg, method, url, auth) {
    const tenantId = requireTenant(auth);
   if (!seg.length && method === 'GET') {
-    requirePerm(auth, 'tenant.appeals.view'); const rows = await all(db, 'SELECT a.*, u.nickname, u.email FROM mt_appeals a LEFT JOIN mt_tenant_users u ON u.id=a.user_id AND u.tenant_id=a.tenant_id WHERE a.tenant_id=? ORDER BY a.created_at DESC', tenantId);
-    return respond(request, 'GET', { ok: true, appeals: rows.map((a) => ({ id: a.id, userId: a.user_id, user: a.nickname || '', email: a.email || '', kind: a.kind, targetId: a.target_id, reason: a.reason, evidence: safeJson(a.evidence_json, []), status: a.status, resolution: a.resolution, createdAt: a.created_at, resolvedAt: a.resolved_at })) });
+    requirePerm(auth, 'tenant.appeals.view');
+    const { page, pageSize, offset } = pageParams(url, 20);
+    const total = Number((await first(db, 'SELECT COUNT(*) AS c FROM mt_appeals WHERE tenant_id=?', tenantId))?.c || 0);
+    const rows = await all(db, 'SELECT a.*, u.nickname, u.email FROM mt_appeals a LEFT JOIN mt_tenant_users u ON u.id=a.user_id AND u.tenant_id=a.tenant_id WHERE a.tenant_id=? ORDER BY a.created_at DESC LIMIT ? OFFSET ?', tenantId, pageSize, offset);
+    return respond(request, 'GET', { ok: true, appeals: rows.map((a) => ({ id: a.id, userId: a.user_id, user: a.nickname || '', email: a.email || '', kind: a.kind, targetId: a.target_id, reason: a.reason, evidence: safeJson(a.evidence_json, []), status: a.status, resolution: a.resolution, createdAt: a.created_at, resolvedAt: a.resolved_at })), total, page, pageSize, pages: Math.max(1, Math.ceil(total / pageSize)) });
   }
   if (method === 'POST') {
     const body = await readJson(request);
-    if (body.action === 'create' || body.userId) {
+    if (body.action === 'create' || body.userId || body.userEmail) {
       if (!hasPerm(auth, 'tenant.users.edit')) fail(403, 'permission_denied', { permission: 'tenant.users.edit' });
-      const userId = str(body.userId, 80); const u = await first(db, 'SELECT id FROM mt_tenant_users WHERE id=? AND tenant_id=? AND deleted_at IS NULL', userId, tenantId); if (!u) fail(400, 'user_invalid');
+      const apEmail = str(body.userEmail, 200).toLowerCase();
+      const apUserId = str(body.userId, 80);
+      const u = apEmail
+        ? await first(db, "SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)=? AND status='active' AND deleted_at IS NULL", tenantId, apEmail)
+        : await first(db, 'SELECT id FROM mt_tenant_users WHERE id=? AND tenant_id=? AND deleted_at IS NULL', apUserId, tenantId);
+      if (!u) fail(400, 'user_invalid');
+      const userId = u.id;
       if (!str(body.reason, 2000)) fail(400, 'reason_required');
       const appealKind = str(body.kind, 30) || 'account';
       const appealTarget = str(body.targetId, 100);
@@ -2814,7 +2832,11 @@ async function handleOverview(request, env, db, seg, method, url, auth) {
 async function handleNotifications(request, env, db, seg, method, url, auth) {
   const isPlatform = auth.effectiveScope === 'platform' && !auth.supportMode;
   const scope = isPlatform ? 'platform' : 'tenant'; const tid = isPlatform ? '' : auth.tenantId;
-  requirePerm(auth, scope === 'platform' ? 'platform.ops.view' : 'tenant.users.view');
+  if (isPlatform) {
+    if (!hasPerm(auth, 'platform.ops.view') && !hasPerm(auth, 'platform.tenants.view') && !hasPerm(auth, 'platform.admins.view')) fail(403, 'permission_denied', { permission: 'platform.ops.view' });
+  } else if (!hasPerm(auth, 'tenant.users.view') && !hasPerm(auth, 'tenant.dashboard.view') && !hasPerm(auth, 'tenant.stats.view')) {
+    fail(403, 'permission_denied', { permission: 'tenant.users.view' });
+  }
   const scopeSql = isPlatform ? 'scope=?' : 'scope=? AND tenant_id=?';
   const scopeArgs = isPlatform ? ['platform'] : ['tenant', tid];
   const email = String((auth.user && auth.user.email) || '').toLowerCase();

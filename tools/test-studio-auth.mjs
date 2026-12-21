@@ -848,6 +848,11 @@ await test('前端静态断言：app.js/admin.js 无浏览器 GitHub Token 存�
   assert(admin.includes('id="admin-notifications"') && admin.includes('data-notif-read') && admin.includes('a-notif-readall'), 'dashboard must show notification center with mark read');
   assert(admin.includes('id="a-new-rn"') && admin.includes('id="a-new-appeal"'), 'realname and appeals pages must expose admin create entries');
   assert(admin.includes("api('/tenant/invites?page=' + invitePage") && admin.includes('id="inv-page-size"'), 'invite records must use server pagination');
+  assert(admin.includes("route === '/tenant/articles'") && admin.includes("route === '/tenant/backups'"), 'record routes must have route permission metadata');
+  assert(admin.includes("canAny(['tenant.users.view', 'tenant.dashboard.view', 'tenant.stats.view'])"), 'notification center visibility must match backend permission');
+  assert(admin.includes("hint: '用户超过100人时使用；填写后优先按邮箱匹配活跃用户'") && admin.includes('{ userEmail: String(d.userEmail).trim() }'), 'realname/appeals create must support email fallback');
+  assert(admin.includes('id="rn-page-size"') && admin.includes('id="ap-page-size"'), 'realname and appeals lists must use server pagination');
+  assert(admin.includes('var muteText =') && admin.includes('<span>禁言状态</span>'), 'user detail must show accurate muted state');
 
   assert(!githubFn.includes("request.headers.get('X-GitHub-Token')"), 'GitHub proxy reads browser token header');
   assert(!aiFn.includes("request.headers.get('Authorization')"), 'AI proxy reads browser Authorization');
