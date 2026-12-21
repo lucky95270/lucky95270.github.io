@@ -2127,7 +2127,8 @@ async function handleRecords(request, env, db, seg, method, url, auth, resource)
     let status = resource === 'articles' ? row.status : (body.status || data.status || row.status);
     if (cfg.fields.some((f) => f.key === 'status')) data.status = status;
     const name = data.name || data.title || data.code || row.name;
-    await run(db, 'UPDATE mt_records SET name=?, status=?, data_json=?, updated_by=?, updated_at=? WHERE id=?', name, status, JSON.stringify(data), auth.userId, now(), id);
+    const recordUpd = await run(db, 'UPDATE mt_records SET name=?, status=?, data_json=?, updated_by=?, updated_at=? WHERE id=? AND scope=? AND tenant_id=? AND resource=? AND deleted_at IS NULL AND updated_at=?', name, status, JSON.stringify(data), auth.userId, now(), id, cfg.scope, tenantId, resource, row.updated_at);
+    if (!recordUpd || !recordUpd.meta || Number(recordUpd.meta.changes) !== 1) fail(409, 'record_changed');
     await audit(db, auth, 'record.edit.' + resource, resource, id, name, str(body.reason, 300), { name: row.name, status: row.status }, { name, status }, { ipHash: await ipHash(request, env) });
     return respond(request, 'PATCH', { ok: true, record: recordRow(await first(db, 'SELECT * FROM mt_records WHERE id=?', id)) });
   }
@@ -2135,7 +2136,8 @@ async function handleRecords(request, env, db, seg, method, url, auth, resource)
     if (resource === 'articles') fail(409, 'article_delete_requires_trash_and_action');
     requirePerm(auth, cfg.permDelete || cfg.permManage);
     const body = await readJson(request).catch(() => ({}));
-    await run(db, 'UPDATE mt_records SET deleted_at=?, updated_by=?, updated_at=? WHERE id=?', now(), auth.userId, now(), id);
+    const recordDel = await run(db, 'UPDATE mt_records SET deleted_at=?, updated_by=?, updated_at=? WHERE id=? AND scope=? AND tenant_id=? AND resource=? AND deleted_at IS NULL AND updated_at=?', now(), auth.userId, now(), id, cfg.scope, tenantId, resource, row.updated_at);
+    if (!recordDel || !recordDel.meta || Number(recordDel.meta.changes) !== 1) fail(409, 'record_changed');
     await audit(db, auth, 'record.delete.' + resource, resource, id, row.name, str(body.reason, 300), { name: row.name }, null, { ipHash: await ipHash(request, env) });
     return respond(request, 'DELETE', { ok: true });
   }
