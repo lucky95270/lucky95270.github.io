@@ -518,11 +518,10 @@ async function loginLimitCheck(db, key) {
   return row || null;
 }
 async function loginLimitFail(db, key) {
-  const ts = now(); const row = await first(db, 'SELECT * FROM mt_login_attempts WHERE bucket=?', key);
-  const failures = (row ? Number(row.failures) : 0) + 1;
-  const locked = failures >= 5 ? ts + 5 * 60 * 1000 : null;
-  if (row) await run(db, 'UPDATE mt_login_attempts SET failures=?, updated_at=?, locked_until=? WHERE bucket=?', failures, ts, locked, key);
-  else await run(db, 'INSERT INTO mt_login_attempts (bucket, failures, first_at, locked_until, updated_at) VALUES (?,?,?,?,?)', key, failures, row ? row.first_at : ts, locked, ts);
+  const ts = now(); const lockUntil = ts + 5 * 60 * 1000;
+  // 原子 UPSERT：并发失败登录不会再出现“先查后插”主键冲突（500），也不会因读改写竞态漏记次数。
+  await run(db, "INSERT INTO mt_login_attempts (bucket, failures, first_at, locked_until, updated_at) VALUES (?,1,?,NULL,?) ON CONFLICT(bucket) DO UPDATE SET failures=CASE WHEN mt_login_attempts.locked_until IS NOT NULL AND mt_login_attempts.locked_until <= ? THEN 1 ELSE mt_login_attempts.failures + 1 END, first_at=CASE WHEN mt_login_attempts.locked_until IS NOT NULL AND mt_login_attempts.locked_until <= ? THEN ? ELSE mt_login_attempts.first_at END, locked_until=CASE WHEN (CASE WHEN mt_login_attempts.locked_until IS NOT NULL AND mt_login_attempts.locked_until <= ? THEN 1 ELSE mt_login_attempts.failures + 1 END) >= 5 THEN ? ELSE NULL END, updated_at=?",
+    key, ts, ts, ts, ts, ts, ts, lockUntil, ts);
 }
 async function loginLimitClear(db, key) { try { await run(db, 'DELETE FROM mt_login_attempts WHERE bucket=?', key); } catch (e) {} }
 
@@ -915,6 +914,7 @@ async function handlePlatformTenants(request, env, db, seg, method, url) {
       if (['trashed', 'destroyed'].includes(tenant.status)) fail(409, 'tenant_trashed');
       if (action === 'enable' && tenant.status === 'expired') fail(409, 'tenant_expired');
       if (action === 'enable' && tenant.status === 'trial') fail(409, 'tenant_trial');
+      if (action === 'enable' && tenant.expires_at && Number(tenant.expires_at) <= now()) fail(409, 'tenant_expired');
       const next = action === 'suspend' ? 'suspended' : 'active';
       if (tenant.status !== next) {
         const statusUpd = await run(db, 'UPDATE mt_tenants SET status=?, updated_at=? WHERE id=? AND status=?', next, now(), id, tenant.status);
@@ -1456,8 +1456,19 @@ async function handleMenus(request, env, db, seg, method, url, auth) {
     requirePlatform(auth); requirePerm(auth, 'platform.roles.edit');
     const menu = await first(db, 'SELECT * FROM mt_menus WHERE id=?', seg[0]); if (!menu) fail(404, 'menu_not_found');
     const body = await readJson(request);
-    await run(db, 'UPDATE mt_menus SET label=?, icon=?, path=?, permission_key=?, sort_order=?, visible=?, status=? WHERE id=?', body.label !== undefined ? str(body.label, 80) : menu.label, body.icon !== undefined ? str(body.icon, 20) : menu.icon, body.path !== undefined ? str(body.path, 200) : menu.path, body.permission !== undefined ? str(body.permission, 120) : menu.permission_key, body.sortOrder !== undefined ? int(body.sortOrder, menu.sort_order) : menu.sort_order, body.visible !== undefined ? (bool(body.visible) ? 1 : 0) : menu.visible, body.status !== undefined ? (['active', 'disabled'].includes(body.status) ? body.status : menu.status) : menu.status, menu.id);
-    await audit(db, auth, 'menu.edit', 'menu', menu.id, menu.label, str(body.reason, 300), { label: menu.label, path: menu.path }, body, { ipHash: await ipHash(request, env) });
+    const nextLabel = body.label !== undefined ? str(body.label, 80) : menu.label; if (!nextLabel) fail(400, 'label_required');
+    const nextPath = body.path !== undefined ? str(body.path, 200) : menu.path;
+    if (nextPath && (!/^\/[A-Za-z0-9_\-./?=&%#]*$/.test(nextPath) || nextPath.includes('..') || nextPath.includes('//'))) fail(400, 'path_invalid');
+    const nextPermission = body.permission !== undefined ? str(body.permission, 120) : menu.permission_key;
+    if (nextPermission && !PERMISSIONS.some((p) => p.scope === menu.scope && p.key === nextPermission)) fail(400, 'permission_invalid');
+    if (body.status !== undefined && !['active', 'disabled'].includes(body.status)) fail(400, 'status_invalid');
+    const nextIcon = body.icon !== undefined ? str(body.icon, 20) : menu.icon;
+    const nextSort = body.sortOrder !== undefined ? int(body.sortOrder, menu.sort_order) : menu.sort_order;
+    const nextVisible = body.visible !== undefined ? (bool(body.visible) ? 1 : 0) : menu.visible;
+    const nextStatus = body.status !== undefined ? body.status : menu.status;
+    const beforeMenu = { label: menu.label, icon: menu.icon, path: menu.path, permission: menu.permission_key, sortOrder: menu.sort_order, visible: !!Number(menu.visible), status: menu.status };
+    await run(db, 'UPDATE mt_menus SET label=?, icon=?, path=?, permission_key=?, sort_order=?, visible=?, status=? WHERE id=?', nextLabel, nextIcon, nextPath, nextPermission, nextSort, nextVisible, nextStatus, menu.id);
+    await audit(db, auth, 'menu.edit', 'menu', menu.id, nextLabel, str(body.reason, 300), beforeMenu, { label: nextLabel, icon: nextIcon, path: nextPath, permission: nextPermission, sortOrder: nextSort, visible: !!nextVisible, status: nextStatus }, { ipHash: await ipHash(request, env) });
     return respond(request, 'PATCH', { ok: true });
   }
   fail(405, 'method_not_allowed');
@@ -1599,8 +1610,10 @@ async function syncUserTags(db, tenantId, userId, tags) {
   await run(db, 'DELETE FROM mt_user_tag_links WHERE tenant_id=? AND user_id=?', tenantId, userId);
   const ts = now();
   for (const name of list) {
-    let tag = await first(db, 'SELECT id FROM mt_user_tags WHERE tenant_id=? AND name=?', tenantId, name);
-    if (!tag) { const id = uuid(); await run(db, 'INSERT INTO mt_user_tags (id, tenant_id, name, kind, rule_json, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)', id, tenantId, name, 'manual', '{}', 'active', ts, ts); tag = { id }; }
+    // 并发创建同名新标签时，先查后插会发生 UNIQUE(tenant_id,name) 冲突并返回 500；使用 INSERT OR IGNORE 后重查保证幂等。
+    await run(db, 'INSERT OR IGNORE INTO mt_user_tags (id, tenant_id, name, kind, rule_json, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)', uuid(), tenantId, name, 'manual', '{}', 'active', ts, ts);
+    const tag = await first(db, 'SELECT id FROM mt_user_tags WHERE tenant_id=? AND name=?', tenantId, name);
+    if (!tag) continue;
     await run(db, 'INSERT OR IGNORE INTO mt_user_tag_links (tenant_id, user_id, tag_id, created_at) VALUES (?,?,?,?)', tenantId, userId, tag.id, ts);
   }
   return list;
@@ -1859,11 +1872,14 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
       requirePerm(auth, 'tenant.users.reset_password');
       assertPasswordPolicy(str(body.password, 200));
     }
+    const nextPasswordHash = body.password ? await hashPassword(str(body.password, 200)) : null;
     const nextPhone = body.phone !== undefined ? str(body.phone, 40) : (row.phone || '');
     const nextLoginName = body.loginName !== undefined || body.login !== undefined ? str(body.loginName !== undefined ? body.loginName : body.login, 80) : (row.login_name || '');
     if (nextLoginName && await first(db, 'SELECT id FROM mt_tenant_users WHERE tenant_id=? AND id<>? AND lower(COALESCE(login_name,\'\'))=lower(?) AND deleted_at IS NULL', tenantId, id, nextLoginName)) fail(409, 'login_name_exists');
-    let patchSql = 'UPDATE mt_tenant_users SET nickname=?, email=?, phone=?, login_name=?, role_id=?, user_type=?, level_id=?, growth_value=?, remark=?, tags_json=?, updated_at=? WHERE id=? AND COALESCE(role_id,\'\')=? AND status=? AND tenant_id=? AND deleted_at IS NULL AND updated_at=?';
-    const patchArgs = [body.nickname !== undefined ? str(body.nickname, 80) : row.nickname, email, nextPhone, nextLoginName, roleId, nextUserType, nextLevelId, body.growthValue !== undefined ? Math.max(0, int(body.growthValue, row.growth_value)) : row.growth_value, body.remark !== undefined ? str(body.remark, 500) : row.remark, JSON.stringify(tags), now(), id, row.role_id || '', row.status, tenantId, row.updated_at];
+    let patchSql = 'UPDATE mt_tenant_users SET nickname=?, email=?, phone=?, login_name=?, role_id=?, user_type=?, level_id=?, growth_value=?, remark=?, tags_json=?, updated_at=?' + (nextPasswordHash ? ', password_hash=?, must_change_password=1' : '') + ' WHERE id=? AND COALESCE(role_id,\'\')=? AND status=? AND tenant_id=? AND deleted_at IS NULL AND updated_at=?';
+    const patchArgs = [body.nickname !== undefined ? str(body.nickname, 80) : row.nickname, email, nextPhone, nextLoginName, roleId, nextUserType, nextLevelId, body.growthValue !== undefined ? Math.max(0, int(body.growthValue, row.growth_value)) : row.growth_value, body.remark !== undefined ? str(body.remark, 500) : row.remark, JSON.stringify(tags), now()];
+    if (nextPasswordHash) patchArgs.push(nextPasswordHash);
+    patchArgs.push(id, row.role_id || '', row.status, tenantId, row.updated_at);
     if (demoteLastGuard) {
       patchSql += " AND (SELECT COUNT(*) FROM mt_tenant_users u JOIN mt_roles r ON r.id=u.role_id WHERE u.tenant_id=? AND u.status='active' AND u.deleted_at IS NULL AND r.scope='tenant' AND r.tenant_id=? AND r.role_key='tenant_admin') > 1";
       patchArgs.push(tenantId, tenantId);
@@ -1875,12 +1891,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
       await run(db, 'INSERT OR IGNORE INTO mt_tenant_user_roles (user_id, role_id, created_at) VALUES (?,?,?)', id, roleId, now());
     }
     if (body.tags !== undefined) await syncUserTags(db, tenantId, id, tags);
-    if (roleId !== row.role_id || nextUserType !== row.user_type) await revokeSessions(db, 'tenant', id);
-    if (body.password) {
-      const patchPwdUpd = await run(db, 'UPDATE mt_tenant_users SET password_hash=?, must_change_password=1, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL', await hashPassword(str(body.password, 200)), now(), id, tenantId);
-      if (!patchPwdUpd || !patchPwdUpd.meta || Number(patchPwdUpd.meta.changes) !== 1) fail(409, 'user_state_changed');
-      await revokeSessions(db, 'tenant', id);
-    }
+    if (roleId !== row.role_id || nextUserType !== row.user_type || nextPasswordHash) await revokeSessions(db, 'tenant', id);
     await audit(db, auth, 'user.edit', 'tenant_user', id, body.nickname !== undefined ? str(body.nickname, 80) : row.nickname, str(body.reason, 300), { nickname: row.nickname, email: row.email, roleId: row.role_id, tags: safeJson(row.tags_json, []) }, { email, roleId, tags }, { ipHash: await ipHash(request, env) });
     return respond(request, 'PATCH', { ok: true, user: serializeTenantUser(await first(db, 'SELECT u.*, r.name AS role_name FROM mt_tenant_users u LEFT JOIN mt_roles r ON r.id=u.role_id WHERE u.id=?', id)) });
   }

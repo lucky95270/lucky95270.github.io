@@ -535,6 +535,92 @@ await test('配额输入统一校验：套餐/租户创建与套餐更新', asyn
   const orphan = await call('GET', '/platform/tenants?q=配额非法租户', undefined, ownerToken);
   assert(orphan.status === 200 && !orphan.data.tenants.some((t) => t.slug === 'bad-quota-tenant'), 'failed quota tenant must not leave orphan');
 });
+await test('租户启用不能绕过已到期的订阅', async () => {
+  const created = await call('POST', '/platform/tenants', { name: '暂停到期租户', slug: 'suspended-expired-test', contactEmail: 'susp-exp@test.example', adminEmail: 'susp-exp@test.example', adminPassword: 'SuspExp123!', planId: 'plan_free', months: 1 }, ownerToken);
+  assert(created.status === 200 && created.data.tenantId, 'create suspended-expired tenant failed ' + JSON.stringify(created.data));
+  const tid = created.data.tenantId;
+  sqlite.prepare("UPDATE mt_tenants SET status='suspended', expires_at=? WHERE id=?").run(Date.now() - 1000, tid);
+  const enable = await call('POST', '/platform/tenants/' + tid + '/actions', { action: 'enable', reason: '尝试启用已到期停用租户' }, ownerToken);
+  assert(enable.status === 409 && enable.data.error === 'tenant_expired', 'enable expired suspended tenant must fail ' + JSON.stringify(enable.data));
+  const detail = await call('GET', '/platform/tenants/' + tid, undefined, ownerToken);
+  assert(detail.status === 200 && detail.data.tenant.status === 'suspended', 'expired suspended tenant status must remain suspended');
+});
+await test('用户编辑密码与资料单条乐观锁原子更新', async () => {
+  const login = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  assert(login.status === 200 && login.data.token, 'tenant admin login failed ' + JSON.stringify(login.data));
+  const tok = login.data.token;
+  const roles = await call('GET', '/roles?scope=tenant', undefined, tok);
+  const workerRole = (roles.data.roles || []).find((r) => r.roleKey && !['tenant_reader', 'tenant_admin'].includes(r.roleKey));
+  assert(workerRole, 'tenant worker role missing');
+  const email = 'atomic-user@test.example';
+  const created = await call('POST', '/tenant/users', { email, nickname: '原子用户', roleId: workerRole.id, password: 'AtomicOld123!' }, tok);
+  assert(created.status === 200 && created.data.user && created.data.user.id, 'create atomic user failed ' + JSON.stringify(created.data));
+  const uid = created.data.user.id;
+  const patched = await call('PATCH', '/tenant/users/' + uid, { nickname: '原子用户改名', phone: '13700001111', password: 'AtomicNew456!' }, tok);
+  assert(patched.status === 200 && patched.data.user && patched.data.user.nickname === '原子用户改名' && patched.data.user.phone === '13700001111' && patched.data.user.mustChangePassword === true, 'atomic patch failed ' + JSON.stringify(patched.data));
+  const oldLogin = await call('POST', '/auth/login', { email, password: 'AtomicOld123!' });
+  assert(oldLogin.status === 401, 'old password must fail after atomic patch ' + JSON.stringify(oldLogin.data));
+  const newLogin = await call('POST', '/auth/login', { email, password: 'AtomicNew456!' });
+  assert(newLogin.status === 200 && newLogin.data.token, 'new password must work after atomic patch ' + JSON.stringify(newLogin.data));
+});
+await test('并发同步用户新标签幂等且不产生 500', async () => {
+  const login = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  assert(login.status === 200 && login.data.token, 'tenant admin login failed');
+  const tok = login.data.token;
+  const roles = await call('GET', '/roles?scope=tenant', undefined, tok);
+  const reader = (roles.data.roles || []).find((r) => r.roleKey === 'tenant_reader');
+  assert(reader, 'tenant reader role missing');
+  const stamp = Date.now().toString(36);
+  const email1 = 'tag-race-1-' + stamp + '@test.example';
+  const email2 = 'tag-race-2-' + stamp + '@test.example';
+  const u1 = await call('POST', '/tenant/users', { email: email1, nickname: '标签并发用户1', roleId: reader.id, userType: 'reader', password: 'TagRace123!' }, tok);
+  const u2 = await call('POST', '/tenant/users', { email: email2, nickname: '标签并发用户2', roleId: reader.id, userType: 'reader', password: 'TagRace123!' }, tok);
+  assert(u1.status === 200 && u1.data.user && u2.status === 200 && u2.data.user, 'create tag race users failed ' + JSON.stringify([u1.data, u2.data]));
+  const tagName = '并发新标签-' + stamp;
+  const [r1, r2] = await Promise.all([
+    call('PATCH', '/tenant/users/' + u1.data.user.id, { tags: [tagName] }, tok),
+    call('PATCH', '/tenant/users/' + u2.data.user.id, { tags: [tagName] }, tok)
+  ]);
+  assert(r1.status === 200 && r2.status === 200, 'concurrent tag sync failed ' + JSON.stringify([r1.data, r2.data]));
+  const tagsRes = await call('GET', '/tenant/tags', undefined, tok);
+  const matched = (tagsRes.data.tags || []).filter((t) => t.name === tagName);
+  assert(matched.length === 1, 'concurrent tag sync must create exactly one tag, got ' + matched.length);
+});
+await test('平台菜单更新输入校验', async () => {
+  const list = await call('GET', '/menus?scope=platform', undefined, ownerToken);
+  assert(list.status === 200 && Array.isArray(list.data.menus), 'platform menu list failed');
+  const menu = list.data.menus.find((m) => m.path && m.permission);
+  assert(menu, 'no editable platform menu with path/permission');
+  const blank = await call('PATCH', '/menus/' + menu.id, { label: '   ', reason: '空名称校验' }, ownerToken);
+  assert(blank.status === 400 && blank.data.error === 'label_required', 'blank menu label must fail ' + JSON.stringify(blank.data));
+  const badPath = await call('PATCH', '/menus/' + menu.id, { path: 'javascript:alert(1)', reason: '非法路径校验' }, ownerToken);
+  assert(badPath.status === 400 && badPath.data.error === 'path_invalid', 'javascript menu path must fail ' + JSON.stringify(badPath.data));
+  const protoRel = await call('PATCH', '/menus/' + menu.id, { path: '//evil.example/x', reason: '协议相对路径校验' }, ownerToken);
+  assert(protoRel.status === 400 && protoRel.data.error === 'path_invalid', 'protocol-relative menu path must fail ' + JSON.stringify(protoRel.data));
+  const badPerm = await call('PATCH', '/menus/' + menu.id, { permission: 'not.a.real.permission', reason: '非法权限校验' }, ownerToken);
+  assert(badPerm.status === 400 && badPerm.data.error === 'permission_invalid', 'unknown menu permission must fail ' + JSON.stringify(badPerm.data));
+  const badStatus = await call('PATCH', '/menus/' + menu.id, { status: 'broken', reason: '非法状态校验' }, ownerToken);
+  assert(badStatus.status === 400 && badStatus.data.error === 'status_invalid', 'invalid menu status must fail ' + JSON.stringify(badStatus.data));
+  const ok = await call('PATCH', '/menus/' + menu.id, { label: menu.label + ' · 回归', icon: menu.icon, path: menu.path, permission: menu.permission, sortOrder: menu.sortOrder, visible: menu.visible, status: menu.status, reason: '菜单校验保存' }, ownerToken);
+  assert(ok.status === 200 && ok.data.ok, 'valid menu update failed ' + JSON.stringify(ok.data));
+  const restore = await call('PATCH', '/menus/' + menu.id, { label: menu.label, icon: menu.icon, path: menu.path, permission: menu.permission, sortOrder: menu.sortOrder, visible: menu.visible, status: menu.status, reason: '恢复菜单名称' }, ownerToken);
+  assert(restore.status === 200 && restore.data.ok, 'restore menu failed ' + JSON.stringify(restore.data));
+});
+await test('并发登录失败计数原子限流', async () => {
+  const role = await call('GET', '/roles?scope=platform', undefined, ownerToken);
+  const opsRole = (role.data.roles || []).find((r) => r.roleKey === 'super_admin') || (role.data.roles || [])[0];
+  assert(opsRole, 'platform role missing');
+  const created = await call('POST', '/platform/admins', { name: '并发限流测试', email: 'concurrent-lock@test.example', password: 'Concurrent123!', roleId: 'role_platform_ops_admin' }, ownerToken);
+  if (created.status !== 200) {
+    const alt = await call('POST', '/platform/admins', { name: '并发限流测试', email: 'concurrent-lock@test.example', password: 'Concurrent123!', roleId: opsRole.id }, ownerToken);
+    assert(alt.status === 200, 'create concurrent lock admin failed ' + JSON.stringify(alt.data));
+  }
+  const attempts = await Promise.all(Array.from({ length: 8 }, () => call('POST', '/auth/login', { email: 'concurrent-lock@test.example', password: 'WrongPass123!' })));
+  assert(attempts.every((r) => r.status === 401 || r.status === 429), 'concurrent failures must return 401/429, got ' + JSON.stringify(attempts.map((r) => r.status)));
+  assert(attempts.some((r) => r.status === 401), 'concurrent failures should include unauthorized attempts');
+  const locked = await call('POST', '/auth/login', { email: 'concurrent-lock@test.example', password: 'Concurrent123!' });
+  assert(locked.status === 429 && locked.data.error === 'too_many_attempts', 'account must be locked after concurrent failures ' + JSON.stringify(locked.data));
+});
 console.log(`\n通过 ${pass} 项，失败 ${fail} 项`);
 await rm(tmp, { recursive: true, force: true });
 if (fail) process.exitCode = 1;
