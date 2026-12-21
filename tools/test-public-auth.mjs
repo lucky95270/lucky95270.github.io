@@ -1188,6 +1188,32 @@ await test('公开注册遵循租户 users 配额且不阻断已有账号', asyn
   }
 });
 
+await test('租户 expires_at 到期后公开登录/会话/注册/重置实时拦截', async () => {
+  const email = 'live-expiry@example.test';
+  await register(email, STRONG_PASSWORD, '实时到期用户');
+  const logged = await login(email, STRONG_PASSWORD);
+  assertEqual(logged.status, 200, 'pre-expiry login');
+  const before = capturedResetLinks.length;
+  await callAuth('POST', '/forgot-password', { email });
+  const link = capturedResetLinks.slice(before)[0];
+  assert(link, 'reset link for expiry test missing');
+  const token = new URL(link).searchParams.get('public_reset');
+  db.sqlite.prepare('UPDATE mt_tenants SET expires_at=? WHERE id=?').run(Date.now() - 1000, DEFAULT_TENANT_ID);
+  try {
+    assertEqual((await callAuth('GET', '/me', undefined, logged.session)).status, 401, 'expired tenant existing session');
+    const loginRes = await login(email, STRONG_PASSWORD);
+    assertEqual(loginRes.status, 503, 'expired tenant login');
+    assertEqual(loginRes.data.error, 'service_unavailable', 'expired tenant login code');
+    const regRes = await register('live-expiry-new@example.test', STRONG_PASSWORD, '到期注册');
+    assertEqual(regRes.status, 503, 'expired tenant register');
+    const resetRes = await callAuth('POST', '/reset-password', { token, password: 'Another#Pass93' });
+    assertEqual(resetRes.status, 400, 'expired tenant reset');
+    assertEqual(resetRes.data.error, 'invalid_or_expired_token', 'expired tenant reset code');
+  } finally {
+    db.sqlite.prepare('UPDATE mt_tenants SET expires_at=NULL WHERE id=?').run(DEFAULT_TENANT_ID);
+  }
+});
+
 /* ============================================================
  * 私有 GitHub 用户目录存储
  * ============================================================ */

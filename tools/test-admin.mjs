@@ -1564,6 +1564,52 @@ await test('用户详情角色列表包含有效临时角色授权', async () =>
   assert(detail.status === 200, 'user detail failed');
   assert((detail.data.roles || []).some((r) => r.id === adminRole.id), 'user detail roles must include active temp grant role');
 });
+await test('租户 expires_at 到期即时阻止后台登录并可通过续费恢复', async () => {
+  const stamp = Date.now().toString(36);
+  const email = 'expiry-admin-' + stamp + '@test.example';
+  const created = await call('POST', '/platform/tenants', { name: '到期实时租户' + stamp, slug: 'expiry-' + stamp, contactEmail: email, adminEmail: email, adminPassword: 'ExpiryAdmin123!', planId: 'plan_free', trial: true, reason: '到期实时拦截测试' }, ownerToken);
+  assert(created.status === 200 && created.data.tenantId, 'create expiry tenant failed ' + JSON.stringify(created.data));
+  const tid = created.data.tenantId; const initial = created.data.adminPassword;
+  sqlite.prepare("UPDATE mt_tenants SET expires_at=?, status='active' WHERE id=?").run(Date.now() - 1000, tid);
+  const blocked = await call('POST', '/auth/login', { email, password: initial });
+  assert(blocked.status === 403 && blocked.data.error === 'tenant_expired', 'active tenant with past expires_at must block login ' + JSON.stringify(blocked.data));
+  const renewed = await call('POST', '/platform/tenants/' + tid + '/actions', { action: 'renew', months: 1, reason: '续费恢复到期租户' }, ownerToken);
+  assert(renewed.status === 200, 'renew expired-time tenant failed ' + JSON.stringify(renewed.data));
+  const ok = await call('POST', '/auth/login', { email, password: initial });
+  assert(ok.status === 200 && ok.data.token, 'renewed tenant login must succeed ' + JSON.stringify(ok.data));
+});
+await test('回收站文章禁止置顶、推荐与定时发布', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  assert(adminLogin.status === 200 && adminLogin.data.token, 'tenant admin login failed');
+  const adminTok = adminLogin.data.token;
+  const stamp = Date.now().toString(36);
+  const created = await call('POST', '/records/articles', { title: '回收站状态机文章' + stamp, status: 'draft', body: 'content', reason: '创建测试文章' }, adminTok);
+  assert(created.status === 200 && created.data.record && created.data.record.id, 'create article failed ' + JSON.stringify(created.data));
+  const id = created.data.record.id;
+  const trash = await call('POST', '/records/articles/' + id + '/actions', { action: 'trash', reason: '移入回收站状态机测试' }, adminTok);
+  assert(trash.status === 200, 'trash article failed ' + JSON.stringify(trash.data));
+  const pin = await call('POST', '/records/articles/' + id + '/actions', { action: 'pin', reason: '不应允许置顶回收站文章' }, adminTok);
+  assert(pin.status === 409 && pin.data.error === 'state_not_allowed', 'trashed article must not be pinned ' + JSON.stringify(pin.data));
+  const rec = await call('POST', '/records/articles/' + id + '/actions', { action: 'recommend', reason: '不应允许推荐回收站文章' }, adminTok);
+  assert(rec.status === 409 && rec.data.error === 'state_not_allowed', 'trashed article must not be recommended ' + JSON.stringify(rec.data));
+  const sch = await call('POST', '/records/articles/' + id + '/actions', { action: 'schedule', scheduledAt: Date.now() + 3600000, reason: '不应允许定时回收站文章' }, adminTok);
+  assert(sch.status === 409 && sch.data.error === 'state_not_allowed', 'trashed article must not be scheduled ' + JSON.stringify(sch.data));
+});
+await test('邀请列表把已过期的 pending 邀请显示为 expired', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  assert(adminLogin.status === 200 && adminLogin.data.token, 'tenant admin login failed');
+  const adminTok = adminLogin.data.token;
+  const roles = await call('GET', '/roles?scope=tenant', undefined, adminTok);
+  const reader = (roles.data.roles || []).find((r) => r.roleKey === 'tenant_reader');
+  const stamp = Date.now().toString(36);
+  const id = 'inv-expired-' + stamp;
+  const now = Date.now();
+  sqlite.prepare('INSERT INTO mt_invites (id, tenant_id, email, role_id, token_hash, status, invited_by, expires_at, created_at) VALUES (?,?,?,?,?,?,?,?,?)').run(id, tenantId, 'expired-invite-' + stamp + '@test.example', reader.id, 'inv-exp-hash-' + stamp, 'pending', '', now - 10000, now - 20000);
+  const list = await call('GET', '/tenant/invites', undefined, adminTok);
+  assert(list.status === 200, 'list invites failed');
+  const row = (list.data.invites || []).find((i) => i.id === id);
+  assert(row && row.status === 'expired', 'expired pending invite must be reported as expired ' + JSON.stringify(row));
+});
 await test('平台重置租户管理员密码同时作废其公开密码重置令牌', async () => {
   const adminRow = sqlite.prepare("SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)='admin@test.example' AND deleted_at IS NULL").get(tenantId);
   assert(adminRow && adminRow.id, 'tenant admin row missing');

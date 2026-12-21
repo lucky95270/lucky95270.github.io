@@ -126,7 +126,7 @@ export async function requirePublicStorageSession(db, request) {
   const tokenHash = await hashPublicSessionToken(token);
   const row = await first(db, `SELECT s.token_hash, s.tenant_id, s.user_id, s.expires_at, s.revoked_at, s.last_seen_at,
       u.status AS user_status, u.deleted_at,
-      t.status AS tenant_status
+      t.status AS tenant_status, t.expires_at AS tenant_expires_at
     FROM public_sessions s
     JOIN mt_tenant_users u ON u.id=s.user_id AND u.tenant_id=s.tenant_id
     JOIN mt_tenants t ON t.id=s.tenant_id
@@ -134,7 +134,7 @@ export async function requirePublicStorageSession(db, request) {
   if (!row) fail(401, 'unauthorized');
   if (row.revoked_at || Number(row.expires_at) <= now()) fail(401, 'unauthorized');
   if (row.user_status !== 'active' || row.deleted_at) fail(401, 'unauthorized');
-  if (['suspended', 'trashed', 'destroyed', 'expired'].includes(row.tenant_status)) fail(401, 'unauthorized');
+  if (['suspended', 'trashed', 'destroyed', 'expired'].includes(row.tenant_status) || (row.tenant_expires_at && Number(row.tenant_expires_at) <= now())) fail(401, 'unauthorized');
   if (!row.last_seen_at || now() - Number(row.last_seen_at) > 5 * 60 * 1000) {
     try {
       await run(db, 'UPDATE public_sessions SET last_seen_at=? WHERE token_hash=?', now(), tokenHash);

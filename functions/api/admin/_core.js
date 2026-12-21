@@ -26,7 +26,7 @@ function str(v, max = 500) { return String(v == null ? '' : v).trim().slice(0, m
 function int(v, def = 0) { const n = Number(v); return Number.isFinite(n) ? Math.round(n) : def; }
 function bool(v) { return v === true || v === 'true' || v === 1 || v === '1'; }
 const TENANT_BLOCKED_STATUSES = ['trashed', 'destroyed', 'suspended', 'expired'];
-function isTenantBlocked(tenant) { return !!(tenant && TENANT_BLOCKED_STATUSES.includes(tenant.status)); }
+function isTenantBlocked(tenant) { return !!(tenant && (TENANT_BLOCKED_STATUSES.includes(tenant.status) || (tenant.expires_at && Number(tenant.expires_at) <= Date.now()))); }
 function sanitizeQuotas(input) {
   if (input === undefined) return undefined;
   if (!input || typeof input !== 'object' || Array.isArray(input)) fail(400, 'invalid_quotas');
@@ -575,7 +575,7 @@ async function handleAuth(request, env, db, seg, method) {
     const t = await first(db, 'SELECT * FROM mt_tenants WHERE id=?', u.tenant_id);
     if (!t || t.status === 'trashed' || t.status === 'destroyed') fail(403, 'tenant_unavailable');
     if (t.status === 'suspended') fail(403, 'tenant_suspended');
-    if (t.status === 'expired') fail(403, 'tenant_expired');
+    if (t.status === 'expired' || (t.expires_at && Number(t.expires_at) <= now())) fail(403, 'tenant_expired');
     await loginLimitClear(db, limiterKey);
     await loginLimitClear(db, emailLimiterKey);
     const token = await issueSession(db, { userType: 'tenant', userId: u.id, tenantId: t.id, request, env });
@@ -699,13 +699,13 @@ async function handleAuth(request, env, db, seg, method) {
       const targetPlatform = await first(db, 'SELECT id FROM mt_platform_users WHERE id=? AND status=?', row.user_id, 'active');
       if (!targetPlatform) fail(400, 'invalid_or_expired_token');
     } else if (row.scope === 'tenant') {
-      const targetTenantUser = await first(db, "SELECT u.id, u.tenant_id FROM mt_tenant_users u JOIN mt_tenants t ON t.id=u.tenant_id WHERE u.id=? AND u.status='active' AND u.deleted_at IS NULL AND t.status NOT IN ('suspended','trashed','destroyed','expired')", row.user_id);
+      const targetTenantUser = await first(db, "SELECT u.id, u.tenant_id FROM mt_tenant_users u JOIN mt_tenants t ON t.id=u.tenant_id WHERE u.id=? AND u.status='active' AND u.deleted_at IS NULL AND t.status NOT IN ('suspended','trashed','destroyed','expired') AND (t.expires_at IS NULL OR t.expires_at>?)", row.user_id, ts);
       if (!targetTenantUser) fail(400, 'invalid_or_expired_token');
       targetUserId = targetTenantUser.id;
     } else fail(400, 'invalid_or_expired_token');
     // 令牌消费、改密与撤销会话同批原子完成，保证一次性令牌不可重放。
     const resetStmts = [
-      db.prepare('UPDATE mt_password_resets SET used_at=? WHERE id=? AND used_at IS NULL AND expires_at>? AND (EXISTS (SELECT 1 FROM mt_platform_users WHERE id=? AND status=\'active\') OR EXISTS (SELECT 1 FROM mt_tenant_users u JOIN mt_tenants t ON t.id=u.tenant_id WHERE u.id=? AND u.status=\'active\' AND u.deleted_at IS NULL AND t.status NOT IN (\'suspended\',\'trashed\',\'destroyed\',\'expired\')))').bind(ts, row.id, ts, targetUserId, targetUserId),
+      db.prepare('UPDATE mt_password_resets SET used_at=? WHERE id=? AND used_at IS NULL AND expires_at>? AND (EXISTS (SELECT 1 FROM mt_platform_users WHERE id=? AND status=\'active\') OR EXISTS (SELECT 1 FROM mt_tenant_users u JOIN mt_tenants t ON t.id=u.tenant_id WHERE u.id=? AND u.status=\'active\' AND u.deleted_at IS NULL AND t.status NOT IN (\'suspended\',\'trashed\',\'destroyed\',\'expired\') AND (t.expires_at IS NULL OR t.expires_at>?)))').bind(ts, row.id, ts, targetUserId, targetUserId, ts),
       row.scope === 'platform'
         ? db.prepare("UPDATE mt_platform_users SET password_hash=?, must_change_password=0, updated_at=? WHERE id=? AND status='active' AND EXISTS (SELECT 1 FROM mt_password_resets WHERE id=? AND used_at=? AND scope='platform')").bind(newHash, ts, row.user_id, row.id, ts)
         : db.prepare("UPDATE mt_tenant_users SET password_hash=?, must_change_password=0, updated_at=? WHERE id=? AND status='active' AND deleted_at IS NULL AND EXISTS (SELECT 1 FROM mt_password_resets WHERE id=? AND used_at=? AND scope='tenant')").bind(newHash, ts, row.user_id, row.id, ts),
@@ -731,7 +731,7 @@ async function handleAuth(request, env, db, seg, method) {
     if (!inv) fail(400, 'invalid_or_expired_invite');
     const tenant = await first(db, 'SELECT * FROM mt_tenants WHERE id=?', inv.tenant_id);
     if (!tenant || ['trashed', 'destroyed', 'suspended'].includes(tenant.status)) fail(403, 'tenant_unavailable');
-    if (tenant.status === 'expired') fail(403, 'tenant_expired');
+    if (tenant.status === 'expired' || (tenant.expires_at && Number(tenant.expires_at) <= now())) fail(403, 'tenant_expired');
     const invitedRoleId = inv.role_id || '';
     let invitedUserType = 'reader';
     let invitedRoleKey = '';
@@ -2119,7 +2119,7 @@ async function handleTenantInvites(request, env, db, seg, method, url, auth) {
    const tenantId = requireTenant(auth);
   if (!seg.length && method === 'GET') {
     requirePerm(auth, 'tenant.users.view'); const rows = await all(db, "SELECT i.*, r.name AS role_name FROM mt_invites i LEFT JOIN mt_roles r ON r.id=i.role_id AND r.scope='tenant' AND r.tenant_id=i.tenant_id WHERE i.tenant_id=? ORDER BY i.created_at DESC", tenantId);
-    return respond(request, 'GET', { ok: true, invites: rows.map((i) => ({ id: i.id, email: i.email, roleId: i.role_id, roleName: i.role_name || '', status: i.status, expiresAt: i.expires_at, createdAt: i.created_at, acceptedAt: i.accepted_at })) });
+    return respond(request, 'GET', { ok: true, invites: rows.map((i) => ({ id: i.id, email: i.email, roleId: i.role_id, roleName: i.role_name || '', status: i.status === 'pending' && Number(i.expires_at) <= Date.now() ? 'expired' : i.status, expiresAt: i.expires_at, createdAt: i.created_at, acceptedAt: i.accepted_at })) });
   }
   if (method === 'POST') {
     requirePerm(auth, 'tenant.users.invite'); const body = await readJson(request);
@@ -2545,9 +2545,9 @@ async function handleRecords(request, env, db, seg, method, url, auth, resource)
       await audit(db, auth, 'article.delete', 'articles', id, row.name, reason, { status: row.status }, { deleted: true }, { ipHash: await ipHash(request, env) });
       return respond(request, 'POST', { ok: true, status: 'deleted' });
     }
-    else if (action === 'pin') { data.pinned = !data.pinned; data.pinExpiresAt = int(body.expiresAt, 0) || null; status = row.status; }
-    else if (action === 'recommend') { data.recommended = !data.recommended; data.recommendSort = int(body.sort, 0); status = row.status; }
-    else if (action === 'schedule') { const at = int(body.scheduledAt, 0); if (!at) fail(400, 'scheduled_at_required'); if (at <= now()) fail(400, 'scheduled_at_invalid'); data.scheduledAt = at; data.status = row.status; status = row.status; }
+    else if (action === 'pin') { if (row.status === 'trash') fail(409, 'state_not_allowed'); data.pinned = !data.pinned; data.pinExpiresAt = int(body.expiresAt, 0) || null; status = row.status; }
+    else if (action === 'recommend') { if (row.status === 'trash') fail(409, 'state_not_allowed'); data.recommended = !data.recommended; data.recommendSort = int(body.sort, 0); status = row.status; }
+    else if (action === 'schedule') { if (row.status === 'trash') fail(409, 'state_not_allowed'); const at = int(body.scheduledAt, 0); if (!at) fail(400, 'scheduled_at_required'); if (at <= now()) fail(400, 'scheduled_at_invalid'); data.scheduledAt = at; data.status = row.status; status = row.status; }
     data.status = status;
     const actionUpd = await run(db, 'UPDATE mt_records SET status=?, data_json=?, updated_by=?, updated_at=? WHERE id=? AND status=? AND deleted_at IS NULL AND updated_at=?', status, JSON.stringify(data), auth.userId, now(), id, row.status, row.updated_at);
     if (!actionUpd || !actionUpd.meta || Number(actionUpd.meta.changes) !== 1) fail(409, 'state_not_allowed');

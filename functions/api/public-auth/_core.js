@@ -468,7 +468,7 @@ async function clearLoginFailures(db, bucket) {
 
 /* ---------------- default tenant / users ---------------- */
 function tenantUsable(tenant) {
-  return !!tenant && !['suspended', 'trashed', 'destroyed', 'expired'].includes(tenant.status);
+  return !!tenant && !['suspended', 'trashed', 'destroyed', 'expired'].includes(tenant.status) && !(tenant.expires_at && Number(tenant.expires_at) <= Date.now());
 }
 function publicUserQuotaLimit(tenant) {
   let quotas = {};
@@ -1027,14 +1027,14 @@ async function handleReset(request, env, db) {
   const tokenHash = await hashResetToken(rawToken);
   const ts = now();
   const row = await first(db, `SELECT r.*, u.email, u.nickname, n.username, u.status AS user_status, u.deleted_at,
-      t.status AS tenant_status
+      t.status AS tenant_status, t.expires_at AS tenant_expires_at
     FROM public_password_resets r
     JOIN mt_tenant_users u ON u.id=r.user_id AND u.tenant_id=r.tenant_id
     LEFT JOIN public_account_names n ON n.tenant_id=u.tenant_id AND n.user_id=u.id
     JOIN mt_tenants t ON t.id=r.tenant_id
     WHERE r.token_hash=? AND r.used_at IS NULL AND r.expires_at>?`, tokenHash, ts);
   if (!row) fail(400, 'invalid_or_expired_token', { message: '重置链接无效或已过期' });
-  if (row.user_status !== 'active' || row.deleted_at || ['suspended', 'trashed', 'destroyed', 'expired'].includes(row.tenant_status)) {
+  if (row.user_status !== 'active' || row.deleted_at || ['suspended', 'trashed', 'destroyed', 'expired'].includes(row.tenant_status) || (row.tenant_expires_at && Number(row.tenant_expires_at) <= ts)) {
     fail(400, 'invalid_or_expired_token', { message: '重置链接无效或已过期' });
   }
   const policy = validatePassword(password, { email: row.email, nickname: row.nickname, username: row.username });
@@ -1062,14 +1062,14 @@ async function findPublicSessionByToken(db, token) {
   const row = await first(db, `SELECT s.token_hash, s.tenant_id, s.user_id, s.expires_at, s.revoked_at, s.last_seen_at,
       u.nickname, u.email, n.username, u.role_id, u.user_type, u.status AS user_status, u.must_change_password,
       u.last_login_at, u.created_at AS user_created_at, u.deleted_at,
-      t.name AS tenant_name, t.slug AS tenant_slug, t.status AS tenant_status
+      t.name AS tenant_name, t.slug AS tenant_slug, t.status AS tenant_status, t.expires_at AS tenant_expires_at
     FROM public_sessions s
     JOIN mt_tenant_users u ON u.id=s.user_id AND u.tenant_id=s.tenant_id
     LEFT JOIN public_account_names n ON n.tenant_id=u.tenant_id AND n.user_id=u.id
     JOIN mt_tenants t ON t.id=s.tenant_id
     WHERE s.token_hash=?`, tokenHash);
   if (!row || row.revoked_at || Number(row.expires_at) <= now() || row.user_status !== 'active' || row.deleted_at) return null;
-  if (['suspended', 'trashed', 'destroyed', 'expired'].includes(row.tenant_status)) return null;
+  if (['suspended', 'trashed', 'destroyed', 'expired'].includes(row.tenant_status) || (row.tenant_expires_at && Number(row.tenant_expires_at) <= now())) return null;
   return { row, token, tokenHash };
 }
 

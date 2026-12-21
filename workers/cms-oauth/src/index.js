@@ -193,14 +193,17 @@ export default {
 
       // 兼容既有 Decap /admin/ 弹窗协议；Studio 登录始终走上面的短时票据分支。
       const payload = JSON.stringify({ token: data.access_token, provider: "github" });
+      const allowedOriginsJson = JSON.stringify(allowedOrigins(env));
       const page = `<!doctype html><meta charset="utf-8"><title>登录成功</title><script>
 (function () {
+  var allowedOrigins = ${allowedOriginsJson};
   function receive(e) {
-    window.opener.postMessage('authorization:github:success:' + ${JSON.stringify(payload)}, e.origin || '*');
+    if (allowedOrigins.indexOf(e.origin) < 0) return;
+    window.opener.postMessage('authorization:github:success:' + ${JSON.stringify(payload)}, e.origin);
     window.removeEventListener('message', receive, false);
   }
   window.addEventListener('message', receive, false);
-  if (window.opener) window.opener.postMessage('authorizing:github', '*');
+  if (window.opener) allowedOrigins.forEach(function (origin) { try { window.opener.postMessage('authorizing:github', origin); } catch (e) {} });
 })();
 </script><p>登录成功，正在返回编辑器…</p>`;
       return clearOAuthCookies(html(page, 200));

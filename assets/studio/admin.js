@@ -277,7 +277,7 @@
     if (route === '/platform/permissions') return { any: ['platform.roles.view'] };
     if (route === '/platform/menus') return { any: ['platform.roles.view'] };
     if (route === '/platform/quotas') return { any: ['platform.plans.view', 'platform.tenants.view'] };
-    if (route === '/platform/ops') return { any: ['platform.ops.view', 'platform.ops.manage'] };
+    if (route === '/platform/ops') return { any: ['platform.ops.view'] };
     if (route === '/platform/risk') return { any: ['platform.risk.view', 'platform.risk.manage'] };
     if (route === '/platform/plugins') return { any: ['platform.plugins.view', 'platform.plugins.manage'] };
     if (route === '/platform/packs' || route === '/platform/orders' || route === '/platform/refunds' || route === '/platform/invoices' || route === '/platform/coupons' || route === '/platform/trial-rules') return { any: ['platform.billing.view', 'platform.billing.manage'] };

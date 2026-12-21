@@ -303,6 +303,24 @@ await test('OAuth Worker /callback 状态校验失败时不换取 token', async 
   assert(!called, 'token endpoint must not be called');
 });
 
+await test('OAuth Worker 旧弹窗回退仅允许受信任来源接收 token', async () => {
+  const oauthEnv = { GITHUB_CLIENT_ID: 'github-client-id', GITHUB_CLIENT_SECRET: TEST_SECRET };
+  fetchHandler = async (url) => {
+    if (url === 'https://github.com/login/oauth/access_token') return jsonResponse({ access_token: OWNER_TOKEN, token_type: 'bearer' });
+    throw new Error('unexpected fetch ' + url);
+  };
+  const authRes = await cmsOAuth.fetch(new Request(OAUTH_ORIGIN + '/auth'), oauthEnv);
+  const cookies = setCookies(authRes).map(parseSetCookie);
+  const state = cookies.find((cookie) => cookie.name === 'cms_oauth_state').value;
+  const cookie = cookies.map((item) => item.name + '=' + item.value).join('; ');
+  const callback = await cmsOAuth.fetch(new Request(OAUTH_ORIGIN + '/callback?code=oauth-code&state=' + encodeURIComponent(state), { headers: { Cookie: cookie } }), oauthEnv);
+  assertEqual(callback.status, 200, 'legacy callback status');
+  const html = await callback.text();
+  assert(html.includes('allowedOrigins.indexOf(e.origin) < 0'), 'legacy callback must validate opener origin');
+  assert(!html.includes("e.origin || '*'"), 'legacy callback must not post token to arbitrary origin');
+  assert(html.includes('https://lucky95270.github.io') && html.includes('https://lucky95270-blog.pages.dev'), 'legacy callback must embed allowed origins');
+});
+
 await test('GitHub Pages 与 pages.dev 两个 Studio 域均完成 OAuth 票据与会话交换', async () => {
   const oauthEnv = { GITHUB_CLIENT_ID: 'github-client-id', GITHUB_CLIENT_SECRET: TEST_SECRET };
   fetchHandler = async (url, init = {}) => {
@@ -796,6 +814,7 @@ await test('前端静态断言：app.js/admin.js 无浏览器 GitHub Token 存�
   assert(admin.includes("if (can('tenant.roles.view'))"), 'users page must guard roles fetch by permission');
   assert(admin.includes("if (can('platform.plans.view')) { try { plans = (await api('/platform/plans')).plans || []; } catch (e) {} }"), 'quotas page must guard plans fetch by permission');
   assert(admin.includes("m.status === 'disabled'"), 'tenant menu UI must visibly mark disabled menus');
+  assert(admin.includes("if (route === '/platform/ops') return { any: ['platform.ops.view'] };"), 'platform ops route must match overview view permission');
 
   assert(!githubFn.includes("request.headers.get('X-GitHub-Token')"), 'GitHub proxy reads browser token header');
   assert(!aiFn.includes("request.headers.get('Authorization')"), 'AI proxy reads browser Authorization');

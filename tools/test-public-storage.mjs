@@ -583,6 +583,16 @@ await test('公开存储访问更新用户最近活跃时间', async () => {
   assert(Number(user.last_active_at) > 0 && Number(user.updated_at) > 0, 'storage access must update tenant user activity timestamps');
 });
 
+await test('租户 expires_at 到期后公开存储实时拒绝', async () => {
+  const fake = createFakeGitHub();
+  db.sqlite.prepare("UPDATE mt_tenants SET expires_at=? WHERE id='tenant_default'").run(Date.now() - 1000);
+  try {
+    assertEqual((await callStorage(fake, 'GET', '/list', undefined, alice)).status, 401, 'expired tenant timestamp storage');
+  } finally {
+    db.sqlite.prepare("UPDATE mt_tenants SET expires_at=NULL WHERE id='tenant_default'").run();
+  }
+});
+
 await test('公开存储写请求缺少 Origin 被拒绝，GET 仍兼容', async () => {
   const fake = createFakeGitHub();
   const noOrigin = await callStorage(fake, 'PUT', '/file?path=origin/a.txt', { content: 'x' }, alice, { origin: null });
