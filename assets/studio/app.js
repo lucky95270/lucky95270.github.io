@@ -11953,6 +11953,7 @@
     if (!aiHistSelectedIds().length) { toast('先勾选会话'); return; }
     var dlg = document.createElement('dialog');
     dlg.className = 'dlg wide hist-pick-dlg';
+    dlg.setAttribute('aria-label', title || '选择目录或分类');
     var isDir = mode === 'dir', isCat = mode === 'category';
     var parentSelect = isDir ? '<label class="hist-pick-field">新建目录的父级<select class="select" id="hist-pick-parent">' + aiDirOptions(state.aiHistory.dirId, true) + '</select></label>' : (isCat ? '<label class="hist-pick-field">新建分类的父级<select class="select" id="hist-pick-parent">' + aiCategoryOptions(state.aiHistory.categoryId, true) + '</select></label>' : '');
     dlg.innerHTML = '<div class="dlg-form"><div class="ai-chat-dlg-head"><h2>' + esc(title) + '</h2><button class="btn ghost" data-hist-pick-cancel type="button">关闭</button></div>' +
@@ -12044,6 +12045,7 @@
     var parent = state.aiHistory.dirId || '';
     var dlg = document.createElement('dialog');
     dlg.className = 'dlg';
+    dlg.setAttribute('aria-label', '新建目录');
     dlg.innerHTML = '<div class="dlg-form"><h2>新建目录</h2><div class="dlg-sub">支持输入多级路径，例如「工作/项目」；父级为当前选中的目录。</div>' +
       '<label>父级<select class="select" id="hist-create-parent">' + aiDirOptions(parent, true) + '</select></label>' +
       '<label>目录名/路径<input class="input" id="hist-create-input" placeholder="工作/项目" autocomplete="off"></label>' +
@@ -12078,6 +12080,7 @@
     var st = chatLoadStore();
     var dlg = document.createElement('dialog');
     dlg.className = 'dlg';
+    dlg.setAttribute('aria-label', '新建分类');
     dlg.innerHTML = '<div class="dlg-form"><h2>新建分类</h2><div class="dlg-sub">输入文字会实时列出已有分类；没有匹配时保存会新建。支持父级分类，形成多级层级。</div>' +
       '<label>父级分类<select class="select" id="hist-cat-parent">' + aiCategoryOptions(state.aiHistory.categoryId, true) + '</select></label>' +
       '<label>分类名<input class="input" id="hist-cat-input" autocomplete="off" placeholder="例如：灵感"></label>' +
