@@ -595,12 +595,15 @@
     var pub = $('#studio-admin-public'); if (pub) pub.hidden = true;
     var layer = $('#login-layer');
     if (layer) {
+      var wasHidden = layer.hidden;
       layer.hidden = false;
-      var first = layer.querySelector('button:not([disabled]), a[href], input:not([disabled]), select:not([disabled])');
-      if (!first || first.offsetParent === null) {
-        first = Array.prototype.filter.call(layer.querySelectorAll('button:not([disabled]), a[href], input:not([disabled]), select:not([disabled])'), function (el) { return el.offsetParent !== null; })[0] || null;
+      if (wasHidden) {
+        var first = layer.querySelector('button:not([disabled]), a[href], input:not([disabled]), select:not([disabled])');
+        if (!first || first.offsetParent === null) {
+          first = Array.prototype.filter.call(layer.querySelectorAll('button:not([disabled]), a[href], input:not([disabled]), select:not([disabled])'), function (el) { return el.offsetParent !== null; })[0] || null;
+        }
+        if (first) setTimeout(function () { try { first.focus({ preventScroll: true }); } catch (e) {} }, 0);
       }
-      if (first) setTimeout(function () { try { first.focus({ preventScroll: true }); } catch (e) {} }, 0);
     }
     $('#app').setAttribute('data-state', 'login');
     endStudioLoading();
