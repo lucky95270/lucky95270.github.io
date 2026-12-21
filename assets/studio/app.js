@@ -4873,6 +4873,7 @@
       '<button class="btn ghost" data-insert="audio" type="button">音频</button>' +
       '<button class="btn ghost" data-insert="chart" type="button">动态图表</button>' +
       '<button class="btn ghost" data-insert="board" type="button">画板 / 手绘</button>' +
+      '<button class="btn ghost" data-insert="scene3d" type="button">3D 场景 / 数字孪生</button>' +
       '<button class="btn ghost" data-insert="codeblock" type="button">代码框</button>' +
       '<button class="btn ghost" data-insert="table" type="button">表格</button>' +
       '<button class="btn ghost" data-insert="link" type="button">软链接</button>' +
@@ -4899,6 +4900,7 @@
       else if (kind === 'callout') { closeEdSheet(); openCalloutPanel(); }
       else if (kind === 'chart') { closeEdSheet(); openChartBuilder(); }
       else if (kind === 'board') { closeEdSheet(); rememberRichSelection(); openWhiteboard(); }
+      else if (kind === 'scene3d') { closeEdSheet(); rememberRichSelection(); openScene3d(); }
     });
   }
   function openCalloutPanel() {
@@ -6168,6 +6170,125 @@
     boardRedraw();
     var dlg = $('#dlg-board'); if (!dlg) return;
     try { dlg.showModal(); } catch (e) {}
+  }
+  var scene3dState = { rotX: 0.32, rotY: -0.62, zoom: 1, scene: 'room', viewIndex: 0, bound: false, dragging: false, lastX: 0, lastY: 0 };
+  function scene3dData(kind) {
+    if (kind === 'rack') {
+      var boxes = [{ x: 0, y: -0.08, z: 0, w: 7.2, h: 0.16, d: 5, color: '#263248' }];
+      for (var r = 0; r < 3; r++) for (var c = 0; c < 5; c++) boxes.push({ x: -2.6 + c * 1.3, y: 0.75, z: -1.5 + r * 1.35, w: 0.95, h: 1.5, d: 1.0, color: ['#2563eb', '#0ea5a4', '#7c3aed', '#f59e0b', '#ef4444'][c] });
+      return { boxes: boxes, center: [0, 0.8, 0] };
+    }
+    if (kind === 'stage') {
+      return { boxes: [
+        { x: 0, y: -0.1, z: 0, w: 7.2, h: 0.2, d: 4.8, color: '#263248' },
+        { x: 0, y: 0.75, z: -2.1, w: 6.8, h: 1.5, d: 0.16, color: '#3b4d72' },
+        { x: -2.1, y: 0.15, z: -0.6, w: 0.8, h: 0.3, d: 0.8, color: '#8b5cf6' },
+        { x: 0, y: 0.62, z: -0.6, w: 1.1, h: 1.24, d: 0.9, color: '#0ea5a4' },
+        { x: 2.1, y: 0.42, z: -0.6, w: 0.9, h: 0.84, d: 0.9, color: '#f59e0b' },
+        { x: -2.8, y: 1.0, z: 1.3, w: 0.3, h: 2.0, d: 0.3, color: '#ef4444' },
+        { x: 2.8, y: 1.0, z: 1.3, w: 0.3, h: 2.0, d: 0.3, color: '#22c55e' }
+      ], center: [0, 0.85, 0] };
+    }
+    return { boxes: [
+      { x: 0, y: -0.08, z: 0, w: 7, h: 0.16, d: 5, color: '#263248' },
+      { x: 0, y: 1.35, z: -2.42, w: 7, h: 2.7, d: 0.16, color: '#334a6b' },
+      { x: -3.42, y: 1.35, z: 0, w: 0.16, h: 2.7, d: 5, color: '#2b3e5c' },
+      { x: -1.65, y: 0.45, z: -0.1, w: 1.25, h: 1.1, d: 1.8, color: '#2563eb' },
+      { x: 0.35, y: 0.65, z: 0.2, w: 1.4, h: 1.5, d: 1.5, color: '#0ea5a4' },
+      { x: 2.05, y: 0.4, z: -0.3, w: 1.0, h: 1.0, d: 1.7, color: '#f59e0b' }
+    ], center: [0, 1.0, 0] };
+  }
+  function scene3dShade(hex, factor) {
+    var m = String(hex || '#64748b').match(/^#?([0-9a-f]{6})$/i); var n = m ? parseInt(m[1], 16) : 0x64748b;
+    var r = Math.min(255, Math.round(((n >> 16) & 255) * factor)), g = Math.min(255, Math.round(((n >> 8) & 255) * factor)), b = Math.min(255, Math.round((n & 255) * factor));
+    return 'rgb(' + r + ',' + g + ',' + b + ')';
+  }
+  function scene3dDraw() {
+    var c = $('#scene3d-canvas'); if (!c) return;
+    var ctx = c.getContext('2d'); if (!ctx) return;
+    var W = c.width, H = c.height;
+    var bg = ctx.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, '#0b1526'); bg.addColorStop(1, '#121d31');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+    var data = scene3dData(scene3dState.scene), center = data.center;
+    var cy = Math.cos(scene3dState.rotY), sy = Math.sin(scene3dState.rotY);
+    var cx = Math.cos(scene3dState.rotX), sx = Math.sin(scene3dState.rotX);
+    function project(x, y, z) {
+      var dx = x - center[0], dy = y - center[1], dz = z - center[2];
+      var x1 = dx * cy + dz * sy, z1 = -dx * sy + dz * cy;
+      var y2 = dy * cx - z1 * sx, z2 = dy * sx + z1 * cx;
+      var depth = 10 - z2;
+      var scale = 760 * scene3dState.zoom / Math.max(0.6, depth);
+      return { x: W / 2 + x1 * scale, y: H * 0.54 - y2 * scale, depth: depth };
+    }
+    var faces = [];
+    data.boxes.forEach(function (b) {
+      var hw = b.w / 2, hh = b.h / 2, hd = b.d / 2;
+      var v = [
+        [b.x - hw, b.y - hh, b.z - hd], [b.x + hw, b.y - hh, b.z - hd], [b.x + hw, b.y + hh, b.z - hd], [b.x - hw, b.y + hh, b.z - hd],
+        [b.x - hw, b.y - hh, b.z + hd], [b.x + hw, b.y - hh, b.z + hd], [b.x + hw, b.y + hh, b.z + hd], [b.x - hw, b.y + hh, b.z + hd]
+      ];
+      var defs = [[[0,1,2,3],0.62],[[4,7,6,5],0.82],[[0,3,7,4],0.72],[[1,5,6,2],0.92],[[3,2,6,7],1.0],[[0,4,5,1],0.48]];
+      defs.forEach(function (def) {
+        var pts = def[0].map(function (i) { return project(v[i][0], v[i][1], v[i][2]); });
+        var avg = pts.reduce(function (n, p) { return n + p.depth; }, 0) / pts.length;
+        faces.push({ pts: pts, depth: avg, color: b.color, shade: def[1] });
+      });
+    });
+    faces.sort(function (a, b) { return b.depth - a.depth; });
+    faces.forEach(function (f) {
+      ctx.beginPath(); ctx.moveTo(f.pts[0].x, f.pts[0].y);
+      for (var i = 1; i < f.pts.length; i++) ctx.lineTo(f.pts[i].x, f.pts[i].y);
+      ctx.closePath(); ctx.fillStyle = scene3dShade(f.color, f.shade); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,.16)'; ctx.lineWidth = 1; ctx.stroke();
+    });
+    ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.font = '12px system-ui,sans-serif';
+    ctx.fillText('3D VIEW · ' + (($('#scene3d-scene') && $('#scene3d-scene').selectedOptions[0] && $('#scene3d-scene').selectedOptions[0].textContent) || '场景'), 16, 24);
+  }
+  function scene3dBind() {
+    if (scene3dState.bound) return; scene3dState.bound = true;
+    var c = $('#scene3d-canvas'); if (!c) return;
+    c.addEventListener('pointerdown', function (e) { if (e.pointerType === 'mouse' && e.button !== 0) return; e.preventDefault(); try { c.setPointerCapture(e.pointerId); } catch (err) {} scene3dState.dragging = true; scene3dState.lastX = e.clientX; scene3dState.lastY = e.clientY; c.style.cursor = 'grabbing'; });
+    c.addEventListener('pointermove', function (e) {
+      if (!scene3dState.dragging) return; e.preventDefault();
+      var dx = e.clientX - scene3dState.lastX, dy = e.clientY - scene3dState.lastY; scene3dState.lastX = e.clientX; scene3dState.lastY = e.clientY;
+      scene3dState.rotY += dx * 0.008; scene3dState.rotX = Math.max(0.06, Math.min(1.35, scene3dState.rotX + dy * 0.006)); scene3dDraw();
+    });
+    function endDrag(e) { scene3dState.dragging = false; c.style.cursor = 'grab'; try { if (e && c.hasPointerCapture(e.pointerId)) c.releasePointerCapture(e.pointerId); } catch (err) {} }
+    c.addEventListener('pointerup', endDrag); c.addEventListener('pointercancel', endDrag);
+    c.addEventListener('wheel', function (e) { e.preventDefault(); scene3dState.zoom = Math.max(0.5, Math.min(2, scene3dState.zoom * (e.deltaY < 0 ? 1.08 : 0.92))); var z = $('#scene3d-zoom'); if (z) z.value = String(scene3dState.zoom); var lab = $('#scene3d-zoom-label'); if (lab) lab.textContent = Math.round(scene3dState.zoom * 100) + '%'; scene3dDraw(); }, { passive: false });
+    $('#scene3d-zoom').addEventListener('input', function () { scene3dState.zoom = Number(this.value) || 1; var lab = $('#scene3d-zoom-label'); if (lab) lab.textContent = Math.round(scene3dState.zoom * 100) + '%'; scene3dDraw(); });
+    $('#scene3d-scene').addEventListener('change', function () { scene3dState.scene = this.value; scene3dDraw(); });
+    $('#scene3d-reset').addEventListener('click', function () { scene3dState.rotX = 0.32; scene3dState.rotY = -0.62; scene3dState.zoom = 1; $('#scene3d-zoom').value = '1'; $('#scene3d-zoom-label').textContent = '100%'; scene3dState.viewIndex = 0; scene3dDraw(); });
+    $('#scene3d-view').addEventListener('click', function () {
+      var views = [{ rotX: 0.32, rotY: -0.62 }, { rotX: 0.18, rotY: 0.0 }, { rotX: 1.25, rotY: -0.62 }];
+      scene3dState.viewIndex = (scene3dState.viewIndex + 1) % views.length; scene3dState.rotX = views[scene3dState.viewIndex].rotX; scene3dState.rotY = views[scene3dState.viewIndex].rotY; scene3dDraw();
+    });
+    $('#scene3d-close').addEventListener('click', function () { $('#dlg-scene3d').close(); });
+    function scene3dBlob() { return new Promise(function (resolve) { c.toBlob(resolve, 'image/png'); }); }
+    $('#scene3d-export').addEventListener('click', async function () {
+      var blob = await scene3dBlob(); if (!blob) { toast('导出失败', 'fail'); return; }
+      var url = URL.createObjectURL(blob); var a = document.createElement('a'); a.href = url; a.download = 'scene3d-' + Date.now() + '.png'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { try { URL.revokeObjectURL(url); } catch (err) {} }, 1500);
+    });
+    $('#scene3d-insert').addEventListener('click', async function () {
+      var btn = this; if (!state.current) { toast('请先打开一篇文章', 'fail'); return; }
+      if (btn.disabled) return; btn.disabled = true; btn.textContent = '上传中…';
+      try {
+        var blob = await scene3dBlob(); if (!blob) throw new Error('场景导出失败');
+        var filename = 'scene3d-' + Date.now() + '.png';
+        var url = await uploadBlob(new File([blob], filename, { type: 'image/png' }), filename);
+        $('#dlg-scene3d').close(); insertImageUrl(url, '3D 场景'); toast('3D 场景已插入文章');
+      } catch (err) { toast('插入 3D 场景失败：' + ((err && err.message) || '未知错误'), 'fail'); }
+      finally { btn.disabled = false; btn.textContent = '插入到文章'; }
+    });
+    $('#dlg-scene3d').addEventListener('close', function () { scene3dState.dragging = false; c.style.cursor = 'grab'; });
+  }
+  function openScene3d() {
+    if (!state.current) { toast('请先打开一篇文章再使用 3D 场景', 'fail'); return; }
+    scene3dBind();
+    scene3dState.scene = ($('#scene3d-scene') && $('#scene3d-scene').value) || 'room';
+    var dlg = $('#dlg-scene3d'); try { dlg.showModal(); } catch (e) {}
+    requestAnimationFrame(scene3dDraw);
   }
   async function openHistory() {
     if (!state.current) return;
@@ -8063,6 +8184,7 @@
         { label: '保存  Ctrl/⌘+S', action: function () { saveDoc(false); } },
         { label: '格式与插入面板', action: openFormatSheet },
         { label: '画板 / 手绘', action: function () { rememberRichSelection(); openWhiteboard(); } },
+        { label: '3D 场景 / 数字孪生', action: function () { rememberRichSelection(); openScene3d(); } },
         { label: '发布前检查', action: openPreflight },
         { label: state.mode === 'markdown' ? '切换到富文本' : '切换到 Markdown', action: function () { applyEditorMode(state.mode === 'markdown' ? 'wysiwyg' : 'markdown'); } },
         { label: '下载 Markdown', action: downloadCurrent },

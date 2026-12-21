@@ -2765,3 +2765,22 @@ body.chat-fullscreen .ai-chat-bar { padding-right: calc(var(--studio-quick-safe,
   .board-toolbar input[type="range"] { flex: 1; min-width: 70px; width: auto; }
   .board-dlg .preview-head-actions .btn { min-height: 36px; }
 }
+
+/* ---------- 3D 场景 / 数字孪生预览器 ---------- */
+.scene3d-dlg { width: min(1040px, 96vw); }
+.scene3d-dlg .dlg-form { max-height: 92dvh; }
+.scene3d-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 2px 2px 8px; color: var(--muted); font-size: 12px; }
+.scene3d-toolbar label { display: flex; align-items: center; gap: 6px; min-height: 34px; color: var(--muted); font-size: 12px; }
+.scene3d-toolbar input[type="range"] { width: 120px; accent-color: var(--accent); }
+.scene3d-toolbar select { min-height: 32px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); color: var(--text); font: inherit; font-size: 12px; }
+.scene3d-toolbar output { min-width: 38px; text-align: right; color: var(--text); font-family: var(--mono); }
+.scene3d-stage { border: 1px solid var(--line); border-radius: 12px; background: #0b1526; padding: 4px; overflow: hidden; }
+#scene3d-canvas { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 8px; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
+@media (max-width: 720px) {
+  .scene3d-dlg { width: calc(100vw - 12px); }
+  .scene3d-dlg .dlg-form { padding: 12px; }
+  .scene3d-toolbar { gap: 6px 12px; }
+  .scene3d-toolbar label { flex: 1 1 140px; }
+  .scene3d-toolbar input[type="range"] { flex: 1; min-width: 70px; width: auto; }
+  .scene3d-dlg .preview-head-actions .btn { min-height: 36px; }
+}

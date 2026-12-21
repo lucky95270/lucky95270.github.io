@@ -544,6 +544,31 @@ layout: null
   </form>
 </dialog>
 
+<dialog class="dlg wide scene3d-dlg" id="dlg-scene3d">
+  <div class="dlg-form">
+    <div class="preview-head"><h2>3D 场景 / 数字孪生</h2><div class="preview-head-actions">
+      <button class="btn ghost" id="scene3d-view" type="button">切换视角</button>
+      <button class="btn ghost" id="scene3d-reset" type="button">重置视图</button>
+      <button class="btn ghost" id="scene3d-export" type="button">导出 PNG</button>
+      <button class="btn ghost" id="scene3d-close" type="button">关闭</button>
+      <button class="btn primary" id="scene3d-insert" type="button">插入到文章</button>
+    </div></div>
+    <div class="scene3d-toolbar">
+      <label>缩放 <input type="range" id="scene3d-zoom" min="0.5" max="2" step="0.05" value="1"><output id="scene3d-zoom-label">100%</output></label>
+      <label>演示场景
+        <select id="scene3d-scene">
+          <option value="room">数字机房</option>
+          <option value="rack">机柜阵列</option>
+          <option value="stage">孪生舞台</option>
+        </select>
+      </label>
+      <span class="hint">拖动旋转 · 滚轮缩放 · 触控绘制</span>
+    </div>
+    <div class="scene3d-stage"><canvas id="scene3d-canvas" width="960" height="540" aria-label="3D 场景预览"></canvas></div>
+    <p class="hint">纯本地 Canvas 3D 渲染，无需额外依赖；可切换场景、旋转缩放，插入文章后作为 PNG 图片保存。</p>
+  </div>
+</dialog>
+
 <dialog class="dlg wide" id="dlg-meta">
   <form method="dialog" class="dlg-form" id="form-meta">
     <h2>文章设置</h2>
