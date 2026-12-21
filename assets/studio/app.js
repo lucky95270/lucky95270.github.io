@@ -5630,6 +5630,12 @@
     };
     return tpl[name] || '';
   }
+  function clearEditorInputs() {
+    ['#md-input', '#ed-title', '#ed-path'].forEach(function (sel) { var el = $(sel); if (el) el.value = ''; });
+    try { if (state.tinymce) state.tinymce.setContent(''); } catch (e) {}
+    var previewBody = $('#preview-body'); if (previewBody) previewBody.innerHTML = '';
+    var previewTitle = $('#preview-title'); if (previewTitle) previewTitle.textContent = '';
+  }
   async function moveDocs(paths, folder) {
     if (!paths.length) return;
     var adds = [], deletes = [];
@@ -5659,6 +5665,7 @@
     if (movedCurrentFrom) {
       try { localStorage.removeItem('studio_auto_' + movedCurrentFrom); } catch (e) {}
       state.current = null; state.dirty = false; state.baseline = '';
+      clearEditorInputs();
       $('#editorPane').hidden = true; $('#landing').hidden = false;
       setPane('list');
     }
@@ -5686,6 +5693,7 @@
       paths.forEach(function (p) { clearAutosave(p); });
       if (state.current && paths.indexOf(state.current.path) >= 0) {
         state.current = null; state.dirty = false; state.baseline = ''; setDirty(false);
+        clearEditorInputs();
         $('#editorPane').hidden = true; $('#landing').hidden = false; setPane('list');
       }
       await loadAll();
