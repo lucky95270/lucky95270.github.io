@@ -523,6 +523,13 @@
         sync.ws = null;
       }
       sync.connected = false; sync.connecting = false;
+      try {
+        Object.keys(sync.pendingLease || {}).forEach(function (sid) {
+          var pl = sync.pendingLease[sid];
+          if (pl) { clearTimeout(pl.timer); try { pl.resolve(false); } catch (err) {} }
+        });
+      } catch (e) {}
+      sync.pendingLease = {}; sync.leases = {}; sync.clientId = ''; sync.applying = false;
     } catch (e) {}
     state.aiSessions = null;
     try { if (state.aiStream) abortChatStream(); } catch (e) {}
