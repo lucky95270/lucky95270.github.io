@@ -11034,7 +11034,10 @@
   function scrollToChatMessage(mid, instant, keepNav) {
     if (!keepNav) state.chatNavIndex = null;
     var log = $('#page-chat-log'); if (!log) return;
-    var el = log.querySelector('[data-mid="' + String(mid).replace(/"/g, '') + '"]'); if (!el) return;
+    var el = null, targetId = String(mid);
+    var all = log.querySelectorAll('.ai-msg[data-mid]');
+    for (var si = 0; si < all.length; si++) { if (all[si].getAttribute('data-mid') === targetId) { el = all[si]; break; } }
+    if (!el) return;
     var body = el.querySelector('.ai-msg-body'); if (body) { body.scrollTop = 0; body.scrollLeft = 0; }
     el.querySelectorAll('.ai-code-scroll').forEach(function (sc) { sc.scrollTop = 0; sc.scrollLeft = 0; });
     if (log) { var top = el.getBoundingClientRect().top - log.getBoundingClientRect().top + log.scrollTop; log.scrollTo({ top: Math.max(0, top - 2), behavior: instant ? 'auto' : 'smooth' }); }
