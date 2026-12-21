@@ -5577,8 +5577,12 @@
       toast('发布失败：' + e.message, 'fail');
     } finally { state.saving = false; }
   }
+  var createDocBusy = false;
   async function createDoc(title, folder, template, draft, opts) {
     opts = opts || {};
+    if (createDocBusy) { toast('正在创建文档，请稍候', 'fail'); return; }
+    createDocBusy = true;
+    try {
     toast('创建中…');
     var date = today();
     var slug = slugify(title);
@@ -5605,6 +5609,7 @@
     await openDoc(path);
     loadAll();
     toast('已创建，直接开始写');
+    } finally { createDocBusy = false; }
   }
   function templateBody(name, title) {
     var t = String(title || '');
