@@ -1605,8 +1605,11 @@
     nav.appendChild(a);
   }
 
+  var langSwitchSeq = 0;
   function switchLang(lang) {
+    var seq = ++langSwitchSeq;
     var run = function (table) {
+      if (seq !== langSwitchSeq) return;
       if (table && Object.keys(table).length && !langHas(lang)) { D[lang] = table; }
       applyLang(lang);
       closeMenus();
