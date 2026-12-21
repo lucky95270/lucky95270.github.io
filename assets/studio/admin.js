@@ -265,35 +265,35 @@
   function canAny(perms) { return (perms || []).some(function (x) { return can(x); }); }
   function routeMeta(path) {
     var route = String(path || '').split('?')[0];
-    if (route === '/platform/overview') return { any: ['platform.ops.view', 'platform.tenants.view', 'platform.admins.view', 'platform.roles.view'] };
+    if (route === '/platform/overview') return { any: ['platform.ops.view'] };
     if (route === '/platform/tenants' || route === '/platform/tenant-trash') return { any: ['platform.tenants.view'] };
-    if (route === '/platform/plans') return { any: ['platform.plans.view', 'platform.billing.view'] };
+    if (route === '/platform/plans') return { any: ['platform.plans.view'] };
     if (route === '/platform/admins') return { any: ['platform.admins.view'] };
     if (route === '/platform/roles') return { any: ['platform.roles.view'] };
     if (route === '/platform/announcements') return { any: ['platform.announcements.publish', 'platform.announcements.view'] };
     if (route === '/platform/audit') return { any: ['platform.audit.view'] };
     if (route === '/platform/security') return { any: ['platform.security.view', 'platform.security.manage'] };
     if (route === '/platform/system') return { any: ['platform.ops.view', 'platform.roles.view', 'platform.security.view', 'platform.plans.view', 'platform.tenants.view'] };
-    if (route === '/platform/permissions') return { any: ['platform.roles.view', 'platform.roles.permissions'] };
-    if (route === '/platform/menus') return { any: ['platform.roles.view', 'platform.roles.edit'] };
-    if (route === '/platform/quotas') return { any: ['platform.plans.view', 'platform.billing.view', 'platform.tenants.view'] };
+    if (route === '/platform/permissions') return { any: ['platform.roles.view'] };
+    if (route === '/platform/menus') return { any: ['platform.roles.view'] };
+    if (route === '/platform/quotas') return { any: ['platform.plans.view', 'platform.tenants.view'] };
     if (route === '/platform/ops') return { any: ['platform.ops.view', 'platform.ops.manage'] };
     if (route === '/platform/risk') return { any: ['platform.risk.view', 'platform.risk.manage'] };
     if (route === '/platform/plugins') return { any: ['platform.plugins.view', 'platform.plugins.manage'] };
     if (route === '/platform/packs' || route === '/platform/orders' || route === '/platform/refunds' || route === '/platform/invoices' || route === '/platform/coupons' || route === '/platform/trial-rules') return { any: ['platform.billing.view', 'platform.billing.manage'] };
     if (route === '/tenant/dashboard' || route === '/tenant/stats') return { any: ['tenant.dashboard.view', 'tenant.stats.view'] };
-    if (route === '/tenant/audit') return { any: ['tenant.audit.view', 'tenant.dashboard.view'] };
-    if (route === '/tenant/users') return { any: ['tenant.users.view', 'tenant.users.create', 'tenant.users.edit'] };
-    if (route === '/tenant/user-tags' || route === '/tenant/levels') return { any: ['tenant.user_tags.view', 'tenant.user_tags.manage', 'tenant.levels.view', 'tenant.levels.manage', 'tenant.users.view'] };
+    if (route === '/tenant/audit') return { any: ['tenant.audit.view'] };
+    if (route === '/tenant/users') return { any: ['tenant.users.view'] };
+    if (route === '/tenant/user-tags' || route === '/tenant/levels') return { any: ['tenant.user_tags.view'] };
     if (route === '/tenant/blacklists') return { any: ['tenant.blacklists.view', 'tenant.blacklists.manage'] };
     if (route === '/tenant/realname') return { any: ['tenant.realname.view', 'tenant.realname.manage'] };
     if (route === '/tenant/appeals') return { any: ['tenant.appeals.view', 'tenant.appeals.manage'] };
-    if (route === '/tenant/roles') return { any: ['tenant.roles.view', 'tenant.roles.create', 'tenant.roles.edit'] };
-    if (route === '/tenant/permissions') return { any: ['tenant.roles.permissions', 'tenant.permissions.view', 'tenant.roles.view'] };
+    if (route === '/tenant/roles') return { any: ['tenant.roles.view'] };
+    if (route === '/tenant/permissions') return { any: ['tenant.roles.view'] };
     if (route === '/tenant/temp-grants') return { any: ['tenant.temp_grants.view', 'tenant.temp_grants.manage'] };
-    if (route === '/tenant/menus') return { any: ['tenant.menus.view', 'tenant.menus.manage'] };
+    if (route === '/tenant/menus') return { any: ['tenant.menus.view'] };
     if (route === '/tenant/system') return { any: ['tenant.dashboard.view', 'tenant.site.view', 'tenant.security.view', 'tenant.roles.view', 'tenant.menus.view', 'tenant.users.view', 'tenant.subscription.manage'] };
-    if (route === '/tenant/quotas') return { any: ['tenant.dashboard.view', 'tenant.stats.view', 'tenant.subscription.manage', 'tenant.site.view'] };
+    if (route === '/tenant/quotas') return { any: ['tenant.dashboard.view', 'tenant.stats.view'] };
     if (route === '/tenant/site') return { any: ['tenant.site.view', 'tenant.site.manage'] };
     if (route === '/tenant/security') return { any: ['tenant.security.view', 'tenant.security.manage'] };
     if (route === '/tenant/seo') return { any: ['tenant.seo.view', 'tenant.seo.manage'] };
@@ -361,13 +361,13 @@
   async function renderTenants(root, trash) {
     var iq = state.query || new URLSearchParams(); var q = { q: iq.get('q') || '', status: iq.get('status') || (trash ? 'trashed' : ''), planId: iq.get('planId') || '', page: Math.max(1, Number(iq.get('page')) || 1), pageSize: Number(iq.get('pageSize')) || 20 };
     if ([10, 20, 50, 100].indexOf(q.pageSize) < 0) q.pageSize = 20;
-    var plans = (await api('/platform/plans')).plans || [];
+    var plans = []; if (can('platform.plans.view')) { try { plans = (await api('/platform/plans')).plans || []; } catch (e) {} }
     async function draw() {
       var qs = new URLSearchParams(); if (q.q) qs.set('q', q.q); if (q.status) qs.set('status', q.status); if (q.planId) qs.set('planId', q.planId); if (trash) qs.set('trash', '1'); qs.set('page', String(q.page)); qs.set('pageSize', String(q.pageSize));
       var data = await api('/platform/tenants?' + qs.toString());
       var total = Number(data.total) || 0, pages = Math.max(1, Number(data.pages) || 1);
       if (q.page > pages) { q.page = pages; return draw(); }
-      root.innerHTML = pageHead(trash ? '租户回收站' : '租户列表', '共 ' + total + ' 个租户 · 软删除租户保留 30 天；彻底销毁不可恢复', (can('platform.tenants.export') ? '<button class="a-btn" data-export-tenants>导出 CSV</button>' : '') + (can('platform.tenants.create') && !trash ? '<button class="a-btn a-btn-primary" data-new-tenant>＋ 新建租户</button>' : '')) +
+      root.innerHTML = pageHead(trash ? '租户回收站' : '租户列表', '共 ' + total + ' 个租户 · 软删除租户保留 30 天；彻底销毁不可恢复', (can('platform.tenants.export') ? '<button class="a-btn" data-export-tenants>导出 CSV</button>' : '') + (state.me.isSuper && can('platform.tenants.create') && !trash && plans.length ? '<button class="a-btn a-btn-primary" data-new-tenant>＋ 新建租户</button>' : '')) +
         '<div class="a-card"><div class="a-toolbar"><input class="a-input a-inline" data-tq aria-label="搜索租户名称、域名或联系人" placeholder="租户名称 / 域名 / 联系人" value="' + esc(q.q) + '"><select class="a-select a-inline" data-ts aria-label="按状态筛选租户">' + selectOpts([['', '全部状态'], ['trial', '试用中'], ['active', '正常'], ['expired', '已过期'], ['suspended', '已停用'], ['trashed', '已移入回收站']], q.status) + '</select><select class="a-select a-inline" data-tp aria-label="按套餐筛选租户">' + selectOpts(plans.map(function (p) { return [p.id, p.name]; }), q.planId, '全部套餐') + '</select><button class="a-btn" data-tsearch>筛选</button></div>' +
         tableHtml([
           { label: '租户', html: function (r) { return '<b>' + esc(r.name) + '</b><div class="a-faint a-mono">' + esc(r.id) + '</div>'; } },
@@ -388,8 +388,8 @@
     var b = '<div class="a-table-actions">';
     if (trash) {
       b += '<button class="a-btn a-btn-sm" data-tenant-view="' + esc(r.id) + '">详情</button>';
-      if (can('platform.tenants.trash') || can('platform.tenants.edit')) b += '<button class="a-btn a-btn-sm" data-tenant-action="restore" data-id="' + esc(r.id) + '">恢复租户</button>';
-      if (can('platform.tenants.destroy')) b += '<button class="a-btn a-btn-sm a-btn-danger" data-tenant-action="destroy" data-id="' + esc(r.id) + '" data-name="' + esc(r.name) + '">彻底销毁</button>';
+      if (state.me.isSuper && can('platform.tenants.trash')) b += '<button class="a-btn a-btn-sm" data-tenant-action="restore" data-id="' + esc(r.id) + '">恢复租户</button>';
+      if (state.me.isSuper && can('platform.tenants.destroy')) b += '<button class="a-btn a-btn-sm a-btn-danger" data-tenant-action="destroy" data-id="' + esc(r.id) + '" data-name="' + esc(r.name) + '">彻底销毁</button>';
       return b + '</div>';
     }
     b += '<button class="a-btn a-btn-sm" data-tenant-view="' + esc(r.id) + '">详情</button>';
@@ -398,9 +398,9 @@
       if (r.status === 'suspended') b += '<button class="a-btn a-btn-sm" data-tenant-action="enable" data-id="' + esc(r.id) + '">启用</button>';
       else if (r.status !== 'trashed') b += '<button class="a-btn a-btn-sm" data-tenant-action="suspend" data-id="' + esc(r.id) + '">停用</button>';
     }
-    if (can('platform.tenants.renew')) b += '<button class="a-btn a-btn-sm" data-tenant-action="upgrade" data-id="' + esc(r.id) + '">续费/升级</button>';
+    if (can('platform.tenants.renew') && can('platform.plans.view')) b += '<button class="a-btn a-btn-sm" data-tenant-action="upgrade" data-id="' + esc(r.id) + '">续费/升级</button>';
     if (can('platform.tenants.reset_password')) b += '<button class="a-btn a-btn-sm" data-tenant-action="reset_admin_password" data-id="' + esc(r.id) + '">重置管理员密码</button>';
-    if (can('platform.tenants.trash') && r.status !== 'trashed') b += '<button class="a-btn a-btn-sm a-btn-danger" data-tenant-action="trash" data-id="' + esc(r.id) + '">移入回收站</button>';
+    if (state.me.isSuper && can('platform.tenants.trash') && r.status !== 'trashed') b += '<button class="a-btn a-btn-sm a-btn-danger" data-tenant-action="trash" data-id="' + esc(r.id) + '">移入回收站</button>';
     return b + '</div>';
   }
   function bindTenantPage(root, tenants, plans, reload, trash, q) {
@@ -455,14 +455,14 @@
     $$('[data-plan-toggle]', root).forEach(function (b) { b.addEventListener('click', async function () { var r = await promptAction('切换套餐上下架', '下架前会校验未完成订单；已开通租户不受影响。', { submitLabel: '确认', onConfirm: function (x) { return api('/platform/plans/' + b.getAttribute('data-plan-toggle') + '/actions', { method: 'POST', body: { action: 'toggle', reason: x.reason } }); } }); if (r) { toast('已更新'); renderRoute('/platform/plans', root); } }); });
   }
   async function renderAdmins(root) {
-    var data = await api('/platform/admins'); var roles = (await api('/roles?scope=platform')).roles || [];
+    var data = await api('/platform/admins'); var roles = []; if (can('platform.roles.view')) { try { roles = (await api('/roles?scope=platform')).roles || []; } catch (e) {} }
     var me = state.me;
     var superUser = !!state.me.isSuper;
-    root.innerHTML = pageHead('平台管理员', '仅超级管理员可新增/删除；最后一个超级管理员不可禁用或降级', (superUser || can('platform.admins.create')) ? '<button class="a-btn a-btn-primary" id="a-new-admin">＋ 新增管理员</button>' : '<button class="a-btn" disabled title="当前账号无新增权限">＋ 新增管理员</button>') +
+    root.innerHTML = pageHead('平台管理员', '仅超级管理员可新增/删除；最后一个超级管理员不可禁用或降级', (superUser && can('platform.admins.create') && roles.length) ? '<button class="a-btn a-btn-primary" id="a-new-admin">＋ 新增管理员</button>' : '<button class="a-btn" disabled title="当前账号无新增权限或缺少角色目录">＋ 新增管理员</button>') +
       tableHtml([
         { label: '姓名', html: function (r) { return '<b>' + esc(r.name) + '</b><div class="a-faint">' + esc(r.email) + '</div>'; } },
         { label: '角色', key: 'roleName' }, { label: '状态', html: function (r) { return badge(r.status); } }, { label: '最后登录', html: function (r) { return esc(fmtTime(r.lastLoginAt)); } },
-        { label: '操作', html: function (r) { return '<div class="a-table-actions">' + (can('platform.admins.edit') ? '<button class="a-btn a-btn-sm" data-admin-edit="' + esc(r.id) + '">编辑</button>' : '') + (can('platform.admins.reset_password') ? '<button class="a-btn a-btn-sm" data-admin-action="reset_password" data-id="' + esc(r.id) + '">重置密码</button>' : '') + (can('platform.admins.force_logout') ? '<button class="a-btn a-btn-sm" data-admin-action="force_logout" data-id="' + esc(r.id) + '">强制下线</button>' : '') + (can('platform.admins.toggle') ? (r.status === 'active' ? '<button class="a-btn a-btn-sm a-btn-danger" data-admin-action="toggle" data-id="' + esc(r.id) + '">禁用</button>' : '<button class="a-btn a-btn-sm" data-admin-action="toggle" data-id="' + esc(r.id) + '">启用</button>') : '') + '</div>'; } }
+        { label: '操作', html: function (r) { return '<div class="a-table-actions">' + (can('platform.admins.edit') && roles.length ? '<button class="a-btn a-btn-sm" data-admin-edit="' + esc(r.id) + '">编辑</button>' : '') + (can('platform.admins.reset_password') ? '<button class="a-btn a-btn-sm" data-admin-action="reset_password" data-id="' + esc(r.id) + '">重置密码</button>' : '') + (can('platform.admins.force_logout') ? '<button class="a-btn a-btn-sm" data-admin-action="force_logout" data-id="' + esc(r.id) + '">强制下线</button>' : '') + (can('platform.admins.toggle') ? (r.status === 'active' ? '<button class="a-btn a-btn-sm a-btn-danger" data-admin-action="toggle" data-id="' + esc(r.id) + '">禁用</button>' : '<button class="a-btn a-btn-sm" data-admin-action="toggle" data-id="' + esc(r.id) + '">启用</button>') : '') + '</div>'; } }
       ], data.admins || [], '暂无管理员');
     var byId = {}; (data.admins || []).forEach(function (a) { byId[a.id] = a; });
     async function openAdminForm(a) {
@@ -644,7 +644,7 @@
     }); });
   }
   async function renderPlatformQuotas(root) {
-    var plansData = await api('/platform/plans'); var plans = plansData.plans || [];
+    var plans = []; if (can('platform.plans.view')) { try { plans = (await api('/platform/plans')).plans || []; } catch (e) {} }
     var tenants = [];
     try { for (var p = 1; p <= 5; p++) { var d = await api('/platform/tenants?pageSize=100&page=' + p); tenants = tenants.concat(d.tenants || d.rows || []); if (p >= Number(d.pages || 1)) break; } } catch (e) {}
     var canPlan = can('platform.plans.edit'); var canTenant = can('platform.tenants.edit');
@@ -660,7 +660,7 @@
         { label: '状态', html: function (r) { return badge(r.status); } },
         { label: '套餐', key: 'planName' },
         { label: '当前配额', html: function (r) { return quotaSummary(r.quotas, 12); } },
-        { label: '操作', html: function (r) { return canTenant ? '<button class="a-btn a-btn-sm" type="button" data-quota-tenant-edit="' + esc(r.id) + '">编辑配额</button> <button class="a-btn a-btn-sm" type="button" data-quota-tenant-sync="' + esc(r.id) + '">同步套餐配额</button>' : '—'; } }
+        { label: '操作', html: function (r) { return canTenant ? '<button class="a-btn a-btn-sm" type="button" data-quota-tenant-edit="' + esc(r.id) + '">编辑配额</button>' + (can('platform.plans.view') ? ' <button class="a-btn a-btn-sm" type="button" data-quota-tenant-sync="' + esc(r.id) + '">同步套餐配额</button>' : '') : '—'; } }
       ], tenants, '暂无租户') + '</div>';
     root.innerHTML = html;
     $$('[data-quota-plan-edit]', root).forEach(function (b) { b.addEventListener('click', async function () {
@@ -702,14 +702,16 @@
   async function renderUsers(root) {
     var userTypeLabels = { reader: '读者', author: '作者', editor: '编辑', admin: '管理员', moderator: '审核员', operator: '运营' };
     var userTypeOptions = [['reader', '读者'], ['author', '作者'], ['editor', '编辑'], ['admin', '管理员'], ['moderator', '审核员'], ['operator', '运营']];
-    var q = state.query || new URLSearchParams(); var roles = ((await api('/roles?scope=tenant')).roles || []); var tagsData = await api('/tenant/tags'); var tags = tagsData.tags || []; var levels = tagsData.levels || [];
+    var q = state.query || new URLSearchParams(); var roles = []; if (can('tenant.roles.view')) { try { roles = (await api('/roles?scope=tenant')).roles || []; } catch (e) {} }
+    var tagsData = { tags: [], levels: [] }; if (can('tenant.user_tags.view')) { try { tagsData = await api('/tenant/tags'); } catch (e) {} }
+    var tags = tagsData.tags || []; var levels = tagsData.levels || [];
     var uPage = Math.max(1, Number(q.get('page')) || 1); var uSize = Number(q.get('pageSize')) || 20; if ([10, 20, 50, 100].indexOf(uSize) < 0) uSize = 20;
     var qs = new URLSearchParams(); ['q', 'status', 'roleId', 'userType', 'tag'].forEach(function (k) { if (q.get(k)) qs.set(k, q.get(k)); }); qs.set('page', String(uPage)); qs.set('pageSize', String(uSize));
     var data = await api('/tenant/users?' + qs.toString());
     if (uPage > Number(data.pages || 1)) { uPage = Math.max(1, Number(data.pages) || 1); qs.set('page', String(uPage)); data = await api('/tenant/users?' + qs.toString()); }
     var users = data.users || []; var uTotal = Number(data.total) || 0, uPages = Math.max(1, Number(data.pages) || 1);
     var invitesData = { invites: [] }; try { invitesData = await api('/tenant/invites'); } catch (e) {}
-    var uCan = { create: can('tenant.users.create'), invite: can('tenant.users.invite'), export: can('tenant.users.export'), edit: can('tenant.users.edit'), toggle: can('tenant.users.toggle'), mute: can('tenant.users.mute'), ban: can('tenant.users.ban'), del: can('tenant.users.delete'), batch: can('tenant.users.batch') };
+    var uCan = { create: can('tenant.users.create') && roles.length > 0, invite: can('tenant.users.invite') && roles.length > 0, export: can('tenant.users.export'), edit: can('tenant.users.edit') && roles.length > 0, toggle: can('tenant.users.toggle'), mute: can('tenant.users.mute'), ban: can('tenant.users.ban'), del: can('tenant.users.delete'), batch: can('tenant.users.batch') };
     root.innerHTML = pageHead('用户列表', '共 ' + uTotal + ' 名用户 · 创建、邀请、编辑、禁言、封禁、删除与批量处置', (uCan.invite ? '<button class="a-btn" id="a-invite-user">邀请用户</button>' : '') + (uCan.export ? '<button class="a-btn" id="a-export-users">导出 CSV</button>' : '') + (uCan.create ? '<button class="a-btn a-btn-primary" id="a-new-user">＋ 新建用户</button>' : '')) +
       '<div class="a-card"><div class="a-toolbar"><input class="a-input a-inline" id="u-q" aria-label="搜索用户昵称、邮箱、手机号、登录账号或用户ID" placeholder="昵称 / 邮箱 / 手机号 / 登录账号 / ID" value="' + esc(q.get('q') || '') + '"><select class="a-select a-inline" id="u-status" aria-label="按用户状态筛选">' + selectOpts([['', '全部状态'], ['active', '正常'], ['disabled', '已停用'], ['banned', '已封禁'], ['pending', '待接受']], q.get('status') || '') + '</select><select class="a-select a-inline" id="u-role" aria-label="按角色筛选">' + selectOpts(roleOptions(roles), q.get('roleId') || '', '全部角色') + '</select><select class="a-select a-inline" id="u-type" aria-label="按用户类型筛选">' + selectOpts([['', '全部类型']].concat(userTypeOptions), q.get('userType') || '') + '</select><select class="a-select a-inline" id="u-tag" aria-label="按标签筛选">' + selectOpts(tags.map(function (t) { return [t.name, t.name]; }), q.get('tag') || '', '全部标签') + '</select><button class="a-btn" id="u-search">筛选</button></div>' +
       (uCan.batch ? '<div class="a-toolbar"><label class="a-check"><input type="checkbox" id="u-all"> 全选本页</label><select class="a-select a-inline" id="u-batch-action" aria-label="选择批量操作">' + selectOpts([['disable', '批量停用'], ['enable', '批量启用'], ['mute', '批量禁言（7天）'], ['assign_role', '批量分配角色']], 'disable') + '</select><select class="a-select a-inline" id="u-batch-role" aria-label="批量分配的角色" hidden>' + selectOpts(roleOptions(roles), '', '分配角色') + '</select><button class="a-btn" id="u-batch">执行批量操作</button></div>' : '') +

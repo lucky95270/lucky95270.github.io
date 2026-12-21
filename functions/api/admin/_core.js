@@ -933,7 +933,14 @@ async function handlePlatformTenants(request, env, db, seg, method, url) {
   if (!tenant) fail(404, 'tenant_not_found');
   if (!seg[3] && method === 'GET') {
     requirePerm(auth, 'platform.tenants.view');
-    const admins = await all(db, "SELECT u.id, u.nickname, u.email, u.status, u.last_login_at, r.name AS role_name FROM mt_tenant_users u LEFT JOIN mt_roles r ON r.id=u.role_id AND r.scope='tenant' AND r.tenant_id=u.tenant_id WHERE u.tenant_id=? AND u.deleted_at IS NULL AND u.role_id IN (SELECT id FROM mt_roles WHERE tenant_id=? AND role_key='tenant_admin')", id, id);
+    const admins = await all(db, `SELECT DISTINCT u.id, u.nickname, u.email, u.status, u.last_login_at, r.name AS role_name
+      FROM mt_tenant_users u
+      LEFT JOIN mt_roles r ON r.id=u.role_id AND r.scope='tenant' AND r.tenant_id=u.tenant_id
+      WHERE u.tenant_id=? AND u.deleted_at IS NULL AND (
+        u.role_id IN (SELECT id FROM mt_roles WHERE tenant_id=? AND role_key='tenant_admin')
+        OR EXISTS (SELECT 1 FROM mt_tenant_user_roles ur JOIN mt_roles rr ON rr.id=ur.role_id WHERE ur.user_id=u.id AND rr.scope='tenant' AND rr.tenant_id=? AND rr.role_key='tenant_admin')
+        OR EXISTS (SELECT 1 FROM mt_temp_grants g JOIN mt_roles gr ON gr.id=g.role_id WHERE g.tenant_id=? AND g.user_id=u.id AND g.revoked_at IS NULL AND g.expires_at>? AND gr.scope='tenant' AND gr.tenant_id=? AND gr.role_key='tenant_admin')
+      )`, id, id, id, id, now(), id);
     const logs = await all(db, "SELECT id, actor_name, action, object_label, reason, created_at FROM mt_audit_logs WHERE tenant_id=? ORDER BY created_at DESC LIMIT 20", id);
     const settings = await all(db, 'SELECT key, value_json, updated_at FROM mt_settings WHERE scope=? AND tenant_id=?', 'tenant', id);
     const plan = tenant.plan_id ? await first(db, 'SELECT * FROM mt_plans WHERE id=?', tenant.plan_id) : null;
@@ -1317,7 +1324,7 @@ async function handlePlatformAdmins(request, env, db, seg, method, url, auth) {
       if (/unique|constraint/i.test(String(e && e.message ? e.message : e))) fail(409, 'email_exists');
       throw e;
     }
-    if (role && role.id !== row.role_id) await revokeSessions(db, 'platform', id);
+    if ((role && role.id !== row.role_id) || nextEmail !== row.email) await revokeSessions(db, 'platform', id);
     await audit(db, auth, 'platform_admin.edit', 'platform_user', id, row.name, str(body.reason, 300), { name: row.name, email: row.email, roleId: row.role_id }, { email: nextEmail, roleId: role ? role.id : row.role_id }, { ipHash: await ipHash(request, env) });
     return respond(request, 'PATCH', { ok: true, admin: serializePlatformAdmin(await first(db, "SELECT p.*, r.name AS role_name FROM mt_platform_users p LEFT JOIN mt_roles r ON r.id=p.role_id AND r.scope='platform' WHERE p.id=?", id)) });
   }
@@ -2051,7 +2058,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
       await run(db, 'INSERT OR IGNORE INTO mt_tenant_user_roles (user_id, role_id, created_at) VALUES (?,?,?)', id, roleId, now());
     }
     if (body.tags !== undefined) await syncUserTags(db, tenantId, id, tags);
-    if (roleId !== row.role_id || nextUserType !== row.user_type || nextPasswordHash) await revokeSessions(db, 'tenant', id);
+    if (roleId !== row.role_id || nextUserType !== row.user_type || nextPasswordHash || (body.email !== undefined && email !== row.email)) await revokeSessions(db, 'tenant', id);
     if (nextPasswordHash || (body.email !== undefined && email !== row.email)) await invalidatePublicPasswordResets(db, tenantId, id);
     await audit(db, auth, 'user.edit', 'tenant_user', id, body.nickname !== undefined ? str(body.nickname, 80) : row.nickname, str(body.reason, 300), { nickname: row.nickname, email: row.email, roleId: row.role_id, tags: safeJson(row.tags_json, []) }, { email, roleId, tags }, { ipHash: await ipHash(request, env) });
     return respond(request, 'PATCH', { ok: true, user: serializeTenantUser(await first(db, "SELECT u.*, r.name AS role_name FROM mt_tenant_users u LEFT JOIN mt_roles r ON r.id=u.role_id AND r.scope='tenant' AND r.tenant_id=u.tenant_id WHERE u.id=?", id)) });
@@ -2184,7 +2191,12 @@ async function handleTenantTags(request, env, db, seg, method, url, auth) {
       const nextKind = body.kind !== undefined ? (['manual', 'auto'].includes(body.kind) ? body.kind : tag.kind) : tag.kind;
       const nextStatus = body.status !== undefined ? (['active', 'disabled'].includes(body.status) ? body.status : tag.status) : tag.status;
       const nextRule = body.rule !== undefined && body.rule && typeof body.rule === 'object' && !Array.isArray(body.rule) ? JSON.stringify(body.rule) : tag.rule_json;
-      const tagUpd = await run(db, 'UPDATE mt_user_tags SET name=?, kind=?, rule_json=?, status=?, updated_at=? WHERE id=? AND tenant_id=? AND updated_at=?', nextName, nextKind, nextRule, nextStatus, now(), id, tenantId, tag.updated_at);
+      let tagUpd;
+      try { tagUpd = await run(db, 'UPDATE mt_user_tags SET name=?, kind=?, rule_json=?, status=?, updated_at=? WHERE id=? AND tenant_id=? AND updated_at=?', nextName, nextKind, nextRule, nextStatus, now(), id, tenantId, tag.updated_at); }
+      catch (e) {
+        if (/unique|constraint/i.test(String(e && e.message ? e.message : e))) fail(409, 'tag_exists');
+        throw e;
+      }
       if (!tagUpd || !tagUpd.meta || Number(tagUpd.meta.changes) !== 1) fail(409, 'tag_changed');
       if (nextName !== tag.name) {
         const linkedUsers = await all(db, 'SELECT u.id, u.tags_json FROM mt_tenant_users u JOIN mt_user_tag_links l ON l.user_id=u.id AND l.tenant_id=u.tenant_id WHERE l.tenant_id=? AND l.tag_id=? AND u.deleted_at IS NULL', tenantId, id);
@@ -2203,7 +2215,12 @@ async function handleTenantTags(request, env, db, seg, method, url, auth) {
     if (levelName !== level.name && await first(db, 'SELECT id FROM mt_levels WHERE tenant_id=? AND name=? AND id<>?', tenantId, levelName, id)) fail(409, 'level_exists');
     let levelPrivileges = level.privileges_json;
     if (body.privileges !== undefined) { if (!Array.isArray(body.privileges)) fail(400, 'invalid_privileges'); levelPrivileges = JSON.stringify(body.privileges.map((x) => str(x, 120)).filter(Boolean).slice(0, 50)); }
-    const levelUpd = await run(db, 'UPDATE mt_levels SET name=?, min_growth=?, privileges_json=?, updated_at=? WHERE id=? AND tenant_id=? AND updated_at=?', levelName, body.minGrowth !== undefined ? Math.max(0, int(body.minGrowth, level.min_growth)) : level.min_growth, levelPrivileges, now(), id, tenantId, level.updated_at);
+    let levelUpd;
+    try { levelUpd = await run(db, 'UPDATE mt_levels SET name=?, min_growth=?, privileges_json=?, updated_at=? WHERE id=? AND tenant_id=? AND updated_at=?', levelName, body.minGrowth !== undefined ? Math.max(0, int(body.minGrowth, level.min_growth)) : level.min_growth, levelPrivileges, now(), id, tenantId, level.updated_at); }
+    catch (e) {
+      if (/unique|constraint/i.test(String(e && e.message ? e.message : e))) fail(409, 'level_exists');
+      throw e;
+    }
     if (!levelUpd || !levelUpd.meta || Number(levelUpd.meta.changes) !== 1) fail(409, 'level_changed');
     await audit(db, auth, 'level.edit', 'level', id, level.name, str(body.reason, 300), { name: level.name }, { name: body.name || level.name }, { ipHash: await ipHash(request, env) });
     return respond(request, 'PATCH', { ok: true });
@@ -2627,6 +2644,8 @@ async function handleSettings(request, env, db, seg, method, url, auth) {
     const requestedScope = body.scope ? str(body.scope, 20) : (auth.effectiveScope === 'platform' ? 'platform' : 'tenant');
     if (!['platform', 'tenant'].includes(requestedScope)) fail(400, 'scope_invalid');
     const scope = requestedScope; const key = str(body.key, 80); if (!key) fail(400, 'key_required');
+    const allowedSettingKeys = scope === 'platform' ? ['security'] : ['site', 'security', 'seo', 'content', 'integrations', 'service'];
+    if (!allowedSettingKeys.includes(key)) fail(400, 'invalid_setting_key');
     if (scope === 'platform') { requirePlatform(auth); requirePerm(auth, 'platform.security.manage'); } else { requireTenant(auth); if (!settingPermission(auth, 'tenant', key, 'manage')) fail(403, 'permission_denied'); }
     const value = body.value && typeof body.value === 'object' && !Array.isArray(body.value) ? body.value : {};
     let valueJson = '';
@@ -2716,7 +2735,8 @@ async function buildOverview(db, auth) {
   return { scope: 'tenant', generatedAt: now(), tenant: tenant ? { id: tenant.id, name: tenant.name, status: tenant.status, planId: tenant.plan_id, planName: plan ? plan.name : '', expiresAt: tenant.expires_at, trialEndsAt: tenant.trial_ends_at, cancelAtPeriodEnd: !!tenant.cancel_at_period_end, quotas: safeJson(tenant.quotas_json, {}) } : null, users: { total: Number(userStats?.total || 0), active: Number(userStats?.active || 0), disabled: Number(userStats?.disabled || 0), banned: Number(userStats?.banned || 0), muted: Number(userStats?.muted || 0) }, recordCounts: counts, pending: { articles: Number(pendingArticles?.c || 0), comments: Number(pendingComments?.c || 0), reports: Number(pendingReports?.c || 0) }, recentAudits: logs };
 }
 async function handleOverview(request, env, db, seg, method, url, auth) {
-   requirePerm(auth, auth.effectiveScope === 'platform' && !auth.supportMode ? 'platform.ops.view' : 'tenant.dashboard.view');
+  if (auth.effectiveScope === 'platform' && !auth.supportMode) requirePerm(auth, 'platform.ops.view');
+  else if (!hasPerm(auth, 'tenant.dashboard.view') && !hasPerm(auth, 'tenant.stats.view')) fail(403, 'permission_denied');
   if (seg[0] === 'export' && method === 'GET') {
     if (auth.effectiveScope === 'platform') fail(404, 'not_supported'); requireTenant(auth); requirePerm(auth, 'tenant.stats.export'); const reason = str(url.searchParams.get('reason'), 300); if (!reason) fail(400, 'reason_required');
     const data = await buildOverview(db, auth); await audit(db, auth, 'stats.export', 'overview', auth.tenantId, '统计报表导出', reason, null, null, { ipHash: await ipHash(request, env) });

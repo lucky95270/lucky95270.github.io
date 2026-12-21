@@ -1415,6 +1415,102 @@ await test('临时授权支持按邮箱匹配活跃用户', async () => {
   const found = (list.data.grants || []).find((g) => g.id === grant.data.id);
   assert(found && found.email === email && found.userId === created.data.user.id, 'temp grant by email must resolve active user');
 });
+await test('标签与等级并发改名唯一冲突返回 409 而非 500', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  assert(adminLogin.status === 200 && adminLogin.data.token, 'tenant admin login failed');
+  const adminTok = adminLogin.data.token;
+  const stamp = Date.now().toString(36);
+  const t1 = await call('POST', '/tenant/tags', { type: 'tag', name: '并发标签A' + stamp }, adminTok);
+  const t2 = await call('POST', '/tenant/tags', { type: 'tag', name: '并发标签B' + stamp }, adminTok);
+  assert(t1.status === 200 && t2.status === 200, 'create concurrent tags failed');
+  const sameTag = '并发合并标签' + stamp;
+  const [ta, tb] = await Promise.all([
+    call('PATCH', '/tenant/tags/' + t1.data.id, { name: sameTag }, adminTok),
+    call('PATCH', '/tenant/tags/' + t2.data.id, { name: sameTag }, adminTok)
+  ]);
+  const tStatuses = [ta.status, tb.status].sort();
+  assert(tStatuses[0] === 200 && tStatuses[1] === 409, 'concurrent tag rename must yield 200/409, got ' + JSON.stringify([ta.data, tb.data]));
+  const tFail = ta.status === 409 ? ta : tb;
+  assert(tFail.data.error === 'tag_exists', 'tag rename conflict code must be tag_exists');
+  const l1 = await call('POST', '/tenant/tags', { type: 'level', name: '并发等级A' + stamp, minGrowth: 1 }, adminTok);
+  const l2 = await call('POST', '/tenant/tags', { type: 'level', name: '并发等级B' + stamp, minGrowth: 1 }, adminTok);
+  assert(l1.status === 200 && l2.status === 200, 'create concurrent levels failed');
+  const sameLevel = '并发合并等级' + stamp;
+  const [la, lb] = await Promise.all([
+    call('PATCH', '/tenant/tags/' + l1.data.id, { name: sameLevel }, adminTok),
+    call('PATCH', '/tenant/tags/' + l2.data.id, { name: sameLevel }, adminTok)
+  ]);
+  const lStatuses = [la.status, lb.status].sort();
+  assert(lStatuses[0] === 200 && lStatuses[1] === 409, 'concurrent level rename must yield 200/409, got ' + JSON.stringify([la.data, lb.data]));
+  const lFail = la.status === 409 ? la : lb;
+  assert(lFail.data.error === 'level_exists', 'level rename conflict code must be level_exists');
+});
+await test('修改邮箱后撤销旧后台会话与公开会话', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  assert(adminLogin.status === 200 && adminLogin.data.token, 'tenant admin login failed');
+  const adminTok = adminLogin.data.token;
+  const roles = await call('GET', '/roles?scope=tenant', undefined, adminTok);
+  const workerRole = (roles.data.roles || []).find((r) => r.roleKey && !['tenant_reader', 'tenant_admin'].includes(r.roleKey));
+  const stamp = Date.now().toString(36);
+  const oldEmail = 'email-session-old-' + stamp + '@test.example';
+  const newEmail = 'email-session-new-' + stamp + '@test.example';
+  const created = await call('POST', '/tenant/users', { email: oldEmail, nickname: '改邮箱会话测试', roleId: workerRole.id, password: 'EmailSession123!' }, adminTok);
+  assert(created.status === 200 && created.data.user, 'create email session user failed');
+  const uid = created.data.user.id;
+  const userLogin = await call('POST', '/auth/login', { email: oldEmail, password: 'EmailSession123!' });
+  assert(userLogin.status === 200 && userLogin.data.token, 'user login for session test failed');
+  const now = Date.now();
+  const pubHash = 'email-change-pub-' + stamp;
+  sqlite.prepare('INSERT INTO public_sessions (token_hash, tenant_id, user_id, expires_at, revoked_at, created_at, last_seen_at, ip_hash, user_agent) VALUES (?,?,?,?,NULL,?,?,?,?)').run(pubHash, tenantId, uid, now + 3600000, now, now, '', 'test');
+  const changed = await call('PATCH', '/tenant/users/' + uid, { email: newEmail }, adminTok);
+  assert(changed.status === 200 && changed.data.ok, 'change email failed ' + JSON.stringify(changed.data));
+  assert(sqlite.prepare('SELECT revoked_at FROM public_sessions WHERE token_hash=?').get(pubHash).revoked_at, 'email change must revoke public sessions');
+  const me = await call('GET', '/auth/me', undefined, userLogin.data.token);
+  assert(me.status === 401, 'email change must revoke admin sessions');
+});
+await test('设置接口限制合法设置键白名单', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  assert(adminLogin.status === 200 && adminLogin.data.token, 'tenant admin login failed');
+  const adminTok = adminLogin.data.token;
+  const tenantBad = await call('PUT', '/settings', { scope: 'tenant', key: 'hacked_setting', value: {}, reason: '非法设置键测试' }, adminTok);
+  assert(tenantBad.status === 400 && tenantBad.data.error === 'invalid_setting_key', 'tenant invalid setting key must be rejected ' + JSON.stringify(tenantBad.data));
+  const platformBad = await call('PUT', '/settings', { scope: 'platform', key: 'site', value: {}, reason: '平台非法设置键测试' }, ownerToken);
+  assert(platformBad.status === 400 && platformBad.data.error === 'invalid_setting_key', 'platform invalid setting key must be rejected ' + JSON.stringify(platformBad.data));
+});
+await test('仅有统计权限的租户角色可访问仪表盘数据', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  assert(adminLogin.status === 200 && adminLogin.data.token, 'tenant admin login failed');
+  const adminTok = adminLogin.data.token;
+  const stamp = Date.now().toString(36);
+  const role = await call('POST', '/roles', { scope: 'tenant', name: '统计查看角色' + stamp, permissions: [{ key: 'tenant.stats.view', dataScope: 'tenant' }] }, adminTok);
+  assert(role.status === 200 && role.data.role, 'create stats role failed ' + JSON.stringify(role.data));
+  const email = 'stats-only-' + stamp + '@test.example';
+  const created = await call('POST', '/tenant/users', { email, nickname: '统计只读用户', roleId: role.data.role.id, password: 'StatsOnly123!' }, adminTok);
+  assert(created.status === 200 && created.data.user, 'create stats user failed');
+  const login = await call('POST', '/auth/login', { email, password: 'StatsOnly123!' });
+  assert(login.status === 200 && login.data.token, 'stats user login failed');
+  const ch = await call('POST', '/auth/change-password', { oldPassword: 'StatsOnly123!', newPassword: 'StatsOnly456!' }, login.data.token);
+  assert(ch.status === 200, 'stats user change password failed ' + JSON.stringify(ch.data));
+  const overview = await call('GET', '/overview', undefined, login.data.token);
+  assert(overview.status === 200 && overview.data.ok, 'tenant.stats.view must access overview data ' + JSON.stringify(overview.data));
+});
+await test('平台租户详情管理员列表包含临时管理员角色用户', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  assert(adminLogin.status === 200 && adminLogin.data.token, 'tenant admin login failed');
+  const adminTok = adminLogin.data.token;
+  const roles = await call('GET', '/roles?scope=tenant', undefined, adminTok);
+  const adminRole = (roles.data.roles || []).find((r) => r.roleKey === 'tenant_admin');
+  const workerRole = (roles.data.roles || []).find((r) => r.roleKey && !['tenant_reader', 'tenant_admin'].includes(r.roleKey));
+  const stamp = Date.now().toString(36);
+  const created = await call('POST', '/tenant/users', { email: 'temp-admin-list-' + stamp + '@test.example', nickname: '临时管理员列表用户', roleId: workerRole.id, password: 'TempAdmin123!' }, adminTok);
+  assert(created.status === 200 && created.data.user, 'create temp admin user failed');
+  const uid = created.data.user.id;
+  const grant = await call('POST', '/tenant/temp-grants', { userId: uid, roleId: adminRole.id, days: 7, reason: '临时管理员列表测试' }, adminTok);
+  assert(grant.status === 200 && grant.data.id, 'grant temp admin failed ' + JSON.stringify(grant.data));
+  const detail = await call('GET', '/platform/tenants/' + tenantId, undefined, ownerToken);
+  assert(detail.status === 200, 'platform tenant detail failed');
+  assert((detail.data.admins || []).some((a) => a.id === uid), 'platform tenant admins must include active temp tenant_admin');
+});
 await test('平台重置租户管理员密码同时作废其公开密码重置令牌', async () => {
   const adminRow = sqlite.prepare("SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)='admin@test.example' AND deleted_at IS NULL").get(tenantId);
   assert(adminRow && adminRow.id, 'tenant admin row missing');
