@@ -628,7 +628,7 @@
     if (input) {
       input.addEventListener('input', filterSearch);
       input.addEventListener('keydown', function (e) {
-        var results = $$('.search-result', $('[data-search-results]'));
+        var results = $$('a.search-result[href]', $('[data-search-results]'));
         if (!results.length) return;
         if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
           e.preventDefault();
