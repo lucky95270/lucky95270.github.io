@@ -1010,10 +1010,9 @@ async function handlePlatformPlans(request, env, db, seg, method, url, auth) {
     if (action === 'default') {
       requirePerm(auth, 'platform.plans.default');
       if (plan.status !== 'active') fail(400, 'default_plan_must_be_active');
-      await db.batch([
-        db.prepare('UPDATE mt_plans SET is_default_trial=0 WHERE id<>?').bind(id),
-        db.prepare('UPDATE mt_plans SET is_default_trial=1, updated_at=? WHERE id=?').bind(now(), id)
-      ]);
+      const setDefaultUpd = await run(db, 'UPDATE mt_plans SET is_default_trial=1, updated_at=? WHERE id=? AND status=?', now(), id, 'active');
+      if (!setDefaultUpd || !setDefaultUpd.meta || Number(setDefaultUpd.meta.changes) !== 1) fail(409, 'plan_state_changed');
+      await run(db, 'UPDATE mt_plans SET is_default_trial=0 WHERE id<>?', id);
     } else if (action === 'toggle') {
       requirePerm(auth, 'platform.plans.toggle');
       if (plan.status === 'active') {
