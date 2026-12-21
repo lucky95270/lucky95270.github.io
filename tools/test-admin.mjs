@@ -157,6 +157,8 @@ await test('租户用户生命周期：新建、禁言、封禁、解锁、删�
   assert(mute.status === 200, 'mute ' + JSON.stringify(mute.data));
   const ban = await call('POST', '/tenant/users/' + tenantUserId + '/actions', { action: 'ban', reason: '测试封禁' }, tenantAdminToken);
   assert(ban.status === 200 && ban.data.status === 'banned', 'ban ' + JSON.stringify(ban.data));
+  const bypassUnban = await call('POST', '/tenant/users/' + tenantUserId + '/actions', { action: 'enable', reason: '试图绕过封禁权限' }, tenantAdminToken);
+  assert(bypassUnban.status === 409, 'enable must not unban a banned user ' + JSON.stringify(bypassUnban.data));
   const unban = await call('POST', '/tenant/users/' + tenantUserId + '/actions', { action: 'unban', reason: '测试解封' }, tenantAdminToken);
   assert(unban.status === 200 && unban.data.status === 'active', 'unban ' + JSON.stringify(unban.data));
   const weakPatch = await call('PATCH', '/tenant/users/' + tenantUserId, { nickname: '弱密码更新不应落盘', password: '123' }, tenantAdminToken);

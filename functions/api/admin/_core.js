@@ -282,7 +282,7 @@ async function loadAuth(db, request, env) {
     }
   } else {
     user = await first(db, 'SELECT * FROM mt_tenant_users WHERE id=?', session.user_id);
-    if (!user || user.status === 'deleted' || user.user_type === 'reader') return null;
+    if (!user || user.status !== 'active' || user.user_type === 'reader') return null;
     tenantId = user.tenant_id;
     if (!tenantId) return null;
     tenant = await first(db, 'SELECT * FROM mt_tenants WHERE id=?', tenantId);
@@ -1426,6 +1426,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
     if (action === 'disable' || action === 'enable') {
       requirePerm(auth, 'tenant.users.toggle');
       if (action === 'disable' && id === auth.userId) fail(400, 'cannot_disable_self');
+      if (action === 'enable' && row.status === 'banned') fail(409, 'use_unban_action');
       const next = action === 'disable' ? 'disabled' : 'active';
       await run(db, 'UPDATE mt_tenant_users SET status=?, updated_at=? WHERE id=?', next, ts, id); if (next !== 'active') await revokeSessions(db, 'tenant', id);
       await audit(db, auth, 'user.' + (action === 'unban' ? 'unban' : action), 'tenant_user', id, row.nickname, reason, before, { status: next }, { ipHash: ip });
