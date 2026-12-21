@@ -130,6 +130,6 @@ export async function onRequest(context) {
     return jsonError(request, env, 502, 'ai_upstream_failed');
   } finally {
     clearTimeout(timer);
-    try { request.signal.removeEventListener('abort', onClientAbort); } catch (e2) {}
+    // 不在响应头返回后移除 abort 监听：SSE/长响应期间客户端断开时仍需 abort 上游请求，避免继续消耗模型额度。
   }
 }
