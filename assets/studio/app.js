@@ -8228,6 +8228,13 @@
     var stream = { controller: controller, sessionId: session.id, msgId: placeholder.id, stopped: false };
     state.aiStream = stream;
     var startedAt = Date.now();
+    var bubbleRenderQueued = false;
+    var scheduleBubbleRender = function () {
+      if (bubbleRenderQueued) return;
+      bubbleRenderQueued = true;
+      var raf = window.requestAnimationFrame || function (cb) { return setTimeout(cb, 16); };
+      raf(function () { bubbleRenderQueued = false; updateChatBubble(session, placeholder); });
+    };
     updateChatControls();
     try {
       var chatBody = { modelId: modelId, messages: history, stream: true, reasoning: reasoning };
@@ -8261,7 +8268,7 @@
             if (jd.error) throw new Error((jd.error && (jd.error.message || jd.error)) || 'provider_error');
             var delta = jd.choices && jd.choices[0] && jd.choices[0].delta;
             var piece = delta && delta.content;
-            if (piece) { placeholder.content += piece; updateChatBubble(session, placeholder); }
+            if (piece) { placeholder.content += piece; scheduleBubbleRender(); }
           }
         }
       }
