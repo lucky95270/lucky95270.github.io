@@ -241,6 +241,7 @@
   var current = defaults();
   var pending = null;
   var inflight = null;
+  var earlyOverlay = null;
   var timer = null;
   var saving = false;
   var saveChain = Promise.resolve();
@@ -311,6 +312,7 @@
   function set(patch, opts) {
     if (!isObject(patch)) return current;
     current = normalize(merge(current, patch));
+    if (!settled) earlyOverlay = merge(earlyOverlay || {}, patch);
     scheduleSave(patch, !!(opts && opts.debounce));
     changed();
     return current;
@@ -337,6 +339,11 @@
     if (handoffPending && isObject(handoffPending)) {
       patch = merge(patch, handoffPending);
       handoffPending = null;
+    }
+    // 本页在服务端配置返回前已经做过的操作必须覆盖旧快照，避免首屏竞态把用户刚切换的主题/语言/字号改回去。
+    if (earlyOverlay && isObject(earlyOverlay)) {
+      patch = merge(patch, earlyOverlay);
+      earlyOverlay = null;
     }
     // 服务端没有该访客的主题记录（例如首次写入丢失、网络切换导致 IP 变化、接口返回空或失败）时，
     // 用同标签页上一次主题兜底，避免切页后突然回到站点默认主题；服务端一旦有明确主题记录则以服务端为准。
