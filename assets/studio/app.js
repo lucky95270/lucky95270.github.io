@@ -11397,9 +11397,11 @@
           e.stopPropagation();
           confirmAction('删除会话', '确定删除「' + (row.querySelector('.cs-title b').textContent || '该会话') + '」？').then(function (ok) {
             if (!ok) return;
-            var wasActive = !!(state.aiSessions && state.aiSessions.active === id);
-            var sdel = chatLoadStore().sessions.find(function (x) { return x.id === id; });
-            if (sdel) chatTrashSession(sdel);
+            var storeNow = chatLoadStore();
+            var sdel = storeNow.sessions.find(function (x) { return x.id === id; });
+            if (!sdel) { toast('该会话已不存在', 'fail'); render(); return; }
+            var wasActive = storeNow.active === id;
+            chatTrashSession(sdel);
             if (wasActive) { renderAIChatPage(); updateChatControls(); }
             render();
           });
