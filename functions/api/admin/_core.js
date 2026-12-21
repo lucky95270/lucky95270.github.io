@@ -419,8 +419,16 @@ async function createTenant(db, input, actor, request, env) {
   const trialEnds = trialDays > 0 ? ts + trialDays * 86400000 : null;
   const expiresAt = isTrial ? trialEnds : ts + Math.max(1, months) * 30 * 86400000;
   const quotas = Object.assign({}, safeJson(plan.quotas_json, {}), input.quotas && typeof input.quotas === 'object' ? input.quotas : {});
-  await run(db, 'INSERT INTO mt_tenants (id, name, slug, contact_name, contact_email, contact_phone, domain, plan_id, status, trial_ends_at, expires_at, quotas_json, settings_json, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-    tenantId, name, slug, str(input.contactName, 80), contactEmail, str(input.contactPhone, 40), domain, plan.id, isTrial ? 'trial' : 'active', trialEnds, expiresAt, JSON.stringify(quotas), '{}', actor ? actor.userId : '', ts, ts);
+  try {
+    await run(db, 'INSERT INTO mt_tenants (id, name, slug, contact_name, contact_email, contact_phone, domain, plan_id, status, trial_ends_at, expires_at, quotas_json, settings_json, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      tenantId, name, slug, str(input.contactName, 80), contactEmail, str(input.contactPhone, 40), domain, plan.id, isTrial ? 'trial' : 'active', trialEnds, expiresAt, JSON.stringify(quotas), '{}', actor ? actor.userId : '', ts, ts);
+  } catch (e) {
+    const msg = String(e && e.message ? e.message : e);
+    if (/domain/i.test(msg)) fail(409, 'domain_exists');
+    if (/slug/i.test(msg)) fail(409, 'slug_exists');
+    if (/unique|constraint/i.test(msg)) fail(409, 'slug_exists');
+    throw e;
+  }
   const roles = await createTenantRoles(db, tenantId);
   const userId = uuid();
   await run(db, 'INSERT INTO mt_tenant_users (id, tenant_id, nickname, email, password_hash, role_id, user_type, status, must_change_password, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
