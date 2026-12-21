@@ -895,7 +895,8 @@ async function handlePlatformTenants(request, env, db, seg, method, url) {
       const months = Math.max(1, Math.min(120, int(body.months, 1)));
       const addMs = months * 30 * 86400000;
       const nextStatus = tenant.status === 'suspended' ? 'suspended' : 'active';
-      await run(db, 'UPDATE mt_tenants SET plan_id=?, status=?, expires_at=MAX(?, COALESCE(expires_at,0))+?, quotas_json=?, updated_at=? WHERE id=?', plan.id, nextStatus, now(), addMs, JSON.stringify(safeJson(plan.quotas_json, {})), now(), id);
+      const renewUpd = await run(db, 'UPDATE mt_tenants SET plan_id=?, status=?, expires_at=MAX(?, COALESCE(expires_at,0))+?, quotas_json=?, updated_at=? WHERE id=? AND status=?', plan.id, nextStatus, now(), addMs, JSON.stringify(safeJson(plan.quotas_json, {})), now(), id, tenant.status);
+      if (!renewUpd || !renewUpd.meta || Number(renewUpd.meta.changes) !== 1) fail(409, 'tenant_state_changed');
       const renewed = await first(db, 'SELECT expires_at FROM mt_tenants WHERE id=?', id);
       const expires = Number(renewed && renewed.expires_at) || (Math.max(now(), Number(tenant.expires_at) || 0) + addMs);
       await audit(db, auth, 'tenant.' + action, 'tenant', id, tenant.name, reason, { planId: tenant.plan_id, expiresAt: tenant.expires_at }, { planId: plan.id, expiresAt: expires }, { ipHash: ip });
