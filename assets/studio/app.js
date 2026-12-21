@@ -11347,7 +11347,7 @@
     return names.join(' / ');
   }
   function aiDirIds(id) {
-    var st = chatLoadStore(), out = {};
+    var st = chatLoadStore(), out = Object.create(null);
     if (!id) return out;
     out[id] = true;
     var changed = true;
@@ -11376,18 +11376,18 @@
     return chain;
   }
   function aiCategoryPath(id) { return aiCategoryChain(id).map(function (x) { return x.name; }).join(' / '); }
-  function aiCategoryIds(id) { var st = chatLoadStore(), out = {}; if (!id) return out; out[id] = true; var changed = true; while (changed) { changed = false; st.categories.forEach(function (c) { if (!out[c.id] && out[c.parentId]) { out[c.id] = true; changed = true; } }); } return out; }
+  function aiCategoryIds(id) { var st = chatLoadStore(), out = Object.create(null); if (!id) return out; out[id] = true; var changed = true; while (changed) { changed = false; st.categories.forEach(function (c) { if (!out[c.id] && out[c.parentId]) { out[c.id] = true; changed = true; } }); } return out; }
   function aiCategoryOptions(selected, includeRoot, excludeId) {
     var st = chatLoadStore(), rows = [];
     function walk(parent, depth, seen) {
       if (depth > 30) return;
       st.categories.filter(function (c) { return (c.parentId || '') === parent && c.id !== excludeId && !seen[c.id]; }).forEach(function (c) {
-        var next = Object.assign({}, seen); next[c.id] = true;
+        var next = Object.assign(Object.create(null), seen); next[c.id] = true;
         rows.push({ id: c.id, name: ('　'.repeat(depth)) + (depth ? '└ ' : '') + c.name, depth: depth });
         walk(c.id, depth + 1, next);
       });
     }
-    walk('', 0, {});
+    walk('', 0, Object.create(null));
     var html = includeRoot ? '<option value="">（顶级分类）</option>' : '';
     return html + rows.map(function (r) { return '<option value="' + esc(r.id) + '"' + (r.id === selected ? ' selected' : '') + '>' + esc(r.name) + '</option>'; }).join('');
   }
@@ -11396,7 +11396,7 @@
     return st.categories.filter(function (c) { return (c.parentId || '') === parentId; });
   }
   function aiCategorySessionCount(id) {
-    var st = chatLoadStore(), ids = {};
+    var st = chatLoadStore(), ids = Object.create(null);
     (function mark(x) { ids[x] = true; st.categories.forEach(function (c) { if ((c.parentId || '') === x && !ids[c.id]) mark(c.id); }); })(id);
     return st.sessions.filter(function (s) { return ids[s.categoryId]; }).length;
   }
