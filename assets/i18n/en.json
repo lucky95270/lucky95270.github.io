@@ -116,6 +116,7 @@
   "time.s": "s",
   "search.empty": "No matching posts",
   "search.error": "Failed to load search index. Check your connection and retry.",
+  "code.plainText": "Plain text",
   "code.metaLanguage": "Language",
   "code.metaName": "Name",
   "code.metaLines": "Lines",

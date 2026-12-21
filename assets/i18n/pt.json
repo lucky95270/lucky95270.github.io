@@ -116,6 +116,7 @@
   "time.s": "s",
   "search.empty": "Nenhum artigo encontrado",
   "search.error": "Não foi possível carregar o índice de pesquisa. Verifique a conexão e tente novamente.",
+  "code.plainText": "Texto simples",
   "code.metaLanguage": "Linguagem",
   "code.metaName": "Nome",
   "code.metaLines": "Linhas",

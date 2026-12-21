@@ -116,6 +116,7 @@
   "time.s": "Sek",
   "search.empty": "Keine passenden Artikel",
   "search.error": "Suchindex konnte nicht geladen werden. Verbindung prüfen und erneut versuchen.",
+  "code.plainText": "Klartext",
   "code.metaLanguage": "Sprache",
   "code.metaName": "Name",
   "code.metaLines": "Zeilen",

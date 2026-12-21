@@ -116,6 +116,7 @@
   "time.s": "초",
   "search.empty": "일치하는 글이 없습니다",
   "search.error": "검색 색인을 불러오지 못했습니다. 연결을 확인한 후 다시 시도하세요.",
+  "code.plainText": "일반 텍스트",
   "code.metaLanguage": "언어",
   "code.metaName": "이름",
   "code.metaLines": "줄",

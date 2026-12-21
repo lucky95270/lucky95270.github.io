@@ -116,6 +116,7 @@
   "time.s": "秒",
   "search.empty": "該当する記事が見つかりません",
   "search.error": "検索インデックスの読み込みに失敗しました。接続を確認して再試行してください。",
+  "code.plainText": "プレーンテキスト",
   "code.metaLanguage": "言語",
   "code.metaName": "名前",
   "code.metaLines": "行数",

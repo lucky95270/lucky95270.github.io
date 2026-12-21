@@ -116,6 +116,7 @@
   "time.s": "秒",
   "search.empty": "没有找到相关文章",
   "search.error": "搜索索引加载失败，请检查网络后重试",
+  "code.plainText": "纯文本",
   "code.metaLanguage": "语言",
   "code.metaName": "命名",
   "code.metaLines": "行数",

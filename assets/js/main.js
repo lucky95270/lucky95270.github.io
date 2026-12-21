@@ -1449,7 +1449,8 @@
   };
   function codeLangLabel(lang) {
     var key = String(lang || 'plaintext').toLowerCase();
-    return CODE_LANG_LABELS[key] || String(lang || '纯文本');
+    if (key === 'plaintext' || key === 'text') return t('code.plainText');
+    return CODE_LANG_LABELS[key] || String(lang || t('code.plainText'));
   }
   function detectCodeLang(pre) {
     var code = pre.querySelector('code');
@@ -1594,6 +1595,11 @@
         var labelEls = $$('.tm-code-meta-label', frame);
         labelEls.forEach(function (el, i) { if (labels[i]) el.textContent = labels[i]; });
         var valueEls = $$('.tm-code-meta-value', frame);
+        if (valueEls[0]) {
+          var langValue = codeLangLabel(frame.getAttribute('data-code-lang') || 'plaintext');
+          valueEls[0].textContent = langValue;
+          valueEls[0].setAttribute('title', langValue);
+        }
         var idx = frame.getAttribute('data-code-index');
         if (valueEls[1] && idx) {
           var nameValue = t('code.metaNameValue').replace('{n}', String(idx));

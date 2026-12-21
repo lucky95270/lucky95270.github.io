@@ -116,6 +116,7 @@
   "time.s": "s",
   "search.empty": "Aucun article trouvé",
   "search.error": "Échec du chargement de l’index de recherche. Vérifiez la connexion et réessayez.",
+  "code.plainText": "Texte brut",
   "code.metaLanguage": "Langage",
   "code.metaName": "Nom",
   "code.metaLines": "Lignes",
