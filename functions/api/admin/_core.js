@@ -1720,7 +1720,8 @@ async function handleTenantInvites(request, env, db, seg, method, url, auth) {
   if (seg.length === 1 && method === 'DELETE') {
     requirePerm(auth, 'tenant.users.invite'); const inv = await first(db, 'SELECT * FROM mt_invites WHERE id=? AND tenant_id=?', seg[0], tenantId); if (!inv) fail(404, 'invite_not_found');
     if (inv.status !== 'pending') fail(409, 'invite_not_pending');
-    await run(db, 'UPDATE mt_invites SET status=? WHERE id=?', 'revoked', inv.id);
+    const invUpd = await run(db, 'UPDATE mt_invites SET status=? WHERE id=? AND tenant_id=? AND status=?', 'revoked', inv.id, tenantId, 'pending');
+    if (!invUpd || !invUpd.meta || Number(invUpd.meta.changes) !== 1) fail(409, 'invite_not_pending');
     await audit(db, auth, 'user.invite.revoke', 'invite', inv.id, inv.email, '', null, null, { ipHash: await ipHash(request, env) });
     return respond(request, 'DELETE', { ok: true });
   }
