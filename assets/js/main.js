@@ -570,18 +570,42 @@
     toggle();
   }
 
+  function shareCopyLabels() {
+    var lang = String((root.getAttribute('data-lang') || document.documentElement.lang || 'zh')).toLowerCase().split('-')[0];
+    var map = {
+      zh: { share: '分享', copied: '已复制', copiedToast: '链接已复制', failed: '复制失败，请手动复制地址栏链接' },
+      en: { share: 'Share', copied: 'Copied', copiedToast: 'Link copied', failed: 'Copy failed, please copy the address bar link manually' },
+      ru: { share: 'Поделиться', copied: 'Скопировано', copiedToast: 'Ссылка скопирована', failed: 'Не удалось скопировать; скопируйте ссылку из адресной строки вручную' },
+      vi: { share: 'Chia sẻ', copied: 'Đã sao chép', copiedToast: 'Đã sao chép liên kết', failed: 'Sao chép thất bại; vui lòng sao chép thủ công liên kết trên thanh địa chỉ' },
+      es: { share: 'Compartir', copied: 'Copiado', copiedToast: 'Enlace copiado', failed: 'Error al copiar; copia manualmente el enlace de la barra de direcciones' },
+      pt: { share: 'Compartilhar', copied: 'Copiado', copiedToast: 'Link copiado', failed: 'Falha ao copiar; copie manualmente o link da barra de endereço' },
+      fr: { share: 'Partager', copied: 'Copié', copiedToast: 'Lien copié', failed: 'Échec de la copie ; copiez manuellement le lien de la barre d’adresse' },
+      de: { share: 'Teilen', copied: 'Kopiert', copiedToast: 'Link kopiert', failed: 'Kopieren fehlgeschlagen; bitte den Link aus der Adressleiste manuell kopieren' },
+      ja: { share: '共有', copied: 'コピー済み', copiedToast: 'リンクをコピーしました', failed: 'コピーに失敗しました。アドレスバーのリンクを手動でコピーしてください' },
+      ko: { share: '공유', copied: '복사됨', copiedToast: '링크가 복사되었습니다', failed: '복사에 실패했습니다. 주소 표시줄의 링크를 직접 복사하세요' }
+    };
+    return map[lang] || map.en;
+  }
   function initShare() {
     var btn = $('[data-share]');
     if (!btn) return;
+    function applyIdleShareLabel() {
+      var L = shareCopyLabels();
+      btn.textContent = L.share;
+      btn.setAttribute('aria-label', L.share);
+    }
+    applyIdleShareLabel();
     function markCopied() {
-      var original = btn.getAttribute('data-share-original');
-      if (!original || btn.textContent !== '已复制') { original = btn.textContent || '分享'; btn.setAttribute('data-share-original', original); }
-      btn.textContent = '已复制'; toast('链接已复制');
+      var L = shareCopyLabels();
+      btn.setAttribute('data-share-copied', '1');
+      btn.textContent = L.copied;
+      btn.setAttribute('aria-label', L.copied);
+      toast(L.copiedToast);
       if (btn._shareResetTimer) clearTimeout(btn._shareResetTimer);
       btn._shareResetTimer = setTimeout(function () {
         btn._shareResetTimer = null;
-        var label = btn.getAttribute('data-share-original') || original;
-        btn.textContent = label;
+        btn.removeAttribute('data-share-copied');
+        applyIdleShareLabel();
       }, 1500);
     }
     function fallbackCopy() {
@@ -596,11 +620,14 @@
     function copyLink() {
       if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
         return navigator.clipboard.writeText(location.href).then(function () { markCopied(); }).catch(function () {
-          if (fallbackCopy()) markCopied(); else toast('复制失败，请手动复制地址栏链接', 'fail');
+          if (fallbackCopy()) markCopied(); else toast(shareCopyLabels().failed, 'fail');
         });
       }
-      if (fallbackCopy()) markCopied(); else toast('复制失败，请手动复制地址栏链接', 'fail');
+      if (fallbackCopy()) markCopied(); else toast(shareCopyLabels().failed, 'fail');
     }
+    window.addEventListener('mg-lang', function () {
+      if (btn.getAttribute('data-share-copied') !== '1') applyIdleShareLabel();
+    });
     btn.addEventListener('click', function () {
       var data = { title: btn.getAttribute('data-title') || document.title, url: location.href };
       if (navigator.share) {
