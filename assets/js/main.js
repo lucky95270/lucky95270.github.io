@@ -1581,11 +1581,15 @@
     var grid = document.querySelector('[data-project-grid]');
     if (!bar || !grid) return;
     var cards = $$('.project-card', grid);
+    $$('.filter-btn', bar).forEach(function (b) { b.setAttribute('aria-pressed', String(b.classList.contains('active'))); });
     bar.addEventListener('click', function (e) {
       var btn = e.target.closest('[data-filter]');
       if (!btn) return;
       var f = btn.getAttribute('data-filter');
-      $$('.filter-btn', bar).forEach(function (b) { b.classList.toggle('active', b === btn); });
+      $$('.filter-btn', bar).forEach(function (b) {
+        b.classList.toggle('active', b === btn);
+        b.setAttribute('aria-pressed', String(b === btn));
+      });
       cards.forEach(function (c) {
         c.style.display = (f === 'all' || c.getAttribute('data-lang') === f) ? '' : 'none';
       });
