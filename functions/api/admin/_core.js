@@ -429,17 +429,34 @@ async function createTenant(db, input, actor, request, env) {
     if (/unique|constraint/i.test(msg)) fail(409, 'slug_exists');
     throw e;
   }
-  const roles = await createTenantRoles(db, tenantId);
-  const userId = uuid();
-  await run(db, 'INSERT INTO mt_tenant_users (id, tenant_id, nickname, email, password_hash, role_id, user_type, status, must_change_password, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
-    userId, tenantId, adminName, adminEmail, await hashPassword(adminPassword), roles.tenant_admin, 'admin', 'active', 1, ts, ts);
-  await run(db, 'INSERT OR IGNORE INTO mt_tenant_user_roles (user_id, role_id, created_at) VALUES (?,?,?)', userId, roles.tenant_admin, ts);
-  // default tenant menus all visible; settings defaults
-  await run(db, 'INSERT OR REPLACE INTO mt_settings (scope, tenant_id, key, value_json, updated_by, updated_at) VALUES (?,?,?,?,?,?)', 'tenant', tenantId, 'site', JSON.stringify({ name, domain, timezone: 'Asia/Shanghai' }), actor ? actor.userId : '', ts);
-  await run(db, 'INSERT OR REPLACE INTO mt_settings (scope, tenant_id, key, value_json, updated_by, updated_at) VALUES (?,?,?,?,?,?)', 'tenant', tenantId, 'security', JSON.stringify({ requireAudit: true, passwordMin: 8, loginFailLock: 5, sessionHours: 168 }), actor ? actor.userId : '', ts);
-  await audit(db, actor, 'tenant.create', 'tenant', tenantId, name, str(input.reason, 300), null, { id: tenantId, name, slug, planId: plan.id }, { ipHash: await ipHash(request, env) });
-  await queueNotification(db, { scope: 'platform', tenantId, type: 'tenant_created', title: '租户已创建', body: name + ' 已创建，管理员 ' + adminEmail + ' 的初始密码已生成', link: '/platform/tenants' });
-  return { tenantId, adminEmail, adminUserId: userId, adminPassword, roles };
+  let roles; let userId;
+  try {
+    roles = await createTenantRoles(db, tenantId);
+    userId = uuid();
+    await run(db, 'INSERT INTO mt_tenant_users (id, tenant_id, nickname, email, password_hash, role_id, user_type, status, must_change_password, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+      userId, tenantId, adminName, adminEmail, await hashPassword(adminPassword), roles.tenant_admin, 'admin', 'active', 1, ts, ts);
+    await run(db, 'INSERT OR IGNORE INTO mt_tenant_user_roles (user_id, role_id, created_at) VALUES (?,?,?)', userId, roles.tenant_admin, ts);
+    // default tenant menus all visible; settings defaults
+    await run(db, 'INSERT OR REPLACE INTO mt_settings (scope, tenant_id, key, value_json, updated_by, updated_at) VALUES (?,?,?,?,?,?)', 'tenant', tenantId, 'site', JSON.stringify({ name, domain, timezone: 'Asia/Shanghai' }), actor ? actor.userId : '', ts);
+    await run(db, 'INSERT OR REPLACE INTO mt_settings (scope, tenant_id, key, value_json, updated_by, updated_at) VALUES (?,?,?,?,?,?)', 'tenant', tenantId, 'security', JSON.stringify({ requireAudit: true, passwordMin: 8, loginFailLock: 5, sessionHours: 168 }), actor ? actor.userId : '', ts);
+    await audit(db, actor, 'tenant.create', 'tenant', tenantId, name, str(input.reason, 300), null, { id: tenantId, name, slug, planId: plan.id }, { ipHash: await ipHash(request, env) });
+    await queueNotification(db, { scope: 'platform', tenantId, type: 'tenant_created', title: '租户已创建', body: name + ' 已创建，管理员 ' + adminEmail + ' 的初始密码已生成', link: '/platform/tenants' });
+    return { tenantId, adminEmail, adminUserId: userId, adminPassword, roles };
+  } catch (e) {
+    // 任一步失败都清理本次已写入的租户关联数据，避免留下无管理员/半套角色的不可用租户。
+    try {
+      await db.batch([
+        db.prepare('DELETE FROM mt_tenant_user_roles WHERE user_id IN (SELECT id FROM mt_tenant_users WHERE tenant_id=?)').bind(tenantId),
+        db.prepare('DELETE FROM mt_role_permissions WHERE role_id IN (SELECT id FROM mt_roles WHERE tenant_id=?)').bind(tenantId),
+        db.prepare('DELETE FROM mt_tenant_users WHERE tenant_id=?').bind(tenantId),
+        db.prepare('DELETE FROM mt_roles WHERE tenant_id=?').bind(tenantId),
+        db.prepare('DELETE FROM mt_settings WHERE tenant_id=?').bind(tenantId),
+        db.prepare('DELETE FROM mt_notifications WHERE tenant_id=?').bind(tenantId),
+        db.prepare('DELETE FROM mt_tenants WHERE id=?').bind(tenantId)
+      ]);
+    } catch (e2) {}
+    throw e;
+  }
 }
 
 /* ---------------- menus ---------------- */
