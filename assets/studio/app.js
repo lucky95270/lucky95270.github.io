@@ -11480,8 +11480,14 @@
   function aiHistConditionHtml(c) {
     var st = chatLoadStore();
     var fields = [['title','会话主题'],['user','我的内容'],['assistant','机器人内容'],['tag','标签'],['dir','目录'],['category','分类'],['sessionCreated','会话创建时间'],['messageAt','对话时间']];
+    var isTime = c.field === 'sessionCreated' || c.field === 'messageAt';
+    var isLookup = c.field === 'tag' || c.field === 'dir' || c.field === 'category';
+    var ops = isTime ? [['before','早于'],['after','晚于'],['is','是'],['is_not','不是']]
+      : isLookup ? [['is','是'],['is_not','不是']]
+      : [['contains','包含'],['not_contains','不包含'],['equals','等于']];
+    if (!ops.some(function (x) { return x[0] === c.op; })) c.op = ops[0][0];
     return '<div class="ai-hist-cond" data-hc-row="' + esc(c.id) + '"><select class="select" data-hc-field="' + esc(c.id) + '">' + fields.map(function (x) { return '<option value="' + x[0] + '"' + (x[0] === c.field ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select>' +
-      '<select class="select" data-hc-op="' + esc(c.id) + '">' + [['contains','包含'],['not_contains','不包含'],['equals','等于'],['before','早于'],['after','晚于'],['is','是'],['is_not','不是']].map(function (x) { return '<option value="' + x[0] + '"' + (x[1] === c.op || x[0] === c.op ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select>' +
+      '<select class="select" data-hc-op="' + esc(c.id) + '">' + ops.map(function (x) { return '<option value="' + x[0] + '"' + (x[1] === c.op || x[0] === c.op ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select>' +
       (c.field === 'dir' ? '<select class="select" data-hc-val="' + esc(c.id) + '">' + aiDirOptions(c.value, true) + '</select>' : c.field === 'category' ? '<select class="select" data-hc-val="' + esc(c.id) + '"><option value="">（选择分类）</option>' + st.categories.map(function (x) { return '<option value="' + esc(x.id) + '"' + (x.id === c.value ? ' selected' : '') + '>' + esc(aiCategoryPath(x.id)) + '</option>'; }).join('') + '</select>' : c.field === 'tag' ? '<input class="input" data-hc-val="' + esc(c.id) + '" value="' + esc(c.value || '') + '" placeholder="标签名">' : (c.field === 'sessionCreated' || c.field === 'messageAt') ? '<input class="input" type="datetime-local" data-hc-val="' + esc(c.id) + '" value="' + esc(c.value || '') + '">' : '<input class="input" data-hc-val="' + esc(c.id) + '" value="' + esc(c.value || '') + '" placeholder="内容">') +
       '<button class="btn ghost" data-hist-del-cond="' + esc(c.id) + '" type="button">移除</button></div>';
   }
