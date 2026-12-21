@@ -1008,7 +1008,7 @@ async function handlePlatformAdmins(request, env, db, seg, method, url, auth) {
    ============================================================ */
 function rolePermView(perms) { return Object.keys(perms || {}).filter((k) => k !== '*').map((k) => ({ key: k, dataScope: perms[k] })); }
 async function roleList(db, scope, tenantId, auth) {
-  const rows = await all(db, 'SELECT r.*, (SELECT COUNT(*) FROM mt_role_permissions rp WHERE rp.role_id=r.id) AS perm_count, (SELECT COUNT(*) FROM mt_tenant_users u WHERE u.role_id=r.id AND u.deleted_at IS NULL) AS member_count FROM mt_roles r WHERE r.scope=? AND r.tenant_id=? ORDER BY r.builtin DESC, r.created_at ASC', scope, tenantId);
+  const rows = await all(db, "SELECT r.*, (SELECT COUNT(*) FROM mt_role_permissions rp WHERE rp.role_id=r.id) AS perm_count, CASE WHEN r.scope='platform' THEN (SELECT COUNT(*) FROM mt_platform_users pu WHERE pu.role_id=r.id) ELSE (SELECT COUNT(*) FROM mt_tenant_users u WHERE u.tenant_id=r.tenant_id AND u.deleted_at IS NULL AND (u.role_id=r.id OR EXISTS (SELECT 1 FROM mt_tenant_user_roles ur WHERE ur.user_id=u.id AND ur.role_id=r.id))) END AS member_count FROM mt_roles r WHERE r.scope=? AND r.tenant_id=? ORDER BY r.builtin DESC, r.created_at ASC", scope, tenantId);
   return rows.map((r) => ({ id: r.id, scope: r.scope, tenantId: r.tenant_id, name: r.name, roleKey: r.role_key, builtin: !!r.builtin, parentId: r.parent_id, status: r.status, description: r.description, permCount: Number(r.perm_count || 0), memberCount: Number(r.member_count || 0), createdAt: r.created_at, updatedAt: r.updated_at }));
 }
 async function handleRoles(request, env, db, seg, method, url, auth) {
@@ -1080,6 +1080,7 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
       requirePerm(auth, 'tenant.roles.members');
       if (role.builtin && role.role_key === 'tenant_admin') fail(409, 'builtin_admin_role_locked');
       const body = await readJson(request); const uid = str(body.userId, 80); const action = str(body.action, 20) || 'add';
+      if (action !== 'add' && action !== 'remove') fail(400, 'unknown_action');
       const u = await first(db, 'SELECT * FROM mt_tenant_users WHERE id=? AND tenant_id=? AND deleted_at IS NULL', uid, role.tenant_id); if (!u) fail(400, 'user_invalid');
       if (action === 'remove') await run(db, 'DELETE FROM mt_tenant_user_roles WHERE user_id=? AND role_id=?', uid, id);
       else await run(db, 'INSERT OR IGNORE INTO mt_tenant_user_roles (user_id, role_id, created_at) VALUES (?,?,?)', uid, id, now());
@@ -1093,7 +1094,13 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
     if (['super_admin', 'tenant_admin'].includes(role.role_key)) fail(409, 'builtin_admin_role_locked');
     const body = await readJson(request); const next = role.status === 'active' ? 'disabled' : 'active';
     await run(db, 'UPDATE mt_roles SET status=?, updated_at=? WHERE id=?', next, now(), id);
-    if (next === 'disabled') await run(db, 'UPDATE mt_sessions SET revoked_at=? WHERE user_id IN (SELECT id FROM mt_tenant_users WHERE role_id=?) AND revoked_at IS NULL', now(), id);
+    if (next === 'disabled') {
+      if (role.scope === 'platform') {
+        await run(db, "UPDATE mt_sessions SET revoked_at=? WHERE user_type='platform' AND revoked_at IS NULL AND user_id IN (SELECT id FROM mt_platform_users WHERE role_id=?)", now(), id);
+      } else {
+        await run(db, "UPDATE mt_sessions SET revoked_at=? WHERE user_type='tenant' AND revoked_at IS NULL AND user_id IN (SELECT id FROM mt_tenant_users WHERE role_id=? UNION SELECT user_id FROM mt_tenant_user_roles WHERE role_id=?)", now(), id, id);
+      }
+    }
     await audit(db, auth, 'role.toggle', 'role', id, role.name, requireReason(body), { status: role.status }, { status: next }, { ipHash: await ipHash(request, env) });
     return respond(request, 'POST', { ok: true, status: next });
   }
@@ -1121,7 +1128,7 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
     requirePerm(auth, role.scope === 'platform' ? 'platform.roles.delete' : 'tenant.roles.delete');
     if (role.builtin) fail(409, 'builtin_role_cannot_delete');
     if (role.scope === 'tenant') {
-      const members = await first(db, 'SELECT COUNT(*) AS c FROM mt_tenant_user_roles WHERE role_id=?', id);
+      const members = await first(db, "SELECT COUNT(*) AS c FROM mt_tenant_users u WHERE u.tenant_id=? AND u.deleted_at IS NULL AND (u.role_id=? OR EXISTS (SELECT 1 FROM mt_tenant_user_roles ur WHERE ur.user_id=u.id AND ur.role_id=?))", role.tenant_id, id, id);
       if (Number(members?.c || 0) > 0) fail(409, 'role_has_members');
     } else {
       const members = await first(db, 'SELECT COUNT(*) AS c FROM mt_platform_users WHERE role_id=?', id);

@@ -199,6 +199,10 @@ await test('角色成员管理与租户隔离', async () => {
   assert(members.status === 200 && members.data.members.some((m) => m.id === tenantUserId), 'member list');
   const rem = await call('POST', '/roles/' + tenantRoleId + '/members', { userId: tenantUserId, action: 'remove', reason: '测试移除' }, tenantAdminToken);
   assert(rem.status === 200, 'member remove');
+  const bogus = await call('POST', '/roles/' + tenantRoleId + '/members', { userId: tenantUserId, action: 'promote-everything', reason: '测试未知操作' }, tenantAdminToken);
+  assert(bogus.status === 400 && bogus.data.error === 'unknown_action', 'unknown member action must be rejected');
+  const afterBogus = await call('GET', '/roles/' + tenantRoleId + '/members', undefined, tenantAdminToken);
+  assert(afterBogus.status === 200 && !afterBogus.data.members.some((m) => m.id === tenantUserId), 'unknown member action must not add membership');
 });
 await test('平台租户停用/启用/移入回收站/恢复/导出/支持模式', async () => {
   const suspend = await call('POST', '/platform/tenants/' + tenantId + '/actions', { action: 'suspend', reason: '测试停用' }, ownerToken);
