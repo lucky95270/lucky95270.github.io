@@ -901,7 +901,9 @@ async function handlePlatformTenants(request, env, db, seg, method, url) {
       const admin = await first(db, "SELECT u.* FROM mt_tenant_users u JOIN mt_roles r ON r.id=u.role_id WHERE u.tenant_id=? AND r.tenant_id=? AND r.role_key='tenant_admin' AND u.deleted_at IS NULL ORDER BY CASE WHEN u.status='active' THEN 0 ELSE 1 END, u.created_at ASC LIMIT 1", id, id);
       if (!admin || admin.status !== 'active') fail(404, 'tenant_admin_not_found');
       const pwd = strongPassword();
-      await run(db, 'UPDATE mt_tenant_users SET password_hash=?, must_change_password=1, updated_at=? WHERE id=?', await hashPassword(pwd), now(), admin.id);
+      const adminPwd = await hashPassword(pwd);
+      const adminPwdUpd = await run(db, 'UPDATE mt_tenant_users SET password_hash=?, must_change_password=1, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL AND status=?', adminPwd, now(), admin.id, id, 'active');
+      if (!adminPwdUpd || !adminPwdUpd.meta || Number(adminPwdUpd.meta.changes) !== 1) fail(409, 'tenant_admin_state_changed');
       await revokeSessions(db, 'tenant', admin.id);
       await queueNotification(db, { scope: 'tenant', tenantId: id, userId: admin.id, email: admin.email, channel: 'email', type: 'password_reset', title: '管理员密码已重置', body: '您的租户管理员密码已被平台重置，首次登录必须修改密码' });
       await audit(db, auth, 'tenant.reset_admin_password', 'tenant_user', admin.id, admin.nickname, reason, null, { userId: admin.id }, { ipHash: ip });
@@ -1536,7 +1538,10 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
     const body = await readJson(request); const action = str(body.action, 30); const reason = requireReason(body); const ts = now(); const ip = await ipHash(request, env);
     const before = { status: row.status, mutedUntil: row.muted_until, banReason: row.ban_reason };
     if (action === 'set_password') {
-      requirePerm(auth, 'tenant.users.reset_password'); const pwd = strongPassword(); await run(db, 'UPDATE mt_tenant_users SET password_hash=?, must_change_password=1, updated_at=? WHERE id=?', await hashPassword(pwd), ts, id); await revokeSessions(db, 'tenant', id);
+      requirePerm(auth, 'tenant.users.reset_password'); const pwd = strongPassword(); const userPwd = await hashPassword(pwd);
+      const userPwdUpd = await run(db, 'UPDATE mt_tenant_users SET password_hash=?, must_change_password=1, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL', userPwd, ts, id, tenantId);
+      if (!userPwdUpd || !userPwdUpd.meta || Number(userPwdUpd.meta.changes) !== 1) fail(404, 'user_not_found');
+      await revokeSessions(db, 'tenant', id);
       await audit(db, auth, 'user.reset_password', 'tenant_user', id, row.nickname, reason, null, { userId: id }, { ipHash: ip });
       await queueNotification(db, { scope: 'tenant', tenantId, userId: id, email: row.email, channel: 'email', type: 'password_reset', title: '密码已重置', body: '管理员已重置您的密码，首次登录必须修改' });
       return respond(request, 'POST', { ok: true, temporaryPassword: pwd });
