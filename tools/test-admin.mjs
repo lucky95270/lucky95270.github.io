@@ -289,8 +289,14 @@ await test('平台租户停用/启用/移入回收站/恢复/导出/支持模式
   assert(enable.status === 200, 'enable');
   const trash = await call('POST', '/platform/tenants/' + tenantId + '/actions', { action: 'trash', reason: '测试回收站' }, ownerToken);
   assert(trash.status === 200 && trash.data.status === 'trashed', 'trash');
+  const trashAgain = await call('POST', '/platform/tenants/' + tenantId + '/actions', { action: 'trash', reason: '重复回收站' }, ownerToken);
+  assert(trashAgain.status === 409, 'repeat trash should fail ' + JSON.stringify(trashAgain.data));
   const restore = await call('POST', '/platform/tenants/' + tenantId + '/actions', { action: 'restore', reason: '测试恢复' }, ownerToken);
   assert(restore.status === 200 && restore.data.status === 'active', 'restore');
+  sqlite.prepare("UPDATE mt_tenants SET status='expired' WHERE id=?").run(tenantId);
+  const enableExpired = await call('POST', '/platform/tenants/' + tenantId + '/actions', { action: 'enable', reason: '测试过期启用' }, ownerToken);
+  assert(enableExpired.status === 409, 'expired tenant cannot be enabled ' + JSON.stringify(enableExpired.data));
+  sqlite.prepare("UPDATE mt_tenants SET status='active' WHERE id=?").run(tenantId);
   const exp = await call('GET', '/platform/tenants/export?reason=测试导出', undefined, ownerToken);
   assert(exp.status === 200 && typeof exp.data === 'string' && exp.data.includes('测试租户'), 'export');
   const enter = await call('POST', '/platform/tenants/' + tenantId + '/actions', { action: 'enter', reason: '支持排查' }, ownerToken);

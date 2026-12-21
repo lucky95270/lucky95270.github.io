@@ -765,6 +765,8 @@ async function handlePlatformTenants(request, env, db, seg, method, url) {
     if (action === 'suspend' || action === 'enable') {
       requirePerm(auth, 'platform.tenants.status');
       if (['trashed', 'destroyed'].includes(tenant.status)) fail(409, 'tenant_trashed');
+      if (action === 'enable' && tenant.status === 'expired') fail(409, 'tenant_expired');
+      if (action === 'enable' && tenant.status === 'trial') fail(409, 'tenant_trial');
       const next = action === 'suspend' ? 'suspended' : 'active';
       await run(db, 'UPDATE mt_tenants SET status=?, updated_at=? WHERE id=?', next, now(), id);
       if (next === 'suspended') await run(db, 'UPDATE mt_sessions SET revoked_at=? WHERE user_type=? AND user_id IN (SELECT id FROM mt_tenant_users WHERE tenant_id=?) AND revoked_at IS NULL', now(), 'tenant', id);
@@ -776,6 +778,7 @@ async function handlePlatformTenants(request, env, db, seg, method, url) {
       if (!auth.isSuper) fail(403, 'super_admin_required');
       requirePerm(auth, 'platform.tenants.trash');
       if (tenant.status === 'destroyed') fail(409, 'tenant_destroyed');
+      if (tenant.status === 'trashed') fail(409, 'tenant_already_trashed');
       await run(db, 'UPDATE mt_tenants SET status=?, deleted_at=?, updated_at=? WHERE id=?', 'trashed', now(), now(), id);
       await run(db, 'UPDATE mt_sessions SET revoked_at=? WHERE user_type=? AND user_id IN (SELECT id FROM mt_tenant_users WHERE tenant_id=?) AND revoked_at IS NULL', now(), 'tenant', id);
       await audit(db, auth, 'tenant.trash', 'tenant', id, tenant.name, reason, { status: tenant.status }, { status: 'trashed' }, { ipHash: ip });
@@ -813,7 +816,8 @@ async function handlePlatformTenants(request, env, db, seg, method, url) {
       if (!plan || plan.status !== 'active') fail(400, 'plan_unavailable');
       const months = Math.max(1, Math.min(120, int(body.months, 1)));
       const addMs = months * 30 * 86400000;
-      await run(db, 'UPDATE mt_tenants SET plan_id=?, status=?, expires_at=MAX(?, COALESCE(expires_at,0))+?, quotas_json=?, updated_at=? WHERE id=?', plan.id, 'active', now(), addMs, JSON.stringify(safeJson(plan.quotas_json, {})), now(), id);
+      const nextStatus = tenant.status === 'suspended' ? 'suspended' : 'active';
+      await run(db, 'UPDATE mt_tenants SET plan_id=?, status=?, expires_at=MAX(?, COALESCE(expires_at,0))+?, quotas_json=?, updated_at=? WHERE id=?', plan.id, nextStatus, now(), addMs, JSON.stringify(safeJson(plan.quotas_json, {})), now(), id);
       const renewed = await first(db, 'SELECT expires_at FROM mt_tenants WHERE id=?', id);
       const expires = Number(renewed && renewed.expires_at) || (Math.max(now(), Number(tenant.expires_at) || 0) + addMs);
       await audit(db, auth, 'tenant.' + action, 'tenant', id, tenant.name, reason, { planId: tenant.plan_id, expiresAt: tenant.expires_at }, { planId: plan.id, expiresAt: expires }, { ipHash: ip });
