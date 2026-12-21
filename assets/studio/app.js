@@ -10858,18 +10858,25 @@
     var s = chatActive();
     var m = s.messages.find(function (x) { return x.id === mid; });
     if (!m) return;
+    var sid = s.id;
     confirmAction('删除这条记录', '确定删除这条对话记录？删除后会进入回收站，可恢复。').then(function (ok) {
       if (!ok) return;
+      var live = chatLoadStore().sessions.find(function (x) { return x.id === sid; });
+      var liveMsg = live && (live.messages || []).find(function (x) { return x.id === mid; });
+      if (!live || !liveMsg) { toast('目标消息已不存在', 'fail'); renderChatLog(); updateChatControls(); return; }
       if (state.aiStream && state.aiStream.msgId === mid) abortChatStream();
-      chatTrashMessage(s, m);
+      chatTrashMessage(live, liveMsg);
       renderChatLog(); updateChatControls(); toast('已移入回收站');
     });
   }
   function deleteCurrentChatSession() {
     var s = chatActive();
+    var sid = s.id;
     confirmAction('删除当前对话', '确定删除「' + (s.title || '新对话') + '」及其全部消息？删除后会进入回收站，可恢复。').then(function (ok) {
       if (!ok) return;
-      chatTrashSession(s);
+      var live = chatLoadStore().sessions.find(function (x) { return x.id === sid; });
+      if (!live) { toast('目标会话已不存在', 'fail'); renderAIChatPage(); updateChatControls(); return; }
+      chatTrashSession(live);
       renderAIChatPage(); updateChatControls(); toast('已移入回收站');
     });
   }
