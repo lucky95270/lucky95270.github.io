@@ -648,6 +648,8 @@ async function handleAuth(request, env, db, seg, method) {
     const claimedTs = now();
     const claimed = await run(db, 'UPDATE mt_invites SET status=?, accepted_at=? WHERE id=? AND status=? AND expires_at>?', 'accepted', claimedTs, inv.id, 'pending', claimedTs);
     if (!claimed || !claimed.meta || Number(claimed.meta.changes) !== 1) fail(400, 'invalid_or_expired_invite');
+    // 同一邮箱若因并发创建仍存在其他待处理邀请，首个邀请接受后一并吊销，避免旧/兄弟邀请再次重置账号密码。
+    await run(db, 'UPDATE mt_invites SET status=? WHERE tenant_id=? AND lower(email)=? AND status=? AND id<>?', 'revoked', inv.tenant_id, String(inv.email || '').toLowerCase(), 'pending', inv.id);
     let u = existingInviteUser;
     const ts = claimedTs; const ph = await hashPassword(password);
     if (!u) {
