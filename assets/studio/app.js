@@ -6061,7 +6061,10 @@
     pvDlg.classList.remove('preview-fullscreen');
     var pvFull = $('#btn-preview-full'); if (pvFull) { pvFull.textContent = '全屏'; pvFull.setAttribute('aria-pressed', 'false'); }
     pvDlg.showModal();
-    if (window.initCodeFrames) requestAnimationFrame(function () { try { window.initCodeFrames(); } catch (e) {} });
+    requestAnimationFrame(function () {
+      try { if (window.initCodeFrames) window.initCodeFrames(); } catch (e) {}
+      try { if (window.StudioDataTable) window.StudioDataTable.enhance($('#preview-body')); } catch (e) {}
+    });
   }
   function setPreviewZoom(z) {
     state.previewZoom = Math.max(0.8, Math.min(1.8, Math.round((Number(z) || 1) * 10) / 10));
@@ -6873,11 +6876,10 @@
     if (state.mode === 'markdown' || !state.tinymce) {
       if (data) {
         var head = headerRow || Array.from({ length: cols }, function (_, i) { return '列 ' + (i + 1); });
-        var mdLines = [];
-        mdLines.push('| ' + head.map(function (c) { return String(c || '').replace(/\|/g, '\\|').replace(/\n/g, '<br>'); }).join(' | ') + ' |');
-        mdLines.push('| ' + Array.from({ length: cols }, function () { return '---'; }).join(' | ') + ' |');
-        (bodyRows || []).forEach(function (r) { mdLines.push('| ' + r.map(function (c) { return String(c || '').replace(/\|/g, '\\|').replace(/\n/g, '<br>'); }).join(' | ') + ' |'); });
-        insertMarkdownAtCursor('\n' + mdLines.join('\n') + '\n');
+        var mdTable = '<table><thead><tr>' + head.map(function (c) { return '<th>' + esc(c) + '</th>'; }).join('') + '</tr></thead><tbody>';
+        (bodyRows || []).forEach(function (r) { mdTable += '<tr>' + r.map(function (c) { return '<td>' + (esc(c) || '<br>').replace(/\n/g, '<br>') + '</td>'; }).join('') + '</tr>'; });
+        mdTable += '</tbody></table>';
+        insertMarkdownAtCursor('\n\n<div class="tm-data-table" data-tm="datatable">' + mdTable + '</div>\n\n');
       } else {
         var lines = [];
         lines.push('| ' + Array.from({ length: cols }, function (_, i) { return '列 ' + (i + 1); }).join(' | ') + ' |');
@@ -6890,11 +6892,11 @@
     var h = '';
     if (data) {
       var headCells = (headerRow || Array.from({ length: cols }, function (_, i) { return '列 ' + (i + 1); })).map(function (c) { return '<th>' + (esc(c) || '<br>').replace(/\n/g, '<br>') + '</th>'; }).join('');
-      h = '<table><thead><tr>' + headCells + '</tr></thead><tbody>';
+      h = '<div class="tm-data-table" data-tm="datatable"><table><thead><tr>' + headCells + '</tr></thead><tbody>';
       (bodyRows || []).forEach(function (row) {
         h += '<tr>' + row.map(function (c) { return '<td>' + (esc(c) || '<br>').replace(/\n/g, '<br>') + '</td>'; }).join('') + '</tr>';
       });
-      h += '</tbody></table><p><br></p>';
+      h += '</tbody></table></div><p><br></p>';
     } else {
       h = '<table><thead><tr>' + Array.from({ length: cols }, function (_, i) { return '<th>列 ' + (i + 1) + '</th>'; }).join('') + '</tr></thead><tbody>';
       for (var i = 1; i < rows; i++) h += '<tr>' + Array.from({ length: cols }, function () { return '<td><br></td>'; }).join('') + '</tr>';

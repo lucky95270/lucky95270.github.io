@@ -143,3 +143,4 @@ layout: default
 {% if page.content contains 'data-tm' %}<script defer src="{{ '/assets/js/tech-media.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>{% endif %}
 {% if page.content contains '<video' or page.content contains '<audio' or page.content contains 'data-media' %}<script defer src="{{ '/assets/js/editor-media.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>{% endif %}
 {% if page.content contains 'tm-code' or page.content contains '<pre' %}<script defer src="{{ '/assets/js/code-frame.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>{% endif %}
+{% if page.content contains 'tm-data-table' %}<script defer src="{{ '/assets/js/data-table.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>{% endif %}
