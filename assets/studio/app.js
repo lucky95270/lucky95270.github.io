@@ -5724,6 +5724,97 @@
     } catch (e) { toast('删除失败：' + ((e && e.message) || '网络异常'), 'fail'); }
   }
 
+  async function parseXlsxToMarkdown(file) {
+    if (!window.JSZip) throw new Error('XLSX 解析组件未加载');
+    if (!file || file.size > 25 * 1024 * 1024) throw new Error('XLSX 文件超过 25MB 限制');
+    var zip = await JSZip.loadAsync(await file.arrayBuffer());
+    function ln(el) { return String((el && (el.localName || el.nodeName)) || '').split(':').pop(); }
+    function parseXml(text, label) {
+      var d = new DOMParser().parseFromString(text, 'application/xml');
+      if (d.getElementsByTagName('parsererror').length) throw new Error(label + ' XML 解析失败');
+      return d;
+    }
+    function attr(el, name, ns) {
+      var v = el.getAttribute(name); if (v != null) return v;
+      try { if (ns) { var n = el.getAttributeNS(ns, name); if (n != null) return n; } } catch (e) {}
+      return '';
+    }
+    var shared = [];
+    var sharedEntry = zip.file('xl/sharedStrings.xml');
+    if (sharedEntry) {
+      var sdoc = parseXml(await sharedEntry.async('string'), 'XLSX sharedStrings');
+      Array.from(sdoc.getElementsByTagName('*')).forEach(function (el) {
+        if (ln(el) !== 'si') return;
+        var text = Array.from(el.getElementsByTagName('*')).filter(function (n) { return ln(n) === 't'; }).map(function (n) { return n.textContent || ''; }).join('');
+        shared.push(text);
+      });
+    }
+    var sheetList = [];
+    var wbEntry = zip.file('xl/workbook.xml');
+    var rels = {};
+    var relsEntry = zip.file('xl/_rels/workbook.xml.rels');
+    if (relsEntry) {
+      var rdoc = parseXml(await relsEntry.async('string'), 'XLSX rels');
+      Array.from(rdoc.getElementsByTagName('*')).forEach(function (el) { if (ln(el) === 'Relationship') rels[attr(el, 'Id')] = attr(el, 'Target'); });
+    }
+    if (wbEntry) {
+      var wbDoc = parseXml(await wbEntry.async('string'), 'XLSX workbook');
+      Array.from(wbDoc.getElementsByTagName('*')).forEach(function (el) {
+        if (ln(el) !== 'sheet') return;
+        var rid = el.getAttribute('r:id') || '';
+        try { if (!rid) rid = el.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id') || ''; } catch (e) {}
+        var target = rels[rid] || ('worksheets/sheet' + (sheetList.length + 1) + '.xml');
+        target = String(target).replace(/^\/+/, ''); if (!/^xl\//i.test(target)) target = 'xl/' + target.replace(/^\.\//, '');
+        sheetList.push({ name: attr(el, 'name') || ('Sheet' + (sheetList.length + 1)), path: target });
+      });
+    }
+    if (!sheetList.length) {
+      var names = Object.keys(zip.files).filter(function (n) { return /^xl\/worksheets\/sheet\d+\.xml$/i.test(n); }).sort();
+      sheetList = names.map(function (n, i) { return { name: 'Sheet' + (i + 1), path: n }; });
+    }
+    if (!sheetList.length) throw new Error('XLSX 中没有工作表');
+    function colIndex(ref) { var m = String(ref || '').match(/^([A-Za-z]+)/); if (!m) return 0; var s = m[1].toUpperCase(), n = 0; for (var i = 0; i < s.length; i++) n = n * 26 + (s.charCodeAt(i) - 64); return Math.max(0, n - 1); }
+    function cellText(c) {
+      var t = attr(c, 't');
+      if (t === 'inlineStr') return Array.from(c.getElementsByTagName('*')).filter(function (n) { return ln(n) === 't'; }).map(function (n) { return n.textContent || ''; }).join('');
+      var vEl = null; Array.from(c.children || []).forEach(function (n) { if (ln(n) === 'v') vEl = n; });
+      var v = vEl ? String(vEl.textContent || '') : '';
+      if (t === 's') return shared[Number(v)] || '';
+      if (t === 'b') return v === '1' ? 'TRUE' : 'FALSE';
+      if (t === 'e') return '#ERROR';
+      return v;
+    }
+    var parts = [];
+    for (var si = 0; si < sheetList.length; si++) {
+      var sheet = sheetList[si]; var entry = zip.file(sheet.path); if (!entry) continue;
+      var sdoc2 = parseXml(await entry.async('string'), 'XLSX ' + sheet.name);
+      var rowEls = Array.from(sdoc2.getElementsByTagName('*')).filter(function (el) { return ln(el) === 'row'; }).slice(0, 500);
+      var matrix = []; var maxCols = 0;
+      rowEls.forEach(function (rowEl) {
+        var arr = [];
+        Array.from(rowEl.children || []).forEach(function (c) {
+          if (ln(c) !== 'c') return;
+          var idx = colIndex(attr(c, 'r')); if (idx >= 100) return;
+          arr[idx] = cellText(c); if (idx + 1 > maxCols) maxCols = idx + 1;
+        });
+        matrix.push(arr);
+      });
+      matrix = matrix.map(function (r) { return Array.from({ length: Math.min(maxCols, 100) }, function (_, i) { return r[i] == null ? '' : String(r[i]); }); });
+      matrix = matrix.filter(function (r) { return r.some(function (c) { return String(c).trim() !== ''; }); });
+      if (!matrix.length) continue;
+      var cols = matrix.reduce(function (n, r) { return Math.max(n, r.length); }, 1);
+      var head = matrix[0].concat(Array.from({ length: cols - matrix[0].length }, function () { return ''; }));
+      var html = '<div class="tm-data-table" data-tm="datatable"><table><thead><tr>' + head.map(function (c) { return '<th>' + esc(c) + '</th>'; }).join('') + '</tr></thead><tbody>';
+      matrix.slice(1).forEach(function (r) {
+        var cells = r.concat(Array.from({ length: cols - r.length }, function () { return ''; }));
+        html += '<tr>' + cells.map(function (c) { return '<td>' + (esc(c) || '<br>') + '</td>'; }).join('') + '</tr>';
+      });
+      html += '</tbody></table></div>';
+      parts.push('## ' + String(sheet.name || ('Sheet' + (si + 1))).replace(/[#\[\]]/g, '') + '\n\n' + html);
+    }
+    if (!parts.length) throw new Error('XLSX 中没有可读取的数据');
+    return { body: parts.join('\n\n') };
+  }
   async function parseDocxToMarkdown(file) {
     if (!window.JSZip) throw new Error('DOCX 解析组件未加载');
     if (!file || file.size > 25 * 1024 * 1024) throw new Error('DOCX 文件超过 25MB 限制');
@@ -5839,10 +5930,10 @@
         var names = Object.keys(z.files);
         for (var i = 0; i < names.length; i++) {
           var name = names[i];
-          if (!/\.(md|markdown|txt|html|htm|docx)$/i.test(name) || z.files[name].dir) continue;
+          if (!/\.(md|markdown|txt|html|htm|docx|xlsx)$/i.test(name) || z.files[name].dir) continue;
           var zf;
-          if (/\.docx$/i.test(name)) {
-            zf = new File([await z.files[name].async('uint8array')], name.split('/').pop(), { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+          if (/\.(docx|xlsx)$/i.test(name)) {
+            zf = new File([await z.files[name].async('uint8array')], name.split('/').pop(), { type: /\.xlsx$/i.test(name) ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
           } else {
             var text = await z.files[name].async('string');
             var extType = /\.txt$/i.test(name) ? 'text/plain' : /\.html?$/i.test(name) ? 'text/html' : 'text/markdown';
@@ -5852,7 +5943,7 @@
           mdFiles.push(zf);
         }
         if (mdFiles.length) { await importFiles(mdFiles); toast('ZIP 内导入 ' + mdFiles.length + ' 篇'); return; }
-        toast('ZIP 内没有找到 Markdown / TXT / HTML / DOCX 文档', 'fail'); return;
+        toast('ZIP 内没有找到 Markdown / TXT / HTML / DOCX / XLSX 文档', 'fail'); return;
       } catch (e) { toast('ZIP 解析失败：' + e.message, 'fail'); return; }
     }
     var folder = (state.folder && state.folder !== 'all') ? state.folder : 'root';
@@ -5864,7 +5955,7 @@
     toast('准备导入 ' + files.length + ' 个文件…');
     for (var i = 0; i < files.length; i++) {
       var file = files[i];
-      if (!/\.(md|markdown|txt|html|htm|docx)$/i.test(file.name)) continue;
+      if (!/\.(md|markdown|txt|html|htm|docx|xlsx)$/i.test(file.name)) continue;
       try {
         var ext = (file.name.match(/\.([^.]+)$/) || ['', ''])[1].toLowerCase();
         var baseTitle = file.name.replace(/\.[^.]+$/, '').replace(/^\d{4}-\d{2}-\d{2}-/, '') || '导入文档';
@@ -5874,6 +5965,9 @@
           title = String(docx.title || baseTitle);
           fm = { title: title };
           body = docx.body;
+        } else if (ext === 'xlsx') {
+          var xlsx = await parseXlsxToMarkdown(file);
+          title = baseTitle; fm = { title: title }; body = xlsx.body;
         } else if (ext === 'txt') {
           var textTxt = await file.text();
           fm = { title: baseTitle }; title = baseTitle; body = textTxt;
@@ -5921,7 +6015,7 @@
     }
     await loadAll();
     if (failedCount) toast('已导入 ' + ok + ' 个文档，失败 ' + failedCount + ' 个', 'fail');
-    else toast('已导入 ' + ok + ' 个 Markdown / TXT / HTML / DOCX 文档');
+    else toast('已导入 ' + ok + ' 个 Markdown / TXT / HTML / DOCX / XLSX 文档');
   }
   function downloadBlob(blob, name) {
     var a = document.createElement('a');
