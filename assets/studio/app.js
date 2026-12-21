@@ -23,6 +23,7 @@
     return Object.assign({}, extra || {});
   }
   var DEFAULT_TYPO = { font: 'serif', size: 16, leading: 1.9, width: 760 };
+  function scrollBehavior() { try { return (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) ? 'auto' : 'smooth'; } catch (e) { return 'smooth'; } }
 
   // Studio 主题：保留原有 dark / light，并增加博客前台 13 套主题。
   // data-theme 只表示明暗基色（light / dark）；data-theme-id 表示博客主题 id（dark / light 时为无）。
@@ -295,8 +296,8 @@
     var sel = targetEl ? targetEl.getAttribute('data-scroll-target') : (scope === 'media' ? '#doc-list' : scope === 'hist' ? '#hist-results-scroll' : scope === 'trash' ? '.ai-trash-list' : '#doc-list');
     var box = sel ? document.querySelector(sel) : null;
     if (!box) return;
-    if (dir === 'top') { box.scrollTo({ top: 0, behavior: 'smooth' }); return; }
-    if (dir === 'bottom') { box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' }); return; }
+    if (dir === 'top') { box.scrollTo({ top: 0, behavior: scrollBehavior() }); return; }
+    if (dir === 'bottom') { box.scrollTo({ top: box.scrollHeight, behavior: scrollBehavior() }); return; }
     var rows = Array.prototype.slice.call(box.querySelectorAll('[data-page-row]'));
     if (!rows.length) return;
     var boxRect = box.getBoundingClientRect();
@@ -309,7 +310,7 @@
     if (!target) return;
     var targetTop = target.getBoundingClientRect().top - boxRect.top + box.scrollTop;
     var maxTop = Math.max(0, box.scrollHeight - box.clientHeight);
-    box.scrollTo({ top: Math.max(0, Math.min(maxTop, targetTop)), behavior: 'smooth' });
+    box.scrollTo({ top: Math.max(0, Math.min(maxTop, targetTop)), behavior: scrollBehavior() });
   }
   function sortSpecs(scope) { if (!state.sorts[scope] || !state.sorts[scope].length) state.sorts[scope] = [{ key: scope === 'media' ? 'uploaded' : scope === 'hist' ? 'updatedAt' : 'date', dir: 'desc' }]; return state.sorts[scope]; }
   function sortValue(scope, key, item) {
@@ -5351,7 +5352,7 @@
     if (!item) return;
     if (state.tinymce) {
       var target = $$('h1,h2,h3,h4', state.tinymce.getBody()).filter(function (n) { return (n.textContent || '').trim().indexOf(item.text) === 0; })[0];
-      if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (target) target.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
     }
   }
   async function initEditor(doc) {
@@ -8020,7 +8021,7 @@
     if (e.target.closest('[data-ai-quote-close]')) { state.chatQuote = null; renderChatQuote(); return; }
     if (e.target.closest('[data-ai-chat-send]')) { sendPageAIChat(); return; }
     if (e.target.closest('[data-ai-chat-stop]')) { stopChatReply(); return; }
-    if (e.target.closest('[data-ai-chat-top]')) { var ctl=$('#page-chat-log'); if (ctl) ctl.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+    if (e.target.closest('[data-ai-chat-top]')) { var ctl=$('#page-chat-log'); if (ctl) ctl.scrollTo({ top: 0, behavior: scrollBehavior() }); return; }
     if (e.target.closest('[data-ai-chat-jump]')) { openChatJump(); return; }
     if (e.target.closest('[data-ai-chat-search]')) { openChatSearch(); return; }
     if (e.target.closest('[data-code-copy]')) { var cb = e.target.closest('.ai-codeblock'); if (cb) copyChatCode(cb.getAttribute('data-code-id')); return; }
@@ -8768,13 +8769,13 @@
     });
     if ($('#btn-focus-editor')) $('#btn-focus-editor').addEventListener('click', function () { toggleFocus(); });
     $('#btn-scroll-down').addEventListener('click', function () {
-      if (state.tinymce) { try { state.tinymce.getWin().scrollBy({ top: Math.round(state.tinymce.getWin().innerHeight * 0.8), behavior: 'smooth' }); } catch (e) {} }
+      if (state.tinymce) { try { state.tinymce.getWin().scrollBy({ top: Math.round(state.tinymce.getWin().innerHeight * 0.8), behavior: scrollBehavior() }); } catch (e) {} }
       var md = $('#md-input'); if (md) md.scrollTop += 500;
     });
     $('#btn-back-top').addEventListener('click', function () {
-      if (state.tinymce) { try { state.tinymce.getWin().scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) {} }
+      if (state.tinymce) { try { state.tinymce.getWin().scrollTo({ top: 0, behavior: scrollBehavior() }); } catch (e) {} }
       if ($('#md-input')) $('#md-input').scrollTop = 0;
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      window.scrollTo({ top: 0, behavior: scrollBehavior() });
     });
     $('#btn-outline-toggle').addEventListener('click', function () {
       state.outlineOpen = !state.outlineOpen;
@@ -10680,7 +10681,7 @@
   }
   function scrollToChatCode(id) {
     var el = findChatCodeBlock(id); if (!el) return;
-    el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    el.scrollIntoView({ block: 'start', behavior: scrollBehavior() });
     var sc = el.querySelector('.ai-code-scroll'); if (sc) { sc.scrollTop = 0; sc.scrollLeft = 0; }
     el.classList.remove('jump-flash'); void el.offsetWidth; el.classList.add('jump-flash');
     setTimeout(function () { el.classList.remove('jump-flash'); }, 1800);
@@ -11089,7 +11090,7 @@
     if (!el) return;
     var body = el.querySelector('.ai-msg-body'); if (body) { body.scrollTop = 0; body.scrollLeft = 0; }
     el.querySelectorAll('.ai-code-scroll').forEach(function (sc) { sc.scrollTop = 0; sc.scrollLeft = 0; });
-    if (log) { var top = el.getBoundingClientRect().top - log.getBoundingClientRect().top + log.scrollTop; log.scrollTo({ top: Math.max(0, top - 2), behavior: instant ? 'auto' : 'smooth' }); }
+    if (log) { var top = el.getBoundingClientRect().top - log.getBoundingClientRect().top + log.scrollTop; log.scrollTo({ top: Math.max(0, top - 2), behavior: (instant || scrollBehavior() === 'auto') ? 'auto' : 'smooth' }); }
     el.classList.remove('jump-flash'); void el.offsetWidth; el.classList.add('jump-flash');
     setTimeout(function () { el.classList.remove('jump-flash'); }, 1800);
   }
@@ -11431,8 +11432,8 @@
       return;
     }
     resetChatNavIdle();
-    if (dir === 'top') { state.chatNavIndex = 0; log.scrollTo({ top: 0, behavior: 'smooth' }); return; }
-    if (dir === 'bottom') { state.chatNavIndex = null; log.scrollTo({ top: log.scrollHeight, behavior: 'smooth' }); return; }
+    if (dir === 'top') { state.chatNavIndex = 0; log.scrollTo({ top: 0, behavior: scrollBehavior() }); return; }
+    if (dir === 'bottom') { state.chatNavIndex = null; log.scrollTo({ top: log.scrollHeight, behavior: scrollBehavior() }); return; }
     var msgs = Array.prototype.slice.call(log.querySelectorAll('.ai-msg'));
     if (!msgs.length) return;
     if (state.chatNavIndex == null || state.chatNavIndex < 0 || state.chatNavIndex >= msgs.length) {

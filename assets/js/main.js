@@ -14,6 +14,7 @@
   function prefGet() { try { return (window.MG_PREFS && window.MG_PREFS.get && window.MG_PREFS.get()) || {}; } catch (e) { return {}; } }
   function prefSet(patch, opts) { try { if (window.MG_PREFS && window.MG_PREFS.set) window.MG_PREFS.set(patch, opts); } catch (e) {} }
   function prefSetFlush() { try { if (window.MG_PREFS && window.MG_PREFS.flush) window.MG_PREFS.flush(true); } catch (e) {} }
+  function scrollBehavior() { try { return (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) ? 'auto' : 'smooth'; } catch (e) { return 'smooth'; } }
 
   /* ---------- 语言 ---------- */
   var LANG_META = {
@@ -136,7 +137,7 @@
           if (!dd.classList.contains('open')) return;
           var sidebar = menu.closest('.v2-sidebar');
           if (!sidebar) {
-            try { menu.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (err) { menu.scrollIntoView(false); }
+            try { menu.scrollIntoView({ block: 'nearest', behavior: scrollBehavior() }); } catch (err) { menu.scrollIntoView(false); }
             return;
           }
           var sr = sidebar.getBoundingClientRect();
@@ -147,7 +148,7 @@
           else if (mr.top < sr.top + pad) top -= sr.top - mr.top + pad;
           top = Math.max(0, Math.min(top, sidebar.scrollHeight - sidebar.clientHeight));
           if (Math.abs(top - sidebar.scrollTop) > 1) {
-            try { sidebar.scrollTo({ top: top, behavior: 'smooth' }); } catch (err) { sidebar.scrollTop = top; }
+            try { sidebar.scrollTo({ top: top, behavior: scrollBehavior() }); } catch (err) { sidebar.scrollTop = top; }
           }
         }, 40);
       }
@@ -855,7 +856,7 @@
       var distance = Math.abs(top - window.scrollY);
       // 长文跨章节跳转距离很大，原生 smooth 在 Chromium 中可能持续数秒；短距离保留平滑，长距离直接定位。
       if (allowSmooth && !reduce && distance > 0 && distance < 1400) {
-        try { window.scrollTo({ top: top, behavior: 'smooth' }); return; }
+        try { window.scrollTo({ top: top, behavior: scrollBehavior() }); return; }
         catch (err) {}
       }
       var rootEl = document.documentElement;
