@@ -955,6 +955,7 @@
     state.selecting = false;
     if (view !== 'transfer') state.selected.clear();
     closeSidebar();
+    if ($('#app').classList.contains('focus-mode')) toggleFocus(false);
     $('#app').setAttribute('data-view', view);
     var label = view === 'home' ? '首页' : view === 'media' ? '资源库' : view === 'drafts' ? '草稿' : view === 'favorites' ? '我的收藏' : view === 'starred' ? '我的收藏' : view === 'time-tasks' ? '定时任务' : view === 'admin' ? (function () { var b = $$('#side-nav [data-admin-route]').filter(function (x) { return x.getAttribute('data-admin-route') === state.adminRoute; })[0]; return b ? b.textContent.replace(/^·\s*/, '').trim() : '管理后台'; })() : '全部文章';
     $('#crumb').textContent = label;
