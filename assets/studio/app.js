@@ -10941,6 +10941,15 @@
     out.sort(function (a, b) { return dir === 'asc' ? a.at - b.at : b.at - a.at; });
     return out;
   }
+  function chatDateTimeBoundary(value, isEnd) {
+    var s = String(value || '');
+    if (!s) return 0;
+    var t = new Date(s).getTime();
+    if (!isFinite(t)) return 0;
+    // datetime-local 默认精确到分钟：结束时间应包含整分钟（:00~:59.999），而不是只到 :00.000。
+    if (isEnd && !/T\\d{2}:\\d{2}:\\d{2}/.test(s)) t += 59999;
+    return t;
+  }
   function openChatSearch() {
     var dlg = document.createElement('dialog');
     dlg.className = 'dlg wide ai-chat-dialog';
@@ -10959,9 +10968,8 @@
     chatLoadStore().sessions.forEach(function (s) { totalMsgs += s.messages.length; });
     function run() {
       var q = input.value.trim();
-      var from = fromEl.value ? new Date(fromEl.value).getTime() : 0;
-      var to = toEl.value ? new Date(toEl.value).getTime() : 0;
-      if (to && toEl.value.length === 10) to += 86399999;
+      var from = chatDateTimeBoundary(fromEl.value, false);
+      var to = chatDateTimeBoundary(toEl.value, true);
       if (!q && !from && !to) {
         meta.textContent = '输入关键词或时间开始搜索';
         results.innerHTML = '<div class="home-empty">可搜索全部会话中的提问和回复；支持模糊/精准、正向/反向和时间范围组合。</div>';
@@ -11043,9 +11051,8 @@
     var q = dlg.querySelector('#cs-q'), mode = dlg.querySelector('#cs-mode'), dir = dlg.querySelector('#cs-dir'), from = dlg.querySelector('#cs-from'), to = dlg.querySelector('#cs-to');
     var list = dlg.querySelector('#cs-list'), meta = dlg.querySelector('#cs-result'), totalEl = dlg.querySelector('#cs-total');
     function filters() {
-      var f = from.value ? new Date(from.value).getTime() : 0;
-      var t = to.value ? new Date(to.value).getTime() : 0;
-      if (to.value && to.value.length === 10) t += 86399999;
+      var f = chatDateTimeBoundary(from.value, false);
+      var t = chatDateTimeBoundary(to.value, true);
       return { q: q.value.trim().toLowerCase(), mode: mode.value, dir: dir.value, from: f || 0, to: t || 0 };
     }
     function matches(s, a) {
