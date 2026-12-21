@@ -2191,7 +2191,8 @@ async function handleTenantSubscription(request, env, db, seg, method, url, auth
     const months = Math.max(1, Math.min(120, int(body.months, 1)));
     const addMs = months * 30 * 86400000;
     // 单条 SQL 内基于最新到期时间累加，避免并发续费导致丢失更新。
-    await run(db, 'UPDATE mt_tenants SET plan_id=?, status=?, expires_at=MAX(?, COALESCE(expires_at,0))+?, quotas_json=?, cancel_at_period_end=0, updated_at=? WHERE id=?', plan.id, 'active', ts, addMs, JSON.stringify(safeJson(plan.quotas_json, {})), ts, tenantId);
+    const subUpd = await run(db, 'UPDATE mt_tenants SET plan_id=?, status=?, expires_at=MAX(?, COALESCE(expires_at,0))+?, quotas_json=?, cancel_at_period_end=0, updated_at=? WHERE id=? AND status=?', plan.id, 'active', ts, addMs, JSON.stringify(safeJson(plan.quotas_json, {})), ts, tenantId, tenant.status);
+    if (!subUpd || !subUpd.meta || Number(subUpd.meta.changes) !== 1) fail(409, 'tenant_state_changed');
     const updatedTenant = await first(db, 'SELECT expires_at FROM mt_tenants WHERE id=?', tenantId);
     const expires = Number(updatedTenant && updatedTenant.expires_at) || (Math.max(ts, Number(tenant.expires_at) || 0) + addMs);
     const id = uuid(); const name = (action === 'upgrade' ? '升级套餐：' : '续费：') + plan.name;
@@ -2202,18 +2203,21 @@ async function handleTenantSubscription(request, env, db, seg, method, url, auth
   }
   if (action === 'cancel') {
     if (tenant.status === 'trial' || !tenant.expires_at || Number(tenant.expires_at) <= ts) {
-      await run(db, 'UPDATE mt_tenants SET status=?, expires_at=?, updated_at=? WHERE id=?', 'expired', ts, ts, tenantId);
+      const expireUpd = await run(db, 'UPDATE mt_tenants SET status=?, expires_at=?, updated_at=? WHERE id=? AND status=?', 'expired', ts, ts, tenantId, tenant.status);
+      if (!expireUpd || !expireUpd.meta || Number(expireUpd.meta.changes) !== 1) fail(409, 'tenant_state_changed');
       await audit(db, auth, 'subscription.cancel', 'tenant', tenantId, tenant.name, reason, { status: tenant.status }, { status: 'expired' }, { ipHash: await ipHash(request, env) });
       return respond(request, 'POST', { ok: true, status: 'expired' });
     }
-    await run(db, 'UPDATE mt_tenants SET cancel_at_period_end=1, updated_at=? WHERE id=?', ts, tenantId);
+    const cancelUpd = await run(db, 'UPDATE mt_tenants SET cancel_at_period_end=1, updated_at=? WHERE id=? AND status=?', ts, tenantId, tenant.status);
+    if (!cancelUpd || !cancelUpd.meta || Number(cancelUpd.meta.changes) !== 1) fail(409, 'tenant_state_changed');
     await audit(db, auth, 'subscription.cancel', 'tenant', tenantId, tenant.name, reason, { cancelAtPeriodEnd: tenant.cancel_at_period_end || 0 }, { cancelAtPeriodEnd: 1 }, { ipHash: await ipHash(request, env) });
     return respond(request, 'POST', { ok: true, cancelAtPeriodEnd: true });
   }
   if (action === 'resume') {
     if (tenant.status === 'expired' || !tenant.expires_at || Number(tenant.expires_at) <= ts) fail(409, 'subscription_expired');
     if (!tenant.cancel_at_period_end) fail(409, 'not_canceled');
-    await run(db, 'UPDATE mt_tenants SET cancel_at_period_end=0, updated_at=? WHERE id=?', ts, tenantId);
+    const resumeUpd = await run(db, 'UPDATE mt_tenants SET cancel_at_period_end=0, updated_at=? WHERE id=? AND status=? AND cancel_at_period_end=1', ts, tenantId, tenant.status);
+    if (!resumeUpd || !resumeUpd.meta || Number(resumeUpd.meta.changes) !== 1) fail(409, 'subscription_changed');
     await audit(db, auth, 'subscription.resume', 'tenant', tenantId, tenant.name, reason, { cancelAtPeriodEnd: tenant.cancel_at_period_end || 0 }, { cancelAtPeriodEnd: 0 }, { ipHash: await ipHash(request, env) });
     return respond(request, 'POST', { ok: true, cancelAtPeriodEnd: false });
   }
