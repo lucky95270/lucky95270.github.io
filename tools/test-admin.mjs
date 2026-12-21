@@ -179,6 +179,10 @@ await test('租户菜单显隐、标签/等级、临时授权、审计日志', a
   assert(tag.status === 200, 'tag create ' + JSON.stringify(tag.data));
   const level = await call('POST', '/tenant/tags', { type: 'level', name: 'Lv1', minGrowth: 10 }, tenantAdminToken);
   assert(level.status === 200, 'level create');
+  const level2 = await call('POST', '/tenant/tags', { type: 'level', name: 'Lv2', minGrowth: 20, privileges: ['badge', 123, { raw: true }] }, tenantAdminToken);
+  assert(level2.status === 200, 'level2 create ' + JSON.stringify(level2.data));
+  const dupLevel = await call('PATCH', '/tenant/tags/' + level2.data.id, { name: 'Lv1', reason: '重名校验' }, tenantAdminToken);
+  assert(dupLevel.status === 409, 'duplicate level rename should fail ' + JSON.stringify(dupLevel.data));
   const grant = await call('POST', '/tenant/temp-grants', { userId: tenantUserId, permissionKey: 'tenant.users.view', days: 1, reason: '测试临时授权' }, tenantAdminToken);
   assert(grant.status === 200, 'temp grant');
   const dupGrant = await call('POST', '/tenant/temp-grants', { userId: tenantUserId, permissionKey: 'tenant.users.view', days: 1, reason: '重复临时授权' }, tenantAdminToken);

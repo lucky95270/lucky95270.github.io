@@ -1540,7 +1540,8 @@ async function handleTenantTags(request, env, db, seg, method, url, auth) {
     requirePerm(auth, 'tenant.user_tags.manage'); const body = await readJson(request); const type = str(body.type, 20) || 'tag'; const name = str(body.name, 60); if (!name) fail(400, 'name_required'); const id = uuid(); const ts = now();
     if (type === 'level') {
       if (await first(db, 'SELECT id FROM mt_levels WHERE tenant_id=? AND name=?', tenantId, name)) fail(409, 'level_exists');
-      await run(db, 'INSERT INTO mt_levels (id, tenant_id, name, min_growth, privileges_json, created_at, updated_at) VALUES (?,?,?,?,?,?,?)', id, tenantId, name, Math.max(0, int(body.minGrowth, 0)), JSON.stringify(Array.isArray(body.privileges) ? body.privileges : []), ts, ts);
+      const levelPrivileges = Array.isArray(body.privileges) ? body.privileges.map((x) => str(x, 120)).filter(Boolean).slice(0, 50) : [];
+      await run(db, 'INSERT INTO mt_levels (id, tenant_id, name, min_growth, privileges_json, created_at, updated_at) VALUES (?,?,?,?,?,?,?)', id, tenantId, name, Math.max(0, int(body.minGrowth, 0)), JSON.stringify(levelPrivileges), ts, ts);
       await audit(db, auth, 'level.create', 'level', id, name, str(body.reason, 300), null, { name }, { ipHash: await ipHash(request, env) });
       return respond(request, 'POST', { ok: true, id, type: 'level' });
     }
@@ -1565,6 +1566,7 @@ async function handleTenantTags(request, env, db, seg, method, url, auth) {
     }
     const level = await first(db, 'SELECT * FROM mt_levels WHERE id=? AND tenant_id=?', id, tenantId); if (!level) fail(404, 'tag_not_found');
     const levelName = body.name !== undefined ? str(body.name, 60) : level.name; if (!levelName) fail(400, 'name_required');
+    if (levelName !== level.name && await first(db, 'SELECT id FROM mt_levels WHERE tenant_id=? AND name=? AND id<>?', tenantId, levelName, id)) fail(409, 'level_exists');
     let levelPrivileges = level.privileges_json;
     if (body.privileges !== undefined) { if (!Array.isArray(body.privileges)) fail(400, 'invalid_privileges'); levelPrivileges = JSON.stringify(body.privileges.map((x) => str(x, 120)).filter(Boolean).slice(0, 50)); }
     await run(db, 'UPDATE mt_levels SET name=?, min_growth=?, privileges_json=?, updated_at=? WHERE id=?', levelName, body.minGrowth !== undefined ? Math.max(0, int(body.minGrowth, level.min_growth)) : level.min_growth, levelPrivileges, now(), id);
