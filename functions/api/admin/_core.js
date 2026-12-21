@@ -1596,11 +1596,11 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
           userUpd = await run(db, "UPDATE mt_tenant_users SET status=?, updated_at=? WHERE id=? AND status=? AND (SELECT COUNT(*) FROM mt_tenant_users u JOIN mt_roles r ON r.id=u.role_id WHERE u.tenant_id=? AND u.status='active' AND u.deleted_at IS NULL AND r.scope='tenant' AND r.tenant_id=? AND r.role_key='tenant_admin') > 1", next, ts, id, row.status, tenantId, tenantId);
           if (!userUpd || !userUpd.meta || Number(userUpd.meta.changes) !== 1) fail(409, 'cannot_disable_last_admin');
         } else {
-          userUpd = await run(db, 'UPDATE mt_tenant_users SET status=?, updated_at=? WHERE id=? AND status=?', next, ts, id, row.status);
+          userUpd = await run(db, 'UPDATE mt_tenant_users SET status=?, updated_at=? WHERE id=? AND tenant_id=? AND status=? AND deleted_at IS NULL', next, ts, id, tenantId, row.status);
           if (!userUpd || !userUpd.meta || Number(userUpd.meta.changes) !== 1) fail(409, 'user_state_changed');
         }
       } else {
-        userUpd = await run(db, 'UPDATE mt_tenant_users SET status=?, updated_at=? WHERE id=? AND status=?', next, ts, id, row.status);
+        userUpd = await run(db, 'UPDATE mt_tenant_users SET status=?, updated_at=? WHERE id=? AND tenant_id=? AND status=? AND deleted_at IS NULL', next, ts, id, tenantId, row.status);
         if (!userUpd || !userUpd.meta || Number(userUpd.meta.changes) !== 1) fail(409, 'user_state_changed');
       }
       if (next !== 'active') await revokeSessions(db, 'tenant', id);
@@ -1610,10 +1610,16 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
     if (action === 'mute' || action === 'unmute') {
       requirePerm(auth, 'tenant.users.mute');
       if (action === 'mute' && id === auth.userId) fail(400, 'cannot_mute_self');
-      if (action === 'unmute') { await run(db, 'UPDATE mt_tenant_users SET muted_until=NULL, mute_reason=?, updated_at=? WHERE id=?', '', ts, id); await audit(db, auth, 'user.unmute', 'tenant_user', id, row.nickname, reason, before, { mutedUntil: null }, { ipHash: ip }); return respond(request, 'POST', { ok: true }); }
+      if (action === 'unmute') {
+        const unmuteUpd = await run(db, 'UPDATE mt_tenant_users SET muted_until=NULL, mute_reason=?, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL', '', ts, id, tenantId);
+        if (!unmuteUpd || !unmuteUpd.meta || Number(unmuteUpd.meta.changes) !== 1) fail(404, 'user_not_found');
+        await audit(db, auth, 'user.unmute', 'tenant_user', id, row.nickname, reason, before, { mutedUntil: null }, { ipHash: ip });
+        return respond(request, 'POST', { ok: true });
+      }
       const days = [1, 7, 30, 0].includes(int(body.durationDays, 7)) ? int(body.durationDays, 7) : 7;
       const until = days === 0 ? null : ts + days * 86400000;
-      await run(db, 'UPDATE mt_tenant_users SET muted_until=?, mute_reason=?, updated_at=? WHERE id=?', until, reason, ts, id);
+      const muteUpd = await run(db, 'UPDATE mt_tenant_users SET muted_until=?, mute_reason=?, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL', until, reason, ts, id, tenantId);
+      if (!muteUpd || !muteUpd.meta || Number(muteUpd.meta.changes) !== 1) fail(404, 'user_not_found');
       await queueNotification(db, { scope: 'tenant', tenantId, userId: id, type: 'muted', title: '您已被禁言', body: '原因：' + reason + (days === 0 ? '（永久）' : '（' + days + ' 天）') });
       await audit(db, auth, 'user.mute', 'tenant_user', id, row.nickname, reason, before, { mutedUntil: until }, { ipHash: ip });
       return respond(request, 'POST', { ok: true, mutedUntil: until });
@@ -1629,13 +1635,13 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
           banUpd = await run(db, "UPDATE mt_tenant_users SET status=?, ban_reason=?, updated_at=? WHERE id=? AND status=? AND (SELECT COUNT(*) FROM mt_tenant_users u JOIN mt_roles r ON r.id=u.role_id WHERE u.tenant_id=? AND u.status='active' AND u.deleted_at IS NULL AND r.scope='tenant' AND r.tenant_id=? AND r.role_key='tenant_admin') > 1", next, reason, ts, id, row.status, tenantId, tenantId);
           if (!banUpd || !banUpd.meta || Number(banUpd.meta.changes) !== 1) fail(409, 'cannot_ban_last_admin');
         } else {
-          banUpd = await run(db, 'UPDATE mt_tenant_users SET status=?, ban_reason=?, updated_at=? WHERE id=? AND status=?', next, reason, ts, id, row.status);
+          banUpd = await run(db, 'UPDATE mt_tenant_users SET status=?, ban_reason=?, updated_at=? WHERE id=? AND tenant_id=? AND status=? AND deleted_at IS NULL', next, reason, ts, id, tenantId, row.status);
           if (!banUpd || !banUpd.meta || Number(banUpd.meta.changes) !== 1) fail(409, 'user_state_changed');
         }
         await revokeSessions(db, 'tenant', id);
       } else {
         if (row.status !== 'banned') fail(409, 'state_not_allowed');
-        banUpd = await run(db, 'UPDATE mt_tenant_users SET status=?, ban_reason=?, updated_at=? WHERE id=? AND status=?', next, '', ts, id, row.status);
+        banUpd = await run(db, 'UPDATE mt_tenant_users SET status=?, ban_reason=?, updated_at=? WHERE id=? AND tenant_id=? AND status=? AND deleted_at IS NULL', next, '', ts, id, tenantId, row.status);
         if (!banUpd || !banUpd.meta || Number(banUpd.meta.changes) !== 1) fail(409, 'user_state_changed');
       }
       await queueNotification(db, { scope: 'tenant', tenantId, userId: id, type: 'account_' + action, title: action === 'ban' ? '账号已被封禁' : '账号已解封', body: action === 'ban' ? '原因：' + reason : '您的账号已恢复' });
