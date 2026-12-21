@@ -1392,15 +1392,17 @@ async function handleTenantMenus(request, env, db, method, url, auth) {
     requirePerm(auth, 'tenant.menus.manage');
     const body = await readJson(request); const items = Array.isArray(body.items) ? body.items : [{ menuKey: body.menuKey, visible: body.visible }];
     if (!items.length) fail(400, 'menus_required');
-    const normalized = [];
+    if (items.length > 200) fail(400, 'too_many_items');
+    const deduped = new Map();
     for (const it of items) {
       if (!it || typeof it !== 'object') fail(400, 'menu_invalid');
       const key = str(it.menuKey, 80); const menu = await first(db, 'SELECT * FROM mt_menus WHERE scope=? AND menu_key=?', 'tenant', key); if (!menu) fail(400, 'menu_invalid');
-      normalized.push({ key, visible: bool(it.visible) ? 1 : 0 });
+      deduped.set(key, { key, visible: bool(it.visible) ? 1 : 0 });
     }
+    const normalized = Array.from(deduped.values());
     const stmts = normalized.map((it) => db.prepare('INSERT INTO mt_tenant_menus (tenant_id, menu_key, visible) VALUES (?,?,?) ON CONFLICT(tenant_id, menu_key) DO UPDATE SET visible=excluded.visible').bind(auth.tenantId, it.key, it.visible));
     if (stmts.length) await db.batch(stmts);
-    await audit(db, auth, 'tenant.menus.update', 'menu', '', '租户菜单可见性', str(body.reason, 300), null, { items: items.map((i) => ({ menuKey: i.menuKey, visible: !!i.visible })) }, { ipHash: await ipHash(request, env) });
+    await audit(db, auth, 'tenant.menus.update', 'menu', '', '租户菜单可见性', str(body.reason, 300), null, { items: normalized.map((it) => ({ menuKey: it.key, visible: !!it.visible })) }, { ipHash: await ipHash(request, env) });
     return respond(request, 'PATCH', { ok: true });
   }
   fail(405, 'method_not_allowed');
