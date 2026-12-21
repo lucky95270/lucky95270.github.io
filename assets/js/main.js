@@ -562,7 +562,8 @@
   }
 
   function initLightbox() {
-    var imgs = $$('.post-content img');
+    // 被链接包裹的图片保留链接跳转语义，不强行拦截为灯箱，避免点击时同时跳转和打开遮罩。
+    var imgs = $$('.post-content img').filter(function (img) { return !img.closest('a'); });
     if (!imgs.length) return;
     var overlay = document.createElement('div');
     overlay.className = 'lightbox';
@@ -592,14 +593,12 @@
     }
     imgs.forEach(function (img) {
       img.addEventListener('click', function () { openLightbox(img); });
-      if (!img.closest('a')) {
-        img.tabIndex = 0;
-        img.setAttribute('role', 'button');
-        img.setAttribute('aria-label', img.alt ? ('放大查看图片：' + img.alt) : '放大查看图片');
-        img.addEventListener('keydown', function (e) {
-          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openLightbox(img); }
-        });
-      }
+      img.tabIndex = 0;
+      img.setAttribute('role', 'button');
+      img.setAttribute('aria-label', img.alt ? ('放大查看图片：' + img.alt) : '放大查看图片');
+      img.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openLightbox(img); }
+      });
     });
     overlay.addEventListener('click', function (e) {
       if (e.target === overlay || e.target.classList.contains('lightbox-close')) closeLightbox();
