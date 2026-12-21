@@ -6241,6 +6241,8 @@
     var docs = state.docs.filter(function (d) { return paths.indexOf(d.path) >= 0; });
     if (!docs.length) { toast('没有可导出的文档', 'fail'); return; }
     if (!window.JSZip) { toast('导出组件未加载', 'fail'); return; }
+    var badFm = docs.filter(function (d) { return (state.current && state.current.path === d.path ? state.current.fmError : d.fmError); });
+    if (badFm.length) { toast('以下文档 front matter 解析失败，已取消导出以避免丢失原元数据：' + badFm.map(function (d) { return d.title || d.path; }).join('、'), 'fail'); return; }
     var zip = new JSZip();
     docs.forEach(function (d) {
       var rel = d.path.replace(/^_posts\//, '').replace(/^_drafts\//, 'drafts/');
@@ -6256,6 +6258,7 @@
   }
   function downloadCurrent() {
     if (!state.current) return;
+    if (state.current.fmError) { toast('文档 front matter 解析失败，已阻止导出以避免丢失原始元数据，请先修复 YAML 格式', 'fail'); return; }
     var md = serializeEditor();
     var fm = collectFm();
     downloadBlob(new Blob([stringifyDoc(fm, md)], { type: 'text/markdown;charset=utf-8' }), slugify(fm.title || state.current.title) + '.md');
