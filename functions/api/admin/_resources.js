@@ -168,10 +168,10 @@ export function validateRecordFields(cfg, body) {
   const out = {}; const missing = [];
   for (const f of cfg.fields || []) {
     let v = body[f.key];
-    if (f.type === 'number' || f.type === 'datetime') { v = v === '' || v === undefined || v === null ? '' : String(v); if (f.type === 'number' && v !== '') { const n = Number(v); if (!Number.isFinite(n)) throw new Error('invalid_number:' + f.key); } }
+    if (f.type === 'number' || f.type === 'datetime') { v = v === '' || v === undefined || v === null ? '' : String(v); if (f.type === 'number' && v !== '') { const n = Number(v); if (!Number.isFinite(n)) { const err = new Error('invalid_number'); err.code = 'invalid_number'; err.fields = [f.key]; throw err; } } }
     else if (f.type === 'textarea' || f.type === 'text' || f.type === 'select') v = v == null ? '' : String(v).slice(0, 20000);
     else v = v == null ? '' : String(v);
-    if (f.type === 'select' && Array.isArray(f.options) && String(v).trim() !== '' && !f.options.map(String).includes(String(v))) throw new Error('invalid_option:' + f.key);
+    if (f.type === 'select' && Array.isArray(f.options) && String(v).trim() !== '' && !f.options.map(String).includes(String(v))) { const err = new Error('invalid_option'); err.code = 'invalid_option'; err.fields = [f.key]; throw err; }
     if (f.required && f.key !== 'status' && String(v).trim() === '') missing.push(f.key);
     out[f.key] = v;
   }

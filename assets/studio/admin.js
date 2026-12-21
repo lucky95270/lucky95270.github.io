@@ -58,7 +58,7 @@
       too_many_attempts: '登录失败次数过多，请稍后再试', password_change_required: '首次登录必须先修改密码',
       weak_password: '密码强度不足（至少 8 位，且包含大小写字母、数字、符号中的三类）', password_reuse: '新密码不能与当前密码相同',
       invalid_email: '邮箱格式不正确', request_timeout: '请求超时，请检查网络后重试', export_too_large: '导出数据过多，请先缩小筛选范围',
-      scope_invalid: '设置范围无效', invalid_option: '选项值不合法', invalid_time_range: '结束时间不能早于开始时间',
+      scope_invalid: '设置范围无效', invalid_option: '选项值不合法', invalid_number: '数字字段格式不正确', invalid_time_range: '结束时间不能早于开始时间',
       github_path_not_allowed: '该 GitHub 接口不允许通过代理访问', github_timeout: 'GitHub 请求超时，请稍后重试',
       ticket_replayed: '登录票据已使用，请重新登录', ticket_expired: '登录票据已过期，请重新登录',
       invalid_setting_key: '设置键不合法', invalid_face_result: '人脸核验结果不合法', use_unban_action: '请使用解封操作', primary_role_locked: '主角色成员请通过用户编辑调整角色',
@@ -783,10 +783,11 @@
   }
   async function renderPlatformQuotas(root) {
     var plans = []; if (can('platform.plans.view')) { try { plans = (await api('/platform/plans')).plans || []; } catch (e) {} }
-    var tenants = [];
-    try { for (var p = 1; p <= 5; p++) { var d = await api('/platform/tenants?pageSize=100&page=' + p); tenants = tenants.concat(d.tenants || d.rows || []); if (p >= Number(d.pages || 1)) break; } } catch (e) {}
+    var tenants = []; var quotaPages = 1, quotaFailed = false;
+    try { for (var p = 1; p <= quotaPages && p <= 100; p++) { var d = await api('/platform/tenants?pageSize=100&page=' + p); quotaPages = Math.max(1, Number(d.pages || 1)); tenants = tenants.concat(d.tenants || d.rows || []); } } catch (e) { quotaFailed = true; }
     var canPlan = can('platform.plans.edit'); var canTenant = can('platform.tenants.edit');
-    var html = pageHead('配额管理中心', '统一查看与配置套餐配额、租户配额；保存后立即生效并写入平台审计日志') +
+    var quotaHint = quotaPages > 100 ? ' · 租户数超过 10000，仅加载前 10000 条' : (quotaFailed ? ' · 部分租户加载失败，请稍后重试' : '');
+    var html = pageHead('配额管理中心', '统一查看与配置套餐配额、租户配额；保存后立即生效并写入平台审计日志' + quotaHint) +
       '<div class="a-card"><h2>套餐配额</h2>' + tableHtml([
         { label: '套餐', html: function (r) { return '<b>' + esc(r.name) + '</b><div class="a-faint a-mono">' + esc(r.id) + '</div>'; } },
         { label: '状态', html: function (r) { return badge(r.status); } },
@@ -830,8 +831,11 @@
       return '<div class="sys-quota-card"><div class="sys-quota-head"><span>' + esc(labels[k] || k) + '</span><b>' + used + ' / ' + (limit || '∞') + '</b></div><div class="sys-quota-bar"><i style="width:' + pct + '%" class="' + (pct >= 90 ? 'is-danger' : pct >= 70 ? 'is-warn' : '') + '"></i></div><small>' + esc(k) + ' · ' + (limit ? pct + '%' : '未设置上限') + '</small></div>';
     }).join('') : '<div class="a-empty">当前租户未设置任何配额上限。</div>';
     var planRows = plans.map(function (p) { return { name: p.name, quotas: p.quotas, status: p.status, isCurrent: p.id === t.planId }; });
+    var quotaActions = '';
+    if (can('tenant.subscription.view') || can('tenant.subscription.manage')) quotaActions += '<button class="a-btn" data-go-route="/tenant/subscription" type="button">管理订阅</button>';
+    if (canAny(['tenant.site.view','tenant.security.view','tenant.seo.view','tenant.integrations.view','tenant.users.view','tenant.roles.view','tenant.menus.view','tenant.temp_grants.view','tenant.audit.view','tenant.backups.view'])) quotaActions += '<button class="a-btn" data-go-route="/tenant/system" type="button">系统管理</button>';
     var html = pageHead('配额与用量', '查看当前套餐配额、实际用量与套餐可选配额；配额由平台或套餐管理配置') +
-      '<div class="a-card"><h2>当前套餐</h2><div class="a-detail-grid"><div class="a-kv"><span>套餐</span><b>' + esc(t.planName || '—') + '</b></div><div class="a-kv"><span>状态</span><b>' + badge(t.status) + '</b></div><div class="a-kv"><span>到期时间</span><b>' + esc(fmtTime(t.expiresAt)) + '</b></div><div class="a-kv"><span>自动续费取消</span><b>' + (t.cancelAtPeriodEnd ? '已设置到期取消' : '正常') + '</b></div></div><div class="a-actions" style="margin-top:10px"><button class="a-btn" data-go-route="/tenant/subscription" type="button">管理订阅</button><button class="a-btn" data-go-route="/tenant/system" type="button">系统管理</button></div></div>' +
+      '<div class="a-card"><h2>当前套餐</h2><div class="a-detail-grid"><div class="a-kv"><span>套餐</span><b>' + esc(t.planName || '—') + '</b></div><div class="a-kv"><span>状态</span><b>' + badge(t.status) + '</b></div><div class="a-kv"><span>到期时间</span><b>' + esc(fmtTime(t.expiresAt)) + '</b></div><div class="a-kv"><span>自动续费取消</span><b>' + (t.cancelAtPeriodEnd ? '已设置到期取消' : '正常') + '</b></div></div>' + (quotaActions ? '<div class="a-actions" style="margin-top:10px">' + quotaActions + '</div>' : '') + '</div>' +
       '<div class="a-card"><h2>配额用量</h2><div class="sys-quota-grid">' + cards + '</div></div>' +
       '<div class="a-card"><h2>可选套餐配额</h2>' + tableHtml([{ label: '套餐', html: function (r) { return '<b>' + esc(r.name) + '</b>' + (r.isCurrent ? ' <span class="a-badge">当前</span>' : ''); } }, { label: '状态', html: function (r) { return badge(r.status); } }, { label: '配额', html: function (r) { return quotaSummary(r.quotas, 12); } }], planRows, '暂无套餐') + '</div>';
     root.innerHTML = html; bindGoRoutesIn(root);

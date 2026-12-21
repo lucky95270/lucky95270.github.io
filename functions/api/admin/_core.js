@@ -1657,7 +1657,7 @@ async function handleAnnouncements(request, env, db, seg, method, url, auth, sco
     }
     if (method === 'POST') {
       requirePerm(auth, 'platform.announcements.publish');
-      const body = await readJson(request); const title = str(body.title, 160); if (!title) fail(400, 'title_required');
+      const body = await readJson(request); const annReason = requireReason(body); const title = str(body.title, 160); if (!title) fail(400, 'title_required');
       const targetType = str(body.targetType, 20) || 'all';
       if (!['all', 'tenant', 'role'].includes(targetType)) fail(400, 'target_type_invalid');
       const startsAt = int(body.startsAt, 0) || null; const endsAt = int(body.endsAt, 0) || null;
@@ -1667,7 +1667,7 @@ async function handleAnnouncements(request, env, db, seg, method, url, auth, sco
       const id = uuid(); const ts = now();
       const effectiveTargetIds = await validateAnnouncementTargets(db, targetType, body.targetIds);
       await run(db, 'INSERT INTO mt_announcements (id, scope, tenant_id, title, content, target_type, target_ids_json, status, starts_at, ends_at, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)', id, scope === 'platform' ? 'platform' : 'platform', '', title, str(body.content, 10000), targetType, JSON.stringify(effectiveTargetIds), annStatus, startsAt, endsAt, auth.userId, ts, ts);
-      await audit(db, auth, 'announcement.create', 'announcement', id, title, str(body.reason, 300), null, { title }, { ipHash: await ipHash(request, env) });
+      await audit(db, auth, 'announcement.create', 'announcement', id, title, annReason, null, { title }, { ipHash: await ipHash(request, env) });
       return respond(request, 'POST', { ok: true, id });
     }
     fail(405, 'method_not_allowed');
@@ -1689,6 +1689,7 @@ async function handleAnnouncements(request, env, db, seg, method, url, auth, sco
   if (method === 'PATCH') {
     requirePerm(auth, 'platform.announcements.publish');
     const body = await readJson(request);
+    const annEditReason = requireReason(body);
     const nextTitle = body.title !== undefined ? str(body.title, 160) : row.title;
     if (!nextTitle) fail(400, 'title_required');
     let nextStatus = row.status;
@@ -1711,15 +1712,16 @@ async function handleAnnouncements(request, env, db, seg, method, url, auth, sco
     const nextTargetIds = JSON.stringify(effectiveNextTargetIds);
     const annUpd = await run(db, 'UPDATE mt_announcements SET title=?, content=?, target_type=?, target_ids_json=?, status=?, starts_at=?, ends_at=?, updated_at=? WHERE id=? AND updated_at=?', nextTitle, body.content !== undefined ? str(body.content, 10000) : row.content, nextTargetType, nextTargetIds, nextStatus, nextStarts, nextEnds, now(), id, row.updated_at);
     if (!annUpd || !annUpd.meta || Number(annUpd.meta.changes) !== 1) fail(409, 'announcement_changed');
-    await audit(db, auth, 'announcement.edit', 'announcement', id, row.title, str(body.reason, 300), { title: row.title }, body, { ipHash: await ipHash(request, env) });
+    await audit(db, auth, 'announcement.edit', 'announcement', id, row.title, annEditReason, { title: row.title }, body, { ipHash: await ipHash(request, env) });
     return respond(request, 'PATCH', { ok: true });
   }
   if (method === 'DELETE') {
     requirePerm(auth, 'platform.announcements.publish');
     const delBody = await readJson(request).catch(() => ({}));
+    const annDelReason = requireReason(delBody);
     const annDel = await run(db, 'DELETE FROM mt_announcements WHERE id=?', id);
     if (!annDel || !annDel.meta || Number(annDel.meta.changes) !== 1) fail(404, 'announcement_not_found');
-    await audit(db, auth, 'announcement.delete', 'announcement', id, row.title, str(delBody.reason, 300), null, null, { ipHash: await ipHash(request, env) });
+    await audit(db, auth, 'announcement.delete', 'announcement', id, row.title, annDelReason, null, null, { ipHash: await ipHash(request, env) });
     return respond(request, 'DELETE', { ok: true });
   }
   fail(405, 'method_not_allowed');
@@ -2545,7 +2547,7 @@ async function handleRecords(request, env, db, seg, method, url, auth, resource)
     }
     if (method === 'POST') {
       requirePerm(auth, resource === 'articles' ? 'tenant.articles.create' : cfg.permManage);
-      const body = await readJson(request); let data; try { data = validateRecordFields(cfg, body); } catch (e) { fail(400, e.message, { fields: e.fields }); }
+      const body = await readJson(request); let data; try { data = validateRecordFields(cfg, body); } catch (e) { fail(400, e.code || e.message, { fields: e.fields }); }
       let status = body.status || data.status || (resource === 'articles' ? 'draft' : 'active');
       if (resource === 'articles') { if (!['draft', 'pending_review'].includes(status)) status = 'draft'; }
       if (cfg.fields.some((f) => f.key === 'status')) data.status = status;
@@ -2597,7 +2599,7 @@ async function handleRecords(request, env, db, seg, method, url, auth, resource)
   }
   if (method === 'PATCH') {
     requirePerm(auth, cfg.permEdit || cfg.permManage);
-    const body = await readJson(request); const oldData = safeJson(row.data_json, {}); let data; try { data = validateRecordFields(cfg, Object.assign({}, oldData, body)); } catch (e) { fail(400, e.message, { fields: e.fields }); }
+    const body = await readJson(request); const oldData = safeJson(row.data_json, {}); let data; try { data = validateRecordFields(cfg, Object.assign({}, oldData, body)); } catch (e) { fail(400, e.code || e.message, { fields: e.fields }); }
     if (resource === 'articles') { data.status = row.status; }
     let status = resource === 'articles' ? row.status : (body.status || data.status || row.status);
     if (cfg.fields.some((f) => f.key === 'status')) data.status = status;

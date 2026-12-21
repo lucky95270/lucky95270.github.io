@@ -400,7 +400,7 @@ await test('设置安全读取/写入与公告发布', async () => {
   assert(staleReuse.status === 409 && staleReuse.data.error === 'settings_changed', 'reusing stale settings version must fail');
   const get2 = await call('GET', '/settings?scope=platform&key=security', undefined, ownerToken);
   assert(get2.status === 200 && get2.data.settings.security.value.passwordMin === 12 && Number(get2.data.settings.security.updatedAt) === Number(v2), 'settings value/version mismatch after save');
-  const ann = await call('POST', '/platform/announcements', { title: '维护通知', content: '测试', status: 'active', targetType: 'all' }, ownerToken);
+  const ann = await call('POST', '/platform/announcements', { title: '维护通知', content: '测试', status: 'active', targetType: 'all', reason: '公告测试操作原因' }, ownerToken);
   assert(ann.status === 200, 'announcement');
   const pub = await call('POST', '/platform/announcements/' + ann.data.id + '/publish', { reason: '测试发布' }, ownerToken);
   assert(pub.status === 200, 'announcement publish');
@@ -796,9 +796,9 @@ await test('公告定向范围生效且校验目标对象存在', async () => {
   assert(adminRoleA, 'tenant A admin role missing');
   const titleTenant = '定向租户公告-' + stamp;
   const titleRole = '定向角色公告-' + stamp;
-  const annTenant = await call('POST', '/platform/announcements', { title: titleTenant, content: '仅租户A可见', status: 'active', targetType: 'tenant', targetIds: [tenantId] }, ownerToken);
+  const annTenant = await call('POST', '/platform/announcements', { title: titleTenant, content: '仅租户A可见', status: 'active', targetType: 'tenant', targetIds: [tenantId], reason: '公告测试操作原因' }, ownerToken);
   assert(annTenant.status === 200 && annTenant.data.id, 'create tenant-target announcement failed ' + JSON.stringify(annTenant.data));
-  const annRole = await call('POST', '/platform/announcements', { title: titleRole, content: '仅角色可见', status: 'active', targetType: 'role', targetIds: [adminRoleA.id] }, ownerToken);
+  const annRole = await call('POST', '/platform/announcements', { title: titleRole, content: '仅角色可见', status: 'active', targetType: 'role', targetIds: [adminRoleA.id], reason: '公告测试操作原因' }, ownerToken);
   assert(annRole.status === 200 && annRole.data.id, 'create role-target announcement failed ' + JSON.stringify(annRole.data));
   const meA = await call('GET', '/auth/me', undefined, adminTok);
   const titlesA = (meA.data.notices || []).map((n) => n.title);
@@ -806,9 +806,9 @@ await test('公告定向范围生效且校验目标对象存在', async () => {
   const meB = await call('GET', '/auth/me', undefined, bToken);
   const titlesB = (meB.data.notices || []).map((n) => n.title);
   assert(!titlesB.includes(titleTenant) && !titlesB.includes(titleRole), 'tenant B admin must not see tenant A/role targeted announcements, got ' + JSON.stringify(titlesB));
-  const badTenant = await call('POST', '/platform/announcements', { title: '非法租户定向', status: 'draft', targetType: 'tenant', targetIds: ['missing-tenant-id'] }, ownerToken);
+  const badTenant = await call('POST', '/platform/announcements', { title: '非法租户定向', status: 'draft', targetType: 'tenant', targetIds: ['missing-tenant-id'], reason: '公告测试操作原因' }, ownerToken);
   assert(badTenant.status === 400 && badTenant.data.error === 'target_invalid', 'invalid announcement tenant target must fail ' + JSON.stringify(badTenant.data));
-  const badRole = await call('POST', '/platform/announcements', { title: '非法角色定向', status: 'draft', targetType: 'role', targetIds: ['missing-role-id'] }, ownerToken);
+  const badRole = await call('POST', '/platform/announcements', { title: '非法角色定向', status: 'draft', targetType: 'role', targetIds: ['missing-role-id'], reason: '公告测试操作原因' }, ownerToken);
   assert(badRole.status === 400 && badRole.data.error === 'target_invalid', 'invalid announcement role target must fail ' + JSON.stringify(badRole.data));
   const badPatch = await call('PATCH', '/platform/announcements/' + annTenant.data.id, { targetIds: ['missing-tenant-id'], reason: '非法更新定向' }, ownerToken);
   assert(badPatch.status === 400 && badPatch.data.error === 'target_invalid', 'invalid announcement patch target must fail ' + JSON.stringify(badPatch.data));
@@ -1265,7 +1265,7 @@ await test('公告发布支持清除时间窗并带版本条件防并发覆盖',
   const stamp = Date.now().toString(36);
   const starts = Date.now() + 3600000;
   const ends = starts + 3600000;
-  const ann = await call('POST', '/platform/announcements', { title: '时间窗清除公告' + stamp, content: '公告时间窗测试', status: 'draft', targetType: 'all', startsAt: starts, endsAt: ends }, ownerToken);
+  const ann = await call('POST', '/platform/announcements', { title: '时间窗清除公告' + stamp, content: '公告时间窗测试', status: 'draft', targetType: 'all', startsAt: starts, endsAt: ends, reason: '公告测试操作原因' }, ownerToken);
   assert(ann.status === 200 && ann.data.id, 'create scheduled announcement failed ' + JSON.stringify(ann.data));
   const pub = await call('POST', '/platform/announcements/' + ann.data.id + '/publish', { status: 'active', startsAt: null, endsAt: null, reason: '清除时间窗并发布' }, ownerToken);
   assert(pub.status === 200 && pub.data.status === 'active', 'publish clear time failed ' + JSON.stringify(pub.data));
@@ -1516,9 +1516,9 @@ await test('平台租户详情管理员列表包含临时管理员角色用户',
   assert((detail.data.admins || []).some((a) => a.id === uid), 'platform tenant admins must include active temp tenant_admin');
 });
 await test('公告创建/更新/发布拒绝非法状态值', async () => {
-  const badCreate = await call('POST', '/platform/announcements', { title: '非法状态公告', content: 'x', status: 'publshed', targetType: 'all' }, ownerToken);
+  const badCreate = await call('POST', '/platform/announcements', { title: '非法状态公告', content: 'x', status: 'publshed', targetType: 'all', reason: '公告测试操作原因' }, ownerToken);
   assert(badCreate.status === 400 && badCreate.data.error === 'status_invalid', 'invalid announcement status on create must be rejected ' + JSON.stringify(badCreate.data));
-  const ok = await call('POST', '/platform/announcements', { title: '状态校验公告' + Date.now().toString(36), content: 'x', status: 'draft', targetType: 'all' }, ownerToken);
+  const ok = await call('POST', '/platform/announcements', { title: '状态校验公告' + Date.now().toString(36), content: 'x', status: 'draft', targetType: 'all', reason: '公告测试操作原因' }, ownerToken);
   assert(ok.status === 200 && ok.data.id, 'create valid announcement failed');
   const badPublish = await call('POST', '/platform/announcements/' + ok.data.id + '/publish', { status: 'archivd', reason: '非法发布状态测试' }, ownerToken);
   assert(badPublish.status === 400 && badPublish.data.error === 'status_invalid', 'invalid publish status must be rejected ' + JSON.stringify(badPublish.data));
@@ -1892,6 +1892,27 @@ await test('后台前端错误码映射覆盖全部后端错误码', async () =>
   const codes = new Set(Array.from(backendSrc.matchAll(/fail\([^,]+,\s*'([a-z0-9_]+)'/g)).map((m) => m[1]));
   const missing = Array.from(codes).filter((c) => !mapped.has(c)).sort();
   assert(missing.length === 0, 'missing admin error translations: ' + missing.join(','));
+});
+await test('记录字段非法数字/选项返回结构化错误码与字段', async () => {
+  const stamp = Date.now().toString(36);
+  const badNum = await call('POST', '/records/packs', { name: '非法数字包' + stamp, type: 'storage', priceCents: 'not-a-number', reason: '非法数字测试' }, ownerToken);
+  assert(badNum.status === 400 && badNum.data.error === 'invalid_number', 'invalid number error code ' + JSON.stringify(badNum.data));
+  assert(Array.isArray(badNum.data.fields) && badNum.data.fields.includes('priceCents'), 'invalid number must report field');
+  const badOpt = await call('POST', '/records/packs', { name: '非法选项包' + stamp, type: 'bogus', reason: '非法选项测试' }, ownerToken);
+  assert(badOpt.status === 400 && badOpt.data.error === 'invalid_option', 'invalid option error code ' + JSON.stringify(badOpt.data));
+  assert(Array.isArray(badOpt.data.fields) && badOpt.data.fields.includes('type'), 'invalid option must report field');
+});
+await test('公告创建/编辑/删除接口强制要求操作原因', async () => {
+  const stamp = Date.now().toString(36);
+  const missingCreate = await call('POST', '/platform/announcements', { title: '无原因公告' + stamp, content: 'x', status: 'draft', targetType: 'all' }, ownerToken);
+  assert(missingCreate.status === 400 && missingCreate.data.error === 'reason_required', 'create announcement without reason must fail ' + JSON.stringify(missingCreate.data));
+  const created = await call('POST', '/platform/announcements', { title: '原因校验公告' + stamp, content: 'x', status: 'draft', targetType: 'all', reason: '创建有效公告' }, ownerToken);
+  assert(created.status === 200 && created.data.id, 'create announcement failed');
+  const id = created.data.id;
+  const missingPatch = await call('PATCH', '/platform/announcements/' + id, { title: '改标题无原因' }, ownerToken);
+  assert(missingPatch.status === 400 && missingPatch.data.error === 'reason_required', 'patch announcement without reason must fail');
+  const missingDelete = await call('DELETE', '/platform/announcements/' + id, {}, ownerToken);
+  assert(missingDelete.status === 400 && missingDelete.data.error === 'reason_required', 'delete announcement without reason must fail');
 });
 await test('平台重置租户管理员密码同时作废其公开密码重置令牌', async () => {
   const adminRow = sqlite.prepare("SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)='admin@test.example' AND deleted_at IS NULL").get(tenantId);
