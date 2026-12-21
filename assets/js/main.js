@@ -1104,6 +1104,8 @@
         row.classList.remove('is-open');
         var b = $('.stat-help', row);
         if (b) b.setAttribute('aria-expanded', 'false');
+        var t = $('.stat-tip', row);
+        if (t) t.setAttribute('aria-hidden', 'true');
       });
     }
     rows.forEach(function (row, i) {
@@ -1112,6 +1114,8 @@
       if (!btn || !tip) return;
       if (!tip.id) tip.id = 'stat-tip-' + i;
       btn.setAttribute('aria-describedby', tip.id);
+      btn.setAttribute('aria-expanded', String(row.classList.contains('is-open')));
+      tip.setAttribute('aria-hidden', String(!row.classList.contains('is-open')));
       btn.addEventListener('click', function (e) {
         e.preventDefault();
         e.stopPropagation();
@@ -1119,6 +1123,7 @@
         closeAll(row);
         row.classList.toggle('is-open', open);
         btn.setAttribute('aria-expanded', String(open));
+        tip.setAttribute('aria-hidden', String(!open));
       });
     });
     document.addEventListener('click', function (e) {
