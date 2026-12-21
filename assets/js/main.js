@@ -1517,10 +1517,10 @@
     frame.setAttribute('data-code-density', 'normal');
     frame.setAttribute('data-code-title', '1');
     var meta = [
-      { label: '语言', value: codeLangLabel(lang) },
-      { label: '命名', value: '代码框 ' + index },
-      { label: '行数', value: String(lines) },
-      { label: '字符', value: String(chars) }
+      { label: t('code.metaLanguage'), value: codeLangLabel(lang) },
+      { label: t('code.metaName'), value: t('code.metaNameValue').replace('{n}', String(index)) },
+      { label: t('code.metaLines'), value: String(lines) },
+      { label: t('code.metaChars'), value: String(chars) }
     ];
     frame.setAttribute('data-code-meta', JSON.stringify(meta));
     var head = document.createElement('div');
