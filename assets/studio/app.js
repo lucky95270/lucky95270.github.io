@@ -81,14 +81,14 @@
     aiSideExpanded: {},
     refresh: null,
     softRefreshActive: false,
-    aiHistory: { qTitle: '', qUser: '', qBot: '', quick: '', match: 'and', sort: 'desc', dirId: '', categoryId: '', tag: '', createdFrom: '', createdTo: '', msgFrom: '', msgTo: '', conditions: [], selected: {}, filterOn: false, filterOpen: false, viewMode: 'list', sideTab: 'dir', page: 1, pageSize: 10, sorts: [{ key: 'updatedAt', dir: 'desc' }] },
+    aiHistory: { qTitle: '', qUser: '', qBot: '', quick: '', match: 'and', sort: 'desc', dirId: '', categoryId: '', tag: '', createdFrom: '', createdTo: '', msgFrom: '', msgTo: '', conditions: [], selected: Object.create(null), filterOn: false, filterOpen: false, viewMode: 'list', sideTab: 'dir', page: 1, pageSize: 10, sorts: [{ key: 'updatedAt', dir: 'desc' }] },
     articleMoreOpen: false,
     libraryMoreOpen: false,
     pageDefault: Number(localStorage.getItem('studio_page_size_default') || 10) || 10,
     viewModes: (function () { try { return JSON.parse(localStorage.getItem('studio_view_modes_v1') || '{}') || {}; } catch (e) { return {}; } })(),
     paging: { doc: { page: 1, size: Number(localStorage.getItem('studio_page_size_default') || 10) || 10 }, media: { page: 1, size: Number(localStorage.getItem('studio_page_size_default') || 10) || 10 }, hist: { page: 1, size: Number(localStorage.getItem('studio_page_size_default') || 10) || 10 } },
     sorts: { doc: [{ key: 'date', dir: 'desc' }], media: [{ key: 'uploaded', dir: 'desc' }], hist: [{ key: 'updatedAt', dir: 'desc' }] },
-    aiTrashSelected: {},
+    aiTrashSelected: Object.create(null),
     chatQuote: null,
     chatNavIndex: null,
     chatNavLock: false,
@@ -7735,8 +7735,8 @@
     if (e.target.closest('[data-hist-continue]') || e.target.closest('[data-hist-open]')) { var hid = (e.target.closest('[data-hist-continue]') || e.target.closest('[data-hist-open]')).getAttribute('data-hist-continue') || (e.target.closest('[data-hist-open]') && e.target.closest('[data-hist-open]').getAttribute('data-hist-open')); if (hid) switchChatSession(hid); return; }
     if ((h = e.target.closest('[data-hist-trash]'))) { var hts = chatLoadStore().sessions.find(function (x) { return x.id === h.getAttribute('data-hist-trash'); }); if (hts) { confirmAction('删除会话', '把「' + hts.title + '」移入回收站？').then(function (ok) { if (!ok) return; chatTrashSession(hts); renderAIHistoryPage(); toast('已移入回收站'); }); } return; }
     if ((h = e.target.closest('[data-hist-side-tab]'))) { state.aiHistory.sideTab = h.getAttribute('data-hist-side-tab'); renderAIHistoryPage(); return; }
-    if (e.target.closest('[data-hist-select-all]')) { var arr = aiHistFilteredSessions(); state.aiHistory.selected = {}; arr.forEach(function (s) { state.aiHistory.selected[s.id] = true; }); renderAIHistoryPage(); return; }
-    if (e.target.closest('[data-hist-select-none]')) { state.aiHistory.selected = {}; renderAIHistoryPage(); return; }
+    if (e.target.closest('[data-hist-select-all]')) { var arr = aiHistFilteredSessions(); state.aiHistory.selected = Object.create(null); arr.forEach(function (s) { state.aiHistory.selected[s.id] = true; }); renderAIHistoryPage(); return; }
+    if (e.target.closest('[data-hist-select-none]')) { state.aiHistory.selected = Object.create(null); renderAIHistoryPage(); return; }
     if (e.target.closest('[data-hist-add-dir]')) { openAIHistCreateDir(); return; }
     if (e.target.closest('[data-hist-rename-dir]')) {
       var st2 = chatLoadStore(), did = state.aiHistory.dirId; if (!did) { toast('先选中一个目录'); return; }
@@ -7782,15 +7782,15 @@
     if (e.target.closest('[data-hist-import]')) { var fi = $('#hist-import-file'); if (fi) fi.click(); return; }
     if (e.target.closest('[data-hist-delete]')) {
       var ids = aiHistSelectedIds(); if (!ids.length) { toast('先勾选会话'); return; }
-      confirmAction('批量删除', '把选中的 ' + ids.length + ' 个会话移入回收站？').then(function (ok) { if (!ok) return; var stx = chatLoadStore(); ids.forEach(function (id) { var ss = stx.sessions.find(function (x) { return x.id === id; }); if (ss) chatTrashSession(ss); }); state.aiHistory.selected = {}; renderAIHistoryPage(); toast('已移入回收站'); });
+      confirmAction('批量删除', '把选中的 ' + ids.length + ' 个会话移入回收站？').then(function (ok) { if (!ok) return; var stx = chatLoadStore(); ids.forEach(function (id) { var ss = stx.sessions.find(function (x) { return x.id === id; }); if (ss) chatTrashSession(ss); }); state.aiHistory.selected = Object.create(null); renderAIHistoryPage(); toast('已移入回收站'); });
       return;
     }
-    if (e.target.closest('[data-trash-select-all]')) { var tids = (chatLoadStore().trash || []).map(function (x) { return x.id; }); state.aiTrashSelected = {}; tids.forEach(function (id) { state.aiTrashSelected[id] = true; }); renderAITrashPage(); return; }
-    if (e.target.closest('[data-trash-restore]')) { var rids = Object.keys(state.aiTrashSelected || {}).filter(function (k) { return state.aiTrashSelected[k]; }); if (!rids.length) { toast('先勾选'); return; } confirmAction('恢复回收站项', '恢复选中的 ' + rids.length + ' 项？如原会话仍存在或名称被占用，会自动恢复为副本并改名；原目录/分类不存在时会自动重建。').then(function (ok) { if (!ok) return; var stt = chatLoadStore(); var results = []; rids.forEach(function (id) { var it = stt.trash.find(function (x) { return x.id === id; }); if (it) results.push(chatRestoreTrash(it)); }); state.aiTrashSelected = {}; renderAITrashPage(); var copied = results.filter(function (r) { return r && r.copied; }).length; var created = results.filter(function (r) { return r && r.sessionCreated; }).length; toast('已恢复 ' + results.length + ' 项' + (copied ? '（' + copied + ' 项因冲突存为副本）' : '') + (created ? '（' + created + ' 条消息新建了会话）' : '')); }); return; }
+    if (e.target.closest('[data-trash-select-all]')) { var tids = (chatLoadStore().trash || []).map(function (x) { return x.id; }); state.aiTrashSelected = Object.create(null); tids.forEach(function (id) { state.aiTrashSelected[id] = true; }); renderAITrashPage(); return; }
+    if (e.target.closest('[data-trash-restore]')) { var rids = Object.keys(state.aiTrashSelected || {}).filter(function (k) { return state.aiTrashSelected[k]; }); if (!rids.length) { toast('先勾选'); return; } confirmAction('恢复回收站项', '恢复选中的 ' + rids.length + ' 项？如原会话仍存在或名称被占用，会自动恢复为副本并改名；原目录/分类不存在时会自动重建。').then(function (ok) { if (!ok) return; var stt = chatLoadStore(); var results = []; rids.forEach(function (id) { var it = stt.trash.find(function (x) { return x.id === id; }); if (it) results.push(chatRestoreTrash(it)); }); state.aiTrashSelected = Object.create(null); renderAITrashPage(); var copied = results.filter(function (r) { return r && r.copied; }).length; var created = results.filter(function (r) { return r && r.sessionCreated; }).length; toast('已恢复 ' + results.length + ' 项' + (copied ? '（' + copied + ' 项因冲突存为副本）' : '') + (created ? '（' + created + ' 条消息新建了会话）' : '')); }); return; }
     if (e.target.closest('[data-trash-purge]') || e.target.closest('[data-trash-empty]') || e.target.closest('[data-trash-one-purge]')) {
       var isOne = e.target.closest('[data-trash-one-purge]'); var purgeIds = isOne ? [isOne.getAttribute('data-trash-one-purge')] : (e.target.closest('[data-trash-empty]') ? (chatLoadStore().trash || []).map(function (x) { return x.id; }) : Object.keys(state.aiTrashSelected || {}).filter(function (k) { return state.aiTrashSelected[k]; }));
       if (!purgeIds.length) { toast('先勾选'); return; }
-      confirmDangerText('彻底删除', '将永久删除 ' + purgeIds.length + ' 项，无法恢复。', '确认彻底删除').then(function (ok) { if (!ok) return; chatPurgeTrash(purgeIds); state.aiTrashSelected = {}; renderAITrashPage(); toast('已彻底删除'); }); return;
+      confirmDangerText('彻底删除', '将永久删除 ' + purgeIds.length + ' 项，无法恢复。', '确认彻底删除').then(function (ok) { if (!ok) return; chatPurgeTrash(purgeIds); state.aiTrashSelected = Object.create(null); renderAITrashPage(); toast('已彻底删除'); }); return;
     }
     if ((h = e.target.closest('[data-trash-one-restore]'))) { var oid = h.getAttribute('data-trash-one-restore'); var oit = chatLoadStore().trash.find(function (x) { return x.id === oid; }); if (oit) { var oinfo = aiTrashPreviewInfo(oit); confirmAction('恢复回收站项', oinfo.join(' ')).then(function (ok) { if (!ok) return; var ores = chatRestoreTrash(oit); if (state.aiTrashSelected) delete state.aiTrashSelected[oid]; renderAITrashPage(); toast(aiRestoreToast(ores), ores && ores.ok ? 'ok' : 'fail'); }); } return; }
     if ((h = e.target.closest('[data-trash-preview]'))) { openTrashPreview(h.getAttribute('data-trash-preview')); return; }
@@ -11934,7 +11934,7 @@
   }
   function renderAITrashPage() {
     var st = chatLoadStore(), items = (st.trash || []).slice().sort(function (a, b) { return Number(b.deletedAt || 0) - Number(a.deletedAt || 0); });
-    var selected = state.aiTrashSelected || {};
+    var selected = state.aiTrashSelected || Object.create(null);
     var validIds = {}; items.forEach(function (x) { validIds[x.id] = true; });
     Object.keys(selected).forEach(function (id) { if (!validIds[id]) delete selected[id]; });
     state.aiTrashSelected = selected;
