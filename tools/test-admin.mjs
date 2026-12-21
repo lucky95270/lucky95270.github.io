@@ -916,6 +916,65 @@ await test('并发修改用户邮箱冲突返回 409 而非 500', async () => {
   const list = await call('GET', '/tenant/users?q=' + encodeURIComponent(target), undefined, adminTok);
   assert((list.data.users || []).length === 1, 'only one user may hold target email');
 });
+await test('管理端登录失败按邮箱全局计数阻止分布式 IP 爆破', async () => {
+  const stamp = Date.now().toString(36);
+  const email = 'dist-lock-' + stamp + '@test.example';
+  const created = await call('POST', '/platform/admins', { name: '分布式限流测试', email, password: 'DistLock123!', roleId: 'role_platform_ops_admin' }, ownerToken);
+  assert(created.status === 200, 'create distributed lock admin failed ' + JSON.stringify(created.data));
+  for (let i = 0; i < 5; i++) {
+    const r = await call('POST', '/auth/login', { email, password: 'WrongPass123!' }, undefined, { 'CF-Connecting-IP': '198.51.100.' + (10 + i) });
+    assert(r.status === 401, 'distributed failure ' + i + ' must be 401, got ' + JSON.stringify(r.data));
+  }
+  const locked = await call('POST', '/auth/login', { email, password: 'DistLock123!' }, undefined, { 'CF-Connecting-IP': '198.51.100.99' });
+  assert(locked.status === 429 && locked.data.error === 'too_many_attempts', 'rotating IP must not bypass email-level lock ' + JSON.stringify(locked.data));
+});
+await test('后台修改邮箱或重置密码作废公开密码重置令牌', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  assert(adminLogin.status === 200 && adminLogin.data.token, 'tenant admin login failed');
+  const adminTok = adminLogin.data.token;
+  const roles = await call('GET', '/roles?scope=tenant', undefined, adminTok);
+  const workerRole = (roles.data.roles || []).find((r) => r.roleKey && !['tenant_reader', 'tenant_admin'].includes(r.roleKey));
+  assert(workerRole, 'worker role missing');
+  const stamp = Date.now().toString(36);
+  const emailA = 'reset-inv-a-' + stamp + '@test.example';
+  const emailB = 'reset-inv-b-' + stamp + '@test.example';
+  const uA = await call('POST', '/tenant/users', { email: emailA, nickname: '令牌作废用户A', roleId: workerRole.id, password: 'ResetInvA123!' }, adminTok);
+  const uB = await call('POST', '/tenant/users', { email: emailB, nickname: '令牌作废用户B', roleId: workerRole.id, password: 'ResetInvB123!' }, adminTok);
+  assert(uA.status === 200 && uA.data.user && uB.status === 200 && uB.data.user, 'create reset token users failed');
+  const now = Date.now();
+  const tokenA = 'reset-a-' + stamp; const tokenB = 'reset-b-' + stamp;
+  const ins = sqlite.prepare('INSERT INTO public_password_resets (id, tenant_id, user_id, token_hash, expires_at, used_at, created_at, requested_ip_hash) VALUES (?,?,?,?,?,NULL,?,?)');
+  ins.run('pr-a-' + stamp, tenantId, uA.data.user.id, tokenA, now + 3600000, now, '');
+  ins.run('pr-b-' + stamp, tenantId, uB.data.user.id, tokenB, now + 3600000, now, '');
+  const changedEmail = await call('PATCH', '/tenant/users/' + uA.data.user.id, { email: 'reset-inv-a2-' + stamp + '@test.example' }, adminTok);
+  assert(changedEmail.status === 200 && changedEmail.data.ok, 'email change failed ' + JSON.stringify(changedEmail.data));
+  const rowA = sqlite.prepare('SELECT used_at FROM public_password_resets WHERE token_hash=?').get(tokenA);
+  assert(rowA && rowA.used_at, 'email change must invalidate public password reset tokens');
+  const resetPwd = await call('POST', '/tenant/users/' + uB.data.user.id + '/actions', { action: 'set_password', reason: '重置密码作废令牌' }, adminTok);
+  assert(resetPwd.status === 200 && resetPwd.data.temporaryPassword, 'set password failed ' + JSON.stringify(resetPwd.data));
+  const rowB = sqlite.prepare('SELECT used_at FROM public_password_resets WHERE token_hash=?').get(tokenB);
+  assert(rowB && rowB.used_at, 'admin password reset must invalidate public password reset tokens');
+});
+await test('并发创建相同租户登录账号仅一个成功', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  assert(adminLogin.status === 200 && adminLogin.data.token, 'tenant admin login failed');
+  const adminTok = adminLogin.data.token;
+  const roles = await call('GET', '/roles?scope=tenant', undefined, adminTok);
+  const workerRole = (roles.data.roles || []).find((r) => r.roleKey && !['tenant_reader', 'tenant_admin'].includes(r.roleKey));
+  assert(workerRole, 'worker role missing');
+  const stamp = Date.now().toString(36);
+  const loginName = 'dup_login_' + stamp;
+  const [a, b] = await Promise.all([
+    call('POST', '/tenant/users', { email: 'dup-login-a-' + stamp + '@test.example', nickname: '登录账号并发A', loginName, roleId: workerRole.id, password: 'DupLogin123!' }, adminTok),
+    call('POST', '/tenant/users', { email: 'dup-login-b-' + stamp + '@test.example', nickname: '登录账号并发B', loginName, roleId: workerRole.id, password: 'DupLogin123!' }, adminTok)
+  ]);
+  const statuses = [a.status, b.status].sort();
+  assert(statuses[0] === 200 && statuses[1] === 409, 'concurrent loginName create must yield 200/409, got ' + JSON.stringify([a.data, b.data]));
+  const fail = a.status === 409 ? a : b;
+  assert(fail.data.error === 'login_name_exists', 'concurrent loginName conflict error mismatch');
+  const list = await call('GET', '/tenant/users?q=' + encodeURIComponent(loginName), undefined, adminTok);
+  assert((list.data.users || []).filter((u) => u.loginName === loginName).length === 1, 'only one user may hold loginName');
+});
 console.log(`\n通过 ${pass} 项，失败 ${fail} 项`);
 await rm(tmp, { recursive: true, force: true });
 if (fail) process.exitCode = 1;

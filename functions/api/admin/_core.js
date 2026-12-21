@@ -402,6 +402,9 @@ async function revokeSessions(db, userType, userId) {
     await run(db, 'UPDATE public_sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL', now(), userId);
   }
 }
+async function invalidatePublicPasswordResets(db, tenantId, userId) {
+  await run(db, 'UPDATE public_password_resets SET used_at=? WHERE tenant_id=? AND user_id=? AND used_at IS NULL', now(), tenantId, userId);
+}
 
 /* ---------------- users / tenants ---------------- */
 async function createTenantRoles(db, tenantId) {
@@ -535,12 +538,15 @@ async function handleAuth(request, env, db, seg, method) {
     const email = str(body.email, 200).toLowerCase(); const password = str(body.password, 300);
     if (!email || !password) fail(400, 'email_password_required');
     const limiterKey = await sha256Hex('login:' + (await ipHash(request, env)) + ':' + email);
+    const emailLimiterKey = await sha256Hex('login-email:' + email);
     await loginLimitCheck(db, limiterKey);
+    await loginLimitCheck(db, emailLimiterKey);
     const p = await first(db, 'SELECT * FROM mt_platform_users WHERE lower(email)=?', email);
     if (p) {
-      if (!(await verifyPassword(password, p.password_hash))) { await loginLimitFail(db, limiterKey); fail(401, 'invalid_credentials'); }
+      if (!(await verifyPassword(password, p.password_hash))) { await loginLimitFail(db, limiterKey); await loginLimitFail(db, emailLimiterKey); fail(401, 'invalid_credentials'); }
       if (p.status !== 'active') fail(403, 'account_disabled');
       await loginLimitClear(db, limiterKey);
+      await loginLimitClear(db, emailLimiterKey);
       const token = await issueSession(db, { userType: 'platform', userId: p.id, request, env });
       await run(db, 'UPDATE mt_platform_users SET last_login_at=? WHERE id=?', now(), p.id);
       await audit(db, { userType: 'platform', userId: p.id, user: p, effectiveScope: 'platform' }, 'auth.login', 'platform_user', p.id, p.name, '', null, { method: 'password' }, { ipHash: await ipHash(request, env) });
@@ -559,7 +565,7 @@ async function handleAuth(request, env, db, seg, method) {
     }
     if (!u) {
       if (!verifiedAny) await dummyPasswordWork(password);
-      await loginLimitFail(db, limiterKey); fail(401, 'invalid_credentials');
+      await loginLimitFail(db, limiterKey); await loginLimitFail(db, emailLimiterKey); fail(401, 'invalid_credentials');
     }
     if (u.status !== 'active') {
       if (u.status === 'banned') fail(403, 'account_banned');
@@ -571,6 +577,7 @@ async function handleAuth(request, env, db, seg, method) {
     if (t.status === 'suspended') fail(403, 'tenant_suspended');
     if (t.status === 'expired') fail(403, 'tenant_expired');
     await loginLimitClear(db, limiterKey);
+    await loginLimitClear(db, emailLimiterKey);
     const token = await issueSession(db, { userType: 'tenant', userId: u.id, tenantId: t.id, request, env });
     await run(db, 'UPDATE mt_tenant_users SET last_login_at=?, last_active_at=? WHERE id=?', now(), now(), u.id);
     await audit(db, { userType: 'tenant', userId: u.id, user: u, tenantId: t.id, tenant: t, effectiveScope: 'tenant' }, 'auth.login', 'tenant_user', u.id, u.nickname, '', null, { method: 'password' }, { ipHash: await ipHash(request, env), tenantId: t.id });
@@ -820,7 +827,10 @@ async function handleAuth(request, env, db, seg, method) {
     // 修改密码后撤销其它会话，仅保留当前会话；避免旧会话继续有效。
     await run(db, 'UPDATE mt_sessions SET revoked_at=? WHERE user_type=? AND user_id=? AND token_hash<>? AND revoked_at IS NULL', now(), auth.userType, auth.userId, auth.tokenHash || '');
     // 租户用户可能同时拥有读者端公开会话；后台改密后必须一并撤销，避免改密前泄露的公开会话继续访问私有存储。
-    if (auth.userType !== 'platform') await run(db, 'UPDATE public_sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL', now(), auth.userId);
+    if (auth.userType !== 'platform') {
+      await run(db, 'UPDATE public_sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL', now(), auth.userId);
+      await invalidatePublicPasswordResets(db, auth.tenantId, auth.userId);
+    }
     await audit(db, auth, 'auth.change_password', auth.userType + '_user', auth.userId, auth.user.name || auth.user.nickname, '', null, null);
     return respond(request, 'POST', { ok: true });
   }
@@ -1809,12 +1819,19 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
       const levelId = await assertTenantLevel(db, tenantId, str(body.levelId, 80));
       const userQuotaLimit = await tenantQuotaLimit(db, tenantId, 'users');
       const userPwdHash = await hashPassword(pwd);
-      const userInsertSql = 'INSERT INTO mt_tenant_users (id, tenant_id, nickname, email, phone, login_name, password_hash, role_id, user_type, status, must_change_password, tags_json, level_id, growth_value, remark, invited_by, created_at, updated_at) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?' + (userQuotaLimit !== null ? ' WHERE (SELECT COUNT(*) FROM mt_tenant_users WHERE tenant_id=? AND deleted_at IS NULL) < ?' : '');
+      const userWhere = []; const userExtraArgs = [];
+      if (userQuotaLimit !== null) { userWhere.push('(SELECT COUNT(*) FROM mt_tenant_users WHERE tenant_id=? AND deleted_at IS NULL) < ?'); userExtraArgs.push(tenantId, userQuotaLimit); }
+      if (loginName) { userWhere.push("NOT EXISTS (SELECT 1 FROM mt_tenant_users WHERE tenant_id=? AND lower(COALESCE(login_name,''))=lower(?) AND deleted_at IS NULL)"); userExtraArgs.push(tenantId, loginName); }
+      const userInsertSql = 'INSERT INTO mt_tenant_users (id, tenant_id, nickname, email, phone, login_name, password_hash, role_id, user_type, status, must_change_password, tags_json, level_id, growth_value, remark, invited_by, created_at, updated_at) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?' + (userWhere.length ? ' WHERE ' + userWhere.join(' AND ') : '');
       const userInsertArgs = [id, tenantId, nickname, email, phone, loginName, userPwdHash, role.id, userType, 'active', 1, JSON.stringify(tags), levelId, Math.max(0, int(body.growthValue, 0)), str(body.remark, 500), auth.userId, ts, ts];
-      if (userQuotaLimit !== null) userInsertArgs.push(tenantId, userQuotaLimit);
+      userInsertArgs.push(...userExtraArgs);
       try {
         const userIns = await run(db, userInsertSql, ...userInsertArgs);
-        if (userQuotaLimit !== null && (!userIns || !userIns.meta || Number(userIns.meta.changes) !== 1)) fail(409, 'quota_exceeded', { resource: 'users', limit: userQuotaLimit });
+        if ((userQuotaLimit !== null || loginName) && (!userIns || !userIns.meta || Number(userIns.meta.changes) !== 1)) {
+          if (loginName && await first(db, 'SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(COALESCE(login_name,\'\'))=lower(?) AND deleted_at IS NULL', tenantId, loginName)) fail(409, 'login_name_exists');
+          if (userQuotaLimit !== null) fail(409, 'quota_exceeded', { resource: 'users', limit: userQuotaLimit });
+          fail(409, 'user_state_changed');
+        }
       } catch (e) {
         if (e instanceof HttpError) throw e;
         if (/unique|constraint/i.test(String(e && e.message ? e.message : e))) fail(409, 'email_exists');
@@ -1843,6 +1860,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
       const userPwdUpd = await run(db, 'UPDATE mt_tenant_users SET password_hash=?, must_change_password=1, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL', userPwd, ts, id, tenantId);
       if (!userPwdUpd || !userPwdUpd.meta || Number(userPwdUpd.meta.changes) !== 1) fail(404, 'user_not_found');
       await revokeSessions(db, 'tenant', id);
+      await invalidatePublicPasswordResets(db, tenantId, id);
       await audit(db, auth, 'user.reset_password', 'tenant_user', id, row.nickname, reason, null, { userId: id }, { ipHash: ip });
       await queueNotification(db, { scope: 'tenant', tenantId, userId: id, email: row.email, channel: 'email', type: 'password_reset', title: '密码已重置', body: '管理员已重置您的密码，首次登录必须修改' });
       return respond(request, 'POST', { ok: true, temporaryPassword: pwd });
@@ -1960,19 +1978,27 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
       patchSql += " AND (SELECT COUNT(*) FROM mt_tenant_users u JOIN mt_roles r ON r.id=u.role_id WHERE u.tenant_id=? AND u.status='active' AND u.deleted_at IS NULL AND r.scope='tenant' AND r.tenant_id=? AND r.role_key='tenant_admin') > 1";
       patchArgs.push(tenantId, tenantId);
     }
+    if (nextLoginName) {
+      patchSql += " AND NOT EXISTS (SELECT 1 FROM mt_tenant_users WHERE tenant_id=? AND id<>? AND lower(COALESCE(login_name,''))=lower(?) AND deleted_at IS NULL)";
+      patchArgs.push(tenantId, id, nextLoginName);
+    }
     let patchUpd;
     try { patchUpd = await run(db, patchSql, ...patchArgs); }
     catch (e) {
       if (/unique|constraint/i.test(String(e && e.message ? e.message : e))) fail(409, 'email_exists');
       throw e;
     }
-    if (!patchUpd || !patchUpd.meta || Number(patchUpd.meta.changes) !== 1) fail(409, demoteLastGuard ? 'cannot_demote_last_admin' : 'user_state_changed');
+    if (!patchUpd || !patchUpd.meta || Number(patchUpd.meta.changes) !== 1) {
+      if (nextLoginName && await first(db, 'SELECT id FROM mt_tenant_users WHERE tenant_id=? AND id<>? AND lower(COALESCE(login_name,\'\'))=lower(?) AND deleted_at IS NULL', tenantId, id, nextLoginName)) fail(409, 'login_name_exists');
+      fail(409, demoteLastGuard ? 'cannot_demote_last_admin' : 'user_state_changed');
+    }
     if (body.roleId !== undefined && roleId !== row.role_id) {
       await run(db, 'DELETE FROM mt_tenant_user_roles WHERE user_id=? AND role_id=?', id, row.role_id);
       await run(db, 'INSERT OR IGNORE INTO mt_tenant_user_roles (user_id, role_id, created_at) VALUES (?,?,?)', id, roleId, now());
     }
     if (body.tags !== undefined) await syncUserTags(db, tenantId, id, tags);
     if (roleId !== row.role_id || nextUserType !== row.user_type || nextPasswordHash) await revokeSessions(db, 'tenant', id);
+    if (nextPasswordHash || (body.email !== undefined && email !== row.email)) await invalidatePublicPasswordResets(db, tenantId, id);
     await audit(db, auth, 'user.edit', 'tenant_user', id, body.nickname !== undefined ? str(body.nickname, 80) : row.nickname, str(body.reason, 300), { nickname: row.nickname, email: row.email, roleId: row.role_id, tags: safeJson(row.tags_json, []) }, { email, roleId, tags }, { ipHash: await ipHash(request, env) });
     return respond(request, 'PATCH', { ok: true, user: serializeTenantUser(await first(db, 'SELECT u.*, r.name AS role_name FROM mt_tenant_users u LEFT JOIN mt_roles r ON r.id=u.role_id WHERE u.id=?', id)) });
   }

@@ -888,6 +888,20 @@ async function main() {
       }
     });
 
+    await test('并发 POST preferences 合并不同字段不丢失更新', async () => {
+      const ip = randomIp();
+      const [a, b] = await Promise.all([
+        client.raw('POST', '/api/analytics/preferences', { origin: ORIGIN, ip, body: { prefs: { theme: 'sky' } } }),
+        client.raw('POST', '/api/analytics/preferences', { origin: ORIGIN, ip, body: { prefs: { lang: 'en' } } })
+      ]);
+      assert.equal(a.status, 200, 'concurrent pref A status');
+      assert.equal(b.status, 200, 'concurrent pref B status');
+      const saved = await client.raw('GET', '/api/analytics/preferences', { origin: ORIGIN, ip });
+      assert.equal(saved.status, 200);
+      assert.equal(saved.json.prefs.theme, 'sky', 'theme patch must be retained');
+      assert.equal(saved.json.prefs.lang, 'en', 'lang patch must be retained');
+    });
+
     section('6. overview 缓存与 ETag');
     let lastEtag = '';
     await test('overview 带 Cache-Control / ETag，If-None-Match 命中返回 304', async () => {

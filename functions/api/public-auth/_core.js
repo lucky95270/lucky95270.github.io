@@ -469,6 +469,13 @@ async function clearLoginFailures(db, bucket) {
 function tenantUsable(tenant) {
   return !!tenant && !['suspended', 'trashed', 'destroyed', 'expired'].includes(tenant.status);
 }
+function publicUserQuotaLimit(tenant) {
+  let quotas = {};
+  try { quotas = JSON.parse(String((tenant && tenant.quotas_json) || '{}')) || {}; } catch (e) { quotas = {}; }
+  const n = Number(quotas.users);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return Math.min(1000000000, Math.floor(n));
+}
 function assertTenantUsable(tenant) {
   if (!tenantUsable(tenant)) fail(503, 'service_unavailable', { message: '公开账号服务暂不可用' });
 }
@@ -812,21 +819,43 @@ async function handleRegister(request, env, db) {
   if (!existing) {
     const id = uuid();
     const ts = now();
+    const userLimit = publicUserQuotaLimit(tenant);
+    if (userLimit !== null) {
+      const usedUsers = Number((await first(db, 'SELECT COUNT(*) AS c FROM mt_tenant_users WHERE tenant_id=? AND deleted_at IS NULL', tenant.id))?.c || 0);
+      if (usedUsers >= userLimit) fail(409, 'quota_exceeded', { resource: 'users', limit: userLimit, message: '当前站点注册人数已达上限，请稍后再试。' });
+    }
     try {
-      const statements = [
-        db.prepare(`INSERT INTO mt_tenant_users (
+      const userInsertStmt = userLimit !== null
+        ? db.prepare(`INSERT INTO mt_tenant_users (
           id, tenant_id, nickname, email, password_hash, role_id, user_type, status, must_change_password,
           tags_json, level_id, growth_value, remark, invited_by, created_at, updated_at
-        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(id, tenant.id, nickname, email, passwordHash, role.id, 'reader', 'active', 0, '[]', '', 0, '', '', ts, ts),
-        db.prepare('INSERT OR IGNORE INTO mt_tenant_user_roles (user_id, role_id, created_at) VALUES (?,?,?)').bind(id, role.id, ts)
+        ) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM mt_tenant_users WHERE tenant_id=? AND deleted_at IS NULL) < ?`)
+          .bind(id, tenant.id, nickname, email, passwordHash, role.id, 'reader', 'active', 0, '[]', '', 0, '', '', ts, ts, tenant.id, userLimit)
+        : db.prepare(`INSERT INTO mt_tenant_users (
+          id, tenant_id, nickname, email, password_hash, role_id, user_type, status, must_change_password,
+          tags_json, level_id, growth_value, remark, invited_by, created_at, updated_at
+        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+          .bind(id, tenant.id, nickname, email, passwordHash, role.id, 'reader', 'active', 0, '[]', '', 0, '', '', ts, ts);
+      const roleLinkStmt = userLimit !== null
+        ? db.prepare('INSERT OR IGNORE INTO mt_tenant_user_roles (user_id, role_id, created_at) SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM mt_tenant_users WHERE id=?)').bind(id, role.id, ts, id)
+        : db.prepare('INSERT OR IGNORE INTO mt_tenant_user_roles (user_id, role_id, created_at) VALUES (?,?,?)').bind(id, role.id, ts);
+      const statements = [
+        userInsertStmt,
+        roleLinkStmt
       ];
       if (usernameLower) {
-        statements.push(db.prepare('INSERT INTO public_account_names (tenant_id, user_id, username, username_lower, created_at, updated_at) VALUES (?,?,?,?,?,?)')
-          .bind(tenant.id, id, username, usernameLower, ts, ts));
+        statements.push(userLimit !== null
+          ? db.prepare('INSERT INTO public_account_names (tenant_id, user_id, username, username_lower, created_at, updated_at) SELECT ?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM mt_tenant_users WHERE id=?)').bind(tenant.id, id, username, usernameLower, ts, ts, id)
+          : db.prepare('INSERT INTO public_account_names (tenant_id, user_id, username, username_lower, created_at, updated_at) VALUES (?,?,?,?,?,?)').bind(tenant.id, id, username, usernameLower, ts, ts));
       }
-      await db.batch(statements);
+      const batchResults = await db.batch(statements);
+      if (userLimit !== null) {
+        const created = Number(batchResults && batchResults[0] && batchResults[0].meta && batchResults[0].meta.changes || 0);
+        if (created !== 1) fail(409, 'quota_exceeded', { resource: 'users', limit: userLimit, message: '当前站点注册人数已达上限，请稍后再试。' });
+      }
       await writeAudit(db, { tenantId: tenant.id, userId: id, email, nickname, action: 'auth.public_register', ipHashValue: ip, after: { roleKey: 'tenant_reader', username: username || null } });
     } catch (e) {
+      if (e instanceof HttpError) throw e;
       const message = String(e && e.message ? e.message : e);
       if (/public_account_names/i.test(message)) fail(409, 'username_taken', { message: '该账号名已被使用，请更换。' });
       if (!/unique|constraint/i.test(message)) throw e;

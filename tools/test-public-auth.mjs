@@ -1162,6 +1162,26 @@ await test('封禁用户、停用租户与公开会话状态复核', async () =>
   db.sqlite.prepare("UPDATE mt_tenants SET status='active' WHERE id=?").run(DEFAULT_TENANT_ID);
 });
 
+await test('公开注册遵循租户 users 配额且不阻断已有账号', async () => {
+  const prevRow = db.sqlite.prepare('SELECT quotas_json FROM mt_tenants WHERE id=?').get(DEFAULT_TENANT_ID);
+  const beforeCount = Number(db.sqlite.prepare('SELECT COUNT(*) AS c FROM mt_tenant_users WHERE tenant_id=? AND deleted_at IS NULL').get(DEFAULT_TENANT_ID).c || 0);
+  db.sqlite.prepare('UPDATE mt_tenants SET quotas_json=? WHERE id=?').run(JSON.stringify({ users: beforeCount }), DEFAULT_TENANT_ID);
+  try {
+    const full = await register('quota.full@example.test', STRONG_PASSWORD, '配额已满用户');
+    assertEqual(full.status, 409, 'quota exceeded register status');
+    assertEqual(full.data.error, 'quota_exceeded', 'quota exceeded register code');
+    const existing = await register('status.user@example.test', 'Other#Pass92!', '已有账号');
+    assertEqual(existing.status, 200, 'existing account registration stays generic', );
+    assert(existing.data && existing.data.ok, 'existing registration ok');
+    db.sqlite.prepare('UPDATE mt_tenants SET quotas_json=? WHERE id=?').run(JSON.stringify({ users: beforeCount + 1 }), DEFAULT_TENANT_ID);
+    const okReg = await register('quota.room@example.test', STRONG_PASSWORD, '配额可用用户');
+    assertEqual(okReg.status, 200, 'register within quota');
+    assert(okReg.data && okReg.data.ok, 'register within quota response ok');
+  } finally {
+    db.sqlite.prepare('UPDATE mt_tenants SET quotas_json=? WHERE id=?').run(prevRow ? prevRow.quotas_json : '{}', DEFAULT_TENANT_ID);
+  }
+});
+
 /* ============================================================
  * 私有 GitHub 用户目录存储
  * ============================================================ */

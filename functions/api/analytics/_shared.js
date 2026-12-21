@@ -86,6 +86,7 @@ function q(db, sql, ...params) {
   const stmt = db.prepare(sql);
   return params.length ? stmt.bind(...params) : stmt;
 }
+function changesOf(result) { return Number((result && result.meta && result.meta.changes) || 0); }
 
 function dbOf(env) {
   return env && env.ANALYTICS_DB && typeof env.ANALYTICS_DB.prepare === 'function' ? env.ANALYTICS_DB : null;
@@ -741,20 +742,31 @@ export async function handlePreferences(request, env) {
       });
     }
 
-    const existingRow = await q(db, 'SELECT prefs_json FROM analytics_user_prefs WHERE visitor_hash = ?', visitorHash).first();
-    let base = prefDefaults();
-    if (existingRow && typeof existingRow.prefs_json === 'string') {
-      try { base = sanitizePrefsPatch(prefDefaults(), JSON.parse(existingRow.prefs_json)); } catch (e) { base = prefDefaults(); }
+    // 并发补丁合并：基于 updated_at 做条件写 + 重试，避免两个标签页分别保存不同设置时后写覆盖先写。
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const existingRow = await q(db, 'SELECT prefs_json, updated_at FROM analytics_user_prefs WHERE visitor_hash = ?', visitorHash).first();
+      let base = prefDefaults();
+      if (existingRow && typeof existingRow.prefs_json === 'string') {
+        try { base = sanitizePrefsPatch(prefDefaults(), JSON.parse(existingRow.prefs_json)); } catch (e) { base = prefDefaults(); }
+      }
+      const merged = sanitizePrefsPatch(base, body.data.prefs);
+      const json = JSON.stringify(merged);
+      if (existingRow) {
+        const currentUpdated = Number(existingRow.updated_at) || 0;
+        const nextUpdated = Math.max(now, currentUpdated + 1);
+        const upd = await q(db, 'UPDATE analytics_user_prefs SET prefs_json = ?, updated_at = ? WHERE visitor_hash = ? AND updated_at = ?', json, nextUpdated, visitorHash, existingRow.updated_at).run();
+        if (changesOf(upd) === 1) return jsonResponse(request, methods, { ok: true, prefs: merged });
+      } else {
+        try {
+          const ins = await q(db, 'INSERT INTO analytics_user_prefs (visitor_hash, prefs_json, created_at, updated_at) VALUES (?, ?, ?, ?)', visitorHash, json, now, now).run();
+          if (changesOf(ins) === 1) return jsonResponse(request, methods, { ok: true, prefs: merged });
+        } catch (e) {
+          const message = String((e && e.message) || e);
+          if (!/unique|constraint/i.test(message)) throw e;
+        }
+      }
     }
-    const merged = sanitizePrefsPatch(base, body.data.prefs);
-    const json = JSON.stringify(merged);
-    await q(
-      db,
-      'INSERT INTO analytics_user_prefs (visitor_hash, prefs_json, created_at, updated_at) VALUES (?, ?, ?, ?) ' +
-        'ON CONFLICT(visitor_hash) DO UPDATE SET prefs_json = excluded.prefs_json, updated_at = excluded.updated_at',
-      visitorHash, json, now, now
-    ).run();
-    return jsonResponse(request, methods, { ok: true, prefs: merged });
+    return errorResponse(request, methods, 409, 'preferences_conflict');
   } catch (err) {
     console.error('[analytics/preferences]', err && err.stack ? err.stack : err);
     if (uninitializedIfMissing(err)) return errorResponse(request, methods, 503, 'analytics_not_initialized');
