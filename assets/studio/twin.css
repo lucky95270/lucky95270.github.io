@@ -379,3 +379,5 @@
 }
 
 .moon-root.moon-contain .moon-canvas-host canvas{object-fit:contain;background:#02040b}
+
+body.moon-pseudo-fullscreen-lock{overflow:hidden!important;overscroll-behavior:none}

@@ -207,16 +207,16 @@
         fullBtn.classList.toggle('is-on', active);
       }
       function enterPseudoFullscreen() {
-        pseudoFullscreen = true; root.classList.add('moon-pseudo-fullscreen'); updateFullscreenUi(); pushLog('已进入全屏视图（兼容模式）');
+        pseudoFullscreen = true; root.classList.add('moon-pseudo-fullscreen'); document.body.classList.add('moon-pseudo-fullscreen-lock'); updateFullscreenUi(); pushLog('已进入全屏视图（兼容模式）');
       }
       function exitPseudoFullscreen() {
-        pseudoFullscreen = false; root.classList.remove('moon-pseudo-fullscreen'); updateFullscreenUi(); pushLog('已退出全屏视图');
+        pseudoFullscreen = false; root.classList.remove('moon-pseudo-fullscreen'); document.body.classList.remove('moon-pseudo-fullscreen-lock'); updateFullscreenUi(); pushLog('已退出全屏视图');
       }
       function onFullscreenChange() { updateFullscreenUi(); if (document.fullscreenElement === root) pushLog('已进入全屏视图'); else if (!pseudoFullscreen) pushLog('已退出全屏视图'); }
       function onFullscreenKey(ev) { if (ev.key === 'Escape' && root.classList.contains('moon-pseudo-fullscreen')) exitPseudoFullscreen(); }
       document.addEventListener('fullscreenchange', onFullscreenChange);
       document.addEventListener('keydown', onFullscreenKey);
-      disposeFns.push(function () { document.removeEventListener('fullscreenchange', onFullscreenChange); document.removeEventListener('keydown', onFullscreenKey); try { if (document.fullscreenElement === root && document.exitFullscreen) document.exitFullscreen(); } catch (e) {} });
+      disposeFns.push(function () { document.removeEventListener('fullscreenchange', onFullscreenChange); document.removeEventListener('keydown', onFullscreenKey); root.classList.remove('moon-pseudo-fullscreen'); document.body.classList.remove('moon-pseudo-fullscreen-lock'); try { if (document.fullscreenElement === root && document.exitFullscreen) document.exitFullscreen(); } catch (e) {} });
       fullBtn.addEventListener('click', function () {
         if (document.fullscreenElement === root) { try { var ep = document.exitFullscreen && document.exitFullscreen(); if (ep && ep.catch) ep.catch(function () {}); } catch (e) {} return; }
         if (root.classList.contains('moon-pseudo-fullscreen')) { exitPseudoFullscreen(); return; }
