@@ -1494,6 +1494,10 @@
             var bg3 = '#121a26'; ctx.fillStyle = bg3; ctx.fillRect(0, 0, 960, 540);
             var light = Math.max(0, Math.min(1, p.interiorLight / 100));
             var roomGrad = ctx.createRadialGradient(480, 240, 30, 480, 270, 560); roomGrad.addColorStop(0, 'rgba(88,128,162,' + (0.28 + light * 0.42) + ')'); roomGrad.addColorStop(1, 'rgba(10,16,26,1)'); ctx.fillStyle = roomGrad; ctx.fillRect(0, 0, 960, 540);
+            var zoneTintMap = { control: '70,170,255', life: '70,220,150', living: '255,180,110' }; var zt = zoneTintMap[state.zone] || '90,170,220';
+            var zoneGlow = ctx.createLinearGradient(0, 78, 0, 520); zoneGlow.addColorStop(0, 'rgba(' + zt + ',' + (0.07 + light * 0.10) + ')'); zoneGlow.addColorStop(1, 'rgba(' + zt + ',0)'); ctx.fillStyle = zoneGlow; ctx.fillRect(0, 70, 960, 450);
+            ctx.strokeStyle = 'rgba(' + zt + ',.34)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(120, 370); ctx.lineTo(840, 370); ctx.stroke();
+            var powerNow = Math.max(0, Math.min(100, Number(p.power) || 0));
             var tempC2 = Math.max(-40, Math.min(50, Number(p.habitatTemp))); var coldA = Math.max(0, Math.min(1, (10 - tempC2) / 50)), warmA = Math.max(0, Math.min(1, (tempC2 - 15) / 35));
             ctx.fillStyle = coldA > 0 ? 'rgba(80,170,255,' + (0.14 * coldA) + ')' : 'rgba(255,170,85,' + (0.13 * warmA) + ')'; ctx.fillRect(0, 0, 960, 540);
             // 舱壁与地板透视线
@@ -1501,7 +1505,9 @@
             ctx.beginPath(); ctx.moveTo(120, 70); ctx.lineTo(240, 140); ctx.lineTo(720, 140); ctx.lineTo(840, 70); ctx.moveTo(120, 370); ctx.lineTo(240, 320); ctx.lineTo(720, 320); ctx.lineTo(840, 370); ctx.stroke();
             ctx.fillStyle = 'rgba(5,11,20,.96)'; ctx.fillRect(370, 130, 220, 105); ctx.strokeStyle = 'rgba(110,155,195,.6)'; ctx.strokeRect(370, 130, 220, 105);
             drawEarth(440, 172, 22, t); ctx.fillStyle = 'rgba(180,192,206,.45)'; ctx.beginPath(); ctx.ellipse(520, 205, 62, 12, 0, 0, Math.PI * 2); ctx.fill();
-            ctx.fillStyle = 'rgba(190,225,255,' + (0.3 + light * 0.7) + ')'; [220, 480, 740].forEach(function (lx) { ctx.fillRect(lx - 45, 82, 90, 9); });
+            var lampFactor = powerNow < 25 ? (0.45 + powerNow / 25 * 0.55) : 1;
+            ctx.fillStyle = powerNow < 25 ? 'rgba(255,186,96,' + ((0.3 + light * 0.7) * lampFactor) + ')' : 'rgba(190,225,255,' + ((0.3 + light * 0.7) * lampFactor) + ')';
+            [220, 480, 740].forEach(function (lx) { ctx.fillRect(lx - 45, 82, 90, 9); });
             // 地板网格
             ctx.strokeStyle = 'rgba(130,165,195,.16)'; ctx.lineWidth = 1; for (var fl = 240; fl <= 720; fl += 40) { ctx.beginPath(); ctx.moveTo(fl, 320); ctx.lineTo(480 + (fl - 480) * 1.6, 520); ctx.stroke(); } for (var fy = 330; fy <= 520; fy += 38) { ctx.beginPath(); ctx.moveTo(260 - (fy - 320) * 0.4, fy); ctx.lineTo(700 + (fy - 320) * 0.4, fy); ctx.stroke(); }
             var zoneDef = INTERIOR_ZONES.filter(function (z) { return z.id === state.zone; })[0] || INTERIOR_ZONES[0];
@@ -1510,7 +1516,14 @@
             if (light < 0.42) { ctx.fillStyle = 'rgba(3,8,18,' + Math.min(0.55, (0.42 - light) * 0.9) + ')'; ctx.fillRect(0, 0, 960, 540); }
             ctx.fillStyle = 'rgba(230,245,255,' + (0.32 + light * 0.45) + ')'; ctx.font = '600 13px system-ui,sans-serif'; ctx.textAlign = 'left'; ctx.fillText('O₂ ' + Math.round(p.oxygen) + '%   ·   ' + Math.round(p.habitatTemp) + '℃   ·   照明 ' + Math.round(p.interiorLight) + '%', 138, 102);
             ctx.textAlign = 'right'; ctx.fillStyle = '#9fe7ff'; ctx.font = '700 13px system-ui,sans-serif'; ctx.fillText('当前舱室 · ' + zoneDef.name, 822, 102);
-            if (Number(p.oxygen) < 60) { ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(255,94,78,' + (0.55 + Math.abs(Math.sin(t * 0.006)) * 0.4) + ')'; ctx.font = '700 14px system-ui,sans-serif'; ctx.fillText('氧浓度告警 · OXYGEN LOW', 480, 512); }
+            if (Number(p.oxygen) < 60) { var opA = 0.55 + Math.abs(Math.sin(t * 0.006)) * 0.4; ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(255,94,78,' + opA + ')'; ctx.font = '700 14px system-ui,sans-serif'; ctx.fillText('氧浓度告警 · OXYGEN LOW', 480, 512); ctx.strokeStyle = 'rgba(255,86,70,' + (0.16 + Math.abs(Math.sin(t * 0.006)) * 0.26) + ')'; ctx.lineWidth = 8; ctx.strokeRect(4, 4, 952, 532); }
+            if (tempC2 < -20 || tempC2 > 40) {
+              var coldEdge = tempC2 < -20 ? Math.min(0.42, (-20 - tempC2) / 60) : 0, hotEdge = tempC2 > 40 ? Math.min(0.42, (tempC2 - 40) / 20) : 0;
+              var edgeCol = coldEdge > 0 ? '90,175,255' : '255,120,70'; var edgeA = coldEdge > 0 ? coldEdge : hotEdge;
+              var eg = ctx.createRadialGradient(480, 270, 170, 480, 270, 520); eg.addColorStop(0, 'rgba(' + edgeCol + ',0)'); eg.addColorStop(1, 'rgba(' + edgeCol + ',' + edgeA + ')'); ctx.fillStyle = eg; ctx.fillRect(0, 0, 960, 540);
+              ctx.textAlign = 'left'; ctx.fillStyle = 'rgba(' + edgeCol + ',.95)'; ctx.font = '700 13px system-ui,sans-serif'; ctx.fillText(tempC2 < -20 ? '低温告警 · TEMP LOW' : '高温告警 · TEMP HIGH', 138, 124);
+            }
+            if (powerNow < 25) { ctx.textAlign = 'left'; ctx.fillStyle = 'rgba(255,186,96,' + (0.6 + Math.abs(Math.sin(t * 0.005)) * 0.35) + ')'; ctx.font = '700 13px system-ui,sans-serif'; ctx.fillText('能源不足 · POWER LOW', 138, 488); }
             ctx.strokeStyle = 'rgba(91,228,255,.5)'; ctx.strokeRect(128, 86, 704, 24);
           }
           raf = requestAnimationFrame(draw);
