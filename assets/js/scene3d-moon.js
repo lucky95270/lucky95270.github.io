@@ -1238,7 +1238,7 @@
         var backingObs = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(function () { resizeBacking(); }) : null;
         if (backingObs) backingObs.observe(canvasHost);
         disposeFns.push(function () { if (backingObs) backingObs.disconnect(); });
-        var hitBoxes = []; var raf = 0; var dragId = ''; var dragOffset = { x: 0, z: 0 }; var pointerDown = null; var lastClick = 0;
+        var hitBoxes = []; var raf = 0; var dragId = ''; var dragOffset = { x: 0, z: 0 }; var pointerDown = null; var lastClick = 0; var focusPulseId = ''; var focusPulseUntil = 0;
         var canvasTextures = { moon: null, earth: null, clouds: null, stars: null }; var canvasHighResStarted = false;
         function stars() { var arr = []; var s = 4711; function rnd() { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; } for (var i = 0; i < 360; i++) arr.push({ x: rnd() * 960, y: rnd() * 540, r: rnd() * 1.4 + 0.3, a: 0.35 + rnd() * 0.65, tw: rnd() * 6 }); return arr; }
         var starArr = stars();
@@ -1351,7 +1351,15 @@
             } else if (o.kind === 'airlock') {
               ctx.fillStyle = col; ctx.fillRect(-w * 0.45, -h * 0.8, w * 0.9, h * 0.72); ctx.fillStyle = '#334050'; ctx.fillRect(-w * 0.36, -h * 0.68, w * 0.72, h * 0.58); ctx.fillStyle = 'rgba(80,200,255,.7)'; ctx.fillRect(-w * 0.1, -h * 0.58, w * 0.2, h * 0.24);
             } else if (o.kind === 'solar') {
-              ctx.save(); ctx.transform(1, 0, -0.35, 0.5, 0, 0); ctx.fillStyle = '#1b4a8d'; ctx.fillRect(-w / 2, -h, w, h * 0.62); ctx.strokeStyle = 'rgba(140,195,255,.65)'; ctx.lineWidth = 1; for (var gx = 0; gx <= 8; gx++) { ctx.beginPath(); ctx.moveTo(-w / 2 + gx * w / 8, -h); ctx.lineTo(-w / 2 + gx * w / 8, -h * 0.38); ctx.stroke(); } for (var gy = 0; gy <= 3; gy++) { ctx.beginPath(); ctx.moveTo(-w / 2, -h + gy * h * 0.2); ctx.lineTo(w / 2, -h + gy * h * 0.2); ctx.stroke(); } ctx.restore();
+              var sunEl2 = Number(state.params.sunAngle) || 0; var sunAz2 = Number(state.params.sunAzimuth) || 0;
+              var solarSkew = -0.18 - Math.max(0, Math.min(1, (sunEl2 + 20) / 110)) * 0.34;
+              var solarW = w * (0.72 + Math.abs(Math.cos(sunAz2 * Math.PI / 180)) * 0.28);
+              var sunLit = 0.1 + 0.36 * Math.max(0, Math.min(1, (sunEl2 + 10) / 80));
+              ctx.save(); ctx.transform(1, 0, solarSkew, 0.5, 0, 0);
+              var panelGrad = ctx.createLinearGradient(-solarW / 2, -h, solarW / 2, -h * 0.38); panelGrad.addColorStop(0, 'rgba(27,74,141,1)'); panelGrad.addColorStop(0.55, 'rgba(30,92,168,1)'); panelGrad.addColorStop(1, 'rgba(24,66,126,1)');
+              ctx.fillStyle = panelGrad; ctx.fillRect(-solarW / 2, -h, solarW, h * 0.62);
+              ctx.fillStyle = 'rgba(170,225,255,' + sunLit + ')'; ctx.fillRect(-solarW / 2, -h, solarW, h * 0.12);
+              ctx.strokeStyle = 'rgba(140,195,255,.65)'; ctx.lineWidth = 1; for (var gx = 0; gx <= 8; gx++) { ctx.beginPath(); ctx.moveTo(-solarW / 2 + gx * solarW / 8, -h); ctx.lineTo(-solarW / 2 + gx * solarW / 8, -h * 0.38); ctx.stroke(); } for (var gy = 0; gy <= 3; gy++) { ctx.beginPath(); ctx.moveTo(-solarW / 2, -h + gy * h * 0.2); ctx.lineTo(solarW / 2, -h + gy * h * 0.2); ctx.stroke(); } ctx.restore();
               ctx.fillStyle = '#313c4a'; ctx.fillRect(-w * 0.04, -h * 0.42, w * 0.08, h * 0.42);
             } else if (o.kind === 'comm') {
               ctx.strokeStyle = col; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -h); ctx.stroke();
@@ -1374,6 +1382,7 @@
           }
           ctx.restore();
           if ((saved.status === 'warning' || Number(saved.efficiency) < 60)) { var alertPulse = 0.45 + Math.abs(Math.sin(t * 0.006)) * 0.5; ctx.strokeStyle = 'rgba(255,145,69,' + alertPulse + ')'; ctx.lineWidth = 2; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.ellipse(baseX, baseY + 4, Math.max(26, w * 0.62), Math.max(10, h * 0.19), 0, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); }
+          if (focusPulseId === o.id && t < focusPulseUntil) { var fp = 1 - (focusPulseUntil - t) / 1800; ctx.save(); ctx.strokeStyle = 'rgba(111,228,255,' + (1 - fp * 0.55) + ')'; ctx.lineWidth = 2; ctx.setLineDash([6, 4]); ctx.beginPath(); ctx.ellipse(baseX, baseY - h * 0.45, Math.max(28, w * 0.58) * (1 + fp * 0.35), Math.max(16, h * 0.46) * (1 + fp * 0.35), 0, 0, Math.PI * 2); ctx.stroke(); ctx.restore(); }
           if (selected) { ctx.strokeStyle = '#5be4ff'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.ellipse(baseX, baseY + 4, Math.max(22, w * 0.55), Math.max(8, h * 0.16), 0, 0, Math.PI * 2); ctx.stroke(); }
           drawLabel(o.name, baseX, baseY - h - 4, selected ? '#6fe4ff' : 'rgba(90,170,230,.55)', selected);
           var sDot = statusColor(saved.status || 'online'); ctx.fillStyle = sDot; ctx.beginPath(); ctx.arc(baseX + Math.max(18, w * 0.45), baseY - h - 14, 4.2 + (Number(saved.efficiency) || 0) / 160, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = 'rgba(0,0,0,.65)'; ctx.lineWidth = 1; ctx.stroke();
@@ -1425,6 +1434,9 @@
               if (it.o.id === 'rover_1' && state.selectedId !== 'rover_1') it.saved = Object.assign({}, it.saved, { x: it.saved.x + Math.sin(t * 0.00055) * 0.35 });
               drawObject2D(it.o, it.saved, 'surface', t);
             });
+            var sunElevDraw = Number(p.sunAngle) || 0;
+            if (sunElevDraw < 25) { ctx.fillStyle = 'rgba(18,32,74,' + Math.min(0.5, Math.max(0, (25 - sunElevDraw) / 110)) + ')'; ctx.fillRect(0, 0, 960, 540); }
+            else if (sunElevDraw > 65) { ctx.fillStyle = 'rgba(255,232,196,' + Math.min(0.07, (sunElevDraw - 65) / 500) + ')'; ctx.fillRect(0, 0, 960, 540); }
           } else {
             var bg3 = '#121a26'; ctx.fillStyle = bg3; ctx.fillRect(0, 0, 960, 540);
             var light = Math.max(0, Math.min(1, p.interiorLight / 100));
@@ -1480,7 +1492,7 @@
         function onUp(ev) {
           if (!pointerDown) return;
           var pd = pointerDown; pointerDown = null;
-          if (dragId) { dragId = ''; emitState(); renderControls(); return; }
+          if (dragId) { var didDrag = !!pd.moved; dragId = ''; if (didDrag) { emitState(); renderControls(); return; } }
           if (pd.moved) return;
           var id = pd.id;
           if (pd.enterMoon) { setLevel('moon'); return; }
@@ -1493,13 +1505,14 @@
           }
           selectObject(id);
         }
-        canvas.addEventListener('pointerdown', onDown); canvas.addEventListener('pointermove', onMove); canvas.addEventListener('pointerup', onUp); canvas.addEventListener('pointercancel', onUp);
-        disposeFns.push(function () { canvas.removeEventListener('pointerdown', onDown); canvas.removeEventListener('pointermove', onMove); canvas.removeEventListener('pointerup', onUp); canvas.removeEventListener('pointercancel', onUp); });
+        function onCancel() { pointerDown = null; dragId = ''; try { canvas.style.cursor = 'grab'; } catch (e) {} }
+        canvas.addEventListener('pointerdown', onDown); canvas.addEventListener('pointermove', onMove); canvas.addEventListener('pointerup', onUp); canvas.addEventListener('pointercancel', onCancel);
+        disposeFns.push(function () { canvas.removeEventListener('pointerdown', onDown); canvas.removeEventListener('pointermove', onMove); canvas.removeEventListener('pointerup', onUp); canvas.removeEventListener('pointercancel', onCancel); });
         draw();
         return {
           engine: 'canvas2d', canvas: canvas,
           setLevel: function () {}, applyParams: function () {}, applyObjectTransforms: function () {}, refreshSelection: function () {},
-          focusSelected: function () { refreshSelection(); refreshHud(); },
+          focusSelected: function () { refreshSelection(); refreshHud(); if (state.selectedId) { focusPulseId = state.selectedId; focusPulseUntil = performance.now() + 1800; } },
           resetView: function () {},
           setWalkMode: function () {}, setAutoRotate: function () {}, setLabelsVisible: function () {}, setWalkKey: function () {}, setCamera: function () {}, setGridVisible: function () {},
           screenshot: function () { try { var a2 = document.createElement('a'); a2.href = canvas.toDataURL('image/png'); a2.download = 'moonbase-' + state.level + '-' + Date.now() + '.png'; document.body.appendChild(a2); a2.click(); setTimeout(function () { try { a2.remove(); } catch (e) {} }, 900); } catch (e) {} },
