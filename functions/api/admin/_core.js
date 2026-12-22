@@ -718,18 +718,21 @@ async function handleAuth(request, env, db, seg, method) {
     if (!row) fail(400, 'invalid_or_expired_token');
     const ts = now();
     let targetUserId = row.user_id;
-    let pwdContext = {};
+    let pwdContext = {}; let currentHash = '';
     if (row.scope === 'platform') {
-      const targetPlatform = await first(db, 'SELECT id, email, name FROM mt_platform_users WHERE id=? AND status=?', row.user_id, 'active');
+      const targetPlatform = await first(db, 'SELECT id, email, name, password_hash FROM mt_platform_users WHERE id=? AND status=?', row.user_id, 'active');
       if (!targetPlatform) fail(400, 'invalid_or_expired_token');
+      currentHash = targetPlatform.password_hash || '';
       pwdContext = { email: targetPlatform.email, nickname: targetPlatform.name || '' };
     } else if (row.scope === 'tenant') {
-      const targetTenantUser = await first(db, "SELECT u.id, u.tenant_id, u.email, u.nickname, u.login_name FROM mt_tenant_users u JOIN mt_tenants t ON t.id=u.tenant_id WHERE u.id=? AND u.status='active' AND u.deleted_at IS NULL AND t.status NOT IN ('suspended','trashed','destroyed','expired') AND (t.expires_at IS NULL OR t.expires_at>?)", row.user_id, ts);
+      const targetTenantUser = await first(db, "SELECT u.id, u.tenant_id, u.email, u.nickname, u.login_name, u.password_hash FROM mt_tenant_users u JOIN mt_tenants t ON t.id=u.tenant_id WHERE u.id=? AND u.status='active' AND u.deleted_at IS NULL AND t.status NOT IN ('suspended','trashed','destroyed','expired') AND (t.expires_at IS NULL OR t.expires_at>?)", row.user_id, ts);
       if (!targetTenantUser) fail(400, 'invalid_or_expired_token');
       targetUserId = targetTenantUser.id;
+      currentHash = targetTenantUser.password_hash || '';
       pwdContext = { email: targetTenantUser.email, nickname: targetTenantUser.nickname || '', username: targetTenantUser.login_name || '' };
     } else fail(400, 'invalid_or_expired_token');
     assertPasswordPolicy(password, pwdContext);
+    if (currentHash && await verifyPassword(password, currentHash)) fail(400, 'password_reuse', { message: '新密码不能与当前密码相同' });
     const newHash = await hashPassword(password);
     // 令牌消费、改密与撤销会话同批原子完成，保证一次性令牌不可重放。
     const resetStmts = [
@@ -1581,14 +1584,16 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
     if (['super_admin', 'tenant_admin'].includes(role.role_key)) fail(409, 'builtin_admin_role_locked');
     await assertCanGrantRole(db, auth, role);
     const body = await readJson(request); const reason = requireReason(body); const next = role.status === 'active' ? 'disabled' : 'active';
-    const roleUpd = await run(db, 'UPDATE mt_roles SET status=?, updated_at=? WHERE id=? AND status=?', next, now(), id, role.status);
+    const roleToggleTs = Math.max(now(), Number(role.updated_at || 0) + 1);
+    const roleUpd = await run(db, 'UPDATE mt_roles SET status=?, updated_at=? WHERE id=? AND status=?', next, roleToggleTs, id, role.status);
     if (!roleUpd || !roleUpd.meta || Number(roleUpd.meta.changes) !== 1) fail(409, 'role_state_changed');
     if (next === 'disabled') {
       if (role.scope === 'tenant') await run(db, 'UPDATE mt_invites SET status=? WHERE tenant_id=? AND role_id=? AND status=?', 'revoked', role.tenant_id, id, 'pending');
       if (role.scope === 'platform') {
-        await run(db, "UPDATE mt_sessions SET revoked_at=? WHERE user_type='platform' AND revoked_at IS NULL AND user_id IN (SELECT id FROM mt_platform_users WHERE role_id=?)", now(), id);
+        await run(db, "UPDATE mt_sessions SET revoked_at=? WHERE user_type='platform' AND revoked_at IS NULL AND user_id IN (SELECT id FROM mt_platform_users WHERE role_id=?)", roleToggleTs, id);
       } else {
-        await run(db, "UPDATE mt_sessions SET revoked_at=? WHERE user_type='tenant' AND revoked_at IS NULL AND user_id IN (SELECT id FROM mt_tenant_users WHERE role_id=? UNION SELECT user_id FROM mt_tenant_user_roles WHERE role_id=?)", now(), id, id);
+        await run(db, "UPDATE mt_sessions SET revoked_at=? WHERE user_type='tenant' AND revoked_at IS NULL AND user_id IN (SELECT id FROM mt_tenant_users WHERE role_id=? UNION SELECT user_id FROM mt_tenant_user_roles WHERE role_id=?)", roleToggleTs, id, id);
+        await run(db, 'UPDATE public_sessions SET revoked_at=? WHERE revoked_at IS NULL AND user_id IN (SELECT id FROM mt_tenant_users WHERE role_id=? UNION SELECT user_id FROM mt_tenant_user_roles WHERE role_id=?)', roleToggleTs, id, id);
       }
     }
     await audit(db, auth, 'role.toggle', 'role', id, role.name, reason, { status: role.status }, { status: next }, { ipHash: await ipHash(request, env) });
@@ -1629,6 +1634,7 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
     requirePerm(auth, role.scope === 'platform' ? 'platform.roles.delete' : 'tenant.roles.delete');
     const delBody = await readJson(request).catch(() => ({})); const delReason = str(delBody.reason, 300);
     if (role.builtin) fail(409, 'builtin_role_cannot_delete');
+    if (!delReason) fail(400, 'reason_required');
     await assertCanGrantRole(db, auth, role);
     if (role.scope === 'tenant') {
       const members = await first(db, "SELECT COUNT(*) AS c FROM mt_tenant_users u WHERE u.tenant_id=? AND u.deleted_at IS NULL AND (u.role_id=? OR EXISTS (SELECT 1 FROM mt_tenant_user_roles ur WHERE ur.user_id=u.id AND ur.role_id=?) OR EXISTS (SELECT 1 FROM mt_temp_grants g WHERE g.tenant_id=u.tenant_id AND g.user_id=u.id AND g.role_id=? AND g.revoked_at IS NULL AND g.expires_at>?))", role.tenant_id, id, id, id, now());
@@ -2442,12 +2448,13 @@ async function handleTenantTags(request, env, db, seg, method, url, auth) {
       const tagTs = Math.max(now(), Number(tag.updated_at || 0) + 1);
       const tagStmts = [db.prepare('UPDATE mt_user_tags SET name=?, kind=?, rule_json=?, status=?, updated_at=? WHERE id=? AND tenant_id=? AND updated_at=?').bind(nextName, nextKind, nextRule, nextStatus, tagTs, id, tenantId, tag.updated_at)];
       if (nextName !== tag.name) {
-        const linkedUsers = await all(db, 'SELECT u.id, u.tags_json FROM mt_tenant_users u JOIN mt_user_tag_links l ON l.user_id=u.id AND l.tenant_id=u.tenant_id WHERE l.tenant_id=? AND l.tag_id=? AND u.deleted_at IS NULL', tenantId, id);
+        const linkedUsers = await all(db, 'SELECT u.id, u.tags_json, u.updated_at FROM mt_tenant_users u JOIN mt_user_tag_links l ON l.user_id=u.id AND l.tenant_id=u.tenant_id WHERE l.tenant_id=? AND l.tag_id=? AND u.deleted_at IS NULL', tenantId, id);
         for (const lu of linkedUsers) {
           const currentTags = normalizeTags(safeJson(lu.tags_json, []));
           const renamed = normalizeTags(currentTags.map((t) => (t === tag.name ? nextName : t)));
           if (JSON.stringify(renamed) !== JSON.stringify(currentTags)) {
-            tagStmts.push(db.prepare('UPDATE mt_tenant_users SET tags_json=?, updated_at=? WHERE id=? AND tenant_id=? AND EXISTS (SELECT 1 FROM mt_user_tags WHERE id=? AND tenant_id=? AND name=? AND updated_at=?)').bind(JSON.stringify(renamed), tagTs, lu.id, tenantId, id, tenantId, nextName, tagTs));
+            const userTagTs = Math.max(tagTs, Number(lu.updated_at || 0) + 1);
+            tagStmts.push(db.prepare('UPDATE mt_tenant_users SET tags_json=?, updated_at=? WHERE id=? AND tenant_id=? AND EXISTS (SELECT 1 FROM mt_user_tags WHERE id=? AND tenant_id=? AND name=? AND updated_at=?)').bind(JSON.stringify(renamed), userTagTs, lu.id, tenantId, id, tenantId, nextName, tagTs));
           }
         }
       }
@@ -3389,7 +3396,7 @@ async function handleTenantSubscription(request, env, db, seg, method, url, auth
   if (method !== 'POST' || seg[0] !== 'actions') fail(405, 'method_not_allowed');
   const body = await readJson(request); const action = str(body.action, 30); const reason = requireReason(body); const tenant = await first(db, 'SELECT * FROM mt_tenants WHERE id=?', tenantId); if (!tenant) fail(404, 'tenant_not_found');
   if (isTenantBlocked(tenant)) fail(409, tenant.status === 'expired' ? 'tenant_expired' : 'tenant_unavailable');
-  const ts = now();
+  const ts = Math.max(now(), Number(tenant.updated_at || 0) + 1);
   if (action === 'upgrade' || action === 'renew') {
     const plan = body.planId ? await first(db, 'SELECT * FROM mt_plans WHERE id=?', body.planId) : await first(db, 'SELECT * FROM mt_plans WHERE id=?', tenant.plan_id);
     if (!plan || plan.status !== 'active') fail(400, 'plan_unavailable');
