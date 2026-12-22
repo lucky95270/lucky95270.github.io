@@ -1978,6 +1978,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
         if (action === 'disable') {
           if (id === auth.userId) throw new Error('cannot_disable_self');
           if (u.status === 'banned') throw new Error('use_unban_action');
+          if (u.status === 'disabled') continue;
           const targetIsAdmin = await isTenantAdminMember(db, tenantId, id);
           let disUpd;
           if (targetIsAdmin) {
@@ -1992,6 +1993,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
         }
         else if (action === 'enable') {
           if (u.status === 'banned') throw new Error('use_unban_action');
+          if (u.status === 'active') continue;
           const enUpd = await run(db, 'UPDATE mt_tenant_users SET status=?, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL AND status=?', 'active', ts, id, tenantId, u.status);
           if (!enUpd || !enUpd.meta || Number(enUpd.meta.changes) !== 1) throw new Error('user_state_changed');
         }
@@ -2008,6 +2010,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
           if (role.role_key === 'tenant_admin') nextType = 'admin';
           else if (role.role_key === 'tenant_reader') nextType = 'reader';
           else if (!u.user_type || nextType === 'reader' || nextType === 'author') nextType = userTypeForRoleKey(role.role_key);
+          if (u.role_id === role.id && (u.user_type || 'reader') === nextType) continue;
           const roleSql = demoting
             ? "UPDATE mt_tenant_users SET role_id=?, user_type=?, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL AND role_id=? AND status=? AND (SELECT COUNT(*) FROM mt_tenant_users u WHERE u.tenant_id=? AND u.status='active' AND u.deleted_at IS NULL AND (u.role_id IN (SELECT id FROM mt_roles WHERE scope='tenant' AND tenant_id=u.tenant_id AND role_key='tenant_admin') OR EXISTS (SELECT 1 FROM mt_tenant_user_roles ur JOIN mt_roles rr ON rr.id=ur.role_id AND rr.scope='tenant' AND rr.tenant_id=u.tenant_id WHERE ur.user_id=u.id AND rr.role_key='tenant_admin'))) > 1"
             : 'UPDATE mt_tenant_users SET role_id=?, user_type=?, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL AND role_id=? AND status=?';
@@ -2120,10 +2123,10 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
       SELECT ? AS rid
       UNION
       SELECT g.role_id AS rid FROM mt_temp_grants g WHERE g.tenant_id=? AND g.user_id=? AND g.revoked_at IS NULL AND g.expires_at>? AND g.role_id<>''
-    ) x JOIN mt_roles r ON r.id=x.rid AND r.scope='tenant' AND r.tenant_id=?`, id, row.role_id || '', tenantId, id, now(), tenantId);
+    ) x JOIN mt_roles r ON r.id=x.rid AND r.scope='tenant' AND r.tenant_id=? AND r.status='active'`, id, row.role_id || '', tenantId, id, now(), tenantId);
     const tempGrants = await all(db, `SELECT g.id, g.role_id, g.permission_key, g.reason, g.expires_at, r.name AS role_name
       FROM mt_temp_grants g LEFT JOIN mt_roles r ON r.id=g.role_id AND r.scope='tenant' AND r.tenant_id=?
-      WHERE g.tenant_id=? AND g.user_id=? AND g.revoked_at IS NULL AND g.expires_at>? ORDER BY g.created_at DESC`, tenantId, tenantId, id, now());
+      WHERE g.tenant_id=? AND g.user_id=? AND g.revoked_at IS NULL AND g.expires_at>? AND (g.permission_key<>'' OR r.status='active') ORDER BY g.created_at DESC`, tenantId, tenantId, id, now());
     const logs = await all(db, "SELECT id, actor_name, action, object_label, reason, created_at FROM mt_audit_logs WHERE tenant_id=? AND object_id=? ORDER BY created_at DESC LIMIT 20", tenantId, id);
     return respond(request, 'GET', { ok: true, user: serializeTenantUser(Object.assign({}, row, { role_name: (await first(db, "SELECT name FROM mt_roles WHERE id=? AND scope='tenant' AND tenant_id=?", row.role_id, tenantId))?.name || '' })), roles, tempGrants: tempGrants.map((g) => ({ id: g.id, roleId: g.role_id, roleName: g.role_name || '', permissionKey: g.permission_key || '', reason: g.reason || '', expiresAt: g.expires_at })), logs });
   }
@@ -2148,6 +2151,8 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
       if (action === 'disable' && id === auth.userId) fail(400, 'cannot_disable_self');
       if (action === 'disable' && row.status === 'banned') fail(409, 'use_unban_action');
       if (action === 'enable' && row.status === 'banned') fail(409, 'use_unban_action');
+      if (action === 'disable' && row.status === 'disabled') fail(409, 'state_not_allowed');
+      if (action === 'enable' && row.status === 'active') fail(409, 'state_not_allowed');
       const next = action === 'disable' ? 'disabled' : 'active';
       let userUpd;
       if (action === 'disable') {
@@ -2248,7 +2253,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
     const nextLevelId = body.levelId !== undefined ? await assertTenantLevel(db, tenantId, str(body.levelId, 80)) : row.level_id;
     if (body.nickname !== undefined && !str(body.nickname, 80)) fail(400, 'nickname_required');
     const nextLoginName = body.loginName !== undefined || body.login !== undefined ? str(body.loginName !== undefined ? body.loginName : body.login, 80) : (row.login_name || '');
-    if (nextLoginName && !/^[A-Za-z0-9_.-]{3,32}$/.test(nextLoginName)) fail(400, 'login_name_invalid', { message: '登录账号需为 3-32 位字母、数字、点、下划线或连字符' });
+    if ((body.loginName !== undefined || body.login !== undefined) && nextLoginName && nextLoginName !== (row.login_name || '') && !/^[A-Za-z0-9_.-]{3,32}$/.test(nextLoginName)) fail(400, 'login_name_invalid', { message: '登录账号需为 3-32 位字母、数字、点、下划线或连字符' });
     if (body.password) {
       requirePerm(auth, 'tenant.users.reset_password');
       assertPasswordPolicy(str(body.password, 200), { email, nickname: body.nickname !== undefined ? str(body.nickname, 80) : row.nickname, username: nextLoginName });
