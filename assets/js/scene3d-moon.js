@@ -525,14 +525,10 @@
 
       function initThree() {
         if (typeof THREE === 'undefined') throw new Error('Three.js 未加载');
-        var renderCanvas = null, renderGl = null;
+        var renderer;
         try {
-          renderCanvas = document.createElement('canvas');
-          var glAttrs = { antialias: true, alpha: false, powerPreference: 'high-performance' };
-          renderGl = renderCanvas.getContext('webgl2', glAttrs) || renderCanvas.getContext('webgl', glAttrs);
-          if (!renderGl) throw new Error('WebGL 上下文不可用');
-        } catch (probeErr) { throw new Error('WebGL 上下文不可用'); }
-        var renderer = new THREE.WebGLRenderer({ canvas: renderCanvas, context: renderGl, antialias: true, alpha: false, powerPreference: 'high-performance' });
+          renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
+        } catch (createErr) { throw new Error('WebGL 上下文不可用'); }
         renderer.setPixelRatio(Math.min(3, Math.min(window.devicePixelRatio || 1, 2) * Math.max(0.5, state.params.quality / 100)));
         renderer.outputEncoding = THREE.sRGBEncoding;
         renderer.toneMapping = THREE.ACESFilmicToneMapping;

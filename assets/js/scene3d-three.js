@@ -103,6 +103,7 @@
       st.events = [];
       off.addEventListener('webglcontextlost', function (ev) {
         try { ev.preventDefault(); } catch (e) {}
+        if (st.disposed) return;
         st.contextLost = true; st.events.push('lost');
         try { if (st.canvas && st.lastScene) { oldRender(st.canvas, st.lastScene, st.lastCamera, st.lastTime, st.lastOpts); st.events.push('fallback-drawn'); } } catch (e) { st.events.push('fallback-err:' + String(e && e.message)); }
       }, false);
@@ -431,6 +432,14 @@
       return best;
     } catch (e) { return oldPick(rawScene, camera, canvas, x, y, timeMs, showLabels); }
   }
+  eng.dispose = function (canvas) {
+    if (!canvas) return;
+    var st = STATES.get(canvas); if (!st) return;
+    st.disposed = true; STATES.delete(canvas);
+    try { disposeState(st); } catch (e) {}
+    try { st.renderer.dispose(); } catch (e) {}
+    try { if (st.renderer.forceContextLoss) st.renderer.forceContextLoss(); } catch (e) {}
+  };
   eng.render = render;
   eng.pick = pick;
   eng.__debug = function (canvas) { var st = canvas ? STATES.get(canvas) : null; return st ? { contextLost: !!st.contextLost, events: st.events, shaderError: !!st.shaderError } : null; };

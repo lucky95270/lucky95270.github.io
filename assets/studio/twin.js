@@ -432,6 +432,8 @@
   function renderAll() {
     if (!ROOT) return;
     if (RAF) { cancelAnimationFrame(RAF); RAF = 0; }
+    var prev3d = ROOT.querySelector('#tw-3d-canvas');
+    if (prev3d && window.MGScene3D && typeof window.MGScene3D.dispose === 'function') { try { window.MGScene3D.dispose(prev3d); } catch (e) {} }
     if (S.navaraHandle) { try { S.navaraHandle.dispose(); } catch (e) {} S.navaraHandle = null; }
     S.navaraToken = (S.navaraToken || 0) + 1;
     if (S.moonHandle) { try { S.moonHandle.dispose(); } catch (e) {} S.moonHandle = null; }
