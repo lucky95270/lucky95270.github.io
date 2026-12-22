@@ -2441,6 +2441,8 @@ await test('多维表格工作区：多字段关系同步、联动操作与版�
   assert(reqClear.status === 400 && reqClear.data.error === 'twin_required_field', 'required twin field must not be cleared');
   const badOptLink = await call('POST', '/twin/ops', { action: 'linkOperation', relationId: 'rel_asset_site', sourceTableId: 'sites', sourceRowId: 's1', changes: { status: 'bogus' }, reason: '联动非法选项测试' }, adminTok);
   assert(badOptLink.status === 400 && badOptLink.data.error === 'invalid_option', 'linkOperation must validate select options');
+  const unknownLinkField = await call('POST', '/twin/ops', { action: 'linkOperation', relationId: 'rel_asset_site', sourceTableId: 'sites', sourceRowId: 's1', changes: { status: 'online', notAField: 'x' }, reason: '联动未知字段测试' }, adminTok);
+  assert(unknownLinkField.status === 400 && unknownLinkField.data.error === 'twin_field_not_found', 'linkOperation must reject unknown target fields');
   const badNumLink = await call('POST', '/twin/ops', { action: 'linkOperation', relationId: 'rel_asset_site', sourceTableId: 'sites', sourceRowId: 's1', changes: { temperature: 'abc' }, reason: '联动非法数字测试' }, adminTok);
   assert(badNumLink.status === 400 && badNumLink.data.error === 'invalid_number', 'linkOperation must validate number fields');
   const sitesTable = ws.tables.find((t) => t.id === 'sites');
@@ -2496,6 +2498,12 @@ await test('多维表格工作区：多字段关系同步、联动操作与版�
   const badViewWs = JSON.parse(JSON.stringify(wsNow)); badViewWs.views.push({ id: 'v_bad_group', name: '坏分组视图', tableId: 'assets', type: 'board', groupField: 'missingField' });
   const badView = await call('PUT', '/twin', { workspace: badViewWs, expectedUpdatedAt: formulaPut.data.updatedAt, reason: '非法视图字段校验' }, adminTok);
   assert(badView.status === 400 && badView.data.error === 'twin_view_invalid', 'strict twin PUT must reject view grouping by missing field');
+  const badFilterWs = JSON.parse(JSON.stringify(wsNow)); badFilterWs.views[0].filters = [{ field: 'missingField', op: 'eq', value: 'x' }];
+  const badFilter = await call('PUT', '/twin', { workspace: badFilterWs, expectedUpdatedAt: formulaPut.data.updatedAt, reason: '非法视图筛选字段校验' }, adminTok);
+  assert(badFilter.status === 400 && badFilter.data.error === 'twin_view_invalid', 'strict twin PUT must reject filter on missing field');
+  const badSortWs = JSON.parse(JSON.stringify(wsNow)); badSortWs.views[0].sortField = 'missingField';
+  const badSort = await call('PUT', '/twin', { workspace: badSortWs, expectedUpdatedAt: formulaPut.data.updatedAt, reason: '非法视图排序字段校验' }, adminTok);
+  assert(badSort.status === 400 && badSort.data.error === 'twin_view_invalid', 'strict twin PUT must reject sort on missing field');
   const badBindFieldWs = JSON.parse(JSON.stringify(wsNow)); badBindFieldWs.scenes[0].bindings[0].labelField = 'missingField';
   const badBindField = await call('PUT', '/twin', { workspace: badBindFieldWs, expectedUpdatedAt: formulaPut.data.updatedAt, reason: '非法绑定字段校验' }, adminTok);
   assert(badBindField.status === 400 && badBindField.data.error === 'twin_binding_invalid', 'strict twin PUT must reject binding to missing field');

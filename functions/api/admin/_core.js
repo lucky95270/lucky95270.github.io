@@ -2785,6 +2785,15 @@ function normalizeTwinWorkspace(raw, strict = false) {
     const view = { id: str(v.id, 80) || ('view-' + (vi + 1)), name: str(v.name, 100) || (table.name + '视图'), tableId: table.id, type: type };
     if (type === 'board' || type === 'calendar' || type === 'gallery') view.groupField = str(v.groupField, 60) || '';
     if (type === 'relation') view.relationId = relationSet.has(str(v.relationId, 80)) ? str(v.relationId, 80) : (out.relations[0] ? out.relations[0].id : '');
+    if (strict) {
+      const rawFilters = Array.isArray(v.filters) ? v.filters : [];
+      for (const rf of rawFilters) {
+        const ff = str(rf && rf.field, 60);
+        if (!table.fields.some((tf) => tf.key === ff)) fail(400, 'twin_view_invalid', { viewId: str(v.id, 80), message: '视图筛选条件引用了不存在的字段' });
+        if (!['eq', 'neq', 'contains', 'gt', 'lt', 'not_empty'].includes(rf && rf.op)) fail(400, 'twin_view_invalid', { viewId: str(v.id, 80), message: '视图筛选操作符不合法' });
+      }
+      if (str(v.sortField, 60) && !table.fields.some((tf) => tf.key === str(v.sortField, 60))) fail(400, 'twin_view_invalid', { viewId: str(v.id, 80), message: '视图排序字段不存在' });
+    }
     if (type === 'twin3d') {
       view.sceneId = sceneIds.has(str(v.sceneId, 80)) ? str(v.sceneId, 80) : (out.scenes[0] ? out.scenes[0].id : '');
       view.relationId = relationSet.has(str(v.relationId, 80)) ? str(v.relationId, 80) : '';
@@ -3053,7 +3062,9 @@ async function handleTwinWorkspace(request, env, db, seg, method, url, auth) {
       const targets = twinMatchRows(ws, rel, sourceTableId, sourceRow);
       const targetTable = twinTable(ws, sourceTableId === rel.leftTableId ? rel.rightTableId : rel.leftTableId);
       const updates = body.changes && typeof body.changes === 'object' && !Array.isArray(body.changes) ? body.changes : {};
-      const allowedKeys = Object.keys(updates).filter((k) => twinField(targetTable, k));
+      const unknownKeys = Object.keys(updates).filter((k) => !twinField(targetTable, k));
+      if (unknownKeys.length) fail(400, 'twin_field_not_found', { fields: unknownKeys });
+      const allowedKeys = Object.keys(updates);
       if (!allowedKeys.length) fail(400, 'twin_field_not_found');
       if (!targets.length) fail(409, 'twin_no_linked_records', { message: '当前记录没有关联记录' });
       const parsedUpdates = allowedKeys.map((k) => {

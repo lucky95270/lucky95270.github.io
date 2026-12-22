@@ -891,6 +891,7 @@ await test('前端静态断言：app.js/admin.js 无浏览器 GitHub Token 存�
   assert(twinJs.includes('formulaValue') && twinJs.includes('formulaConfigHtml') && twinJs.includes('valueOfField') && twinJs.includes('data-tw-view-limit'), 'twin formula/rollup fields and view limit UI');
   assert(twinJs.includes('无法从 CDN 加载 Navara 模块') && sceneThree.includes('slice(0, 2)'), 'Navara friendly errors and 3D dual-metric labels');
   assert(twinJs.includes('ftarget.id === tableId') && twinJs.includes('delete f.formula') && twinJs.includes('data-filter-val-wrap') && twinJs.includes('valWrap'), 'formula cleanup and typed filter value UI');
+  assert(twinJs.includes('b.rowId === rowId') && twinJs.includes('v.sortField === fieldKey') && twinJs.includes('cleanupFormulasForRelation'), 'row deletion binding cleanup, field view reference cleanup, relation formula cleanup');
   assert(twinJs.includes('openEditRelation') && twinJs.includes('data-tw-rel-edit') && twinJs.includes('duplicateRow') && twinJs.includes('data-tw-dup-row'), 'twin relation editing and row duplication UI');
   assert(admin.includes("site: '站点设置'") && admin.includes("integrations: '第三方服务'"), 'settings audit labels must be localized');
   assert(twinJs.includes('tw-cell-readonly') && twinJs.includes('记录ID为主键'), 'twin grid record id cell must be readonly');

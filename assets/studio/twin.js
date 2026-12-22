@@ -258,6 +258,14 @@
       });
     });
   }
+  function cleanupFormulasForRelation(rel) {
+    (S.ws.tables || []).forEach(function (t) { (t.fields || []).forEach(function (f) {
+      if (f.type !== 'formula' || !f.formula || f.formula.relationId !== rel.id) return;
+      if (![rel.leftTableId, rel.rightTableId].includes(t.id)) { f.type = 'text'; delete f.formula; return; }
+      var target = formulaTargetTable(t, rel); var agg = f.formula.aggregate || 'sum';
+      if (agg !== 'count' && f.formula.type !== 'count' && (!target || !fieldOf(target, f.formula.fieldId))) { f.type = 'text'; delete f.formula; }
+    }); });
+  }
   function openEditRelation(rel) {
     if (!rel) return;
     var tables = S.ws.tables || [];
@@ -279,6 +287,7 @@
       m.q('[data-tw-save]').addEventListener('click', function () {
         var name = readField(m.wrap, 'name') || rel.name; var mappings = collect(mapBox); if (!mappings.length) { toast('至少需要一个关联字段映射', 'fail'); return; }
         rel.name = name; rel.leftTableId = leftSel.value; rel.rightTableId = rightSel.value; rel.mappings = mappings; rel.sync = collect(syncBox);
+        cleanupFormulasForRelation(rel);
         closeModal(); saveWorkspace('编辑表关系', false).then(function () { toast('表关系已更新'); renderAll(); }).catch(function (e) { toast(errMsg(e), 'fail'); });
       });
     });
@@ -399,6 +408,8 @@
     var table = tableOf(tableId); if (!table) return;
     var doDelete = function () {
       table.rows = table.rows.filter(function (r) { return r.id !== rowId; });
+      (S.ws.scenes || []).forEach(function (sc) { sc.bindings = (sc.bindings || []).filter(function (b) { return !(b.tableId === tableId && b.rowId === rowId); }); });
+      if (S.selectedRowId === rowId) S.selectedRowId = '';
       saveWorkspace('删除记录').then(function () { toast('记录已删除'); renderAll(); }).catch(function (e) { toast(errMsg(e), 'fail'); reloadWorkspace(); });
     };
     if (C.promptAction) { C.promptAction('删除记录', '删除后与该记录的关系联动将失效，是否继续？', { danger: true, submitLabel: '删除', onConfirm: function (x) { return doDelete(); } }).catch(function () {}); }
@@ -953,6 +964,14 @@
     var run = function (reason) {
       table.fields = (table.fields || []).filter(function (f) { return f.key !== fieldKey; });
       (table.rows || []).forEach(function (r) { delete r[fieldKey]; });
+      (S.ws.views || []).forEach(function (v) {
+        if (v.tableId === tableId) {
+          if (v.sortField === fieldKey) v.sortField = '';
+          if (v.groupField === fieldKey) v.groupField = '';
+          if (Array.isArray(v.filters)) v.filters = v.filters.filter(function (fl) { return fl.field !== fieldKey; });
+          if (Array.isArray(v.hiddenFields)) v.hiddenFields = v.hiddenFields.filter(function (k) { return k !== fieldKey; });
+        }
+      });
       var removedRel = {};
       S.ws.relations = (S.ws.relations || []).filter(function (rel) {
         if (rel.leftTableId === tableId) { rel.mappings = (rel.mappings || []).filter(function (m) { return m.leftField !== fieldKey; }); rel.sync = (rel.sync || []).filter(function (m) { return m.leftField !== fieldKey; }); }
