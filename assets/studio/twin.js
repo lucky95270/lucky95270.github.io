@@ -815,6 +815,7 @@
     var rel = relationOf(relId); if (!rel) return;
     var run = function (reason) {
       S.ws.relations = S.ws.relations.filter(function (x) { return x.id !== relId; });
+      (S.ws.tables || []).forEach(function (t) { (t.fields || []).forEach(function (f) { if (f.type === 'formula' && f.formula && f.formula.relationId === relId) { f.type = 'text'; delete f.formula; } }); });
       var removedActive = false;
       S.ws.views = (S.ws.views || []).filter(function (v) {
         if (v.type === 'relation' && v.relationId === relId) { if (v.id === S.activeViewId) removedActive = true; return false; }
@@ -848,11 +849,26 @@
       var list = m.q('[data-tw-filter-list]');
       function addRow(f) {
         var row = document.createElement('div'); row.className = 'tw-map-row';
-        row.innerHTML = '<select class="a-select" data-filter-field>' + fieldOptions(table, f && f.field || '') + '</select><select class="a-select" data-filter-op>' + selectOptions(ops, f && f.op || 'eq') + '</select><input class="a-input" data-filter-value value="' + esc(f && f.value != null ? f.value : '') + '" placeholder="筛选值"><button type="button" class="a-icon tw-map-del" aria-label="删除条件">×</button>';
+        row.innerHTML = '<select class="a-select" data-filter-field>' + fieldOptions(table, f && f.field || '') + '</select><select class="a-select" data-filter-op>' + selectOptions(ops, f && f.op || 'eq') + '</select><span class="tw-filter-val" data-filter-val-wrap></span><button type="button" class="a-icon tw-map-del" aria-label="删除条件">×</button>';
         row.querySelector('.tw-map-del').addEventListener('click', function () { row.remove(); });
-        var opSel = row.querySelector('[data-filter-op]'), val = row.querySelector('[data-filter-value]');
-        function syncOp() { if (opSel.value === 'not_empty') { val.value = ''; val.disabled = true; } else val.disabled = false; }
-        opSel.addEventListener('change', syncOp); syncOp();
+        var fieldSel = row.querySelector('[data-filter-field]'), opSel = row.querySelector('[data-filter-op]'), valWrap = row.querySelector('[data-filter-val-wrap]');
+        var currentVal = f && f.value !== undefined && f.value !== null ? String(f.value) : '';
+        function renderValue() {
+          var fld = fieldOf(table, fieldSel.value); var op = opSel.value;
+          if (op === 'not_empty') { valWrap.innerHTML = '<input class="a-input" data-filter-value disabled placeholder="无需填写">'; return; }
+          if (fld && (fld.type === 'select' || fld.type === 'multi_select')) {
+            valWrap.innerHTML = '<select class="a-select" data-filter-value>' + selectOptions(optionList(fld), currentVal, '请选择') + '</select>';
+          } else if (fld && fld.type === 'checkbox') {
+            valWrap.innerHTML = '<select class="a-select" data-filter-value>' + selectOptions([['true', '✓ 已勾选'], ['false', '未勾选']], currentVal || 'true') + '</select>';
+          } else {
+            var inp = document.createElement('input'); inp.className = 'a-input'; inp.setAttribute('data-filter-value', ''); inp.placeholder = '筛选值';
+            inp.type = fld && fld.type === 'number' ? 'number' : (fld && fld.type === 'date' ? 'date' : 'text'); inp.value = currentVal; valWrap.innerHTML = ''; valWrap.appendChild(inp);
+          }
+          var ctl = valWrap.querySelector('[data-filter-value]'); if (ctl) ctl.addEventListener(ctl.tagName === 'SELECT' ? 'change' : 'input', function () { currentVal = ctl.value; });
+        }
+        fieldSel.addEventListener('change', function () { currentVal = ''; renderValue(); });
+        opSel.addEventListener('change', renderValue);
+        renderValue();
         list.appendChild(row);
       }
       var existing = Array.isArray(view.filters) ? view.filters : [];
@@ -944,6 +960,11 @@
         if (!(rel.mappings || []).length) { removedRel[rel.id] = 1; return false; }
         return true;
       });
+      (S.ws.tables || []).forEach(function (t) { (t.fields || []).forEach(function (f) {
+        if (f.type !== 'formula' || !f.formula) return;
+        var frel = relationOf(f.formula.relationId); var ftarget = frel ? formulaTargetTable(t, frel) : null;
+        if (removedRel[f.formula.relationId] || (ftarget && ftarget.id === tableId && f.formula.fieldId === fieldKey)) { f.type = 'text'; delete f.formula; }
+      }); });
       S.ws.views = (S.ws.views || []).filter(function (v) {
         if (v.type === 'relation' && removedRel[v.relationId]) return false;
         if (removedRel[v.relationId]) v.relationId = '';
@@ -963,6 +984,7 @@
     var run = function (reason) {
       var removedRel = {};
       S.ws.relations = (S.ws.relations || []).filter(function (rel) { if (rel.leftTableId === tableId || rel.rightTableId === tableId) { removedRel[rel.id] = 1; return false; } return true; });
+      (S.ws.tables || []).forEach(function (t) { (t.fields || []).forEach(function (f) { if (f.type === 'formula' && f.formula && removedRel[f.formula.relationId]) { f.type = 'text'; delete f.formula; } }); });
       S.ws.views = (S.ws.views || []).filter(function (v) { if (v.tableId === tableId) return false; if (v.type === 'relation' && removedRel[v.relationId]) return false; if (removedRel[v.relationId]) v.relationId = ''; return true; });
       (S.ws.scenes || []).forEach(function (sc) { sc.bindings = (sc.bindings || []).filter(function (b) { return b.tableId !== tableId; }); });
       S.ws.tables = (S.ws.tables || []).filter(function (t) { return t.id !== tableId; });

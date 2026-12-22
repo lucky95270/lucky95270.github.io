@@ -210,6 +210,8 @@
 .tw-map-section { border: 1px solid var(--a-border); border-radius: 10px; padding: 9px; background: var(--a-panel-2); }
 .tw-map-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; font-size: 11px; }
 .tw-map-list { display: flex; flex-direction: column; gap: 5px; }
+.tw-filter-val { flex: 1; min-width: 100px; display: flex; }
+.tw-filter-val .a-input, .tw-filter-val .a-select { width: 100%; }
 .tw-map-row { display: flex; align-items: center; gap: 5px; }
 .tw-map-row .a-select { flex: 1; min-width: 0; height: 32px; font-size: 11px; }
 .tw-map-row .a-input { flex: 1; min-width: 0; height: 32px; font-size: 11px; }

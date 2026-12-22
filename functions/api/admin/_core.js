@@ -2744,15 +2744,44 @@ function normalizeTwinWorkspace(raw, strict = false) {
       const rowId = str(b.rowId, 80);
       if (rowId && !tb.rows.some((row) => row.id === rowId)) { if (strict) fail(400, 'twin_binding_invalid', { sceneId: id, message: '3D 绑定引用了不存在的记录' }); return; }
       if (!objectIds.has(str(b.objectId, 80))) { if (strict) fail(400, 'twin_binding_invalid', { sceneId: id, message: '3D 绑定引用了不存在的场景对象' }); return; }
-      bindings.push({ objectId: str(b.objectId, 80), tableId: tb.id, rowId, labelField: str(b.labelField, 60) || 'name', statusField: str(b.statusField, 60) || 'status', metricFields: Array.isArray(b.metricFields) ? b.metricFields.slice(0, 6).map((x) => str(x, 60)) : [], colorByStatus: b.colorByStatus !== false });
+      const labelField = str(b.labelField, 60) || 'name'; const statusField = str(b.statusField, 60) || 'status';
+      const metricFields = Array.isArray(b.metricFields) ? b.metricFields.slice(0, 6).map((x) => str(x, 60)) : [];
+      if (strict) {
+        const fkeys = new Set(tb.fields.map((f) => f.key));
+        if (b.labelField !== undefined && !fkeys.has(labelField)) fail(400, 'twin_binding_invalid', { sceneId: id, message: '3D 绑定标签字段不存在' });
+        if (b.statusField !== undefined && !fkeys.has(statusField)) fail(400, 'twin_binding_invalid', { sceneId: id, message: '3D 绑定状态字段不存在' });
+        if (metricFields.some((k) => !fkeys.has(k))) fail(400, 'twin_binding_invalid', { sceneId: id, message: '3D 绑定指标字段不存在' });
+      }
+      bindings.push({ objectId: str(b.objectId, 80), tableId: tb.id, rowId, labelField, statusField, metricFields, colorByStatus: b.colorByStatus !== false });
     });
     out.scenes.push({ id, name: str(s.name, 100) || ('3D 场景 ' + (si + 1)), title: str(s.title, 120) || (str(s.name, 100) || '3D 数字孪生场景'), scene: s.scene && typeof s.scene === 'object' ? s.scene : {}, bindings });
   });
+  if (strict) {
+    for (const table of out.tables) {
+      for (const f of table.fields) {
+        if (f.type !== 'formula') continue;
+        const cfg = f.formula;
+        if (!cfg || !cfg.relationId || !relationSet.has(cfg.relationId)) fail(400, 'twin_formula_invalid', { fieldId: f.id, field: f.key, message: '公式字段引用了不存在的表关系' });
+        const rel = out.relations.find((r) => r.id === cfg.relationId);
+        if (!rel || ![rel.leftTableId, rel.rightTableId].includes(table.id)) fail(400, 'twin_formula_invalid', { fieldId: f.id, field: f.key, message: '公式字段的关系未关联当前数据表' });
+        const agg = cfg.aggregate || 'sum';
+        if (!['sum', 'avg', 'min', 'max', 'lookup', 'count'].includes(agg)) fail(400, 'twin_formula_invalid', { fieldId: f.id, field: f.key, message: '公式字段汇总方式不合法' });
+        const targetId = rel.leftTableId === table.id ? rel.rightTableId : rel.leftTableId;
+        const target = tableById[targetId];
+        if (agg !== 'count' && cfg.type !== 'count' && (!target || !cfg.fieldId || !target.fields.some((tf) => tf.key === cfg.fieldId))) fail(400, 'twin_formula_invalid', { fieldId: f.id, field: f.key, message: '公式字段目标字段不存在' });
+      }
+    }
+  }
   (Array.isArray(src.views) ? src.views.slice(0, 60) : []).forEach((vRaw, vi) => {
     const v = vRaw && typeof vRaw === 'object' ? vRaw : {};
     const table = tableById[str(v.tableId, 80)];
     if (!table) { if (strict) fail(400, 'twin_view_invalid', { viewId: str(v.id, 80), message: '视图引用了不存在的数据表' }); return; }
     const type = ['grid', 'board', 'gallery', 'relation', 'calendar', 'twin3d'].includes(v.type) ? v.type : 'grid';
+    if (strict) {
+      if (type === 'relation' && str(v.relationId, 80) && !relationSet.has(str(v.relationId, 80))) fail(400, 'twin_view_invalid', { viewId: str(v.id, 80), message: '关系视图引用了不存在的表关系' });
+      if (type === 'twin3d' && str(v.sceneId, 80) && !sceneIds.has(str(v.sceneId, 80))) fail(400, 'twin_view_invalid', { viewId: str(v.id, 80), message: '3D 视图引用了不存在的场景' });
+      if (['board', 'gallery', 'calendar'].includes(type) && str(v.groupField, 60) && !table.fields.some((f) => f.key === str(v.groupField, 60))) fail(400, 'twin_view_invalid', { viewId: str(v.id, 80), message: '分组视图引用了不存在的字段' });
+    }
     const view = { id: str(v.id, 80) || ('view-' + (vi + 1)), name: str(v.name, 100) || (table.name + '视图'), tableId: table.id, type: type };
     if (type === 'board' || type === 'calendar' || type === 'gallery') view.groupField = str(v.groupField, 60) || '';
     if (type === 'relation') view.relationId = relationSet.has(str(v.relationId, 80)) ? str(v.relationId, 80) : (out.relations[0] ? out.relations[0].id : '');

@@ -2490,6 +2490,15 @@ await test('多维表格工作区：多字段关系同步、联动操作与版�
   assert(formulaPut.status === 200 && formulaPut.data.workspace.tables.find((t) => t.id === 'assets').fields.some((f) => f.key === 'taskCount' && f.formula && f.formula.relationId === 'rel_asset_task'), 'formula field config must persist');
   const formulaEdit = await call('POST', '/twin/ops', { action: 'updateCell', tableId: 'assets', rowId: 'a1', fieldId: 'taskCount', value: '99', reason: '公式字段不可直接改' }, adminTok);
   assert(formulaEdit.status === 400 && formulaEdit.data.error === 'twin_field_readonly', 'formula field must be readonly');
+  const badFormulaWs = JSON.parse(JSON.stringify(formulaWs)); badFormulaWs.tables.find((t) => t.id === 'assets').fields.find((f) => f.key === 'taskCount').formula.relationId = 'missing-rel';
+  const badFormula = await call('PUT', '/twin', { workspace: badFormulaWs, expectedUpdatedAt: formulaPut.data.updatedAt, reason: '非法公式配置校验' }, adminTok);
+  assert(badFormula.status === 400 && badFormula.data.error === 'twin_formula_invalid', 'strict twin PUT must reject formula referencing missing relation');
+  const badViewWs = JSON.parse(JSON.stringify(wsNow)); badViewWs.views.push({ id: 'v_bad_group', name: '坏分组视图', tableId: 'assets', type: 'board', groupField: 'missingField' });
+  const badView = await call('PUT', '/twin', { workspace: badViewWs, expectedUpdatedAt: formulaPut.data.updatedAt, reason: '非法视图字段校验' }, adminTok);
+  assert(badView.status === 400 && badView.data.error === 'twin_view_invalid', 'strict twin PUT must reject view grouping by missing field');
+  const badBindFieldWs = JSON.parse(JSON.stringify(wsNow)); badBindFieldWs.scenes[0].bindings[0].labelField = 'missingField';
+  const badBindField = await call('PUT', '/twin', { workspace: badBindFieldWs, expectedUpdatedAt: formulaPut.data.updatedAt, reason: '非法绑定字段校验' }, adminTok);
+  assert(badBindField.status === 400 && badBindField.data.error === 'twin_binding_invalid', 'strict twin PUT must reject binding to missing field');
   const badBindWs = JSON.parse(JSON.stringify(wsNow)); badBindWs.scenes[0].bindings[0].objectId = 'missing-object';
   const badBind = await call('PUT', '/twin', { workspace: badBindWs, expectedUpdatedAt: formulaPut.data.updatedAt, reason: '非法 3D 绑定校验' }, adminTok);
   assert(badBind.status === 400 && badBind.data.error === 'twin_binding_invalid', 'strict twin PUT must reject binding to missing scene object');
