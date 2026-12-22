@@ -1026,6 +1026,7 @@ async function handlePlatformTenants(request, env, db, seg, method, url) {
     const body = await readJson(request); const action = str(body.action, 40); const reason = requireReason(body);
     if (['renew', 'upgrade', 'reset_admin_password'].includes(action) && ['trashed', 'destroyed'].includes(tenant.status)) fail(409, 'tenant_trashed');
     const ip = await ipHash(request, env);
+    const tenantActionTs = Math.max(now(), Number(tenant.updated_at || 0) + 1);
     if (action === 'suspend' || action === 'enable') {
       requirePerm(auth, 'platform.tenants.status');
       if (['trashed', 'destroyed'].includes(tenant.status)) fail(409, 'tenant_trashed');
@@ -1034,7 +1035,7 @@ async function handlePlatformTenants(request, env, db, seg, method, url) {
       if (action === 'enable' && tenant.expires_at && Number(tenant.expires_at) <= now()) fail(409, 'tenant_expired');
       const next = action === 'suspend' ? 'suspended' : 'active';
       if (tenant.status !== next) {
-        const statusUpd = await run(db, 'UPDATE mt_tenants SET status=?, updated_at=? WHERE id=? AND status=?', next, now(), id, tenant.status);
+        const statusUpd = await run(db, 'UPDATE mt_tenants SET status=?, updated_at=? WHERE id=? AND status=?', next, tenantActionTs, id, tenant.status);
         if (!statusUpd || !statusUpd.meta || Number(statusUpd.meta.changes) !== 1) fail(409, 'tenant_state_changed');
       }
       if (next === 'suspended') {
@@ -1055,7 +1056,7 @@ async function handlePlatformTenants(request, env, db, seg, method, url) {
       if (tenant.status === 'trashed') fail(409, 'tenant_already_trashed');
       const trashSettings = safeJson(tenant.settings_json, {});
       trashSettings.__status_before_trash = tenant.status;
-      const trashTs = now();
+      const trashTs = tenantActionTs;
       const trashUpd = await run(db, 'UPDATE mt_tenants SET status=?, deleted_at=?, settings_json=?, updated_at=? WHERE id=? AND status=?', 'trashed', trashTs, JSON.stringify(trashSettings), trashTs, id, tenant.status);
       if (!trashUpd || !trashUpd.meta || Number(trashUpd.meta.changes) !== 1) fail(409, 'tenant_state_changed');
       await run(db, 'UPDATE mt_sessions SET revoked_at=? WHERE user_type=? AND user_id IN (SELECT id FROM mt_tenant_users WHERE tenant_id=?) AND revoked_at IS NULL', now(), 'tenant', id);
@@ -1077,7 +1078,7 @@ async function handlePlatformTenants(request, env, db, seg, method, url) {
       if (tenant.expires_at && Number(tenant.expires_at) <= now()) restoredStatus = 'expired';
       else if (prevStatus === 'suspended') restoredStatus = 'suspended';
       else if (prevStatus === 'trial') restoredStatus = 'trial';
-      const restoreUpd = await run(db, 'UPDATE mt_tenants SET status=?, deleted_at=NULL, settings_json=?, updated_at=? WHERE id=? AND status=?', restoredStatus, JSON.stringify(restoreSettings), now(), id, 'trashed');
+      const restoreUpd = await run(db, 'UPDATE mt_tenants SET status=?, deleted_at=NULL, settings_json=?, updated_at=? WHERE id=? AND status=?', restoredStatus, JSON.stringify(restoreSettings), tenantActionTs, id, 'trashed');
       if (!restoreUpd || !restoreUpd.meta || Number(restoreUpd.meta.changes) !== 1) fail(409, 'tenant_not_trashed');
       await audit(db, auth, 'tenant.restore', 'tenant', id, tenant.name, reason, { status: 'trashed' }, { status: restoredStatus }, { ipHash: ip });
       return respond(request, 'POST', { ok: true, status: restoredStatus });
@@ -1110,7 +1111,7 @@ async function handlePlatformTenants(request, env, db, seg, method, url) {
       const months = Math.max(1, Math.min(120, int(body.months, 1)));
       const addMs = months * 30 * 86400000;
       const nextStatus = tenant.status === 'suspended' ? 'suspended' : 'active';
-      const renewUpd = await run(db, 'UPDATE mt_tenants SET plan_id=?, status=?, expires_at=MAX(?, COALESCE(expires_at,0))+?, quotas_json=?, updated_at=? WHERE id=? AND status=?', plan.id, nextStatus, now(), addMs, JSON.stringify(safeJson(plan.quotas_json, {})), now(), id, tenant.status);
+      const renewUpd = await run(db, 'UPDATE mt_tenants SET plan_id=?, status=?, expires_at=MAX(?, COALESCE(expires_at,0))+?, quotas_json=?, updated_at=? WHERE id=? AND status=?', plan.id, nextStatus, tenantActionTs, addMs, JSON.stringify(safeJson(plan.quotas_json, {})), tenantActionTs, id, tenant.status);
       if (!renewUpd || !renewUpd.meta || Number(renewUpd.meta.changes) !== 1) fail(409, 'tenant_state_changed');
       const renewed = await first(db, 'SELECT expires_at FROM mt_tenants WHERE id=?', id);
       const expires = Number(renewed && renewed.expires_at) || (Math.max(now(), Number(tenant.expires_at) || 0) + addMs);
@@ -2368,7 +2369,7 @@ async function handleTenantInvites(request, env, db, seg, method, url, auth) {
   }
   if (method === 'POST') {
     requirePerm(auth, 'tenant.users.invite'); const body = await readJson(request);
-    const emails = Array.isArray(body.emails) ? body.emails : [body.email]; const roleId = body.roleId ? str(body.roleId, 80) : '';
+    const emails = Array.isArray(body.emails) ? body.emails : [body.email]; if (emails.length > 100) fail(400, 'too_many_items', { field: 'emails', limit: 100 }); const roleId = body.roleId ? str(body.roleId, 80) : '';
     let role = roleId ? await tenantRoleById(db, tenantId, roleId) : await defaultReaderRole(db, tenantId); if (!role) fail(400, 'role_required');
     const callerAdmin = !!(auth.isSuper || (auth.permissions && auth.permissions['*']));
     if (role.role_key === 'tenant_admin' && !callerAdmin) fail(403, 'tenant_admin_required');
@@ -2575,6 +2576,7 @@ async function handleTenantBlacklists(request, env, db, seg, method, url, auth) 
     const expiresAt = int(body.expiresAt, 0) || null;
     if (expiresAt && expiresAt <= now()) fail(400, 'expires_invalid');
     const id = uuid(); const blNow = now();
+    await run(db, 'DELETE FROM mt_blacklists WHERE tenant_id=? AND expires_at IS NOT NULL AND expires_at<=?', tenantId, blNow);
     const blIns = await run(db, "INSERT INTO mt_blacklists (id, tenant_id, kind, value, reason, expires_at, created_by, created_at) SELECT ?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM mt_blacklists WHERE tenant_id=? AND kind=? AND lower(value)=lower(?) AND (expires_at IS NULL OR expires_at>?))", id, tenantId, kind, value, reason, expiresAt, auth.userId, blNow, tenantId, kind, value, blNow);
     if (!blIns || !blIns.meta || Number(blIns.meta.changes) !== 1) fail(409, 'blacklist_exists');
     await audit(db, auth, 'blacklist.create', 'blacklist', id, value, reason, null, { kind, value }, { ipHash: await ipHash(request, env) });
@@ -2612,7 +2614,9 @@ async function handleTenantRealname(request, env, db, seg, method, url, auth) {
         : await first(db, 'SELECT id FROM mt_tenant_users WHERE id=? AND tenant_id=? AND deleted_at IS NULL', rnUserId, tenantId);
       if (!u) fail(400, 'user_invalid');
       const userId = u.id;
-      if (!str(body.realName, 80)) fail(400, 'realname_required');
+      if (typeof body.realName !== 'string' || !str(body.realName, 80)) fail(400, 'realname_required', { message: '真实姓名必须为文本' });
+      if (typeof body.idNumber !== 'string' || !str(body.idNumber, 200)) fail(400, 'id_number_required', { message: '证件号码必须为非空文本' });
+      if (body.idType !== undefined && typeof body.idType !== 'string') fail(400, 'invalid_option', { fields: ['idType'] });
       const newId = uuid(); const num = str(body.idNumber, 200); const rnNow = now();
       const rnSalt = String(env.ADMIN_SALT || env.PUBLIC_AUTH_SALT || env.ANALYTICS_SALT || '');
       const idNumberHash = num && rnSalt.length >= 16 ? await sha256Hex('realname:v2:' + rnSalt + ':' + num) : '';

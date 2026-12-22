@@ -337,6 +337,7 @@ export function createGitHubUserStorage(env = {}, options = {}) {
     } else if (putOptions.createOnly) {
       failStorage('storage_conflict', 'createOnly cannot be combined with an existing sha', 409, { path });
     }
+    if (putOptions.overwrite === false && existingSha) failStorage('storage_conflict', 'Storage file exists and overwrite is disabled', 409, { path });
     const message = String(putOptions.message || `chore(user-storage): update ${relativePath}`).replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 200) || 'chore(user-storage): update file';
     const body = {
       message,
