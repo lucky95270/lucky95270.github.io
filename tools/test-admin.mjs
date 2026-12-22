@@ -2822,6 +2822,22 @@ await test('平台停用租户同时作废公开密码重置令牌', async () =>
   const enabled = await call('POST', '/platform/tenants/' + tenantId + '/actions', { action: 'enable', reason: '恢复租户状态' }, ownerToken);
   assert(enabled.status === 200 && enabled.data.status === 'active', 'enable tenant restore failed ' + JSON.stringify(enabled.data));
 });
+await test('标签与等级删除接口原子清理并校验原因', async () => {
+  const login = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  const tok = login.data.token; const stamp = Date.now().toString(36);
+  const tag = await call('POST', '/tenant/tags', { type: 'tag', name: '删除标签测试' + stamp, reason: '创建删除测试标签' }, tok);
+  assert(tag.status === 200 && tag.data.id, 'create delete tag failed ' + JSON.stringify(tag.data));
+  const noReason = await call('DELETE', '/tenant/tags/' + tag.data.id, {}, tok);
+  assert(noReason.status === 400 && noReason.data.error === 'reason_required', 'tag delete must require reason');
+  const tagDel = await call('DELETE', '/tenant/tags/' + tag.data.id, { reason: '删除测试标签' }, tok);
+  assert(tagDel.status === 200, 'tag delete failed ' + JSON.stringify(tagDel.data));
+  assert(!sqlite.prepare('SELECT id FROM mt_user_tags WHERE id=?').get(tag.data.id), 'tag row must be removed');
+  const level = await call('POST', '/tenant/tags', { type: 'level', name: '删除等级测试' + stamp, minGrowth: 50, reason: '创建删除测试等级' }, tok);
+  assert(level.status === 200 && level.data.id, 'create delete level failed');
+  const levelDel = await call('DELETE', '/tenant/tags/' + level.data.id, { reason: '删除测试等级' }, tok);
+  assert(levelDel.status === 200, 'level delete failed ' + JSON.stringify(levelDel.data));
+  assert(!sqlite.prepare('SELECT id FROM mt_levels WHERE id=?').get(level.data.id), 'level row must be removed');
+});
 console.log(`\n通过 ${pass} 项，失败 ${fail} 项`);
 await rm(tmp, { recursive: true, force: true });
 if (fail) process.exitCode = 1;

@@ -792,7 +792,7 @@ async function handleAuth(request, env, db, seg, method) {
     const claimed = await run(db, 'UPDATE mt_invites SET status=?, accepted_at=? WHERE id=? AND status=? AND expires_at>?', 'accepted', claimedTs, inv.id, 'pending', claimedTs);
     if (!claimed || !claimed.meta || Number(claimed.meta.changes) !== 1) fail(400, 'invalid_or_expired_invite');
     let u = existingInviteUser;
-    const ts = claimedTs; const ph = await hashPassword(password);
+    let ts = claimedTs; const ph = await hashPassword(password);
     if (!u) {
       const id = uuid();
       const inviteInsertSql = 'INSERT INTO mt_tenant_users (id, tenant_id, nickname, email, password_hash, role_id, user_type, status, must_change_password, invited_by, created_at, updated_at) SELECT ?,?,?,?,?,?,?,?,?,?,?,?' + (inviteQuotaLimit !== null ? ' WHERE (SELECT COUNT(*) FROM mt_tenant_users WHERE tenant_id=? AND deleted_at IS NULL) < ?' : '');
@@ -816,6 +816,7 @@ async function handleAuth(request, env, db, seg, method) {
       u = await first(db, 'SELECT * FROM mt_tenant_users WHERE id=?', id);
     } else {
       const nextInviteRoleId = invitedRoleId || u.role_id;
+      ts = Math.max(now(), Number(u.updated_at || 0) + 1);
       const inviteStmts = [
         db.prepare('UPDATE mt_tenant_users SET nickname=?, password_hash=?, role_id=?, user_type=?, status=?, must_change_password=0, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL AND updated_at=?').bind(nickname || u.nickname, ph, nextInviteRoleId, invitedRoleId ? invitedUserType : (u.user_type || 'reader'), 'active', ts, u.id, inv.tenant_id, u.updated_at)
       ];
@@ -2452,6 +2453,51 @@ async function handleTenantTags(request, env, db, seg, method, url, auth) {
     await audit(db, auth, 'tag.create', 'tag', id, name, str(body.reason, 300), null, { name }, { ipHash: await ipHash(request, env) });
     return respond(request, 'POST', { ok: true, id, type: 'tag' });
   }
+  if (seg.length === 1 && method === 'DELETE') {
+    requirePerm(auth, 'tenant.user_tags.manage');
+    const delBody = await readJson(request).catch(() => ({})); const delReason = requireReason(delBody);
+    const id = seg[0];
+    const tag = await first(db, 'SELECT * FROM mt_user_tags WHERE id=? AND tenant_id=?', id, tenantId);
+    if (tag) {
+      const linked = await all(db, 'SELECT u.id, u.tags_json, u.updated_at FROM mt_tenant_users u JOIN mt_user_tag_links l ON l.user_id=u.id AND l.tenant_id=u.tenant_id WHERE l.tenant_id=? AND l.tag_id=? AND u.deleted_at IS NULL', tenantId, id);
+      const delStmts = [db.prepare('DELETE FROM mt_user_tags WHERE id=? AND tenant_id=?').bind(id, tenantId), db.prepare('DELETE FROM mt_user_tag_links WHERE tenant_id=? AND tag_id=? AND NOT EXISTS (SELECT 1 FROM mt_user_tags WHERE id=?)').bind(tenantId, id, id)];
+      const delTargets = [];
+      for (const lu of linked) {
+        const cur = normalizeTags(safeJson(lu.tags_json, [])); const next = cur.filter(function (t) { return t !== tag.name; });
+        if (next.length === cur.length) continue;
+        const delTs = Math.max(now(), Number(lu.updated_at || 0) + 1);
+        const idx = delStmts.length;
+        delStmts.push(db.prepare('UPDATE mt_tenant_users SET tags_json=?, updated_at=? WHERE id=? AND tenant_id=? AND updated_at=? AND NOT EXISTS (SELECT 1 FROM mt_user_tags WHERE id=?)').bind(JSON.stringify(next), delTs, lu.id, tenantId, lu.updated_at, id));
+        delTargets.push({ id: lu.id, idx: idx });
+      }
+      const delResults = await db.batch(delStmts);
+      if (!delResults[0] || !delResults[0].meta || Number(delResults[0].meta.changes) !== 1) fail(404, 'tag_not_found');
+      for (const target of delTargets) {
+        const res = delResults[target.idx];
+        if (res && res.meta && Number(res.meta.changes) === 1) continue;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          const fresh = await first(db, 'SELECT id, tags_json, updated_at FROM mt_tenant_users WHERE id=? AND tenant_id=? AND deleted_at IS NULL', target.id, tenantId);
+          if (!fresh) break;
+          const freshTags = normalizeTags(safeJson(fresh.tags_json, [])); const freshNext = freshTags.filter(function (t) { return t !== tag.name; });
+          if (freshNext.length === freshTags.length) break;
+          const freshTs = Math.max(now(), Number(fresh.updated_at || 0) + 1);
+          const retried = await run(db, 'UPDATE mt_tenant_users SET tags_json=?, updated_at=? WHERE id=? AND tenant_id=? AND updated_at=?', JSON.stringify(freshNext), freshTs, fresh.id, tenantId, fresh.updated_at);
+          if (retried && retried.meta && Number(retried.meta.changes) === 1) break;
+        }
+      }
+      await audit(db, auth, 'tag.delete', 'tag', id, tag.name, delReason, { name: tag.name }, null, { ipHash: await ipHash(request, env) });
+      return respond(request, 'DELETE', { ok: true });
+    }
+    const delLevel = await first(db, 'SELECT * FROM mt_levels WHERE id=? AND tenant_id=?', id, tenantId); if (!delLevel) fail(404, 'tag_not_found');
+    const delLevelTs = Math.max(now(), Number(delLevel.updated_at || 0) + 1);
+    const delLevelResults = await db.batch([
+      db.prepare('DELETE FROM mt_levels WHERE id=? AND tenant_id=?').bind(id, tenantId),
+      db.prepare("UPDATE mt_tenant_users SET level_id='', updated_at=CASE WHEN updated_at>=? THEN updated_at+1 ELSE ? END WHERE tenant_id=? AND level_id=? AND NOT EXISTS (SELECT 1 FROM mt_levels WHERE id=?)").bind(delLevelTs, delLevelTs, tenantId, id, id)
+    ]);
+    if (!delLevelResults[0] || !delLevelResults[0].meta || Number(delLevelResults[0].meta.changes) !== 1) fail(404, 'tag_not_found');
+    await audit(db, auth, 'level.delete', 'level', id, delLevel.name, delReason, { name: delLevel.name }, null, { ipHash: await ipHash(request, env) });
+    return respond(request, 'DELETE', { ok: true });
+  }
   if (seg.length === 1 && method === 'PATCH') {
     requirePerm(auth, 'tenant.user_tags.manage'); const body = await readJson(request); const id = seg[0];
     const tag = await first(db, 'SELECT * FROM mt_user_tags WHERE id=? AND tenant_id=?', id, tenantId);
@@ -2570,7 +2616,7 @@ async function handleTenantBlacklists(request, env, db, seg, method, url, auth) 
     return respond(request, 'GET', { ok: true, blacklists: rows.map((r) => ({ id: r.id, kind: r.kind, value: r.value, reason: r.reason, expiresAt: r.expires_at, createdAt: r.created_at, createdBy: r.created_by })), total, page, pageSize, pages: Math.max(1, Math.ceil(total / pageSize)) });
   }
   if (method === 'POST') {
-    requirePerm(auth, 'tenant.blacklists.manage'); const body = await readJson(request); const rawKind = body.kind === undefined ? 'ip' : str(body.kind, 20); if (!['ip', 'user'].includes(rawKind)) fail(400, 'invalid_option', { fields: ['kind'] }); const kind = rawKind; const value = str(body.value, 200); if (!value) fail(400, 'value_required'); const reason = requireReason(body);
+    requirePerm(auth, 'tenant.blacklists.manage'); const body = await readJson(request); const rawKind = body.kind === undefined ? 'ip' : str(body.kind, 20); if (!['ip', 'user'].includes(rawKind)) fail(400, 'invalid_option', { fields: ['kind'] }); const kind = rawKind; let value = str(body.value, 200); if (!value) fail(400, 'value_required'); const reason = requireReason(body);
     if (kind === 'user') { const targetUser = await first(db, 'SELECT id FROM mt_tenant_users WHERE id=? AND tenant_id=? AND deleted_at IS NULL', value, tenantId); if (!targetUser) fail(400, 'user_invalid'); }
     else {
       const ipv4 = /^(?:\d{1,3}\.){3}\d{1,3}$/.test(value) && value.split('.').every((n) => Number(n) >= 0 && Number(n) <= 255);
@@ -2598,6 +2644,7 @@ async function handleTenantBlacklists(request, env, db, seg, method, url, auth) 
         }
       } catch (e) { ipv6 = false; }
       if (!ipv4 && !ipv6) fail(400, 'ip_invalid');
+      if (ipv4) value = value.split('.').map(function (n) { return String(Number(n)); }).join('.');
     }
     const expiresAt = int(body.expiresAt, 0) || null;
     if (expiresAt && expiresAt <= now()) fail(400, 'expires_invalid');
@@ -2637,7 +2684,7 @@ async function handleTenantRealname(request, env, db, seg, method, url, auth) {
       const rnUserId = str(body.userId, 80);
       const u = rnEmail
         ? await first(db, "SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)=? AND status='active' AND deleted_at IS NULL", tenantId, rnEmail)
-        : await first(db, 'SELECT id FROM mt_tenant_users WHERE id=? AND tenant_id=? AND deleted_at IS NULL', rnUserId, tenantId);
+        : await first(db, "SELECT id FROM mt_tenant_users WHERE id=? AND tenant_id=? AND deleted_at IS NULL AND status='active'", rnUserId, tenantId);
       if (!u) fail(400, 'user_invalid');
       const userId = u.id;
       if (typeof body.realName !== 'string' || !str(body.realName, 80)) fail(400, 'realname_required', { message: '真实姓名必须为文本' });
@@ -2680,7 +2727,7 @@ async function handleTenantAppeals(request, env, db, seg, method, url, auth) {
       const apEmail = str(body.userEmail, 200).toLowerCase();
       const apUserId = str(body.userId, 80);
       const u = apEmail
-        ? await first(db, "SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)=? AND status='active' AND deleted_at IS NULL", tenantId, apEmail)
+        ? await first(db, "SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)=? AND deleted_at IS NULL", tenantId, apEmail)
         : await first(db, 'SELECT id FROM mt_tenant_users WHERE id=? AND tenant_id=? AND deleted_at IS NULL', apUserId, tenantId);
       if (!u) fail(400, 'user_invalid');
       const userId = u.id;
