@@ -198,10 +198,33 @@
         Object.keys(paramInputs).forEach(function (k) { paramInputs[k].value = state.params[k]; });
         applyParams(); refreshHud(); emitState(); pushLog('恢复全部默认参数');
       });
-      var fullBtn = el('button', 'moon-btn', '全屏'); fullBtn.type = 'button';
+      var fullBtn = el('button', 'moon-btn', '全屏'); fullBtn.type = 'button'; fullBtn.setAttribute('data-moon-fullscreen', '1'); fullBtn.setAttribute('aria-pressed', 'false');
+      var pseudoFullscreen = false;
+      function updateFullscreenUi() {
+        var active = !!(document.fullscreenElement === root || root.classList.contains('moon-pseudo-fullscreen'));
+        fullBtn.textContent = active ? '退出全屏' : '全屏';
+        fullBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        fullBtn.classList.toggle('is-on', active);
+      }
+      function enterPseudoFullscreen() {
+        pseudoFullscreen = true; root.classList.add('moon-pseudo-fullscreen'); updateFullscreenUi(); pushLog('已进入全屏视图（兼容模式）');
+      }
+      function exitPseudoFullscreen() {
+        pseudoFullscreen = false; root.classList.remove('moon-pseudo-fullscreen'); updateFullscreenUi(); pushLog('已退出全屏视图');
+      }
+      function onFullscreenChange() { updateFullscreenUi(); if (document.fullscreenElement === root) pushLog('已进入全屏视图'); else if (!pseudoFullscreen) pushLog('已退出全屏视图'); }
+      function onFullscreenKey(ev) { if (ev.key === 'Escape' && root.classList.contains('moon-pseudo-fullscreen')) exitPseudoFullscreen(); }
+      document.addEventListener('fullscreenchange', onFullscreenChange);
+      document.addEventListener('keydown', onFullscreenKey);
+      disposeFns.push(function () { document.removeEventListener('fullscreenchange', onFullscreenChange); document.removeEventListener('keydown', onFullscreenKey); try { if (document.fullscreenElement === root && document.exitFullscreen) document.exitFullscreen(); } catch (e) {} });
       fullBtn.addEventListener('click', function () {
-        if (document.fullscreenElement) document.exitFullscreen && document.exitFullscreen();
-        else if (root.requestFullscreen) root.requestFullscreen().catch(function () {});
+        if (document.fullscreenElement === root) { try { var ep = document.exitFullscreen && document.exitFullscreen(); if (ep && ep.catch) ep.catch(function () {}); } catch (e) {} return; }
+        if (root.classList.contains('moon-pseudo-fullscreen')) { exitPseudoFullscreen(); return; }
+        var fsPromise = null;
+        try { if (root.requestFullscreen) fsPromise = root.requestFullscreen(); else { enterPseudoFullscreen(); return; } } catch (e) { enterPseudoFullscreen(); return; }
+        if (fsPromise && fsPromise.then) {
+          fsPromise.then(function () { updateFullscreenUi(); }).catch(function () { enterPseudoFullscreen(); });
+        } else if (!root.requestFullscreen) enterPseudoFullscreen();
       });
       var focusBtn = el('button', 'moon-btn', '对焦所选'); focusBtn.type = 'button'; focusBtn.setAttribute('data-moon-focus', '1');
       focusBtn.addEventListener('click', function () {
@@ -326,7 +349,8 @@
           importInput.value = '';
         }).catch(function () { pushLog('导入配置失败：无法读取文件'); importInput.value = ''; });
       });
-      sideActions.appendChild(focusBtn); sideActions.appendChild(shotBtn); sideActions.appendChild(retryWebglBtn); sideActions.appendChild(fitBtn); sideActions.appendChild(walkBtn); sideActions.appendChild(orbitBtn); sideActions.appendChild(inspectBtn); sideActions.appendChild(repairBtn); sideActions.appendChild(measureBtn); sideActions.appendChild(topViewBtn); sideActions.appendChild(gridBtn); sideActions.appendChild(allResetBtn); sideActions.appendChild(exportCfgBtn); sideActions.appendChild(importBtn); sideActions.appendChild(resetViewBtn); sideActions.appendChild(resetBtn); sideActions.appendChild(resetAllBtn); sideActions.appendChild(fullBtn);
+      sideActions.appendChild(focusBtn); sideActions.appendChild(shotBtn); sideActions.appendChild(retryWebglBtn); sideActions.appendChild(fitBtn); sideActions.appendChild(walkBtn); sideActions.appendChild(orbitBtn); sideActions.appendChild(inspectBtn); sideActions.appendChild(repairBtn); sideActions.appendChild(measureBtn); sideActions.appendChild(topViewBtn); sideActions.appendChild(gridBtn); sideActions.appendChild(allResetBtn); sideActions.appendChild(exportCfgBtn); sideActions.appendChild(importBtn); sideActions.appendChild(resetViewBtn); sideActions.appendChild(resetBtn); sideActions.appendChild(resetAllBtn);
+      hudActions.appendChild(fullBtn);
       side.appendChild(importInput);
       side.appendChild(sideActions);
       var hint = el('div', 'moon-hint', '拖动旋转 · 滚轮/双指缩放 · 右键/Shift 拖动平移 · 点击对象选中 · 拖拽移动 · 清晰度≥150% 自动加载 8K 原画质');

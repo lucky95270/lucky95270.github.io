@@ -290,8 +290,10 @@
 .moon-panel-actions { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 2px; }
 .moon-panel-actions .moon-btn { flex: 1; padding: 5px 4px; font-size: 9.5px; }
 .moon-hint { position: absolute; left: 14px; right: 270px; bottom: 11px; z-index: 5; pointer-events: none; font-size: 10px; line-height: 1.4; color: rgba(187, 215, 240, .72); text-shadow: 0 1px 3px rgba(0, 0, 0, .8); }
-.moon-root:fullscreen { background: #02040b; }
-.moon-root:fullscreen .moon-container { height: 100%; }
+.moon-root:fullscreen { background: #02040b; width: 100vw; height: 100vh; }
+.moon-root.moon-pseudo-fullscreen { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 9999; background: #02040b; }
+.moon-root.moon-pseudo-fullscreen .moon-canvas-host { position: absolute; inset: 0; }
+.moon-root:fullscreen .moon-canvas-host { position: absolute; inset: 0; }
 .moon-root.moon-fatal .moon-canvas-host { opacity: .25; }
 @media (max-width: 860px) {
   .tw-moon-container { height: 680px; }
