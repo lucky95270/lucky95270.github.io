@@ -2,6 +2,12 @@
 export async function onRequestGet(context) {
   const { request, env } = context;
   const url = new URL(request.url);
+  if (!env || !env.GITHUB_CLIENT_ID || !env.GITHUB_CLIENT_SECRET) {
+    return new Response('OAuth 登录尚未配置，请联系管理员', {
+      status: 503,
+      headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' }
+    });
+  }
   const state = crypto.randomUUID();
   const redirect = `${url.origin}/api/callback`;
   const params = new URLSearchParams({
@@ -10,7 +16,14 @@ export async function onRequestGet(context) {
     scope: 'repo,user',
     state
   });
-  const res = Response.redirect(`https://github.com/login/oauth/authorize?${params}`, 302);
-  res.headers.append('Set-Cookie', `decap_oauth_state=${state}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=600`);
-  return res;
+  return new Response(null, {
+    status: 302,
+    headers: {
+      Location: `https://github.com/login/oauth/authorize?${params}`,
+      'Set-Cookie': `decap_oauth_state=${state}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=600`,
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'no-referrer'
+    }
+  });
 }
