@@ -2433,6 +2433,8 @@ await test('多维表格工作区：多字段关系同步、联动操作与版�
   assert(ws.views.some((v) => v.type === 'twin3d' && v.sceneId), 'default twin3d view missing');
   const a1 = ws.tables.find((t) => t.id === 'assets').rows.find((r) => r.id === 'a1');
   assert(a1 && a1.siteName === '上海临港智算中心', 'seed asset a1 missing');
+  const sitesTable = ws.tables.find((t) => t.id === 'sites');
+  assert(sitesTable && sitesTable.fields.some((f) => f.key === 'lng') && sitesTable.rows.every((r) => isFinite(Number(r.lng)) && isFinite(Number(r.lat))), 'sites must expose lng/lat for Navara GIS');
   // 多字段关系同步：修改站点名称，应同步到所有 siteId 匹配的设备
   const op1 = await call('POST', '/twin/ops', { action: 'updateCell', tableId: 'sites', rowId: 's1', fieldId: 'name', value: '上海临港智算中心（升级）', reason: '站点改名联动测试' }, adminTok);
   assert(op1.status === 200 && op1.data.workspace, 'twin updateCell name failed ' + JSON.stringify(op1.data));

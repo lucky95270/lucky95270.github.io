@@ -870,6 +870,9 @@ await test('前端静态断言：app.js/admin.js 无浏览器 GitHub Token 存�
   assert(postLayout.includes('assets/js/vendor/three.min.js') && postLayout.includes('assets/js/scene3d-three.js'), 'article page must load Three renderer before scene3d');
   assert(admin.includes("route === '/tenant/twin'") && admin.includes('window.AdminTwin.render'), 'admin router must mount twin workspace');
   assert(twinJs.includes('linkOperation') && twinJs.includes('buildBoundScene') && twinJs.includes('autoBindTable') && twinJs.includes('mappings'), 'twin UI must support relation sync, linked ops and 3D bindings');
+  const navaraJs = await readFile(path.join(ROOT, 'assets/studio/navara-gis.js'), 'utf8');
+  assert(twinJs.includes('mode-navara') && twinJs.includes('AdminTwinNavara'), 'twin UI must expose optional Navara GIS mode');
+  assert(navaraJs.includes('@navaramap/three') && navaraJs.includes('ThreeView') && navaraJs.includes('geojson') && navaraJs.includes('flyTo'), 'Navara GIS adapter must load ThreeView and render site GeoJSON');
   assert(sceneThree.includes('THREE.WebGLRenderer') && sceneThree.includes('PCFSoftShadowMap') && sceneThree.includes('Raycaster') && sceneThree.includes('labelTexture'), '3D engine must use Three WebGL PBR renderer');
   assert(sceneThree.includes('webglcontextlost') && sceneThree.includes('oldRender(canvas') && sceneThree.includes('navigator.webdriver'), '3D engine must fall back to Canvas2D when WebGL is unavailable/lost');
   assert(sceneViewer.includes('showLabels: showLabels'), '3D viewer must pass showLabels toggle');

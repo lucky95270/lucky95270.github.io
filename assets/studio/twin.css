@@ -138,6 +138,17 @@
 .tw-binding-row button { border: 0; background: transparent; color: var(--a-accent); text-align: left; padding: 2px 0; font: inherit; font-size: 10.5px; cursor: pointer; }
 .tw-binding-row small { font-size: 10px; color: var(--a-faint); padding-left: 10px; }
 .tw-twin-stage { border: 1px solid var(--a-border); border-radius: var(--a-radius); overflow: hidden; background: #050914; display: flex; flex-direction: column; min-width: 0; }
+.tw-stage-modes { display: inline-flex; gap: 2px; padding: 2px; border-radius: 9px; background: rgba(15, 30, 55, .75); border: 1px solid rgba(148, 163, 184, .25); }
+.tw-mode-btn { border: 0; background: transparent; color: rgba(203, 220, 240, .72); font-size: 10.5px; padding: 5px 9px; border-radius: 7px; cursor: pointer; white-space: nowrap; }
+.tw-mode-btn:hover { color: #fff; }
+.tw-mode-btn.active { background: rgba(56, 189, 248, .22); color: #e0f2fe; font-weight: 650; }
+.tw-navara-wrap { position: relative; min-height: 420px; aspect-ratio: 16 / 9; background: #050914; }
+.tw-navara-container { position: absolute; inset: 0; overflow: hidden; }
+.tw-navara-container > canvas { display: block; width: 100%; height: 100%; }
+.tw-navara-msg { position: absolute; left: 12px; right: 12px; bottom: 12px; z-index: 5; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 11px; border-radius: 10px; background: rgba(6, 14, 28, .86); border: 1px solid rgba(125, 211, 252, .35); color: #dbeafe; font-size: 11px; line-height: 1.5; }
+.tw-navara-msg[hidden] { display: none; }
+.tw-navara-msg b { font-size: 12px; color: #f8fafc; }
+.tw-navara-msg span { color: rgba(196, 216, 240, .78); flex: 1; min-width: 80px; }
 .tw-stage-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 11px; background: rgba(5, 9, 20, .72); border-bottom: 1px solid rgba(148, 163, 184, .2); color: #cfe4ff; }
 .tw-stage-engine { font-size: 10px; font-weight: 700; letter-spacing: .05em; color: #7dd3fc; }
 .tw-stage-hint { font-size: 10px; color: rgba(203, 220, 240, .62); }
@@ -203,6 +214,8 @@
   .tw-grid { min-width: 680px; }
   .tw-twin-layout { gap: 8px; }
   .tw-stage-hint { display: none; }
+  .tw-stage-modes { order: -1; width: 100%; justify-content: center; }
+  .tw-navara-wrap { min-height: 300px; aspect-ratio: 4 / 3; }
   .tw-modal-back { padding: 8px; }
   .tw-modal { width: 100%; max-height: 94vh; }
 }

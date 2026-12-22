@@ -79,10 +79,12 @@
 
   function initState(ws, updatedAt) {
     var previousScene = S && S.sceneId;
+    var previousGis = S && S.gisMode ? S.gisMode : 'three';
     S = {
       ws: ws || { title: '', tables: [], relations: [], views: [], scenes: [] }, updatedAt: Number(updatedAt) || 0,
       activeViewId: '', activeTableId: '', selectedRowId: '', selectedObjectId: '', search: '', sortField: '', sortDir: 'asc',
-      sceneId: previousScene || '', camera: S && S.camera ? S.camera : { rotX: 0.52, rotY: -0.62, zoom: 1, panX: 0, panY: 0 }, showLabels: true, lastChanges: [], toastMsg: ''
+      sceneId: previousScene || '', camera: S && S.camera ? S.camera : { rotX: 0.52, rotY: -0.62, zoom: 1, panX: 0, panY: 0 }, showLabels: true, lastChanges: [], toastMsg: '',
+      gisMode: previousGis, navaraHandle: null, navaraToken: 0
     };
     var views = S.ws.views || [];
     var twinView = views.filter(function (v) { return v.type === 'twin3d'; })[0];
@@ -320,6 +322,8 @@
   function renderAll() {
     if (!ROOT) return;
     if (RAF) { cancelAnimationFrame(RAF); RAF = 0; }
+    if (S.navaraHandle) { try { S.navaraHandle.dispose(); } catch (e) {} S.navaraHandle = null; }
+    S.navaraToken = (S.navaraToken || 0) + 1;
     var ws = S.ws;
     var view = viewOf(S.activeViewId) || (ws.views || [])[0] || null;
     if (view) { S.activeViewId = view.id; S.activeTableId = view.tableId; }
@@ -503,7 +507,7 @@
     var fields = (table.fields || []).filter(function (f) { return f.key !== 'id'; }).slice(0, 5);
     var boundCount = (sceneDef.bindings || []).filter(function (b) { return b.tableId === table.id; }).length;
     var html = '<div class="tw-twin-head"><div><h2>' + esc(view.name) + ' <span class="tw-view-type">3D 孪生联动</span></h2><p>' + esc(table.name) + ' · ' + rows.length + ' 条记录 · 已绑定 ' + boundCount + ' 个 3D 对象</p></div>' +
-      '<div class="tw-view-actions"><select class="a-select tw-scene-select" data-tw-scene-select>' + selectOptions(scenes.map(function (s) { return [s.id, s.name]; }), sceneDef.id) + '</select>' +
+      '<div class="tw-view-actions"><div class="tw-stage-modes" role="tablist" aria-label="3D 引擎模式"><button type="button" class="tw-mode-btn' + (S.gisMode !== 'navara' ? ' active' : '') + '" data-tw-op="mode-three">WebGL 3D 孪生</button><button type="button" class="tw-mode-btn' + (S.gisMode === 'navara' ? ' active' : '') + '" data-tw-op="mode-navara">Navara GIS 地球</button></div><select class="a-select tw-scene-select" data-tw-scene-select>' + selectOptions(scenes.map(function (s) { return [s.id, s.name]; }), sceneDef.id) + '</select>' +
       '<button class="a-btn" type="button" data-tw-op="toggle-labels">' + (S.showLabels ? '隐藏标注' : '显示标注') + '</button>' +
       (canManage ? '<button class="a-btn" type="button" data-tw-op="auto-bind">自动绑定当前表</button><button class="a-btn" type="button" data-tw-op="bind-object">绑定对象</button><button class="a-btn" type="button" data-tw-op="link">⇄ 联动操作</button>' : '') + '</div></div>';
     html += '<div class="tw-twin-layout"><div class="tw-twin-table"><div class="tw-twin-table-head"><span>记录联动</span><input class="a-input tw-mini-search" data-tw-search type="search" placeholder="搜索…" value="' + esc(S.search) + '"></div><div class="tw-twin-rows">';
@@ -515,7 +519,11 @@
     });
     if (!rows.length) html += '<div class="tw-empty-mini">暂无记录</div>';
     html += '</div>' + (canManage ? '<div class="tw-binding-list"><div class="tw-binding-title">3D 绑定 <button type="button" class="tw-mini-btn" data-tw-op="bind-object">＋</button></div>' + ((sceneDef.bindings || []).length ? sceneDef.bindings.slice(0, 30).map(function (b) { var tb = tableOf(b.tableId), r = tb ? rowOf(tb, b.rowId) : null; return '<div class="tw-binding-row' + (S.selectedObjectId === b.objectId ? ' is-selected' : '') + '"><button type="button" data-tw-bind-pick="' + esc(b.objectId) + '">◆ ' + esc(b.objectId) + '</button><small>' + esc((tb ? tb.name : '?') + ' · ' + (r ? (r.name || r.title || r.id) : '—')) + '</small></div>'; }).join('') : '<div class="tw-empty-mini">尚未绑定</div>') + '</div>' : '') + '</div>';
-    html += '<div class="tw-twin-stage"><div class="tw-stage-toolbar"><span class="tw-stage-engine">' + (window.MGScene3D && window.MGScene3D.ENGINE === 'three-webgl' ? 'Three.js WebGL 2 · PBR 光照 / 阴影 / 标注 / 拾取' : 'Canvas 3D 渲染') + '</span><span class="tw-stage-hint">拖动旋转 · 滚轮缩放 · 点击对象定位记录</span></div><div class="tw-canvas-wrap"><canvas id="tw-3d-canvas" class="tw-3d-canvas" width="960" height="540" aria-label="3D 数字孪生场景，可拖动旋转、滚轮缩放、点击对象定位记录"></canvas></div><div class="tw-stage-foot"><div class="tw-stage-stat"><b>' + esc(sceneDef.scene && sceneDef.scene.title || sceneDef.title) + '</b><span>' + esc((sceneDef.scene && sceneDef.scene.subtitle) || '') + '</span></div><div class="tw-stage-actions"><button type="button" class="a-btn a-btn-sm" data-tw-op="reset-cam">重置视角</button><button type="button" class="a-btn a-btn-sm" data-tw-op="zoom-in">＋</button><button type="button" class="a-btn a-btn-sm" data-tw-op="zoom-out">−</button></div></div></div></div>';
+    var engineLabel = S.gisMode === 'navara' ? 'MapLibre Navara · 真实地形 / 卫星影像 / GeoJSON 站点' : (window.MGScene3D && window.MGScene3D.ENGINE === 'three-webgl' ? 'Three.js WebGL 2 · PBR 光照 / 阴影 / 标注 / 拾取' : 'Canvas 3D 渲染');
+    var stageInner = S.gisMode === 'navara'
+      ? '<div class="tw-canvas-wrap tw-navara-wrap"><div id="tw-navara-container" class="tw-navara-container"></div><div id="tw-navara-msg" class="tw-navara-msg">正在按需加载 MapLibre Navara 3D 地球引擎（首次约数十 MB，失败会自动回退本地 3D 孪生）…</div></div>'
+      : '<div class="tw-canvas-wrap"><canvas id="tw-3d-canvas" class="tw-3d-canvas" width="960" height="540" aria-label="3D 数字孪生场景，可拖动旋转、滚轮缩放、点击对象定位记录"></canvas></div>';
+    html += '<div class="tw-twin-stage"><div class="tw-stage-toolbar"><span class="tw-stage-engine">' + esc(engineLabel) + '</span><span class="tw-stage-hint">' + (S.gisMode === 'navara' ? '拖动浏览地球 · 点击左侧记录飞往站点 · 地理坐标来自「站点与机房」lng/lat' : '拖动旋转 · 滚轮缩放 · 点击对象定位记录') + '</span></div>' + stageInner + '<div class="tw-stage-foot"><div class="tw-stage-stat"><b>' + esc(sceneDef.scene && sceneDef.scene.title || sceneDef.title) + '</b><span>' + esc((sceneDef.scene && sceneDef.scene.subtitle) || '') + '</span></div><div class="tw-stage-actions"><button type="button" class="a-btn a-btn-sm" data-tw-op="reset-cam">重置视角</button><button type="button" class="a-btn a-btn-sm" data-tw-op="zoom-in">＋</button><button type="button" class="a-btn a-btn-sm" data-tw-op="zoom-out">−</button></div></div></div></div>';
     return html;
   }
   function openBindObject(sceneDef) {
@@ -591,7 +599,39 @@
     if (!added) { toast('当前表记录已全部绑定', 'fail'); return; }
     S.sceneId = sceneDef.id; saveWorkspace('从数据表自动生成 3D 对象绑定').then(function () { toast('已自动生成并绑定 ' + added + ' 个 3D 对象'); renderAll(); }).catch(function (e) { toast(errMsg(e), 'fail'); });
   }
+  var GIS_FALLBACK = { s1: [121.922, 30.886], s2: [120.62, 31.31], s3: [120.08, 30.19], s4: [104.07, 30.67] };
+  function siteRecords() {
+    var table = tableOf('sites') || (S.ws.tables || []).filter(function (t) { return (t.fields || []).some(function (f) { return f.key === 'lng'; }) && (t.fields || []).some(function (f) { return f.key === 'lat'; }); })[0];
+    if (!table) return [];
+    return (table.rows || []).map(function (r) {
+      var lng = Number(r.lng), lat = Number(r.lat);
+      if (!isFinite(lng) || !isFinite(lat)) { var fb = GIS_FALLBACK[r.id]; if (fb) { lng = fb[0]; lat = fb[1]; } }
+      return Object.assign({}, r, { lng: lng, lat: lat });
+    }).filter(function (r) { return isFinite(r.lng) && isFinite(r.lat); });
+  }
+  function loadNavaraScript() {
+    if (window.AdminTwinNavara) return Promise.resolve(window.AdminTwinNavara);
+    return new Promise(function (resolve, reject) {
+      var existing = document.querySelector('script[data-tw-navara]');
+      if (existing) { existing.addEventListener('load', function () { window.AdminTwinNavara ? resolve(window.AdminTwinNavara) : reject(new Error('Navara 脚本未就绪')); }); existing.addEventListener('error', function () { reject(new Error('Navara 脚本加载失败')); }); return; }
+      var sc = document.createElement('script'); sc.src = '/assets/studio/navara-gis.js'; sc.setAttribute('data-tw-navara', '1'); sc.onload = function () { window.AdminTwinNavara ? resolve(window.AdminTwinNavara) : reject(new Error('Navara 脚本未就绪')); }; sc.onerror = function () { reject(new Error('Navara 脚本加载失败')); }; document.head.appendChild(sc);
+    });
+  }
+  function mountNavara(view) {
+    var token = S.navaraToken; var container = ROOT.querySelector('#tw-navara-container'); var msg = ROOT.querySelector('#tw-navara-msg');
+    if (!container) return;
+    loadNavaraScript().then(function (nav) { return nav.mount(container, { sites: siteRecords(), lng: 118.5, lat: 30.5, height: 2600000 }); }).then(function (handle) {
+      if (token !== S.navaraToken || !container.isConnected) { try { handle.dispose(); } catch (e) {} return; }
+      S.navaraHandle = handle;
+      if (msg) { msg.hidden = true; }
+      if (S.selectedRowId) { var site = siteRecords().filter(function (s) { return s.id === S.selectedRowId; })[0]; if (site) handle.focusSite(site); }
+    }).catch(function (e) {
+      if (token !== S.navaraToken) return;
+      if (msg) { msg.hidden = false; msg.innerHTML = '<b>Navara GIS 引擎加载失败</b><span>' + esc((e && e.message) || 'CDN 或浏览器不支持') + '</span><button type="button" class="a-btn a-btn-sm" data-tw-op="mode-three">返回本地 3D 孪生</button>'; var rb = msg.querySelector('[data-tw-op="mode-three"]'); if (rb) rb.addEventListener('click', function () { S.gisMode = 'three'; renderAll(); }); }
+    });
+  }
   function mountTwin3D(view, canManage) {
+    if (S.gisMode === 'navara') { mountNavara(view); return; }
     var canvas = ROOT.querySelector('#tw-3d-canvas'); if (!canvas || !window.MGScene3D) return;
     var sceneDef = sceneOf(S.sceneId); if (!sceneDef) return;
     var token = (S.sceneToken || 0) + 1; S.sceneToken = token;
@@ -645,17 +685,26 @@
         else if (op === 'reload') reloadWorkspace('已刷新工作区');
         else if (op === 'save') saveWorkspace('手动保存数据孪生工作区').then(function () { toast('工作区已保存'); }).catch(function (e) { toast(errMsg(e), 'fail'); });
         else if (op === 'add-row') addRow(S.activeTableId);
+        else if (op === 'mode-three') { if (S.gisMode !== 'three') { S.gisMode = 'three'; renderAll(); } }
+        else if (op === 'mode-navara') { if (S.gisMode !== 'navara') { S.gisMode = 'navara'; renderAll(); } }
         else if (op === 'toggle-labels') { S.showLabels = !S.showLabels; renderAll(); }
         else if (op === 'auto-bind') { var sd = sceneOf(S.sceneId); var tb = tableOf(S.activeTableId); autoBindTable(sd, tb); }
         else if (op === 'bind-object') openBindObject(sceneOf(S.sceneId));
-        else if (op === 'reset-cam') { S.camera = { rotX: 0.52, rotY: -0.62, zoom: 1, panX: 0, panY: 0 }; renderAll(); }
-        else if (op === 'zoom-in') { if (S.camera) S.camera.zoom = Math.min(4, (S.camera.zoom || 1) * 1.15); renderAll(); }
-        else if (op === 'zoom-out') { if (S.camera) S.camera.zoom = Math.max(0.35, (S.camera.zoom || 1) * 0.87); renderAll(); }
+        else if (op === 'reset-cam') { if (S.gisMode === 'navara' && S.navaraHandle) S.navaraHandle.reset(); else { S.camera = { rotX: 0.52, rotY: -0.62, zoom: 1, panX: 0, panY: 0 }; renderAll(); } }
+        else if (op === 'zoom-in') { if (S.gisMode !== 'navara') { if (S.camera) S.camera.zoom = Math.min(4, (S.camera.zoom || 1) * 1.15); renderAll(); } }
+        else if (op === 'zoom-out') { if (S.gisMode !== 'navara') { if (S.camera) S.camera.zoom = Math.max(0.35, (S.camera.zoom || 1) * 0.87); renderAll(); } }
       });
     });
     var sceneSel = root.querySelector('[data-tw-scene-select]'); if (sceneSel) sceneSel.addEventListener('change', function () { S.sceneId = sceneSel.value; var v = viewOf(S.activeViewId); if (v) { v.sceneId = S.sceneId; saveWorkspace('切换 3D 场景').catch(function (e) { toast(errMsg(e), 'fail'); }); } else renderAll(); });
     root.querySelectorAll('[data-tw-sort]').forEach(function (th) { th.addEventListener('click', function () { var k = th.getAttribute('data-tw-sort'); if (S.sortField === k) S.sortDir = S.sortDir === 'asc' ? 'desc' : 'asc'; else { S.sortField = k; S.sortDir = 'asc'; } renderAll(); }); });
-    root.querySelectorAll('[data-tw-select-row]').forEach(function (b) { b.addEventListener('click', function (ev) { ev.stopPropagation(); var rid = b.getAttribute('data-tw-select-row'); S.selectedRowId = rid; var sd = sceneOf(S.sceneId); var bind = sd ? (sd.bindings || []).filter(function (x) { return x.rowId === rid; })[0] : null; S.selectedObjectId = bind ? bind.objectId : ''; renderAll(); }); });
+    root.querySelectorAll('[data-tw-select-row]').forEach(function (b) { b.addEventListener('click', function (ev) { ev.stopPropagation(); var rid = b.getAttribute('data-tw-select-row'); S.selectedRowId = rid; var sd = sceneOf(S.sceneId); var bind = sd ? (sd.bindings || []).filter(function (x) { return x.rowId === rid; })[0] : null; S.selectedObjectId = bind ? bind.objectId : '';
+      if (S.gisMode === 'navara') {
+        root.querySelectorAll('.tw-twin-row').forEach(function (row) { row.classList.toggle('is-selected', row.getAttribute('data-tw-select-row') === rid); });
+        root.querySelectorAll('[data-tw-row]').forEach(function (tr) { tr.classList.toggle('is-selected', tr.getAttribute('data-tw-row') === rid); });
+        if (S.navaraHandle) { var table = tableOf(S.activeTableId); var row = table ? rowOf(table, rid) : null; var sites = siteRecords(); var site = null; if (row && row.lng !== undefined && row.lat !== undefined) site = row; else if (row && row.siteId) site = sites.filter(function (x) { return x.id === row.siteId; })[0]; else site = sites.filter(function (x) { return x.id === rid; })[0]; if (site) S.navaraHandle.focusSite(site); var msg = root.querySelector('#tw-navara-msg'); if (msg && site) { msg.hidden = false; msg.innerHTML = '已定位：' + esc(site.name || site.id) + ' · ' + esc(site.lng) + ', ' + esc(site.lat); } }
+        return;
+      }
+      renderAll(); }); });
     root.querySelectorAll('[data-tw-row]').forEach(function (tr) { tr.addEventListener('click', function (ev) { if (ev.target.closest('input,select,textarea,button')) return; S.selectedRowId = tr.getAttribute('data-tw-row'); renderAll(); }); });
     root.querySelectorAll('[data-tw-card-row]').forEach(function (card) { card.addEventListener('click', function () { S.selectedRowId = card.getAttribute('data-tw-card-row'); renderAll(); }); });
     root.querySelectorAll('[data-tw-del-row]').forEach(function (b) { b.addEventListener('click', function (ev) { ev.stopPropagation(); deleteRow(b.getAttribute('data-table-id'), b.getAttribute('data-tw-del-row')); }); });

@@ -2742,12 +2742,14 @@ function defaultTwinWorkspace() {
         { id: 'f_tier', key: 'tier', label: '保障等级', type: 'select', options: ['A', 'B', 'C'] },
         { id: 'f_cap', key: 'capacity', label: '机柜容量', type: 'number' },
         { id: 'f_status', key: 'status', label: '运行状态', type: 'select', options: ['online', 'active', 'warning', 'alert', 'offline'] },
+        { id: 'f_lng', key: 'lng', label: '经度', type: 'number' },
+        { id: 'f_lat', key: 'lat', label: '纬度', type: 'number' },
         { id: 'f_mgr', key: 'manager', label: '负责人', type: 'text' }
       ], rows: [
-        { id: 's1', name: '上海临港智算中心', location: '上海市浦东新区 · 临港新片区', tier: 'A', capacity: 1200, status: 'warning', manager: '陈工' },
-        { id: 's2', name: '苏州工业园边缘节点', location: '江苏省苏州市 · 工业园区', tier: 'B', capacity: 600, status: 'online', manager: '林工' },
-        { id: 's3', name: '杭州云栖灾备中心', location: '浙江省杭州市 · 云栖小镇', tier: 'A', capacity: 900, status: 'online', manager: '周工' },
-        { id: 's4', name: '成都天府算力站', location: '四川省成都市 · 天府新区', tier: 'B', capacity: 480, status: 'alert', manager: '王工' }
+        { id: 's1', name: '上海临港智算中心', location: '上海市浦东新区 · 临港新片区', tier: 'A', capacity: 1200, status: 'warning', lng: 121.922, lat: 30.886, manager: '陈工' },
+        { id: 's2', name: '苏州工业园边缘节点', location: '江苏省苏州市 · 工业园区', tier: 'B', capacity: 600, status: 'online', lng: 120.62, lat: 31.31, manager: '林工' },
+        { id: 's3', name: '杭州云栖灾备中心', location: '浙江省杭州市 · 云栖小镇', tier: 'A', capacity: 900, status: 'online', lng: 120.08, lat: 30.19, manager: '周工' },
+        { id: 's4', name: '成都天府算力站', location: '四川省成都市 · 天府新区', tier: 'B', capacity: 480, status: 'alert', lng: 104.07, lat: 30.67, manager: '王工' }
       ] },
       { id: 'assets', name: '设备资产台账', icon: '▣', fields: [
         { id: 'f_id', key: 'id', label: '资产ID', type: 'text', required: true },

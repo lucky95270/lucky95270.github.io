@@ -56,6 +56,15 @@ POST /api/admin/twin/ops
 
 内置三张关联表（站点与机房、设备资产台账、运维任务）、两条多字段关系、六个视图与一个「智算中心 3D 孪生」场景（8 个设备对象 + 园区平台 + 供能/骨干链路），首次打开即可直接编辑、体验联动与 3D 绑定；可通过 `PUT` 重置为默认数据（删除工作区记录后自动重新生成）。
 
+## 可选 Navara GIS 地球模式
+
+在 3D 孪生联动视图中可切换「WebGL 3D 孪生 / Navara GIS 地球」：
+
+- 首次点击按需从 esm.sh 动态加载 `@navaramap/three@0.4.0` 与 `@navaramap/three-default-plugin@0.4.0`（WASM + Three.js）；不进入该模式不会加载，避免影响普通页面首屏。
+- 使用 Re:Earth quantized-mesh 地形、EOX Sentinel-2 卫星影像与默认真实光照场景。
+- 「站点与机房」表的 `lng` / `lat` 字段生成 GeoJSON 站点图层；点击左侧记录会让相机飞往对应站点坐标。
+- CDN 不可达、WASM/WebGL 初始化失败时显示错误并提供「返回本地 3D 孪生」按钮，不影响本地 Three.js / Canvas2D 孪生渲染。
+
 ## 渲染降级策略
 
 1. 加载本地 `assets/js/vendor/three.min.js`。
