@@ -816,11 +816,11 @@ async function handleAuth(request, env, db, seg, method) {
     } else {
       const nextInviteRoleId = invitedRoleId || u.role_id;
       const inviteStmts = [
-        db.prepare('UPDATE mt_tenant_users SET nickname=?, password_hash=?, role_id=?, user_type=?, status=?, must_change_password=0, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL').bind(nickname || u.nickname, ph, nextInviteRoleId, invitedRoleId ? invitedUserType : (u.user_type || 'reader'), 'active', ts, u.id, inv.tenant_id)
+        db.prepare('UPDATE mt_tenant_users SET nickname=?, password_hash=?, role_id=?, user_type=?, status=?, must_change_password=0, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL AND updated_at=?').bind(nickname || u.nickname, ph, nextInviteRoleId, invitedRoleId ? invitedUserType : (u.user_type || 'reader'), 'active', ts, u.id, inv.tenant_id, u.updated_at)
       ];
       if (invitedRoleId && invitedRoleId !== u.role_id) {
-        inviteStmts.push(db.prepare('DELETE FROM mt_tenant_user_roles WHERE user_id=? AND role_id=? AND EXISTS (SELECT 1 FROM mt_tenant_users WHERE id=? AND tenant_id=? AND role_id=?)').bind(u.id, u.role_id, u.id, inv.tenant_id, invitedRoleId));
-        inviteStmts.push(db.prepare('INSERT OR IGNORE INTO mt_tenant_user_roles (user_id, role_id, created_at) SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM mt_tenant_users WHERE id=? AND tenant_id=? AND role_id=?)').bind(u.id, invitedRoleId, ts, u.id, inv.tenant_id, invitedRoleId));
+        inviteStmts.push(db.prepare('DELETE FROM mt_tenant_user_roles WHERE user_id=? AND role_id=? AND EXISTS (SELECT 1 FROM mt_tenant_users WHERE id=? AND tenant_id=? AND role_id=? AND updated_at=?)').bind(u.id, u.role_id, u.id, inv.tenant_id, invitedRoleId, ts));
+        inviteStmts.push(db.prepare('INSERT OR IGNORE INTO mt_tenant_user_roles (user_id, role_id, created_at) SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM mt_tenant_users WHERE id=? AND tenant_id=? AND role_id=? AND updated_at=?)').bind(u.id, invitedRoleId, ts, u.id, inv.tenant_id, invitedRoleId, ts));
       }
       const inviteResults = await db.batch(inviteStmts);
       const inviteUserUpd = inviteResults[0];
@@ -1232,15 +1232,11 @@ async function handlePlatformPlans(request, env, db, seg, method, url, auth) {
           const otherDefault = await first(db, "SELECT id FROM mt_plans WHERE id<>? AND is_default_trial=1 AND status='active'", id);
           if (!otherDefault) fail(409, 'default_plan_required');
         }
-      } else {
-        const nextPlanStatus = plan.status === 'active' ? 'inactive' : 'active';
-        const planToggleUpd = await run(db, 'UPDATE mt_plans SET status=?, updated_at=? WHERE id=? AND status=?', nextPlanStatus, now(), id, plan.status);
-        if (!planToggleUpd || !planToggleUpd.meta || Number(planToggleUpd.meta.changes) !== 1) fail(409, 'plan_state_changed');
       }
-      if (plan.status === 'active') {
-        const planToggleUpd = await run(db, 'UPDATE mt_plans SET status=?, updated_at=? WHERE id=? AND status=?', 'inactive', now(), id, plan.status);
-        if (!planToggleUpd || !planToggleUpd.meta || Number(planToggleUpd.meta.changes) !== 1) fail(409, 'plan_state_changed');
-      }
+      const planToggleTs = Math.max(now(), Number(plan.updated_at || 0) + 1);
+      const nextPlanStatus = plan.status === 'active' ? 'inactive' : 'active';
+      const planToggleUpd = await run(db, 'UPDATE mt_plans SET status=?, updated_at=? WHERE id=? AND status=? AND updated_at=?', nextPlanStatus, planToggleTs, id, plan.status, plan.updated_at);
+      if (!planToggleUpd || !planToggleUpd.meta || Number(planToggleUpd.meta.changes) !== 1) fail(409, 'plan_state_changed');
     } else fail(400, 'unknown_action');
     await audit(db, auth, 'plan.' + action, 'plan', id, plan.name, reason, { status: plan.status }, { status: (await first(db, 'SELECT status FROM mt_plans WHERE id=?', id)).status }, { ipHash: await ipHash(request, env) });
     return respond(request, 'POST', { ok: true, plan: serializePlan(await first(db, 'SELECT * FROM mt_plans WHERE id=?', id)) });
@@ -1689,7 +1685,7 @@ async function handleMenus(request, env, db, seg, method, url, auth) {
     let overrides = [];
     if (scope === 'tenant' && auth.tenantId) overrides = await all(db, 'SELECT menu_key, visible, sort_order FROM mt_tenant_menus WHERE tenant_id=?', auth.tenantId);
     const om = {}; overrides.forEach((o) => { om[o.menu_key] = o; });
-    return respond(request, 'GET', { ok: true, scope, menus: rows.map((m) => ({ id: m.id, parentId: m.parent_id, key: m.menu_key, scope: m.scope, label: m.label, icon: m.icon, path: m.path, permission: m.permission_key, sortOrder: m.sort_order, visible: om[m.menu_key] ? !!Number(om[m.menu_key].visible) : !!Number(m.visible), status: m.status, override: !!om[m.menu_key] })) });
+    return respond(request, 'GET', { ok: true, scope, menus: rows.map((m) => { var defVis = !!Number(m.visible) && m.status === 'active'; return { id: m.id, parentId: m.parent_id, key: m.menu_key, scope: m.scope, label: m.label, icon: m.icon, path: m.path, permission: m.permission_key, sortOrder: m.sort_order, visible: defVis ? (om[m.menu_key] ? !!Number(om[m.menu_key].visible) : true) : false, status: m.status, override: !!om[m.menu_key] }; }) });
   }
   if (seg.length === 1 && method === 'PATCH') {
     requirePlatform(auth); requirePerm(auth, 'platform.roles.edit');
@@ -1720,7 +1716,7 @@ async function handleTenantMenus(request, env, db, method, url, auth) {
     requirePerm(auth, 'tenant.menus.view');
     const rows = await all(db, "SELECT * FROM mt_menus WHERE scope='tenant' ORDER BY sort_order ASC");
     const ov = await all(db, 'SELECT menu_key, visible FROM mt_tenant_menus WHERE tenant_id=?', auth.tenantId); const om = {}; ov.forEach((o) => { om[o.menu_key] = o; });
-    return respond(request, 'GET', { ok: true, menus: rows.map((m) => ({ id: m.id, parentId: m.parent_id, key: m.menu_key, label: m.label, icon: m.icon, path: m.path, permission: m.permission_key, sortOrder: m.sort_order, status: m.status, defaultVisible: !!Number(m.visible), visible: om[m.menu_key] ? !!Number(om[m.menu_key].visible) : !!Number(m.visible) })) });
+    return respond(request, 'GET', { ok: true, menus: rows.map((m) => { var defVis = !!Number(m.visible) && m.status === 'active'; return { id: m.id, parentId: m.parent_id, key: m.menu_key, label: m.label, icon: m.icon, path: m.path, permission: m.permission_key, sortOrder: m.sort_order, status: m.status, defaultVisible: !!Number(m.visible), visible: defVis ? (om[m.menu_key] ? !!Number(om[m.menu_key].visible) : true) : false }; }) });
   }
   if (method === 'PATCH') {
     requirePerm(auth, 'tenant.menus.manage');
@@ -1731,7 +1727,8 @@ async function handleTenantMenus(request, env, db, method, url, auth) {
     for (const it of items) {
       if (!it || typeof it !== 'object') fail(400, 'menu_invalid');
       const key = str(it.menuKey, 80); const menu = await first(db, 'SELECT * FROM mt_menus WHERE scope=? AND menu_key=?', 'tenant', key); if (!menu) fail(400, 'menu_invalid');
-      deduped.set(key, { key, visible: bool(it.visible) ? 1 : 0 });
+      const canShow = !!Number(menu.visible) && menu.status === 'active';
+      deduped.set(key, { key, visible: canShow && bool(it.visible) ? 1 : 0 });
     }
     const normalized = Array.from(deduped.values());
     const stmts = normalized.map((it) => db.prepare('INSERT INTO mt_tenant_menus (tenant_id, menu_key, visible) VALUES (?,?,?) ON CONFLICT(tenant_id, menu_key) DO UPDATE SET visible=excluded.visible').bind(auth.tenantId, it.key, it.visible));
@@ -2057,6 +2054,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
       if (role.role_key === 'tenant_admin' && !callerAdmin) fail(403, 'tenant_admin_required');
       await assertCanGrantRole(db, auth, role);
       const loginName = str(body.loginName !== undefined ? body.loginName : body.login, 80);
+      if (loginName && !/^[A-Za-z0-9_.-]{3,32}$/.test(loginName)) fail(400, 'login_name_invalid', { message: '登录账号需为 3-32 位字母、数字、点、下划线或连字符' });
       const pwd = str(body.password, 200) || strongPassword(); const id = uuid(); const ts = now();
       if (body.password) assertPasswordPolicy(pwd, { email, nickname, username: loginName });
       const tags = normalizeTags(body.tags);
@@ -2240,6 +2238,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
     const nextLevelId = body.levelId !== undefined ? await assertTenantLevel(db, tenantId, str(body.levelId, 80)) : row.level_id;
     if (body.nickname !== undefined && !str(body.nickname, 80)) fail(400, 'nickname_required');
     const nextLoginName = body.loginName !== undefined || body.login !== undefined ? str(body.loginName !== undefined ? body.loginName : body.login, 80) : (row.login_name || '');
+    if (nextLoginName && !/^[A-Za-z0-9_.-]{3,32}$/.test(nextLoginName)) fail(400, 'login_name_invalid', { message: '登录账号需为 3-32 位字母、数字、点、下划线或连字符' });
     if (body.password) {
       requirePerm(auth, 'tenant.users.reset_password');
       assertPasswordPolicy(str(body.password, 200), { email, nickname: body.nickname !== undefined ? str(body.nickname, 80) : row.nickname, username: nextLoginName });
@@ -2539,8 +2538,9 @@ async function handleTenantBlacklists(request, env, db, seg, method, url, auth) 
   if (!seg.length && method === 'GET') {
     requirePerm(auth, 'tenant.blacklists.view');
     const { page, pageSize, offset } = pageParams(url, 20);
-    const total = Number((await first(db, 'SELECT COUNT(*) AS c FROM mt_blacklists WHERE tenant_id=? AND (expires_at IS NULL OR expires_at>?)', tenantId, now()))?.c || 0);
-    const rows = await all(db, 'SELECT * FROM mt_blacklists WHERE tenant_id=? AND (expires_at IS NULL OR expires_at>?) ORDER BY created_at DESC LIMIT ? OFFSET ?', tenantId, now(), pageSize, offset);
+    const blNow = now();
+    const total = Number((await first(db, 'SELECT COUNT(*) AS c FROM mt_blacklists WHERE tenant_id=? AND (expires_at IS NULL OR expires_at>?)', tenantId, blNow))?.c || 0);
+    const rows = await all(db, 'SELECT * FROM mt_blacklists WHERE tenant_id=? AND (expires_at IS NULL OR expires_at>?) ORDER BY created_at DESC LIMIT ? OFFSET ?', tenantId, blNow, pageSize, offset);
     return respond(request, 'GET', { ok: true, blacklists: rows.map((r) => ({ id: r.id, kind: r.kind, value: r.value, reason: r.reason, expiresAt: r.expires_at, createdAt: r.created_at, createdBy: r.created_by })), total, page, pageSize, pages: Math.max(1, Math.ceil(total / pageSize)) });
   }
   if (method === 'POST') {
