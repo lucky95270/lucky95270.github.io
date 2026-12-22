@@ -3370,23 +3370,26 @@ async function handleRecords(request, env, db, seg, method, url, auth, resource)
     return textResponse(request, 'GET', '\ufeff' + csv(csvRows, headers), 'text/csv; charset=utf-8', resource + '.csv');
   }
   if (resource === 'articles' && seg[0] === 'batch' && method === 'POST') {
-    requirePerm(auth, 'tenant.articles.batch'); const body = await readJson(request); const ids = Array.isArray(body.ids) ? Array.from(new Set(body.ids.map((x) => str(x, 80)).filter(Boolean))).slice(0, 500) : []; if (!ids.length) fail(400, 'ids_required'); const action = str(body.action, 30); const reason = requireReason(body);
+    requirePerm(auth, 'tenant.articles.batch'); const body = await readJson(request);
+    if (Array.isArray(body.ids) && body.ids.length > 500) fail(400, 'too_many_items', { field: 'ids', limit: 500 });
+    const ids = Array.isArray(body.ids) ? Array.from(new Set(body.ids.map((x) => str(x, 80)).filter(Boolean))).slice(0, 500) : []; if (!ids.length) fail(400, 'ids_required'); const action = str(body.action, 30); const reason = requireReason(body);
     const batchActionPerm = { approve: 'tenant.articles.review', reject: 'tenant.articles.review', offline: 'tenant.articles.offline', trash: 'tenant.articles.trash' }[action];
     if (!batchActionPerm) fail(400, 'unknown_action');
     requirePerm(auth, batchActionPerm);
     const ts = now(); let changed = 0; const errors = [];
     for (const id of ids) {
       const row = await first(db, 'SELECT * FROM mt_records WHERE id=? AND scope=? AND tenant_id=? AND resource=? AND deleted_at IS NULL', id, 'tenant', tenantId, 'articles'); if (!row) { errors.push({ id, error: 'not_found' }); continue; }
+      const rowTs = Math.max(now(), Number(row.updated_at || 0) + 1);
       const data = safeJson(row.data_json, {}); let status = row.status; let allowed = true;
-      if (action === 'approve') { if (row.status !== 'pending_review') allowed = false; else { status = 'published'; data.reviewedBy = auth.userId; data.reviewedAt = ts; } }
+      if (action === 'approve') { if (row.status !== 'pending_review') allowed = false; else { status = 'published'; data.reviewedBy = auth.userId; data.reviewedAt = rowTs; } }
       else if (action === 'offline') { if (row.status !== 'published') allowed = false; else { status = 'offline'; data.offlineReason = reason; } }
       else if (action === 'trash') { if (row.status === 'trash') allowed = false; else { status = 'trash'; data.trashReason = reason; } }
-      else if (action === 'reject') { if (row.status !== 'pending_review') allowed = false; else { status = 'draft'; data.rejectReason = reason; data.reviewedBy = auth.userId; data.reviewedAt = ts; } }
+      else if (action === 'reject') { if (row.status !== 'pending_review') allowed = false; else { status = 'draft'; data.rejectReason = reason; data.reviewedBy = auth.userId; data.reviewedAt = rowTs; } }
       else allowed = false;
       if (!allowed) { errors.push({ id, error: 'state_not_allowed' }); continue; }
-      if (status === 'published' && !data.publishedAt) data.publishedAt = ts;
+      if (status === 'published' && !data.publishedAt) data.publishedAt = rowTs;
       data.status = status;
-      const batchUpd = await run(db, 'UPDATE mt_records SET status=?, data_json=?, updated_by=?, updated_at=? WHERE id=? AND status=? AND deleted_at IS NULL AND updated_at=?', status, JSON.stringify(data), auth.userId, ts, id, row.status, row.updated_at);
+      const batchUpd = await run(db, 'UPDATE mt_records SET status=?, data_json=?, updated_by=?, updated_at=? WHERE id=? AND status=? AND deleted_at IS NULL AND updated_at=?', status, JSON.stringify(data), auth.userId, rowTs, id, row.status, row.updated_at);
       if (!batchUpd || !batchUpd.meta || Number(batchUpd.meta.changes) !== 1) { errors.push({ id, error: 'state_not_allowed' }); continue; }
       changed++;
     }
@@ -3429,25 +3432,25 @@ async function handleRecords(request, env, db, seg, method, url, auth, resource)
     const map = { submit: 'tenant.articles.edit', approve: 'tenant.articles.review', reject: 'tenant.articles.review', offline: 'tenant.articles.offline', trash: 'tenant.articles.trash', restore: 'tenant.articles.trash', delete: 'tenant.articles.delete', pin: 'tenant.articles.pin', recommend: 'tenant.articles.recommend', schedule: 'tenant.articles.edit' };
     if (!map[action]) fail(400, 'unknown_action'); perm = map[action]; requirePerm(auth, perm);
     if (['reject', 'offline', 'trash', 'delete'].includes(action)) { requireR = true; reason = requireReason(body); }
-    if (action === 'submit') { if (row.status !== 'draft') fail(409, 'state_not_allowed'); status = 'pending_review'; data.submittedAt = now(); }
-    else if (action === 'approve') { if (row.status !== 'pending_review') fail(409, 'state_not_allowed'); status = 'published'; data.publishedAt = data.publishedAt || now(); data.reviewedBy = auth.userId; data.reviewedAt = now(); }
-    else if (action === 'reject') { if (row.status !== 'pending_review') fail(409, 'state_not_allowed'); status = 'draft'; data.rejectReason = reason; data.reviewedBy = auth.userId; data.reviewedAt = now(); }
+    const actionTs = Math.max(now(), Number(row.updated_at || 0) + 1);
+    if (action === 'submit') { if (row.status !== 'draft') fail(409, 'state_not_allowed'); status = 'pending_review'; data.submittedAt = actionTs; }
+    else if (action === 'approve') { if (row.status !== 'pending_review') fail(409, 'state_not_allowed'); status = 'published'; data.publishedAt = data.publishedAt || actionTs; data.reviewedBy = auth.userId; data.reviewedAt = actionTs; }
+    else if (action === 'reject') { if (row.status !== 'pending_review') fail(409, 'state_not_allowed'); status = 'draft'; data.rejectReason = reason; data.reviewedBy = auth.userId; data.reviewedAt = actionTs; }
     else if (action === 'offline') { if (row.status !== 'published') fail(409, 'state_not_allowed'); status = 'offline'; data.offlineReason = reason; }
     else if (action === 'trash') { if (row.status === 'trash') fail(409, 'state_not_allowed'); status = 'trash'; data.trashReason = reason; }
     else if (action === 'restore') { if (row.status !== 'trash') fail(409, 'state_not_allowed'); status = 'draft'; }
     else if (action === 'delete') {
       if (row.status !== 'trash') fail(409, 'state_not_allowed');
       data.status = 'deleted';
-      const delUpd = await run(db, 'UPDATE mt_records SET deleted_at=?, deleted_by=?, updated_by=?, updated_at=?, data_json=? WHERE id=? AND status=? AND deleted_at IS NULL', now(), auth.userId, auth.userId, now(), JSON.stringify(data), id, 'trash');
+      const delUpd = await run(db, 'UPDATE mt_records SET deleted_at=?, deleted_by=?, updated_by=?, updated_at=?, data_json=? WHERE id=? AND status=? AND deleted_at IS NULL AND updated_at=?', actionTs, auth.userId, auth.userId, actionTs, JSON.stringify(data), id, 'trash', row.updated_at);
       if (!delUpd || !delUpd.meta || Number(delUpd.meta.changes) !== 1) fail(409, 'state_not_allowed');
       await audit(db, auth, 'article.delete', 'articles', id, row.name, reason, { status: row.status }, { deleted: true }, { ipHash: await ipHash(request, env) });
       return respond(request, 'POST', { ok: true, status: 'deleted' });
     }
-    else if (action === 'pin') { if (row.status === 'trash') fail(409, 'state_not_allowed'); data.pinned = !data.pinned; data.pinExpiresAt = int(body.expiresAt, 0) || null; status = row.status; }
+    else if (action === 'pin') { if (row.status === 'trash') fail(409, 'state_not_allowed'); data.pinned = !data.pinned; const pinExp = body.expiresAt !== undefined && body.expiresAt !== null && body.expiresAt !== '' ? int(body.expiresAt, 0) : 0; if (pinExp && pinExp <= now()) fail(400, 'invalid_time_range'); data.pinExpiresAt = pinExp || null; status = row.status; }
     else if (action === 'recommend') { if (row.status === 'trash') fail(409, 'state_not_allowed'); data.recommended = !data.recommended; data.recommendSort = int(body.sort, 0); status = row.status; }
     else if (action === 'schedule') { if (row.status === 'trash') fail(409, 'state_not_allowed'); const at = int(body.scheduledAt, 0); if (!at) fail(400, 'scheduled_at_required'); if (at <= now()) fail(400, 'scheduled_at_invalid'); data.scheduledAt = at; data.status = row.status; status = row.status; }
     data.status = status;
-    const actionTs = Math.max(now(), Number(row.updated_at || 0) + 1);
     const actionUpd = await run(db, 'UPDATE mt_records SET status=?, data_json=?, updated_by=?, updated_at=? WHERE id=? AND status=? AND deleted_at IS NULL AND updated_at=?', status, JSON.stringify(data), auth.userId, actionTs, id, row.status, row.updated_at);
     if (!actionUpd || !actionUpd.meta || Number(actionUpd.meta.changes) !== 1) fail(409, 'state_not_allowed');
     await audit(db, auth, 'article.' + action, 'articles', id, row.name, reason, { status: row.status }, { status, data: allowAuditData(data) }, { ipHash: await ipHash(request, env) });
