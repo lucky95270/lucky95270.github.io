@@ -889,22 +889,24 @@ async function handleAuth(request, env, db, seg, method) {
       ? { email: auth.user.email, nickname: auth.user.name || auth.user.nickname || '' }
       : { email: auth.user.email, nickname: auth.user.nickname || auth.user.name || '', username: auth.user.login_name || '' };
     assertPasswordPolicy(newP, pwdContext);
-    if (newP === oldP) fail(400, 'password_reuse', { message: '新密码不能与当前密码相同' });
+    if (!(await verifyPassword(oldP, auth.user.password_hash))) fail(401, 'old_password_invalid');
+    if (await verifyPassword(newP, auth.user.password_hash)) fail(400, 'password_reuse', { message: '新密码不能与当前密码相同' });
     const nextPwdHash = await hashPassword(newP);
+    const cpTs = Math.max(now(), Number(auth.user.updated_at || 0) + 1);
     let pwdUpd;
     if (auth.userType === 'platform') {
-      if (!(await verifyPassword(oldP, auth.user.password_hash))) fail(401, 'old_password_invalid');
-      pwdUpd = await run(db, 'UPDATE mt_platform_users SET password_hash=?, must_change_password=0, updated_at=? WHERE id=? AND status=? AND password_hash=?', nextPwdHash, now(), auth.userId, 'active', auth.user.password_hash);
+      pwdUpd = await run(db, 'UPDATE mt_platform_users SET password_hash=?, must_change_password=0, updated_at=? WHERE id=? AND status=? AND password_hash=?', nextPwdHash, cpTs, auth.userId, 'active', auth.user.password_hash);
     } else {
-      if (!(await verifyPassword(oldP, auth.user.password_hash))) fail(401, 'old_password_invalid');
-      pwdUpd = await run(db, 'UPDATE mt_tenant_users SET password_hash=?, must_change_password=0, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL AND status=? AND password_hash=?', nextPwdHash, now(), auth.userId, auth.tenantId, 'active', auth.user.password_hash);
+      pwdUpd = await run(db, 'UPDATE mt_tenant_users SET password_hash=?, must_change_password=0, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL AND status=? AND password_hash=?', nextPwdHash, cpTs, auth.userId, auth.tenantId, 'active', auth.user.password_hash);
     }
     if (!pwdUpd || !pwdUpd.meta || Number(pwdUpd.meta.changes) !== 1) fail(409, 'password_changed');
     // 修改密码后撤销其它会话，仅保留当前会话；避免旧会话继续有效。
-    await run(db, 'UPDATE mt_sessions SET revoked_at=? WHERE user_type=? AND user_id=? AND token_hash<>? AND revoked_at IS NULL', now(), auth.userType, auth.userId, auth.tokenHash || '');
-    // 租户用户可能同时拥有读者端公开会话；后台改密后必须一并撤销，避免改密前泄露的公开会话继续访问私有存储。
-    if (auth.userType !== 'platform') {
-      await run(db, 'UPDATE public_sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL', now(), auth.userId);
+    await run(db, 'UPDATE mt_sessions SET revoked_at=? WHERE user_type=? AND user_id=? AND token_hash<>? AND revoked_at IS NULL', cpTs, auth.userType, auth.userId, auth.tokenHash || '');
+    if (auth.userType === 'platform') {
+      await run(db, 'UPDATE mt_password_resets SET used_at=? WHERE scope=? AND user_id=? AND used_at IS NULL', cpTs, 'platform', auth.userId);
+    } else {
+      // 租户用户可能同时拥有读者端公开会话；后台改密后必须一并撤销，避免改密前泄露的公开会话继续访问私有存储。
+      await run(db, 'UPDATE public_sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL', cpTs, auth.userId);
       await invalidatePublicPasswordResets(db, auth.tenantId, auth.userId);
     }
     await audit(db, auth, 'auth.change_password', auth.userType + '_user', auth.userId, auth.user.name || auth.user.nickname, '', null, null);
@@ -987,9 +989,9 @@ async function handlePlatformTenants(request, env, db, seg, method, url) {
       FROM mt_tenant_users u
       LEFT JOIN mt_roles r ON r.id=u.role_id AND r.scope='tenant' AND r.tenant_id=u.tenant_id
       WHERE u.tenant_id=? AND u.deleted_at IS NULL AND (
-        u.role_id IN (SELECT id FROM mt_roles WHERE tenant_id=? AND role_key='tenant_admin')
-        OR EXISTS (SELECT 1 FROM mt_tenant_user_roles ur JOIN mt_roles rr ON rr.id=ur.role_id WHERE ur.user_id=u.id AND rr.scope='tenant' AND rr.tenant_id=? AND rr.role_key='tenant_admin')
-        OR EXISTS (SELECT 1 FROM mt_temp_grants g JOIN mt_roles gr ON gr.id=g.role_id WHERE g.tenant_id=? AND g.user_id=u.id AND g.revoked_at IS NULL AND g.expires_at>? AND gr.scope='tenant' AND gr.tenant_id=? AND gr.role_key='tenant_admin')
+        u.role_id IN (SELECT id FROM mt_roles WHERE tenant_id=? AND role_key='tenant_admin' AND status='active')
+        OR EXISTS (SELECT 1 FROM mt_tenant_user_roles ur JOIN mt_roles rr ON rr.id=ur.role_id WHERE ur.user_id=u.id AND rr.scope='tenant' AND rr.tenant_id=? AND rr.role_key='tenant_admin' AND rr.status='active')
+        OR EXISTS (SELECT 1 FROM mt_temp_grants g JOIN mt_roles gr ON gr.id=g.role_id WHERE g.tenant_id=? AND g.user_id=u.id AND g.revoked_at IS NULL AND g.expires_at>? AND gr.scope='tenant' AND gr.tenant_id=? AND gr.role_key='tenant_admin' AND gr.status='active')
       )`, id, id, id, id, now(), id);
     const logs = await all(db, "SELECT id, actor_name, action, object_label, reason, created_at FROM mt_audit_logs WHERE tenant_id=? ORDER BY created_at DESC LIMIT 20", id);
     const settings = await all(db, 'SELECT key, value_json, updated_at FROM mt_settings WHERE scope=? AND tenant_id=?', 'tenant', id);
@@ -2468,6 +2470,7 @@ async function handleTenantTags(request, env, db, seg, method, url, auth) {
       }
       const tagTs = Math.max(now(), Number(tag.updated_at || 0) + 1);
       const tagStmts = [db.prepare('UPDATE mt_user_tags SET name=?, kind=?, rule_json=?, status=?, updated_at=? WHERE id=? AND tenant_id=? AND updated_at=?').bind(nextName, nextKind, nextRule, nextStatus, tagTs, id, tenantId, tag.updated_at)];
+      const tagUserTargets = [];
       if (nextName !== tag.name) {
         const linkedUsers = await all(db, 'SELECT u.id, u.tags_json, u.updated_at FROM mt_tenant_users u JOIN mt_user_tag_links l ON l.user_id=u.id AND l.tenant_id=u.tenant_id WHERE l.tenant_id=? AND l.tag_id=? AND u.deleted_at IS NULL', tenantId, id);
         for (const lu of linkedUsers) {
@@ -2475,7 +2478,9 @@ async function handleTenantTags(request, env, db, seg, method, url, auth) {
           const renamed = normalizeTags(currentTags.map((t) => (t === tag.name ? nextName : t)));
           if (JSON.stringify(renamed) !== JSON.stringify(currentTags)) {
             const userTagTs = Math.max(tagTs, Number(lu.updated_at || 0) + 1);
-            tagStmts.push(db.prepare('UPDATE mt_tenant_users SET tags_json=?, updated_at=? WHERE id=? AND tenant_id=? AND EXISTS (SELECT 1 FROM mt_user_tags WHERE id=? AND tenant_id=? AND name=? AND updated_at=?)').bind(JSON.stringify(renamed), userTagTs, lu.id, tenantId, id, tenantId, nextName, tagTs));
+            const idx = tagStmts.length;
+            tagStmts.push(db.prepare('UPDATE mt_tenant_users SET tags_json=?, updated_at=? WHERE id=? AND tenant_id=? AND updated_at=? AND EXISTS (SELECT 1 FROM mt_user_tags WHERE id=? AND tenant_id=? AND name=? AND updated_at=?)').bind(JSON.stringify(renamed), userTagTs, lu.id, tenantId, lu.updated_at, id, tenantId, nextName, tagTs));
+            tagUserTargets.push({ id: lu.id, idx });
           }
         }
       }
@@ -2487,6 +2492,20 @@ async function handleTenantTags(request, env, db, seg, method, url, auth) {
       }
       const tagUpd = tagResults[0];
       if (!tagUpd || !tagUpd.meta || Number(tagUpd.meta.changes) !== 1) fail(409, 'tag_changed');
+      for (const target of tagUserTargets) {
+        const res = tagResults[target.idx];
+        if (res && res.meta && Number(res.meta.changes) === 1) continue;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          const fresh = await first(db, 'SELECT id, tags_json, updated_at FROM mt_tenant_users WHERE id=? AND tenant_id=? AND deleted_at IS NULL', target.id, tenantId);
+          if (!fresh) break;
+          const freshTags = normalizeTags(safeJson(fresh.tags_json, []));
+          const freshRenamed = normalizeTags(freshTags.map((t) => (t === tag.name ? nextName : t)));
+          if (JSON.stringify(freshRenamed) === JSON.stringify(freshTags)) break;
+          const freshTs = Math.max(tagTs, Number(fresh.updated_at || 0) + 1);
+          const retried = await run(db, 'UPDATE mt_tenant_users SET tags_json=?, updated_at=? WHERE id=? AND tenant_id=? AND updated_at=?', JSON.stringify(freshRenamed), freshTs, fresh.id, tenantId, fresh.updated_at);
+          if (retried && retried.meta && Number(retried.meta.changes) === 1) break;
+        }
+      }
       await audit(db, auth, 'tag.edit', 'tag', id, tag.name, str(body.reason, 300), { name: tag.name }, { name: nextName }, { ipHash: await ipHash(request, env) }); return respond(request, 'PATCH', { ok: true });
     }
     const level = await first(db, 'SELECT * FROM mt_levels WHERE id=? AND tenant_id=?', id, tenantId); if (!level) fail(404, 'tag_not_found');
