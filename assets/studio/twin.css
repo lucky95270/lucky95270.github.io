@@ -347,3 +347,12 @@
 .moon-walk-pad .moon-walk-btn[data-moon-walk-dir="s"] { grid-column: 2; grid-row: 2; }
 .moon-walk-pad .moon-walk-btn[data-moon-walk-dir="d"] { grid-column: 3; grid-row: 2; }
 .moon-walk-pad .moon-walk-btn:active { background: rgba(55,165,220,.6); }
+
+/* 月面基地 HUD 告警中心 */
+.moon-alerts{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 0;max-width:100%}
+.moon-alert{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:.02em;border:1px solid transparent;line-height:1.5}
+.moon-alert-danger{color:#ffd9cf;background:rgba(255,92,71,.22);border-color:rgba(255,120,98,.55)}
+.moon-alert-warn{color:#ffe6bd;background:rgba(255,166,58,.18);border-color:rgba(255,180,78,.5)}
+.moon-alert-ok{color:#b8f4d6;background:rgba(54,190,126,.14);border-color:rgba(84,220,156,.35)}
+.moon-alert-danger::before,.moon-alert-warn::before{content:'';width:6px;height:6px;border-radius:50%;background:currentColor;box-shadow:0 0 8px currentColor}
+@media (max-width:720px){.moon-alerts{gap:4px}.moon-alert{font-size:10px;padding:2px 7px}}

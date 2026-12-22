@@ -94,9 +94,10 @@
       var levelSub = el('div', 'moon-level-sub');
       var levelDesc = el('div', 'moon-level-desc');
       var metrics = el('div', 'moon-metrics');
+      var alertsEl = el('div', 'moon-alerts'); alertsEl.setAttribute('data-moon-alerts', '1');
       hud.appendChild(el('div', 'moon-brand', '<span class="moon-brand-dot"></span>MOONBASE ALPHA <em>数字孪生</em>'));
       hud.appendChild(crumb);
-      hud.appendChild(levelTitle); hud.appendChild(levelSub); hud.appendChild(levelDesc); hud.appendChild(metrics);
+      hud.appendChild(levelTitle); hud.appendChild(levelSub); hud.appendChild(levelDesc); hud.appendChild(metrics); hud.appendChild(alertsEl);
       hud.appendChild(el('div', 'moon-credits', '纹理：Solar System Scope · CC BY 4.0'));
       var perfBadge = el('div', 'moon-perf', '初始化渲染…'); hud.appendChild(perfBadge);
       var focusViewBtn = el('button', 'moon-btn moon-hud-btn', '专注视图'); focusViewBtn.type = 'button'; focusViewBtn.setAttribute('data-moon-focus-view', '1'); focusViewBtn.setAttribute('aria-pressed', 'false');
@@ -211,7 +212,7 @@
       shotBtn.addEventListener('click', function () { try { if (handle && handle.screenshot) handle.screenshot(); pushLog('保存场景截图'); } catch (e) {} });
       var walkBtn = el('button', 'moon-btn', '舱内漫游'); walkBtn.type = 'button'; walkBtn.setAttribute('data-moon-walk', '1'); walkBtn.title = 'WebGL 模式下在基地内部使用 WASD 移动，Shift 加速';
       var orbitBtn = el('button', 'moon-btn', '自动环绕'); orbitBtn.type = 'button'; orbitBtn.setAttribute('data-moon-orbit', '1'); orbitBtn.title = 'WebGL 模式下自动缓慢环绕当前场景';
-      var walkMode = false, autoOrbit = false, measuring = false, measureFirst = '', gridVisible = false;
+      var walkMode = false, autoOrbit = false, measuring = false, measureFirst = '', gridVisible = false, inspectIndex = 0;
       function setWalkUi(on) {
         walkMode = !!on; root.classList.toggle('moon-walking', walkMode);
         walkBtn.textContent = walkMode ? '退出漫游' : '舱内漫游'; walkBtn.classList.toggle('is-on', walkMode);
@@ -241,6 +242,24 @@
       var resetViewBtn = el('button', 'moon-btn', '重置视角'); resetViewBtn.type = 'button'; resetViewBtn.setAttribute('data-moon-view-reset', '1');
       resetViewBtn.addEventListener('click', function () { if (handle && handle.resetView) handle.resetView(); pushLog('重置当前尺度视角'); });
       var importInput = el('input'); importInput.type = 'file'; importInput.accept = '.json,application/json'; importInput.hidden = true; importInput.style.display = 'none'; importInput.setAttribute('data-moon-import-input', '1');
+      var inspectBtn = el('button', 'moon-btn', '巡检告警'); inspectBtn.type = 'button'; inspectBtn.setAttribute('data-moon-inspect-alerts', '1');
+      inspectBtn.addEventListener('click', function () {
+        var defs = currentDefs(); var bad = defs.filter(function (o) { var st = state.objects[o.id]; return st && (st.status === 'warning' || Number(st.efficiency) < 60); });
+        if (!bad.length) { pushLog('当前尺度没有告警或低效率对象'); return; }
+        if (inspectIndex >= bad.length) inspectIndex = 0;
+        var target = bad[inspectIndex % bad.length]; inspectIndex++;
+        if (state.level === 'interior') { var zid = objectZone(target.id); if (zid && zid !== state.zone) setInteriorZone(zid); }
+        selectObject(target.id);
+        var st = state.objects[target.id];
+        pushLog('巡检告警对象：' + target.name + '（' + statusLabel(st.status) + '，效率 ' + Math.round(st.efficiency) + '%）');
+      });
+      var repairBtn = el('button', 'moon-btn', '修复告警'); repairBtn.type = 'button'; repairBtn.setAttribute('data-moon-repair-alerts', '1');
+      repairBtn.addEventListener('click', function () {
+        var defs = currentDefs(); var fixed = 0;
+        defs.forEach(function (o) { var st = state.objects[o.id]; if (!st) return; if (st.status === 'warning' || Number(st.efficiency) < 60) { st.status = 'online'; if (Number(st.efficiency) < 60) st.efficiency = 88; fixed++; } });
+        if (!fixed) { pushLog('当前尺度没有需要修复的告警对象'); return; }
+        applyObjectTransforms(); refreshHud(); renderControls(); emitState(); pushLog('已修复告警对象 ' + fixed + ' 个');
+      });
       var measureBtn = el('button', 'moon-btn', '测距模式'); measureBtn.type = 'button'; measureBtn.setAttribute('data-moon-measure', '1');
       measureBtn.addEventListener('click', function () {
         measuring = !measuring; measureFirst = ''; measureBtn.textContent = measuring ? '退出测距' : '测距模式'; measureBtn.classList.toggle('is-on', measuring);
@@ -277,7 +296,7 @@
           importInput.value = '';
         }).catch(function () { pushLog('导入配置失败：无法读取文件'); importInput.value = ''; });
       });
-      sideActions.appendChild(focusBtn); sideActions.appendChild(shotBtn); sideActions.appendChild(walkBtn); sideActions.appendChild(orbitBtn); sideActions.appendChild(measureBtn); sideActions.appendChild(topViewBtn); sideActions.appendChild(gridBtn); sideActions.appendChild(allResetBtn); sideActions.appendChild(exportCfgBtn); sideActions.appendChild(importBtn); sideActions.appendChild(resetViewBtn); sideActions.appendChild(resetBtn); sideActions.appendChild(resetAllBtn); sideActions.appendChild(fullBtn);
+      sideActions.appendChild(focusBtn); sideActions.appendChild(shotBtn); sideActions.appendChild(walkBtn); sideActions.appendChild(orbitBtn); sideActions.appendChild(inspectBtn); sideActions.appendChild(repairBtn); sideActions.appendChild(measureBtn); sideActions.appendChild(topViewBtn); sideActions.appendChild(gridBtn); sideActions.appendChild(allResetBtn); sideActions.appendChild(exportCfgBtn); sideActions.appendChild(importBtn); sideActions.appendChild(resetViewBtn); sideActions.appendChild(resetBtn); sideActions.appendChild(resetAllBtn); sideActions.appendChild(fullBtn);
       side.appendChild(importInput);
       side.appendChild(sideActions);
       var hint = el('div', 'moon-hint', '拖动旋转 · 滚轮/双指缩放 · 右键/Shift 拖动平移 · 点击对象选中 · 拖拽移动 · 清晰度≥150% 自动加载 8K 原画质');
@@ -376,6 +395,16 @@
         zoneBar.hidden = state.level !== 'interior';
         Array.prototype.forEach.call(zoneBar.querySelectorAll('[data-moon-zone]'), function (b) { var active = b.getAttribute('data-moon-zone') === state.zone; b.classList.toggle('active', active); b.setAttribute('aria-selected', active ? 'true' : 'false'); });
         if (state.level === 'interior') { var zdef = INTERIOR_ZONES.filter(function (z) { return z.id === state.zone; })[0]; if (zdef) levelSub.textContent = ld.sub + ' · ' + zdef.name + '（' + zdef.desc + '）'; }
+        var alerts = [];
+        if (Number(p.oxygen) < 60) alerts.push(['danger', '氧浓度低 ' + Math.round(p.oxygen) + '%']);
+        if (Number(p.power) < 25) alerts.push(['warn', '能源不足 ' + Math.round(p.power) + '%']);
+        if (Number(p.habitatTemp) < -20) alerts.push(['warn', '舱温过低 ' + Math.round(p.habitatTemp) + '℃']);
+        if (Number(p.habitatTemp) > 40) alerts.push(['danger', '舱温过高 ' + Math.round(p.habitatTemp) + '℃']);
+        var allAlertDefs = [].concat(SURFACE_OBJECTS, INTERIOR_OBJECTS); var warnObjCount = 0, lowEffCount = 0;
+        allAlertDefs.forEach(function (o) { var st = state.objects[o.id]; if (!st) return; if (st.status === 'warning') warnObjCount++; else if (Number(st.efficiency) < 60) lowEffCount++; });
+        if (warnObjCount) alerts.push(['danger', '设备告警 ' + warnObjCount + ' 个']);
+        if (lowEffCount) alerts.push(['warn', '低效设备 ' + lowEffCount + ' 个']);
+        alertsEl.innerHTML = alerts.length ? alerts.map(function (a) { return '<span class="moon-alert moon-alert-' + a[0] + '">' + a[1] + '</span>'; }).join('') : '<span class="moon-alert moon-alert-ok">系统状态正常</span>';
         var sel = selectedDef();
         objInfo.innerHTML = sel ? '<b>' + sel.name + '</b><span>类型：' + kindName(sel.kind) + (sel.interior ? ' · 可进入内部' : '') + ' · 状态：' + statusLabel(state.objects[sel.id].status) + ' · 效率 ' + Math.round(state.objects[sel.id].efficiency) + '%</span>' : '<span class="moon-muted">未选中对象。可从上方列表选择，或直接点击 3D 场景对象。</span>';
         var showControls = !!sel;
@@ -1131,6 +1160,7 @@
           earthMesh.rotation.y += dt * 0.06; moonLarge.rotation.y += dt * 0.025; spaceMoon.rotation.y += dt * 0.03; spaceGroupSurfaceEarth.rotation.y += dt * 0.04; moonEarth.rotation.y += dt * 0.05;
           if (earthCloudsMesh) earthCloudsMesh.rotation.y += dt * 0.075; earthNightMesh.rotation.y = earthMesh.rotation.y; skyDome.rotation.y += dt * 0.004; dustPoints.rotation.y += dt * 0.012; if (beacon) { beacon.scale.setScalar(1 + Math.sin(now * 0.006) * 0.35); beaconLight.intensity = 0.55 + Math.max(0, Math.sin(now * 0.006)) * 0.85; }
           pin.scale.setScalar(1 + Math.sin(now * 0.003) * 0.12); selectionRing.material.opacity = 0.65 + Math.sin(now * 0.005) * 0.25;
+          Object.keys(statusLights).forEach(function (k) { var sl = statusLights[k]; var sv = state.objects[k]; if (!sl || !sv) return; var base = 0.72 + (Number(sv.efficiency) || 0) / 110; sl.scale.setScalar(base * (sv.status === 'warning' ? 0.95 + Math.abs(Math.sin(now * 0.006)) * 0.5 : 1)); });
           var rover = objectNodes['rover_1']; if (rover && state.level === 'surface' && state.selectedId !== 'rover_1') { var rv = state.objects['rover_1']; rover.position.x = rv.x + Math.sin(now * 0.00055) * 0.35; rover.rotation.y = (rv.rot || 0) * Math.PI / 180 + Math.sin(now * 0.00055) * 0.18; }
           var dish = objectNodes['comm_tower']; if (dish) dish.rotation.y = Math.sin(now * 0.0004) * 0.16;
           var h1 = objectNodes['astronaut_1']; if (h1) h1.position.y = Math.max(0, Math.sin(now * 0.0018) * 0.035);
@@ -1271,6 +1301,7 @@
             }
           }
           ctx.restore();
+          if ((saved.status === 'warning' || Number(saved.efficiency) < 60)) { var alertPulse = 0.45 + Math.abs(Math.sin(t * 0.006)) * 0.5; ctx.strokeStyle = 'rgba(255,145,69,' + alertPulse + ')'; ctx.lineWidth = 2; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.ellipse(baseX, baseY + 4, Math.max(26, w * 0.62), Math.max(10, h * 0.19), 0, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); }
           if (selected) { ctx.strokeStyle = '#5be4ff'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.ellipse(baseX, baseY + 4, Math.max(22, w * 0.55), Math.max(8, h * 0.16), 0, 0, Math.PI * 2); ctx.stroke(); }
           drawLabel(o.name, baseX, baseY - h - 4, selected ? '#6fe4ff' : 'rgba(90,170,230,.55)', selected);
           var sDot = statusColor(saved.status || 'online'); ctx.fillStyle = sDot; ctx.beginPath(); ctx.arc(baseX + Math.max(18, w * 0.45), baseY - h - 14, 4.2 + (Number(saved.efficiency) || 0) / 160, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = 'rgba(0,0,0,.65)'; ctx.lineWidth = 1; ctx.stroke();
