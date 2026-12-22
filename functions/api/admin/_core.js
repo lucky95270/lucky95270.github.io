@@ -3682,15 +3682,15 @@ async function handleSettings(request, env, db, seg, method, url, auth) {
   }
   if (method === 'PUT') {
     const body = await readJson(request);
-    const settingReason = str(body.reason, 300);
-    if (!settingReason) fail(400, 'reason_required');
+    const settingReason = requireReason(body);
     const requestedScope = body.scope ? str(body.scope, 20) : (auth.effectiveScope === 'platform' ? 'platform' : 'tenant');
     if (!['platform', 'tenant'].includes(requestedScope)) fail(400, 'scope_invalid');
     const scope = requestedScope; const key = str(body.key, 80); if (!key) fail(400, 'key_required');
     const allowedSettingKeys = scope === 'platform' ? ['security'] : ['site', 'security', 'seo', 'content', 'integrations', 'service'];
     if (!allowedSettingKeys.includes(key)) fail(400, 'invalid_setting_key');
     if (scope === 'platform') { requirePlatform(auth); requirePerm(auth, 'platform.security.manage'); } else { requireTenant(auth); if (!settingPermission(auth, 'tenant', key, 'manage')) fail(403, 'permission_denied'); }
-    const value = body.value && typeof body.value === 'object' && !Array.isArray(body.value) ? body.value : {};
+    if (!body.value || typeof body.value !== 'object' || Array.isArray(body.value)) fail(400, 'value_invalid');
+    const value = body.value;
     let valueJson = '';
     try { valueJson = JSON.stringify(value); } catch (e) { fail(400, 'value_invalid'); }
     if (valueJson.length > 100000) fail(413, 'value_too_large');
@@ -3729,6 +3729,8 @@ async function handleSettings(request, env, db, seg, method, url, auth) {
 async function handleAudit(request, env, db, seg, method, url, auth) {
 
   const exportMode = seg[0] === 'export';
+  if (exportMode && seg.length > 1) fail(404, 'not_found');
+  if (!exportMode && seg.length) fail(404, 'not_found');
   if (auth.effectiveScope === 'platform' && !auth.supportMode) { requirePlatform(auth); requirePerm(auth, exportMode ? 'platform.audit.export' : 'platform.audit.view'); }
   else { requireTenant(auth); requirePerm(auth, exportMode ? 'tenant.audit.export' : 'tenant.audit.view'); }
   if (method !== 'GET') fail(405, 'method_not_allowed');
@@ -3736,8 +3738,9 @@ async function handleAudit(request, env, db, seg, method, url, auth) {
   if (exportMode) { page = 1; pageSize = 10000; offset = 0; }
   const exportReason = exportMode ? str(url.searchParams.get('reason'), 300) : '';
   if (exportMode && !exportReason) fail(400, 'reason_required');
-  const from = int(url.searchParams.get('from'), 0); const to = int(url.searchParams.get('to'), 0);
-  if (from < 0 || to < 0 || (from && to && from > to)) fail(400, 'invalid_time_range');
+  const fromRaw = url.searchParams.get('from'); const toRaw = url.searchParams.get('to');
+  const from = fromRaw && fromRaw.trim() !== '' ? Number(fromRaw) : 0; const to = toRaw && toRaw.trim() !== '' ? Number(toRaw) : 0;
+  if (!Number.isFinite(from) || !Number.isFinite(to) || from < 0 || to < 0 || (from && to && from > to)) fail(400, 'invalid_time_range');
   const where = []; const args = [];
   if (!(auth.effectiveScope === 'platform' && !auth.supportMode)) { where.push('tenant_id=?'); args.push(auth.tenantId); }
   else {
