@@ -1152,7 +1152,7 @@ async function handleChangePassword(request, env, db) {
   if (!user || user.status !== 'active') fail(401, 'unauthorized');
   await enforceRateLimit(db, env, 'change-password:user', [row.user_id], 'PUBLIC_AUTH_CHANGE_PASSWORD_LIMIT', 10, 'PUBLIC_AUTH_CHANGE_PASSWORD_WINDOW_SEC', 900);
   if (!(await verifyPassword(oldPassword, user.password_hash))) fail(400, 'old_password_invalid');
-  if (oldPassword === newPassword) fail(400, 'password_reuse');
+  if (await verifyPassword(newPassword, user.password_hash)) fail(400, 'password_reuse');
   const basePolicy = validatePassword(newPassword);
   if (!basePolicy.ok) throw weakPasswordError(basePolicy);
   const policy = validatePassword(newPassword, { email: user.email, nickname: user.nickname, username: row.username });

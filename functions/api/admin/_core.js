@@ -195,6 +195,14 @@ function normalizeUserType(v, fallback = 'reader') {
   if (!TENANT_USER_TYPES.includes(s)) fail(400, 'invalid_user_type');
   return s;
 }
+async function isTenantAdminMember(db, tenantId, userId) {
+  const row = await first(db, "SELECT 1 AS ok FROM mt_tenant_users u WHERE u.id=? AND u.tenant_id=? AND (u.role_id IN (SELECT id FROM mt_roles WHERE scope='tenant' AND tenant_id=u.tenant_id AND role_key='tenant_admin') OR EXISTS (SELECT 1 FROM mt_tenant_user_roles ur JOIN mt_roles rr ON rr.id=ur.role_id AND rr.scope='tenant' AND rr.tenant_id=u.tenant_id WHERE ur.user_id=u.id AND rr.role_key='tenant_admin'))", userId, tenantId);
+  return !!row;
+}
+async function tenantAdminCount(db, tenantId) {
+  const row = await first(db, "SELECT COUNT(*) AS c FROM mt_tenant_users u WHERE u.tenant_id=? AND u.status='active' AND u.deleted_at IS NULL AND (u.role_id IN (SELECT id FROM mt_roles WHERE scope='tenant' AND tenant_id=u.tenant_id AND role_key='tenant_admin') OR EXISTS (SELECT 1 FROM mt_tenant_user_roles ur JOIN mt_roles rr ON rr.id=ur.role_id AND rr.scope='tenant' AND rr.tenant_id=u.tenant_id WHERE ur.user_id=u.id AND rr.role_key='tenant_admin'))", tenantId);
+  return Number(row && row.c || 0);
+}
 async function assertTenantLevel(db, tenantId, levelId) {
   if (!levelId) return '';
   const lv = await first(db, 'SELECT id FROM mt_levels WHERE id=? AND tenant_id=?', levelId, tenantId);
@@ -765,9 +773,9 @@ async function handleAuth(request, env, db, seg, method) {
     const existingInviteUser = await first(db, 'SELECT * FROM mt_tenant_users WHERE tenant_id=? AND lower(email)=? AND deleted_at IS NULL', inv.tenant_id, inv.email.toLowerCase());
     if (existingInviteUser && existingInviteUser.status !== 'active') fail(403, 'account_unavailable');
     if (existingInviteUser && invitedRoleId) {
-      const existingRole = await first(db, 'SELECT role_key FROM mt_roles WHERE id=? AND scope=? AND tenant_id=?', existingInviteUser.role_id || '', 'tenant', inv.tenant_id);
-      if (existingRole && existingRole.role_key === 'tenant_admin' && invitedRoleKey !== 'tenant_admin') {
-        const adminCount = Number((await first(db, "SELECT COUNT(*) AS c FROM mt_tenant_users u JOIN mt_roles r ON r.id=u.role_id WHERE u.tenant_id=? AND u.status='active' AND u.deleted_at IS NULL AND r.scope='tenant' AND r.tenant_id=? AND r.role_key='tenant_admin'", inv.tenant_id, inv.tenant_id))?.c || 0);
+      const existingInviteIsAdmin = await isTenantAdminMember(db, inv.tenant_id, existingInviteUser.id);
+      if (existingInviteIsAdmin && invitedRoleKey !== 'tenant_admin') {
+        const adminCount = await tenantAdminCount(db, inv.tenant_id);
         if (adminCount <= 1) fail(409, 'cannot_demote_last_admin');
       }
     }
@@ -1939,10 +1947,10 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
         if (action === 'disable') {
           if (id === auth.userId) throw new Error('cannot_disable_self');
           if (u.status === 'banned') throw new Error('use_unban_action');
-          const tr = await first(db, "SELECT role_key FROM mt_roles WHERE id=? AND scope='tenant' AND tenant_id=?", u.role_id, tenantId);
+          const targetIsAdmin = await isTenantAdminMember(db, tenantId, id);
           let disUpd;
-          if (tr && tr.role_key === 'tenant_admin') {
-            disUpd = await run(db, "UPDATE mt_tenant_users SET status=?, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL AND status=? AND (SELECT COUNT(*) FROM mt_tenant_users u JOIN mt_roles r ON r.id=u.role_id WHERE u.tenant_id=? AND u.status='active' AND u.deleted_at IS NULL AND r.scope='tenant' AND r.tenant_id=? AND r.role_key='tenant_admin') > 1", 'disabled', ts, id, tenantId, u.status, tenantId, tenantId);
+          if (targetIsAdmin) {
+            disUpd = await run(db, "UPDATE mt_tenant_users SET status=?, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL AND status=? AND (SELECT COUNT(*) FROM mt_tenant_users u WHERE u.tenant_id=? AND u.status='active' AND u.deleted_at IS NULL AND (u.role_id IN (SELECT id FROM mt_roles WHERE scope='tenant' AND tenant_id=u.tenant_id AND role_key='tenant_admin') OR EXISTS (SELECT 1 FROM mt_tenant_user_roles ur JOIN mt_roles rr ON rr.id=ur.role_id AND rr.scope='tenant' AND rr.tenant_id=u.tenant_id WHERE ur.user_id=u.id AND rr.role_key='tenant_admin'))) > 1", 'disabled', ts, id, tenantId, u.status, tenantId);
             if (!disUpd || !disUpd.meta || Number(disUpd.meta.changes) !== 1) throw new Error('cannot_disable_last_admin');
           } else {
             disUpd = await run(db, 'UPDATE mt_tenant_users SET status=?, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL AND status=?', 'disabled', ts, id, tenantId, u.status);
@@ -1970,9 +1978,9 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
           else if (role.role_key === 'tenant_reader') nextType = 'reader';
           else if (!u.user_type || nextType === 'reader' || nextType === 'author') nextType = userTypeForRoleKey(role.role_key);
           const roleSql = demoting
-            ? "UPDATE mt_tenant_users SET role_id=?, user_type=?, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL AND role_id=? AND status=? AND (SELECT COUNT(*) FROM mt_tenant_users u JOIN mt_roles r ON r.id=u.role_id WHERE u.tenant_id=? AND u.status='active' AND u.deleted_at IS NULL AND r.scope='tenant' AND r.tenant_id=? AND r.role_key='tenant_admin') > 1"
+            ? "UPDATE mt_tenant_users SET role_id=?, user_type=?, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL AND role_id=? AND status=? AND (SELECT COUNT(*) FROM mt_tenant_users u WHERE u.tenant_id=? AND u.status='active' AND u.deleted_at IS NULL AND (u.role_id IN (SELECT id FROM mt_roles WHERE scope='tenant' AND tenant_id=u.tenant_id AND role_key='tenant_admin') OR EXISTS (SELECT 1 FROM mt_tenant_user_roles ur JOIN mt_roles rr ON rr.id=ur.role_id AND rr.scope='tenant' AND rr.tenant_id=u.tenant_id WHERE ur.user_id=u.id AND rr.role_key='tenant_admin'))) > 1"
             : 'UPDATE mt_tenant_users SET role_id=?, user_type=?, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL AND role_id=? AND status=?';
-          const roleArgs = demoting ? [role.id, nextType, ts, id, tenantId, u.role_id, u.status, tenantId, tenantId] : [role.id, nextType, ts, id, tenantId, u.role_id || '', u.status];
+          const roleArgs = demoting ? [role.id, nextType, ts, id, tenantId, u.role_id, u.status, tenantId] : [role.id, nextType, ts, id, tenantId, u.role_id || '', u.status];
           const roleResults = await db.batch([
             db.prepare(roleSql).bind(...roleArgs),
             db.prepare('DELETE FROM mt_tenant_user_roles WHERE user_id=? AND role_id=? AND EXISTS (SELECT 1 FROM mt_tenant_users WHERE id=? AND tenant_id=? AND role_id=?)').bind(id, u.role_id || '', id, tenantId, role.id),
@@ -2082,7 +2090,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
     const tempGrants = await all(db, `SELECT g.id, g.role_id, g.permission_key, g.reason, g.expires_at, r.name AS role_name
       FROM mt_temp_grants g LEFT JOIN mt_roles r ON r.id=g.role_id AND r.scope='tenant' AND r.tenant_id=?
       WHERE g.tenant_id=? AND g.user_id=? AND g.revoked_at IS NULL AND g.expires_at>? ORDER BY g.created_at DESC`, tenantId, tenantId, id, now());
-    const logs = await all(db, "SELECT id, actor_name, action, object_label, reason, created_at FROM mt_audit_logs WHERE tenant_id=? AND (object_id=? OR (object_type='tenant_user' AND COALESCE(object_id,'')='' AND object_label=?)) ORDER BY created_at DESC LIMIT 20", tenantId, id, row.nickname);
+    const logs = await all(db, "SELECT id, actor_name, action, object_label, reason, created_at FROM mt_audit_logs WHERE tenant_id=? AND object_id=? ORDER BY created_at DESC LIMIT 20", tenantId, id);
     return respond(request, 'GET', { ok: true, user: serializeTenantUser(Object.assign({}, row, { role_name: (await first(db, "SELECT name FROM mt_roles WHERE id=? AND scope='tenant' AND tenant_id=?", row.role_id, tenantId))?.name || '' })), roles, tempGrants: tempGrants.map((g) => ({ id: g.id, roleId: g.role_id, roleName: g.role_name || '', permissionKey: g.permission_key || '', reason: g.reason || '', expiresAt: g.expires_at })), logs });
   }
   if (seg[1] === 'actions' && method === 'POST') {
@@ -2109,9 +2117,9 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
       const next = action === 'disable' ? 'disabled' : 'active';
       let userUpd;
       if (action === 'disable') {
-        const targetRole = await first(db, "SELECT role_key FROM mt_roles WHERE id=? AND scope='tenant' AND tenant_id=?", row.role_id || '', tenantId);
-        if (targetRole && targetRole.role_key === 'tenant_admin') {
-          userUpd = await run(db, "UPDATE mt_tenant_users SET status=?, updated_at=? WHERE id=? AND status=? AND (SELECT COUNT(*) FROM mt_tenant_users u JOIN mt_roles r ON r.id=u.role_id WHERE u.tenant_id=? AND u.status='active' AND u.deleted_at IS NULL AND r.scope='tenant' AND r.tenant_id=? AND r.role_key='tenant_admin') > 1", next, ts, id, row.status, tenantId, tenantId);
+        const targetIsAdmin = await isTenantAdminMember(db, tenantId, id);
+        if (targetIsAdmin) {
+          userUpd = await run(db, "UPDATE mt_tenant_users SET status=?, updated_at=? WHERE id=? AND status=? AND (SELECT COUNT(*) FROM mt_tenant_users u WHERE u.tenant_id=? AND u.status='active' AND u.deleted_at IS NULL AND (u.role_id IN (SELECT id FROM mt_roles WHERE scope='tenant' AND tenant_id=u.tenant_id AND role_key='tenant_admin') OR EXISTS (SELECT 1 FROM mt_tenant_user_roles ur JOIN mt_roles rr ON rr.id=ur.role_id AND rr.scope='tenant' AND rr.tenant_id=u.tenant_id WHERE ur.user_id=u.id AND rr.role_key='tenant_admin'))) > 1", next, ts, id, row.status, tenantId);
           if (!userUpd || !userUpd.meta || Number(userUpd.meta.changes) !== 1) fail(409, 'cannot_disable_last_admin');
         } else {
           userUpd = await run(db, 'UPDATE mt_tenant_users SET status=?, updated_at=? WHERE id=? AND tenant_id=? AND status=? AND deleted_at IS NULL', next, ts, id, tenantId, row.status);
@@ -2151,9 +2159,9 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
       const next = action === 'ban' ? 'banned' : 'active';
       let banUpd;
       if (action === 'ban') {
-        const targetRole = await first(db, "SELECT role_key FROM mt_roles WHERE id=? AND scope='tenant' AND tenant_id=?", row.role_id || '', tenantId);
-        if (targetRole && targetRole.role_key === 'tenant_admin') {
-          banUpd = await run(db, "UPDATE mt_tenant_users SET status=?, ban_reason=?, updated_at=? WHERE id=? AND status=? AND (SELECT COUNT(*) FROM mt_tenant_users u JOIN mt_roles r ON r.id=u.role_id WHERE u.tenant_id=? AND u.status='active' AND u.deleted_at IS NULL AND r.scope='tenant' AND r.tenant_id=? AND r.role_key='tenant_admin') > 1", next, reason, ts, id, row.status, tenantId, tenantId);
+        const targetIsAdmin = await isTenantAdminMember(db, tenantId, id);
+        if (targetIsAdmin) {
+          banUpd = await run(db, "UPDATE mt_tenant_users SET status=?, ban_reason=?, updated_at=? WHERE id=? AND status=? AND (SELECT COUNT(*) FROM mt_tenant_users u WHERE u.tenant_id=? AND u.status='active' AND u.deleted_at IS NULL AND (u.role_id IN (SELECT id FROM mt_roles WHERE scope='tenant' AND tenant_id=u.tenant_id AND role_key='tenant_admin') OR EXISTS (SELECT 1 FROM mt_tenant_user_roles ur JOIN mt_roles rr ON rr.id=ur.role_id AND rr.scope='tenant' AND rr.tenant_id=u.tenant_id WHERE ur.user_id=u.id AND rr.role_key='tenant_admin'))) > 1", next, reason, ts, id, row.status, tenantId);
           if (!banUpd || !banUpd.meta || Number(banUpd.meta.changes) !== 1) fail(409, 'cannot_ban_last_admin');
         } else {
           banUpd = await run(db, 'UPDATE mt_tenant_users SET status=?, ban_reason=?, updated_at=? WHERE id=? AND tenant_id=? AND status=? AND deleted_at IS NULL', next, reason, ts, id, tenantId, row.status);
@@ -2188,8 +2196,8 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
       if ((role.role_key === 'tenant_admin' || (oldRole && oldRole.role_key === 'tenant_admin')) && role.role_key !== (oldRole && oldRole.role_key) && !callerAdmin) fail(403, 'tenant_admin_required');
       await assertCanGrantRole(db, auth, role);
       if (oldRole && oldRole.role_key === 'tenant_admin' && role.role_key !== 'tenant_admin' && row.status === 'active' && !row.deleted_at) {
-        const count = await first(db, "SELECT COUNT(*) AS c FROM mt_tenant_users u JOIN mt_roles r ON r.id=u.role_id WHERE u.tenant_id=? AND u.status='active' AND u.deleted_at IS NULL AND r.scope='tenant' AND r.tenant_id=? AND r.role_key='tenant_admin'", tenantId, tenantId);
-        if (Number(count && count.c || 0) <= 1) fail(400, 'cannot_demote_last_admin');
+        const count = await tenantAdminCount(db, tenantId);
+        if (count <= 1) fail(400, 'cannot_demote_last_admin');
         demoteLastGuard = true;
       }
       roleId = role.id;
@@ -2218,8 +2226,8 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
     if (nextPasswordHash) patchArgs.push(nextPasswordHash);
     patchArgs.push(id, row.role_id || '', row.status, tenantId, row.updated_at);
     if (demoteLastGuard) {
-      patchSql += " AND (SELECT COUNT(*) FROM mt_tenant_users u JOIN mt_roles r ON r.id=u.role_id WHERE u.tenant_id=? AND u.status='active' AND u.deleted_at IS NULL AND r.scope='tenant' AND r.tenant_id=? AND r.role_key='tenant_admin') > 1";
-      patchArgs.push(tenantId, tenantId);
+      patchSql += " AND (SELECT COUNT(*) FROM mt_tenant_users u WHERE u.tenant_id=? AND u.status='active' AND u.deleted_at IS NULL AND (u.role_id IN (SELECT id FROM mt_roles WHERE scope='tenant' AND tenant_id=u.tenant_id AND role_key='tenant_admin') OR EXISTS (SELECT 1 FROM mt_tenant_user_roles ur JOIN mt_roles rr ON rr.id=ur.role_id AND rr.scope='tenant' AND rr.tenant_id=u.tenant_id WHERE ur.user_id=u.id AND rr.role_key='tenant_admin'))) > 1";
+      patchArgs.push(tenantId);
     }
     if (nextLoginName) {
       patchSql += " AND NOT EXISTS (SELECT 1 FROM mt_tenant_users WHERE tenant_id=? AND id<>? AND lower(COALESCE(login_name,''))=lower(?) AND deleted_at IS NULL)";
@@ -2283,15 +2291,14 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
       if (String(ad.authorId || '') === id || (Array.isArray(ad.authorIds) && ad.authorIds.map(String).includes(id))) ownedArticles++;
     }
     if (ownedArticles > 0) fail(409, 'user_has_articles', { count: ownedArticles });
-    const delTargetRole = await first(db, "SELECT role_key FROM mt_roles WHERE id=? AND scope='tenant' AND tenant_id=?", row.role_id || '', tenantId);
     const delTs = now();
     const deletedEmail = 'deleted.' + id + '.' + row.email;
-    const isAdminRole = !!(delTargetRole && delTargetRole.role_key === 'tenant_admin');
+    const isAdminRole = await isTenantAdminMember(db, tenantId, id);
     const delSql = isAdminRole
-      ? "UPDATE mt_tenant_users SET deleted_at=?, status=?, email=?, password_hash=?, updated_at=? WHERE id=? AND deleted_at IS NULL AND status=? AND (SELECT COUNT(*) FROM mt_tenant_users u JOIN mt_roles r ON r.id=u.role_id WHERE u.tenant_id=? AND u.status='active' AND u.deleted_at IS NULL AND r.scope='tenant' AND r.tenant_id=? AND r.role_key='tenant_admin') > 1"
+      ? "UPDATE mt_tenant_users SET deleted_at=?, status=?, email=?, password_hash=?, updated_at=? WHERE id=? AND deleted_at IS NULL AND status=? AND (SELECT COUNT(*) FROM mt_tenant_users u WHERE u.tenant_id=? AND u.status='active' AND u.deleted_at IS NULL AND (u.role_id IN (SELECT id FROM mt_roles WHERE scope='tenant' AND tenant_id=u.tenant_id AND role_key='tenant_admin') OR EXISTS (SELECT 1 FROM mt_tenant_user_roles ur JOIN mt_roles rr ON rr.id=ur.role_id AND rr.scope='tenant' AND rr.tenant_id=u.tenant_id WHERE ur.user_id=u.id AND rr.role_key='tenant_admin'))) > 1"
       : 'UPDATE mt_tenant_users SET deleted_at=?, status=?, email=?, password_hash=?, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL AND status=?';
     const delArgs = isAdminRole
-      ? [delTs, 'deleted', deletedEmail, '', delTs, id, row.status, tenantId, tenantId]
+      ? [delTs, 'deleted', deletedEmail, '', delTs, id, row.status, tenantId]
       : [delTs, 'deleted', deletedEmail, '', delTs, id, tenantId, row.status];
     const cond = 'EXISTS (SELECT 1 FROM mt_tenant_users WHERE id=? AND tenant_id=? AND deleted_at=? AND status=\'deleted\')';
     const cArgs = [id, tenantId, delTs];
@@ -3129,7 +3136,8 @@ function twinMatchRows(ws, relation, sourceTableId, sourceRow) {
 function twinPropagate(ws, tableId, rowId, fieldKey, value, changes) {
   const queue = [{ tableId, rowId, fieldKey, value }]; const visited = new Set();
   let guard = 0;
-  while (queue.length && guard++ < 500) {
+  while (queue.length) {
+    if (guard++ >= 500) fail(400, 'twin_propagation_limit', { message: '联动传播超过 500 个单元格，请简化同步映射或公式后重试' });
     const job = queue.shift();
     const key = job.tableId + '|' + job.rowId + '|' + job.fieldKey;
     if (visited.has(key)) continue; visited.add(key);

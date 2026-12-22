@@ -237,6 +237,8 @@ export function parseTrackedPath(raw) {
     if (!(year >= 2000 && year <= 2100)) return null;
     if (!(month >= 1 && month <= 12)) return null;
     if (!(day >= 1 && day <= 31)) return null;
+    const probe = new Date(Date.UTC(year, month - 1, day));
+    if (probe.getUTCFullYear() !== year || probe.getUTCMonth() !== month - 1 || probe.getUTCDate() !== day) return null;
     if (slug === '.' || slug === '..') return null;
     return { path: raw, kind: 'article' };
   }
