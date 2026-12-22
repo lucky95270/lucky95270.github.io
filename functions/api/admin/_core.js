@@ -3237,25 +3237,37 @@ async function twinSave(db, tenantId, workspace, existingRow, expectedUpdatedAt,
 function twinCoerceFieldValue(field, raw) {
   if (field.type === 'checkbox') return raw === true || raw === 1 || raw === '1' || raw === 'true';
   if (field.type === 'number') {
-    if (raw === '' || raw === null || raw === undefined) fail(400, 'invalid_number', { fields: [field.key], message: '请输入数字' });
+    if (raw === '' || raw === null || raw === undefined || (typeof raw === 'string' && raw.trim() === '')) fail(400, 'invalid_number', { fields: [field.key], message: '请输入数字' });
+    if (typeof raw === 'object') fail(400, 'invalid_value', { fields: [field.key], message: '该字段只接受数字值' });
     const n = Number(raw); if (!Number.isFinite(n)) fail(400, 'invalid_number', { fields: [field.key], message: '请输入数字' });
     return n;
   }
   if (field.type === 'select') {
+    if (raw !== undefined && raw !== null && typeof raw === 'object') fail(400, 'invalid_value', { fields: [field.key], message: '该字段只接受文本值' });
     const val = str(raw, 200);
     const opts = (field.options || []).map((o) => (typeof o === 'string' ? o : o.value));
     if (val !== '' && opts.length && !opts.includes(val)) fail(400, 'invalid_option', { fields: [field.key] });
     return val;
   }
   if (field.type === 'multi_select') {
-    const arr = Array.isArray(raw) ? raw.map((x) => str(x, 200)).filter(Boolean) : String(raw == null ? '' : raw).split(/[,，]/).map((x) => x.trim()).filter(Boolean);
+    let arr;
+    if (Array.isArray(raw)) {
+      if (raw.some((x) => x !== null && typeof x === 'object')) fail(400, 'invalid_value', { fields: [field.key], message: '多选字段只接受文本选项' });
+      arr = raw.map((x) => str(x, 200)).filter(Boolean);
+    } else {
+      if (raw !== undefined && raw !== null && typeof raw === 'object') fail(400, 'invalid_value', { fields: [field.key], message: '多选字段只接受文本选项' });
+      arr = String(raw == null ? '' : raw).split(/[,，]/).map((x) => x.trim()).filter(Boolean);
+    }
     const opts = (field.options || []).map((o) => (typeof o === 'string' ? o : o.value));
     if (opts.length && arr.some((x) => !opts.includes(x))) fail(400, 'invalid_option', { fields: [field.key] });
     return arr.slice(0, 50);
   }
   if (raw && typeof raw === 'object') fail(400, 'invalid_value', { fields: [field.key], message: '该字段只接受文本值' });
   const val = twinFieldValue(raw);
-  if (field.type === 'date' && val && !/^\d{4}-\d{2}-\d{2}$/.test(val)) fail(400, 'invalid_date', { fields: [field.key], message: '日期格式必须为 YYYY-MM-DD' });
+  if (field.type === 'date' && val) {
+    const dt = new Date(val + 'T00:00:00Z');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(val) || Number.isNaN(dt.getTime()) || dt.toISOString().slice(0, 10) !== val) fail(400, 'invalid_date', { fields: [field.key], message: '日期格式必须为 YYYY-MM-DD 且为真实日期' });
+  }
   if (field.type === 'email' && val && !validAdminEmail(val)) fail(400, 'invalid_email', { fields: [field.key] });
   if (field.type === 'url' && val && !/^https?:\/\/[^\s]+$/i.test(val)) fail(400, 'invalid_url', { fields: [field.key] });
   return val;
@@ -3325,7 +3337,7 @@ async function handleTwinWorkspace(request, env, db, seg, method, url, auth) {
     requirePerm(auth, 'tenant.twin.manage');
     const body = await readJson(request);
     const reason = requireReason(body);
-    const rawWs = body.workspace && typeof body.workspace === 'object' ? body.workspace : null;
+    const rawWs = body.workspace && typeof body.workspace === 'object' && !Array.isArray(body.workspace) ? body.workspace : null;
     if (!rawWs) fail(400, 'twin_workspace_invalid', { message: 'workspace 必须为对象' });
     const workspace = normalizeTwinWorkspace(rawWs, true);
     const existing = await first(db, "SELECT * FROM mt_records WHERE scope='tenant' AND tenant_id=? AND resource='twin_workspace' AND deleted_at IS NULL LIMIT 1", tenantId);
