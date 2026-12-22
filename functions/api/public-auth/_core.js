@@ -925,7 +925,7 @@ async function handleLogin(request, env, db) {
   const expiresAt = ts + sessionTtlMs(env);
   await run(db, 'INSERT INTO public_sessions (token_hash, tenant_id, user_id, expires_at, created_at, last_seen_at, ip_hash, user_agent) VALUES (?,?,?,?,?,?,?,?)',
     tokenHash, tenant.id, user.id, expiresAt, ts, ts, ip, str(request.headers.get('User-Agent'), 300));
-  await run(db, 'UPDATE mt_tenant_users SET last_login_at=?, last_active_at=?, updated_at=? WHERE id=? AND tenant_id=?', ts, ts, ts, user.id, tenant.id);
+  await run(db, 'UPDATE mt_tenant_users SET last_login_at=?, last_active_at=? WHERE id=? AND tenant_id=?', ts, ts, user.id, tenant.id);
   await writeAudit(db, { tenantId: tenant.id, userId: user.id, email: user.email, nickname: user.nickname, action: 'auth.public_login', ipHashValue: ip });
   const csrfToken = await csrfTokenForSession(token, env);
   const maxAge = Math.max(1, Math.floor((expiresAt - ts) / 1000));
@@ -1031,7 +1031,7 @@ async function handleReset(request, env, db) {
 
   const tokenHash = await hashResetToken(rawToken);
   const ts = now();
-  const row = await first(db, `SELECT r.*, u.email, u.nickname, n.username, u.status AS user_status, u.deleted_at,
+  const row = await first(db, `SELECT r.*, u.email, u.nickname, u.password_hash, n.username, u.status AS user_status, u.deleted_at,
       t.status AS tenant_status, t.expires_at AS tenant_expires_at
     FROM public_password_resets r
     JOIN mt_tenant_users u ON u.id=r.user_id AND u.tenant_id=r.tenant_id
@@ -1044,6 +1044,7 @@ async function handleReset(request, env, db) {
   }
   const policy = validatePassword(password, { email: row.email, nickname: row.nickname, username: row.username });
   if (!policy.ok) throw weakPasswordError(policy);
+  if (row.password_hash && await verifyPassword(password, row.password_hash)) fail(400, 'password_reuse', { message: '新密码不能与当前密码相同' });
 
   const passwordHash = await hashPassword(password);
   // 令牌消费、改密与撤销会话必须同批原子完成：条件更新保证并发重放最多成功一次，
@@ -1089,7 +1090,7 @@ async function loadPublicSession(db, request) {
   if (!row.last_seen_at || now() - Number(row.last_seen_at) > 5 * 60 * 1000) {
     try {
       await run(db, 'UPDATE public_sessions SET last_seen_at=? WHERE token_hash=?', now(), tokenHash);
-      await run(db, 'UPDATE mt_tenant_users SET last_active_at=?, updated_at=? WHERE id=? AND tenant_id=?', now(), now(), row.user_id, row.tenant_id);
+      await run(db, 'UPDATE mt_tenant_users SET last_active_at=? WHERE id=? AND tenant_id=?', now(), row.user_id, row.tenant_id);
     } catch (e) {}
   }
   return session;

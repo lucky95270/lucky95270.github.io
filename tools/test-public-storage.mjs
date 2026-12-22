@@ -590,7 +590,7 @@ await test('公开存储访问更新用户最近活跃时间', async () => {
   const res = await callStorage(fake, 'GET', '/list', undefined, session);
   assertEqual(res.status, 200, 'storage list session status');
   const user = db.sqlite.prepare('SELECT last_active_at, updated_at FROM mt_tenant_users WHERE id=?').get('user_last_active');
-  assert(Number(user.last_active_at) > 0 && Number(user.updated_at) > 0, 'storage access must update tenant user activity timestamps');
+  assert(Number(user.last_active_at) > 0 && Number(user.updated_at) === 0, 'storage access must update last_active_at without bumping CAS updated_at');
 });
 
 await test('租户 expires_at 到期后公开存储实时拒绝', async () => {

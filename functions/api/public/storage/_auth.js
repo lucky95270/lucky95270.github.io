@@ -139,7 +139,7 @@ export async function requirePublicStorageSession(db, request) {
   if (!row.last_seen_at || now() - Number(row.last_seen_at) > 5 * 60 * 1000) {
     try {
       await run(db, 'UPDATE public_sessions SET last_seen_at=? WHERE token_hash=?', now(), tokenHash);
-      await run(db, 'UPDATE mt_tenant_users SET last_active_at=?, updated_at=? WHERE id=? AND tenant_id=?', now(), now(), row.user_id, row.tenant_id);
+      await run(db, 'UPDATE mt_tenant_users SET last_active_at=? WHERE id=? AND tenant_id=?', now(), row.user_id, row.tenant_id);
     } catch (e) {}
   }
   return {

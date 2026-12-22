@@ -934,6 +934,7 @@ async function listTenants(db, url, auth, forceTrash = false, exportAll = false)
   if (from < 0 || to < 0 || (from && to && from > to)) fail(400, 'invalid_time_range');
   const whereSql = where.length ? 'WHERE ' + where.join(' AND ') : '';
   const total = Number((await first(db, 'SELECT COUNT(*) AS c FROM mt_tenants t ' + whereSql, ...args))?.c || 0);
+  if (exportAll && total > 10000) fail(413, 'export_too_large', { total, limit: 10000 });
   const rows = await all(db, 'SELECT t.*, p.name AS plan_name, (SELECT COUNT(*) FROM mt_tenant_users u WHERE u.tenant_id=t.id AND u.deleted_at IS NULL) AS user_count, (SELECT COUNT(*) FROM mt_records r WHERE r.scope=\'tenant\' AND r.tenant_id=t.id AND r.resource=\'articles\' AND r.deleted_at IS NULL) AS article_count FROM mt_tenants t LEFT JOIN mt_plans p ON p.id=t.plan_id ' + whereSql + ' ORDER BY t.created_at DESC LIMIT ? OFFSET ?', ...args, pageSize, offset);
   return { tenants: rows.map(serializeTenant), rows: rows.map(serializeTenant), total, page, pageSize, pages: Math.max(1, Math.ceil(total / pageSize)) };
 }
@@ -1920,7 +1921,8 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
   if (seg[0] === 'export' && method === 'GET') {
     requirePerm(auth, 'tenant.users.export'); const reason = str(url.searchParams.get('reason'), 300); if (!reason) fail(400, 'reason_required');
     const { whereSql, args } = buildTenantUserWhere(url, tenantId);
-    const users = await all(db, "SELECT u.*, r.name AS role_name, l.name AS level_name FROM mt_tenant_users u LEFT JOIN mt_roles r ON r.id=u.role_id AND r.scope='tenant' AND r.tenant_id=u.tenant_id LEFT JOIN mt_levels l ON l.id=u.level_id AND l.tenant_id=u.tenant_id " + whereSql + ' ORDER BY u.created_at DESC', ...args);
+    const users = await all(db, "SELECT u.*, r.name AS role_name, l.name AS level_name FROM mt_tenant_users u LEFT JOIN mt_roles r ON r.id=u.role_id AND r.scope='tenant' AND r.tenant_id=u.tenant_id LEFT JOIN mt_levels l ON l.id=u.level_id AND l.tenant_id=u.tenant_id " + whereSql + ' ORDER BY u.created_at DESC LIMIT 10001', ...args);
+    if (users.length > 10000) fail(413, 'export_too_large', { limit: 10000 });
     const rows = users.map((u) => ({ 用户ID: u.id, 昵称: u.nickname, 邮箱: u.email, 手机号: u.phone || '', 登录账号: u.login_name || '', 角色: u.role_name || '', 等级: u.level_name || '', 类型: u.user_type, 状态: u.status, 标签: safeJson(u.tags_json, []).join(' '), 成长值: u.growth_value == null ? 0 : u.growth_value, 禁言至: u.muted_until ? new Date(u.muted_until).toISOString() : '', 禁言原因: u.mute_reason || '', 封禁原因: u.ban_reason || '', 最近登录: u.last_login_at ? new Date(u.last_login_at).toISOString() : '', 最近活跃: u.last_active_at ? new Date(u.last_active_at).toISOString() : '', 备注: u.remark || '', 注册时间: new Date(u.created_at).toISOString() }));
     await audit(db, auth, 'user.export', 'tenant_user', '', '用户列表导出', reason, null, { count: rows.length }, { ipHash: await ipHash(request, env) });
     return textResponse(request, 'GET', '\ufeff' + csv(rows, ['用户ID', '昵称', '邮箱', '手机号', '登录账号', '角色', '等级', '类型', '状态', '标签', '成长值', '禁言至', '禁言原因', '封禁原因', '最近登录', '最近活跃', '备注', '注册时间']), 'text/csv; charset=utf-8', 'tenant-users.csv');
@@ -3244,7 +3246,8 @@ async function handleRecords(request, env, db, seg, method, url, auth, resource)
     const where = ['scope=?', 'tenant_id=?', 'resource=?', 'deleted_at IS NULL']; const args = [cfg.scope, tenantId, resource];
     const q = str(url.searchParams.get('q'), 100); if (q) { where.push("(name LIKE ? ESCAPE '\\' OR data_json LIKE ? ESCAPE '\\' OR status LIKE ? ESCAPE '\\')"); const l = likePattern(q); args.push(l, l, l); }
     const status = str(url.searchParams.get('status'), 40); if (status) { where.push('status=?'); args.push(status); }
-    const rows = await all(db, 'SELECT * FROM mt_records WHERE ' + where.join(' AND ') + ' ORDER BY updated_at DESC', ...args);
+    const rows = await all(db, 'SELECT * FROM mt_records WHERE ' + where.join(' AND ') + ' ORDER BY updated_at DESC LIMIT 10001', ...args);
+    if (rows.length > 10000) fail(413, 'export_too_large', { limit: 10000 });
     const list = rows.map(recordRow); const keys = Array.from(new Set(list.reduce((a, r) => a.concat(Object.keys(r.data || {})), [])));
     const headers = ['ID', '名称', '状态'].concat(keys.map((k) => k));
     const csvRows = list.map((r) => Object.assign({ ID: r.id, 名称: r.name, 状态: r.status }, r.data || {}));

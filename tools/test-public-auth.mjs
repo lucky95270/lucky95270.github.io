@@ -622,6 +622,13 @@ await test('公开重置密码作废遗留管理员重置令牌', async () => {
   const ts = Date.now();
   db.sqlite.prepare('INSERT INTO mt_password_resets (id, scope, user_id, token_hash, expires_at, used_at, created_at) VALUES (?,?,?,?,?,NULL,?)').run('reset-legacy-' + ts, 'tenant', user.id, 'reset-legacy-hash-' + ts, ts + 3600000, ts);
   db.sqlite.prepare('INSERT INTO public_password_resets (id, tenant_id, user_id, token_hash, expires_at, used_at, created_at, requested_ip_hash) VALUES (?,?,?,?,?,NULL,?,?)').run('reset-other-' + ts, user.tenant_id, user.id, 'reset-other-hash-' + ts, ts + 3600000, ts, 'test');
+  const activityBefore = db.sqlite.prepare('SELECT updated_at FROM mt_tenant_users WHERE id=?').get(user.id).updated_at;
+  const beforeLogin = await login(email, pwd);
+  assertEqual(beforeLogin.status, 200, 'login before reset success');
+  assertEqual(db.sqlite.prepare('SELECT updated_at FROM mt_tenant_users WHERE id=?').get(user.id).updated_at, activityBefore, 'public login must not bump user CAS updated_at');
+  const reuseReset = await callAuth('POST', '/reset-password', { token, password: pwd }, undefined);
+  assertEqual(reuseReset.status, 400, 'reset to current password must fail');
+  assertEqual(reuseReset.data.error, 'password_reuse', 'reset reuse error code');
   const reset = await callAuth('POST', '/reset-password', { token, password: 'ResetHarbor#94Lamp' }, undefined);
   assertEqual(reset.status, 200, 'public reset password success');
   assert(db.sqlite.prepare('SELECT used_at FROM mt_password_resets WHERE id=?').get('reset-legacy-' + ts).used_at, 'public reset must invalidate legacy admin reset tokens');
