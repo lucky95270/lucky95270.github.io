@@ -133,12 +133,12 @@
 
   function initState(ws, updatedAt) {
     var previousScene = S && S.sceneId;
-    var previousGis = S && S.gisMode ? S.gisMode : 'three';
+    var previousGis = S && ['three', 'navara', 'moon'].includes(S.gisMode) ? S.gisMode : 'three';
     S = {
       ws: ws || { title: '', tables: [], relations: [], views: [], scenes: [] }, updatedAt: Number(updatedAt) || 0,
       activeViewId: '', activeTableId: '', selectedRowId: '', selectedObjectId: '', search: '', sortField: '', sortDir: 'asc',
       sceneId: previousScene || '', camera: S && S.camera ? S.camera : { rotX: 0.52, rotY: -0.62, zoom: 1, panX: 0, panY: 0 }, showLabels: true, lastChanges: [], toastMsg: '',
-      gisMode: previousGis, navaraHandle: null, navaraToken: 0
+      gisMode: previousGis, navaraHandle: null, navaraToken: 0, moonHandle: null, moonToken: 0, moonSaveTimer: 0
     };
     var views = S.ws.views || [];
     var twinView = views.filter(function (v) { return v.type === 'twin3d'; })[0];
@@ -434,6 +434,8 @@
     if (RAF) { cancelAnimationFrame(RAF); RAF = 0; }
     if (S.navaraHandle) { try { S.navaraHandle.dispose(); } catch (e) {} S.navaraHandle = null; }
     S.navaraToken = (S.navaraToken || 0) + 1;
+    if (S.moonHandle) { try { S.moonHandle.dispose(); } catch (e) {} S.moonHandle = null; }
+    S.moonToken = (S.moonToken || 0) + 1;
     var ws = S.ws;
     var view = viewOf(S.activeViewId) || (ws.views || [])[0] || null;
     if (view) { S.activeViewId = view.id; S.activeTableId = view.tableId; }
@@ -634,7 +636,7 @@
     var fields = (table.fields || []).filter(function (f) { return f.key !== 'id'; }).slice(0, 5);
     var boundCount = (sceneDef.bindings || []).filter(function (b) { return b.tableId === table.id; }).length;
     var html = '<div class="tw-twin-head"><div><h2>' + esc(view.name) + ' <span class="tw-view-type">3D 孪生联动</span></h2><p>' + esc(table.name) + ' · ' + rows.length + ' 条记录 · 已绑定 ' + boundCount + ' 个 3D 对象</p></div>' +
-      '<div class="tw-view-actions"><div class="tw-stage-modes" role="tablist" aria-label="3D 引擎模式"><button type="button" class="tw-mode-btn' + (S.gisMode !== 'navara' ? ' active' : '') + '" data-tw-op="mode-three">WebGL 3D 孪生</button><button type="button" class="tw-mode-btn' + (S.gisMode === 'navara' ? ' active' : '') + '" data-tw-op="mode-navara">Navara GIS 地球</button></div><select class="a-select tw-scene-select" data-tw-scene-select>' + selectOptions(scenes.map(function (s) { return [s.id, s.name]; }), sceneDef.id) + '</select>' +
+      '<div class="tw-view-actions"><div class="tw-stage-modes" role="tablist" aria-label="3D 引擎模式"><button type="button" class="tw-mode-btn' + (S.gisMode === 'three' ? ' active' : '') + '" data-tw-op="mode-three">WebGL 3D 孪生</button><button type="button" class="tw-mode-btn' + (S.gisMode === 'navara' ? ' active' : '') + '" data-tw-op="mode-navara">Navara GIS 地球</button><button type="button" class="tw-mode-btn' + (S.gisMode === 'moon' ? ' active' : '') + '" data-tw-op="mode-moon">Moon 月面基地</button></div><select class="a-select tw-scene-select" data-tw-scene-select>' + selectOptions(scenes.map(function (s) { return [s.id, s.name]; }), sceneDef.id) + '</select>' +
       '<button class="a-btn" type="button" data-tw-op="toggle-labels">' + (S.showLabels ? '隐藏标注' : '显示标注') + '</button>' +
       (canManage ? '<button class="a-btn" type="button" data-tw-op="auto-bind">自动绑定当前表</button><button class="a-btn" type="button" data-tw-op="bind-object">绑定对象</button><button class="a-btn" type="button" data-tw-op="link">⇄ 联动操作</button>' : '') + '</div></div>';
     html += '<div class="tw-twin-layout"><div class="tw-twin-table"><div class="tw-twin-table-head"><span>记录联动</span><input class="a-input tw-mini-search" data-tw-search type="search" placeholder="搜索…" value="' + esc(S.search) + '"></div><div class="tw-twin-rows">';
@@ -646,11 +648,13 @@
     });
     if (!rows.length) html += '<div class="tw-empty-mini">暂无记录</div>';
     html += '</div>' + (canManage ? '<div class="tw-binding-list"><div class="tw-binding-title">3D 绑定 <button type="button" class="tw-mini-btn" data-tw-op="bind-object">＋</button></div>' + ((sceneDef.bindings || []).length ? sceneDef.bindings.slice(0, 30).map(function (b) { var tb = tableOf(b.tableId), r = tb ? rowOf(tb, b.rowId) : null; return '<div class="tw-binding-row' + (S.selectedObjectId === b.objectId ? ' is-selected' : '') + '"><button type="button" data-tw-bind-pick="' + esc(b.objectId) + '">◆ ' + esc(b.objectId) + '</button>' + (canManage ? '<span class="tw-bind-del" role="button" tabindex="0" data-tw-bind-del="' + esc(b.objectId) + '" title="解除绑定" aria-label="解除绑定">×</span>' : '') + '<small>' + esc((tb ? tb.name : '?') + ' · ' + (r ? (r.name || r.title || r.id) : '—')) + '</small></div>'; }).join('') : '<div class="tw-empty-mini">尚未绑定</div>') + '</div>' : '') + '</div>';
-    var engineLabel = S.gisMode === 'navara' ? 'MapLibre Navara · 真实地形 / 卫星影像 / GeoJSON 站点' : (window.MGScene3D && window.MGScene3D.ENGINE === 'three-webgl' ? 'Three.js WebGL 2 · PBR 光照 / 阴影 / 标注 / 拾取' : 'Canvas 3D 渲染');
+    var engineLabel = S.gisMode === 'navara' ? 'MapLibre Navara · 真实地形 / 卫星影像 / GeoJSON 站点' : (S.gisMode === 'moon' ? 'MoonBase Alpha · 太空 / 月球 / 月面基地 / 基地内部 四级尺度' : (window.MGScene3D && window.MGScene3D.ENGINE === 'three-webgl' ? 'Three.js WebGL 2 · PBR 光照 / 阴影 / 标注 / 拾取' : 'Canvas 3D 渲染'));
     var stageInner = S.gisMode === 'navara'
       ? '<div class="tw-canvas-wrap tw-navara-wrap"><div id="tw-navara-container" class="tw-navara-container"></div><div id="tw-navara-msg" class="tw-navara-msg">正在按需加载 MapLibre Navara 3D 地球引擎（首次约数十 MB，失败会自动回退本地 3D 孪生）…</div></div>'
-      : '<div class="tw-canvas-wrap"><canvas id="tw-3d-canvas" class="tw-3d-canvas" width="960" height="540" aria-label="3D 数字孪生场景，可拖动旋转、滚轮缩放、点击对象定位记录"></canvas></div>';
-    html += '<div class="tw-twin-stage"><div class="tw-stage-toolbar"><span class="tw-stage-engine">' + esc(engineLabel) + '</span><span class="tw-stage-hint">' + (S.gisMode === 'navara' ? '拖动浏览地球 · 点击左侧记录飞往站点 · 地理坐标来自「站点与机房」lng/lat' : '拖动旋转 · 滚轮缩放 · 点击对象定位记录') + '</span></div>' + stageInner + '<div class="tw-stage-foot"><div class="tw-stage-stat"><b>' + esc(sceneDef.scene && sceneDef.scene.title || sceneDef.title) + '</b><span>' + esc((sceneDef.scene && sceneDef.scene.subtitle) || '') + '</span></div><div class="tw-stage-actions"><button type="button" class="a-btn a-btn-sm" data-tw-op="reset-cam">重置视角</button><button type="button" class="a-btn a-btn-sm" data-tw-op="zoom-in">＋</button><button type="button" class="a-btn a-btn-sm" data-tw-op="zoom-out">−</button></div></div></div></div>';
+      : (S.gisMode === 'moon'
+        ? '<div class="tw-canvas-wrap tw-moon-wrap"><div id="tw-moon-container" class="tw-moon-container"></div><div id="tw-moon-msg" class="tw-navara-msg">正在加载月面基地多尺度数字孪生场景…</div></div>'
+        : '<div class="tw-canvas-wrap"><canvas id="tw-3d-canvas" class="tw-3d-canvas" width="960" height="540" aria-label="3D 数字孪生场景，可拖动旋转、滚轮缩放、点击对象定位记录"></canvas></div>');
+    html += '<div class="tw-twin-stage"><div class="tw-stage-toolbar"><span class="tw-stage-engine">' + esc(engineLabel) + '</span><span class="tw-stage-hint">' + (S.gisMode === 'navara' ? '拖动浏览地球 · 点击左侧记录飞往站点 · 地理坐标来自「站点与机房」lng/lat' : (S.gisMode === 'moon' ? '太空→月球→月面基地→基地内部 · 点击对象进入/选中 · 拖拽移动 · 面板调参' : '拖动旋转 · 滚轮缩放 · 点击对象定位记录')) + '</span></div>' + stageInner + '<div class="tw-stage-foot"><div class="tw-stage-stat"><b>' + esc(sceneDef.scene && sceneDef.scene.title || sceneDef.title) + '</b><span>' + esc((sceneDef.scene && sceneDef.scene.subtitle) || '') + '</span></div><div class="tw-stage-actions"><button type="button" class="a-btn a-btn-sm" data-tw-op="reset-cam">重置视角</button><button type="button" class="a-btn a-btn-sm" data-tw-op="zoom-in">＋</button><button type="button" class="a-btn a-btn-sm" data-tw-op="zoom-out">−</button></div></div></div></div>';
     return html;
   }
   function openBindObject(sceneDef) {
@@ -757,8 +761,58 @@
       if (msg) { var rawErr = String((e && e.message) || ''); var friendly = /fetch|import|network|module/i.test(rawErr) ? '无法从 CDN 加载 Navara 模块，请检查网络连接后重试' : (/webgl|gpu|context|shader/i.test(rawErr) ? '当前浏览器 WebGL/GPU 初始化失败，无法运行 GIS 地球' : (rawErr || '初始化失败')); msg.hidden = false; msg.innerHTML = '<b>Navara GIS 引擎加载失败</b><span>' + esc(friendly) + '</span><button type="button" class="a-btn a-btn-sm" data-tw-op="mode-three">返回本地 3D 孪生</button>'; var rb = msg.querySelector('[data-tw-op="mode-three"]'); if (rb) rb.addEventListener('click', function () { S.gisMode = 'three'; renderAll(); }); }
     });
   }
+  function loadMoonScript() {
+    if (window.MGSceneMoon) return Promise.resolve(window.MGSceneMoon);
+    return new Promise(function (resolve, reject) {
+      var existing = document.querySelector('script[data-tw-moon]');
+      if (existing) { existing.addEventListener('load', function () { window.MGSceneMoon ? resolve(window.MGSceneMoon) : reject(new Error('月面场景脚本未就绪')); }); existing.addEventListener('error', function () { reject(new Error('月面场景脚本加载失败')); }); return; }
+      var sc = document.createElement('script'); sc.src = '/assets/js/scene3d-moon.js'; sc.setAttribute('data-tw-moon', '1');
+      sc.onload = function () { window.MGSceneMoon ? resolve(window.MGSceneMoon) : reject(new Error('月面场景脚本未就绪')); };
+      sc.onerror = function () { reject(new Error('月面场景脚本加载失败')); };
+      document.head.appendChild(sc);
+    });
+  }
+  function tableRowsOrEmpty(id) { var t = tableOf(id); return t ? (t.rows || []) : []; }
+  function mountMoon(view) {
+    var token = S.moonToken; var container = ROOT.querySelector('#tw-moon-container'); var msg = ROOT.querySelector('#tw-moon-msg');
+    if (!container) return;
+    loadMoonScript().then(function (moon) {
+      if (token !== S.moonToken || !container.isConnected) return;
+      var sceneDef = sceneOf(S.sceneId) || {}; sceneDef.scene = sceneDef.scene || {};
+      var handle = moon.mount(container, {
+        state: sceneDef.scene.moonState || null,
+        data: { assets: tableRowsOrEmpty('assets'), sites: tableRowsOrEmpty('sites'), tasks: tableRowsOrEmpty('tasks') },
+        onStateChange: function (st) {
+          sceneDef.scene.moonState = st;
+          if (S.moonSaveTimer) clearTimeout(S.moonSaveTimer);
+          S.moonSaveTimer = setTimeout(function () {
+            S.moonSaveTimer = 0;
+            if (S.gisMode !== 'moon' || !ROOT) return;
+            saveWorkspace('更新月面基地场景状态', false).catch(function (e) { toast(errMsg(e), 'fail'); });
+          }, 700);
+        },
+        onSelectRecord: function (tableId, rowId) {
+          S.selectedRowId = rowId || S.selectedRowId;
+          ROOT.querySelectorAll('.tw-twin-row').forEach(function (row) { row.classList.toggle('is-selected', row.getAttribute('data-tw-select-row') === rowId); });
+        }
+      });
+      if (token !== S.moonToken || !container.isConnected) { try { handle.dispose(); } catch (e) {} return; }
+      S.moonHandle = handle;
+      if (msg) msg.hidden = true;
+    }).catch(function (e) {
+      if (token !== S.moonToken) return;
+      if (msg) {
+        msg.hidden = false;
+        msg.innerHTML = '<b>月面基地场景加载失败</b><span>' + esc((e && e.message) || '脚本加载失败') + '</span><button type="button" class="a-btn a-btn-sm" data-tw-op="mode-three">返回本地 3D 孪生</button>';
+        var rb = msg.querySelector('[data-tw-op="mode-three"]');
+        if (rb) rb.addEventListener('click', function () { S.gisMode = 'three'; renderAll(); });
+      }
+    });
+  }
+
   function mountTwin3D(view, canManage) {
     if (S.gisMode === 'navara') { mountNavara(view); return; }
+    if (S.gisMode === 'moon') { mountMoon(view); return; }
     var canvas = ROOT.querySelector('#tw-3d-canvas'); if (!canvas || !window.MGScene3D) return;
     var sceneDef = sceneOf(S.sceneId); if (!sceneDef) return;
     var token = (S.sceneToken || 0) + 1; S.sceneToken = token;
@@ -1067,12 +1121,13 @@
         else if (op === 'filters') { var fv = viewOf(S.activeViewId), ft = tableOf(S.activeTableId); if (fv && ft) openFilters(fv, ft); }
         else if (op === 'mode-three') { if (S.gisMode !== 'three') { S.gisMode = 'three'; renderAll(); } }
         else if (op === 'mode-navara') { if (S.gisMode !== 'navara') { S.gisMode = 'navara'; renderAll(); } }
+        else if (op === 'mode-moon') { if (S.gisMode !== 'moon') { S.gisMode = 'moon'; renderAll(); } }
         else if (op === 'toggle-labels') { S.showLabels = !S.showLabels; renderAll(); }
         else if (op === 'auto-bind') { var sd = sceneOf(S.sceneId); var tb = tableOf(S.activeTableId); autoBindTable(sd, tb); }
         else if (op === 'bind-object') openBindObject(sceneOf(S.sceneId));
-        else if (op === 'reset-cam') { if (S.gisMode === 'navara' && S.navaraHandle) S.navaraHandle.reset(); else { S.camera = { rotX: 0.52, rotY: -0.62, zoom: 1, panX: 0, panY: 0 }; renderAll(); } }
-        else if (op === 'zoom-in') { if (S.gisMode !== 'navara') { if (S.camera) S.camera.zoom = Math.min(4, (S.camera.zoom || 1) * 1.15); renderAll(); } }
-        else if (op === 'zoom-out') { if (S.gisMode !== 'navara') { if (S.camera) S.camera.zoom = Math.max(0.35, (S.camera.zoom || 1) * 0.87); renderAll(); } }
+        else if (op === 'reset-cam') { if (S.gisMode === 'navara' && S.navaraHandle) S.navaraHandle.reset(); else if (S.gisMode === 'moon' && S.moonHandle) { var mst = S.moonHandle.getState ? S.moonHandle.getState() : null; S.moonHandle.setLevel(mst ? mst.level : 'surface'); } else { S.camera = { rotX: 0.52, rotY: -0.62, zoom: 1, panX: 0, panY: 0 }; renderAll(); } }
+        else if (op === 'zoom-in') { if (S.gisMode !== 'navara' && S.gisMode !== 'moon') { if (S.camera) S.camera.zoom = Math.min(4, (S.camera.zoom || 1) * 1.15); renderAll(); } }
+        else if (op === 'zoom-out') { if (S.gisMode !== 'navara' && S.gisMode !== 'moon') { if (S.camera) S.camera.zoom = Math.max(0.35, (S.camera.zoom || 1) * 0.87); renderAll(); } }
       });
     });
     var sceneSel = root.querySelector('[data-tw-scene-select]'); if (sceneSel) sceneSel.addEventListener('change', function () { S.sceneId = sceneSel.value; var v = viewOf(S.activeViewId); if (v) { v.sceneId = S.sceneId; saveWorkspace('切换 3D 场景').catch(function (e) { toast(errMsg(e), 'fail'); }); } else renderAll(); });
@@ -1080,6 +1135,12 @@
     root.querySelectorAll('[data-tw-table-del]').forEach(function (el) { el.addEventListener('click', function (ev) { ev.stopPropagation(); deleteTwinTable(el.getAttribute('data-tw-table-del')); }); el.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); ev.stopPropagation(); deleteTwinTable(el.getAttribute('data-tw-table-del')); } }); });
     root.querySelectorAll('[data-tw-field-del]').forEach(function (el) { el.addEventListener('click', function (ev) { ev.stopPropagation(); deleteTwinField(el.getAttribute('data-table-id'), el.getAttribute('data-tw-field-del')); }); el.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); ev.stopPropagation(); deleteTwinField(el.getAttribute('data-table-id'), el.getAttribute('data-tw-field-del')); } }); });
     root.querySelectorAll('[data-tw-select-row]').forEach(function (b) { b.addEventListener('click', function (ev) { ev.stopPropagation(); var rid = b.getAttribute('data-tw-select-row'); S.selectedRowId = rid; var sd = sceneOf(S.sceneId); var bind = sd ? (sd.bindings || []).filter(function (x) { return x.rowId === rid; })[0] : null; S.selectedObjectId = bind ? bind.objectId : '';
+      if (S.gisMode === 'moon') {
+        root.querySelectorAll('.tw-twin-row').forEach(function (row) { row.classList.toggle('is-selected', row.getAttribute('data-tw-select-row') === rid); });
+        root.querySelectorAll('[data-tw-row]').forEach(function (tr) { tr.classList.toggle('is-selected', tr.getAttribute('data-tw-row') === rid); });
+        if (S.moonHandle && S.moonHandle.selectObject) { var mapped = { a1: 'hab_core', a2: 'solar_1', a3: 'comm_tower', a4: 'rover_1', a5: 'cargo_1', a6: 'hab_green', a7: 'astronaut_1', a8: 'astronaut_2' }; if (mapped[rid]) S.moonHandle.selectObject(mapped[rid]); }
+        return;
+      }
       if (S.gisMode === 'navara') {
         root.querySelectorAll('.tw-twin-row').forEach(function (row) { row.classList.toggle('is-selected', row.getAttribute('data-tw-select-row') === rid); });
         root.querySelectorAll('[data-tw-row]').forEach(function (tr) { tr.classList.toggle('is-selected', tr.getAttribute('data-tw-row') === rid); });

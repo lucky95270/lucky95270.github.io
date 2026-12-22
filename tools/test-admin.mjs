@@ -2484,8 +2484,11 @@ await test('多维表格工作区：多字段关系同步、联动操作与版�
   const badRelation = await call('PUT', '/twin', { workspace: badRelationWs, expectedUpdatedAt: put.data.updatedAt, reason: '非法关系导入校验' }, adminTok);
   assert(badRelation.status === 400 && badRelation.data.error === 'twin_relation_invalid', 'strict twin PUT must reject relation pointing to missing table');
   // 恢复默认标题，避免影响后续测试数据外观（可选）
-  wsNow.title = '智算基础设施数字孪生'; const restored = await call('PUT', '/twin', { workspace: wsNow, expectedUpdatedAt: put.data.updatedAt, reason: '恢复标题' }, adminTok);
-  assert(restored.status === 200, 'restore twin title failed');
+  wsNow.title = '智算基础设施数字孪生';
+  wsNow.scenes[0].scene = wsNow.scenes[0].scene || {};
+  wsNow.scenes[0].scene.moonState = { level: 'interior', params: { gravity: 1.62, power: 77, oxygen: 95, habitatTemp: 23, interiorLight: 81, quality: 110 }, objects: { hab_core: { x: 1.2, z: -2, rot: 15, scale: 1.1 }, console_main: { x: 0.2, z: -3.4, rot: 0, scale: 1 } } };
+  const restored = await call('PUT', '/twin', { workspace: wsNow, expectedUpdatedAt: put.data.updatedAt, reason: '恢复标题并保存月面基地状态' }, adminTok);
+  assert(restored.status === 200 && restored.data.workspace.scenes[0].scene.moonState && restored.data.workspace.scenes[0].scene.moonState.params.power === 77 && restored.data.workspace.scenes[0].scene.moonState.objects.hab_core.x === 1.2, 'twin workspace must preserve scene moonState');
   const formulaWs = JSON.parse(JSON.stringify(wsNow));
   formulaWs.tables.find((t) => t.id === 'assets').fields.push({ id: 'f_taskcount', key: 'taskCount', label: '关联任务数', type: 'formula', formula: { type: 'count', relationId: 'rel_asset_task', fieldId: 'id', aggregate: 'count' } });
   const formulaPut = await call('PUT', '/twin', { workspace: formulaWs, expectedUpdatedAt: restored.data.updatedAt, reason: '添加公式汇总字段测试' }, adminTok);
