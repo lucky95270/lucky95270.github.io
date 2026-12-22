@@ -1210,11 +1210,12 @@ async function handlePlatformPlans(request, env, db, seg, method, url, auth) {
     if (action === 'default') {
       requirePerm(auth, 'platform.plans.default');
       if (plan.status !== 'active') fail(400, 'default_plan_must_be_active');
-      const defaultTs = now();
-      await db.batch([
-        db.prepare('UPDATE mt_plans SET is_default_trial=1, updated_at=? WHERE id=? AND status=?').bind(defaultTs, id, 'active'),
+      const defaultTs = Math.max(now(), Number(plan.updated_at || 0) + 1);
+      const defaultBatch = await db.batch([
+        db.prepare('UPDATE mt_plans SET is_default_trial=1, updated_at=? WHERE id=? AND status=? AND updated_at=?').bind(defaultTs, id, 'active', plan.updated_at),
         db.prepare('UPDATE mt_plans SET is_default_trial=0 WHERE id<>? AND EXISTS (SELECT 1 FROM mt_plans WHERE id=? AND is_default_trial=1 AND updated_at=?)').bind(id, id, defaultTs)
       ]);
+      if (!defaultBatch || !defaultBatch[0] || !defaultBatch[0].meta || Number(defaultBatch[0].meta.changes) !== 1) fail(409, 'plan_state_changed');
       const defaultNow = await first(db, 'SELECT is_default_trial, updated_at FROM mt_plans WHERE id=?', id);
       if (!defaultNow || !Number(defaultNow.is_default_trial) || Number(defaultNow.updated_at) !== defaultTs) fail(409, 'plan_state_changed');
     } else if (action === 'toggle') {
@@ -1648,15 +1649,19 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
       ? "DELETE FROM mt_roles WHERE id=? AND builtin=0 AND NOT EXISTS (SELECT 1 FROM mt_roles WHERE parent_id=?) AND NOT EXISTS (SELECT 1 FROM mt_tenant_users u WHERE u.tenant_id=? AND u.deleted_at IS NULL AND (u.role_id=? OR EXISTS (SELECT 1 FROM mt_tenant_user_roles ur WHERE ur.user_id=u.id AND ur.role_id=?) OR EXISTS (SELECT 1 FROM mt_temp_grants g WHERE g.tenant_id=u.tenant_id AND g.user_id=u.id AND g.role_id=? AND g.revoked_at IS NULL AND g.expires_at>?)))"
       : 'DELETE FROM mt_roles WHERE id=? AND builtin=0 AND NOT EXISTS (SELECT 1 FROM mt_roles WHERE parent_id=?) AND NOT EXISTS (SELECT 1 FROM mt_platform_users WHERE role_id=?)';
     const roleDelArgs = role.scope === 'tenant' ? [id, id, role.tenant_id, id, id, id, now()] : [id, id, id];
-    const roleDel = await run(db, roleDelSql, ...roleDelArgs);
+    const roleDelBatch = [db.prepare(roleDelSql).bind(...roleDelArgs)];
+    roleDelBatch.push(db.prepare('DELETE FROM mt_role_permissions WHERE role_id=? AND NOT EXISTS (SELECT 1 FROM mt_roles WHERE id=?)').bind(id, id));
+    if (role.scope === 'tenant') {
+      roleDelBatch.push(db.prepare('DELETE FROM mt_temp_grants WHERE tenant_id=? AND role_id=? AND NOT EXISTS (SELECT 1 FROM mt_roles WHERE id=?)').bind(role.tenant_id, id, id));
+      roleDelBatch.push(db.prepare("UPDATE mt_invites SET status=? WHERE tenant_id=? AND role_id=? AND status=? AND NOT EXISTS (SELECT 1 FROM mt_roles WHERE id=?)").bind('revoked', role.tenant_id, id, 'pending', id));
+    }
+    const roleDelResults = await db.batch(roleDelBatch);
+    const roleDel = roleDelResults && roleDelResults[0];
     if (!roleDel || !roleDel.meta || Number(roleDel.meta.changes) !== 1) {
       const roleStill = await first(db, 'SELECT id FROM mt_roles WHERE id=?', id); if (!roleStill) fail(404, 'role_not_found');
       const kidsNow = await first(db, 'SELECT COUNT(*) AS c FROM mt_roles WHERE parent_id=?', id); if (Number(kidsNow?.c || 0) > 0) fail(409, 'role_has_children');
       fail(409, 'role_has_members');
     }
-    await run(db, 'DELETE FROM mt_role_permissions WHERE role_id=?', id);
-    if (role.scope === 'tenant') await run(db, 'DELETE FROM mt_temp_grants WHERE tenant_id=? AND role_id=?', role.tenant_id, id);
-    if (role.scope === 'tenant') await run(db, 'UPDATE mt_invites SET status=? WHERE tenant_id=? AND role_id=? AND status=?', 'revoked', role.tenant_id, id, 'pending');
     await audit(db, auth, 'role.delete', 'role', id, role.name, delReason, null, null, { ipHash: await ipHash(request, env) });
     return respond(request, 'DELETE', { ok: true });
   }
@@ -1792,6 +1797,8 @@ async function handleAnnouncements(request, env, db, seg, method, url, auth, sco
     fail(405, 'method_not_allowed');
   }
   const id = seg[0]; const row = await first(db, 'SELECT * FROM mt_announcements WHERE id=?', id); if (!row) fail(404, 'announcement_not_found');
+  if (seg[1] && seg[1] !== 'publish') fail(404, 'not_found');
+  if (seg[1] === 'publish' && method !== 'POST') fail(405, 'method_not_allowed');
   if (seg[1] === 'publish' && method === 'POST') {
     requirePerm(auth, 'platform.announcements.publish');
     const body = await readJson(request); const reason = requireReason(body);
@@ -1802,7 +1809,8 @@ async function handleAnnouncements(request, env, db, seg, method, url, auth, sco
     const startsAt = body.startsAt !== undefined ? (pStartsRaw || null) : row.starts_at;
     const endsAt = body.endsAt !== undefined ? (pEndsRaw || null) : row.ends_at;
     if (startsAt && endsAt && endsAt <= startsAt) fail(400, 'invalid_time_range');
-    const published = await run(db, 'UPDATE mt_announcements SET status=?, starts_at=?, ends_at=?, updated_at=? WHERE id=? AND updated_at=?', status, startsAt, endsAt, now(), id, row.updated_at);
+    const annPubTs = Math.max(now(), Number(row.updated_at || 0) + 1);
+    const published = await run(db, 'UPDATE mt_announcements SET status=?, starts_at=?, ends_at=?, updated_at=? WHERE id=? AND updated_at=?', status, startsAt, endsAt, annPubTs, id, row.updated_at);
     if (!published || !published.meta || Number(published.meta.changes) !== 1) fail(409, 'announcement_changed');
     await audit(db, auth, 'announcement.publish', 'announcement', id, row.title, reason, { status: row.status, startsAt: row.starts_at, endsAt: row.ends_at }, { status, startsAt, endsAt }, { ipHash: await ipHash(request, env) });
     return respond(request, 'POST', { ok: true, status });
@@ -1833,7 +1841,8 @@ async function handleAnnouncements(request, env, db, seg, method, url, auth, sco
       fail(400, 'target_ids_required');
     }
     const nextTargetIds = JSON.stringify(effectiveNextTargetIds);
-    const annUpd = await run(db, 'UPDATE mt_announcements SET title=?, content=?, target_type=?, target_ids_json=?, status=?, starts_at=?, ends_at=?, updated_at=? WHERE id=? AND updated_at=?', nextTitle, body.content !== undefined ? str(body.content, 10000) : row.content, nextTargetType, nextTargetIds, nextStatus, nextStarts, nextEnds, now(), id, row.updated_at);
+    const annEditTs = Math.max(now(), Number(row.updated_at || 0) + 1);
+    const annUpd = await run(db, 'UPDATE mt_announcements SET title=?, content=?, target_type=?, target_ids_json=?, status=?, starts_at=?, ends_at=?, updated_at=? WHERE id=? AND updated_at=?', nextTitle, body.content !== undefined ? str(body.content, 10000) : row.content, nextTargetType, nextTargetIds, nextStatus, nextStarts, nextEnds, annEditTs, id, row.updated_at);
     if (!annUpd || !annUpd.meta || Number(annUpd.meta.changes) !== 1) fail(409, 'announcement_changed');
     await audit(db, auth, 'announcement.edit', 'announcement', id, row.title, annEditReason, { title: row.title }, body, { ipHash: await ipHash(request, env) });
     return respond(request, 'PATCH', { ok: true });
@@ -1885,6 +1894,8 @@ async function assertCanGrantUserRoles(db, auth, tenantId, userId, primaryRoleId
   if (primaryRoleId) ids.add(primaryRoleId);
   const extra = await all(db, 'SELECT role_id FROM mt_tenant_user_roles WHERE user_id=?', userId);
   extra.forEach((r) => { if (r.role_id) ids.add(r.role_id); });
+  const tempRoleIds = await all(db, "SELECT DISTINCT role_id FROM mt_temp_grants WHERE tenant_id=? AND user_id=? AND revoked_at IS NULL AND expires_at>? AND role_id<>''", tenantId, userId, now());
+  tempRoleIds.forEach((r) => { if (r.role_id) ids.add(r.role_id); });
   for (const rid of ids) {
     const role = await first(db, "SELECT * FROM mt_roles WHERE id=? AND scope='tenant' AND tenant_id=?", rid, tenantId);
     if (role) await assertCanGrantRole(db, auth, role);
