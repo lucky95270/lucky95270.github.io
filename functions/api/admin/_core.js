@@ -1140,9 +1140,14 @@ async function handlePlatformTenants(request, env, db, seg, method, url) {
     }
     if (action === 'renew' || action === 'upgrade') {
       requirePerm(auth, 'platform.tenants.renew');
+      if (body.planId !== undefined && body.planId !== null && body.planId !== '' && typeof body.planId !== 'string') fail(400, 'invalid_option', { fields: ['planId'] });
+      let months = 1;
+      if (body.months !== undefined && body.months !== null && body.months !== '') {
+        if (typeof body.months === 'boolean' || !Number.isFinite(Number(body.months))) fail(400, 'invalid_number', { fields: ['months'] });
+        months = Math.max(1, Math.min(120, Math.floor(Number(body.months))));
+      }
       const plan = body.planId ? await first(db, 'SELECT * FROM mt_plans WHERE id=?', body.planId) : await first(db, 'SELECT * FROM mt_plans WHERE id=?', tenant.plan_id);
       if (!plan || plan.status !== 'active') fail(400, 'plan_unavailable');
-      const months = Math.max(1, Math.min(120, int(body.months, 1)));
       const addMs = months * 30 * 86400000;
       const nextStatus = tenant.status === 'suspended' ? 'suspended' : 'active';
       const renewUpd = await run(db, 'UPDATE mt_tenants SET plan_id=?, status=?, expires_at=MAX(?, COALESCE(expires_at,0))+?, quotas_json=?, updated_at=? WHERE id=? AND status=?', plan.id, nextStatus, tenantActionTs, addMs, JSON.stringify(safeJson(plan.quotas_json, {})), tenantActionTs, id, tenant.status);
@@ -1162,7 +1167,7 @@ async function handlePlatformTenants(request, env, db, seg, method, url) {
       const adminPwdTs = Math.max(now(), Number(admin.updated_at || 0) + 1);
       const adminPwdUpd = await run(db, 'UPDATE mt_tenant_users SET password_hash=?, must_change_password=1, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL AND status=?', adminPwd, adminPwdTs, admin.id, id, 'active');
       if (!adminPwdUpd || !adminPwdUpd.meta || Number(adminPwdUpd.meta.changes) !== 1) fail(409, 'tenant_admin_state_changed');
-      await revokeSessions(db, 'tenant', admin.id);
+      await revokeSessions(db, 'tenant', admin.id, adminPwdTs);
       await invalidatePublicPasswordResets(db, id, admin.id);
       await queueNotification(db, { scope: 'tenant', tenantId: id, userId: admin.id, email: admin.email, channel: 'email', type: 'password_reset', title: '管理员密码已重置', body: '您的租户管理员密码已被平台重置，首次登录必须修改密码' });
       await audit(db, auth, 'tenant.reset_admin_password', 'tenant_user', admin.id, admin.nickname, reason, null, { userId: admin.id }, { ipHash: ip });
@@ -3596,9 +3601,14 @@ async function handleTenantSubscription(request, env, db, seg, method, url, auth
   if (isTenantBlocked(tenant)) fail(409, tenant.status === 'expired' ? 'tenant_expired' : 'tenant_unavailable');
   const ts = Math.max(now(), Number(tenant.updated_at || 0) + 1);
   if (action === 'upgrade' || action === 'renew') {
+    if (body.planId !== undefined && body.planId !== null && body.planId !== '' && typeof body.planId !== 'string') fail(400, 'invalid_option', { fields: ['planId'] });
+    let months = 1;
+    if (body.months !== undefined && body.months !== null && body.months !== '') {
+      if (typeof body.months === 'boolean' || !Number.isFinite(Number(body.months))) fail(400, 'invalid_number', { fields: ['months'] });
+      months = Math.max(1, Math.min(120, Math.floor(Number(body.months))));
+    }
     const plan = body.planId ? await first(db, 'SELECT * FROM mt_plans WHERE id=?', body.planId) : await first(db, 'SELECT * FROM mt_plans WHERE id=?', tenant.plan_id);
     if (!plan || plan.status !== 'active') fail(400, 'plan_unavailable');
-    const months = Math.max(1, Math.min(120, int(body.months, 1)));
     const addMs = months * 30 * 86400000;
     // 单条 SQL 内基于最新到期时间累加，避免并发续费导致丢失更新。
     const subUpd = await run(db, 'UPDATE mt_tenants SET plan_id=?, status=?, expires_at=MAX(?, COALESCE(expires_at,0))+?, quotas_json=?, cancel_at_period_end=0, updated_at=? WHERE id=? AND status=?', plan.id, 'active', ts, addMs, JSON.stringify(safeJson(plan.quotas_json, {})), ts, tenantId, tenant.status);
