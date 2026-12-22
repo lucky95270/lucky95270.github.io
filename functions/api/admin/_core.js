@@ -1983,10 +1983,17 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
       const userInsertArgs = [id, tenantId, nickname, email, phone, loginName, userPwdHash, role.id, userType, 'active', 1, JSON.stringify(tags), levelId, Math.max(0, int(body.growthValue, 0)), str(body.remark, 500), auth.userId, ts, ts];
       userInsertArgs.push(...userExtraArgs);
       try {
-        const createResults = await db.batch([
+        const createStmts = [
           db.prepare(userInsertSql).bind(...userInsertArgs),
           db.prepare('INSERT OR IGNORE INTO mt_tenant_user_roles (user_id, role_id, created_at) SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM mt_tenant_users WHERE id=?)').bind(id, role.id, ts, id)
-        ]);
+        ];
+        for (const name of Array.from(new Set(tags)).slice(0, 100)) {
+          const existingTag = await first(db, 'SELECT id FROM mt_user_tags WHERE tenant_id=? AND name=?', tenantId, name);
+          const tid = existingTag ? existingTag.id : ('tag_' + (await sha256Hex(tenantId + ':tag:' + name)).slice(0, 24));
+          createStmts.push(db.prepare('INSERT OR IGNORE INTO mt_user_tags (id, tenant_id, name, kind, rule_json, status, created_at, updated_at) SELECT ?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM mt_tenant_users WHERE id=?)').bind(tid, tenantId, name, 'manual', '{}', 'active', ts, ts, id));
+          createStmts.push(db.prepare('INSERT OR IGNORE INTO mt_user_tag_links (tenant_id, user_id, tag_id, created_at) SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM mt_tenant_users WHERE id=?)').bind(tenantId, id, tid, ts, id));
+        }
+        const createResults = await db.batch(createStmts);
         const userIns = createResults[0];
         if ((userQuotaLimit !== null || loginName) && (!userIns || !userIns.meta || Number(userIns.meta.changes) !== 1)) {
           if (loginName && await first(db, 'SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(COALESCE(login_name,\'\'))=lower(?) AND deleted_at IS NULL', tenantId, loginName)) fail(409, 'login_name_exists');
@@ -1998,7 +2005,6 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
         if (/unique|constraint/i.test(String(e && e.message ? e.message : e))) fail(409, 'email_exists');
         throw e;
       }
-      await syncUserTags(db, tenantId, id, tags);
       await audit(db, auth, 'user.create', 'tenant_user', id, nickname, str(body.reason, 300), null, { email, roleId: role.id }, { ipHash: await ipHash(request, env) });
       await queueNotification(db, { scope: 'tenant', tenantId, userId: id, email, channel: 'email', type: 'user_created', title: '账号已创建', body: '管理员已为您创建账号，首次登录必须修改密码' });
       return respond(request, 'POST', { ok: true, user: serializeTenantUser(await first(db, "SELECT u.*, r.name AS role_name FROM mt_tenant_users u LEFT JOIN mt_roles r ON r.id=u.role_id AND r.scope='tenant' AND r.tenant_id=u.tenant_id WHERE u.id=?", id)), temporaryPassword: pwd });

@@ -343,7 +343,7 @@
     (ws.tables || []).forEach(function (t) {
       var firstView = (ws.views || []).filter(function (v) { return v.tableId === t.id && v.type !== 'twin3d'; })[0];
       var active = S.activeTableId === t.id && !(viewOf(S.activeViewId) && viewOf(S.activeViewId).type === 'twin3d' && false);
-      html += '<button type="button" class="tw-list-item' + (active ? ' active' : '') + '" data-tw-table="' + esc(t.id) + '" data-tw-open-view="' + esc(firstView ? firstView.id : '') + '"><span class="tw-li-icon">' + esc(t.icon || '▦') + '</span><span class="tw-li-main"><b>' + esc(t.name) + '</b><small>' + (t.fields || []).length + ' 字段 · ' + (t.rows || []).length + ' 条记录</small></span>' + (canManage ? '<span class="tw-li-add" data-tw-add-field="' + esc(t.id) + '" title="添加字段">＋字段</span>' : '') + '</button>';
+      html += '<button type="button" class="tw-list-item' + (active ? ' active' : '') + '" data-tw-table="' + esc(t.id) + '" data-tw-open-view="' + esc(firstView ? firstView.id : '') + '"><span class="tw-li-icon">' + esc(t.icon || '▦') + '</span><span class="tw-li-main"><b>' + esc(t.name) + '</b><small>' + (t.fields || []).length + ' 字段 · ' + (t.rows || []).length + ' 条记录</small></span>' + (canManage ? '<span class="tw-li-add" data-tw-add-field="' + esc(t.id) + '" title="添加字段">＋字段</span>' : '') + (canManage && (ws.tables || []).length > 1 ? '<span class="tw-li-del" role="button" tabindex="0" data-tw-table-del="' + esc(t.id) + '" title="删除数据表" aria-label="删除数据表">×</span>' : '') + '</button>';
     });
     html += '</div></div>';
     html += '<div class="tw-side-section"><div class="tw-side-title"><span>多维视图</span>' + (canManage ? '<button type="button" class="tw-mini-btn" data-tw-create="view" title="新建视图">＋</button>' : '') + '</div><div class="tw-list">';
@@ -375,7 +375,7 @@
     if (!table) return '<div class="tw-empty"><h2>数据表不存在</h2></div>';
     var toolbar = '<div class="tw-view-head"><div><h2>' + esc(view.name) + ' <span class="tw-view-type">' + esc(VIEW_LABEL[view.type] || view.type) + '</span></h2><p>' + esc(table.name) + ' · ' + (table.rows || []).length + ' 条记录 · ' + (table.fields || []).length + ' 个字段</p></div>' +
       '<div class="tw-view-actions"><input class="a-input tw-search" data-tw-search type="search" placeholder="搜索当前视图…" value="' + esc(S.search) + '" aria-label="搜索当前视图">' +
-      (canManage ? '<button class="a-btn" type="button" data-tw-op="add-row">＋ 记录</button><button class="a-btn" type="button" data-tw-op="link">⇄ 联动操作</button>' : '') + '</div></div>';
+      (canManage ? '<button class="a-btn" type="button" data-tw-op="columns">列设置</button><button class="a-btn" type="button" data-tw-op="add-row">＋ 记录</button><button class="a-btn" type="button" data-tw-op="link">⇄ 联动操作</button>' : '') + '</div></div>';
     var content = '';
     if (view.type === 'board') content = renderBoard(view, table, canManage);
     else if (view.type === 'gallery') content = renderGallery(view, table, canManage);
@@ -396,7 +396,7 @@
     var html = '<div class="tw-grid-wrap a-card"><table class="tw-grid"><thead><tr><th class="tw-th-idx">#</th>';
     fields.forEach(function (f) {
       var sorted = S.sortField === f.key ? (S.sortDir === 'desc' ? ' ↓' : ' ↑') : '';
-      html += '<th data-tw-sort="' + esc(f.key) + '" title="点击排序"><span class="tw-th-label">' + esc(f.label || f.key) + '</span><span class="tw-th-type">' + esc(TYPE_LABEL[f.type] || f.type) + '</span>' + sorted + '</th>';
+      html += '<th data-tw-sort="' + esc(f.key) + '" title="点击排序"><span class="tw-th-label">' + esc(f.label || f.key) + '</span><span class="tw-th-type">' + esc(TYPE_LABEL[f.type] || f.type) + '</span>' + sorted + (canManage && f.key !== 'id' ? '<span class="tw-th-del" role="button" tabindex="0" data-tw-field-del="' + esc(f.key) + '" data-table-id="' + esc(table.id) + '" title="删除字段" aria-label="删除字段">×</span>' : '') + '</th>';
     });
     if (canManage) html += '<th class="tw-th-ops">操作</th>';
     html += '</tr></thead><tbody>';
@@ -724,6 +724,64 @@
     else if (window.confirm('解除绑定 ' + objectId + '？')) run('解除 3D 对象绑定');
   }
 
+  function deleteTwinField(tableId, fieldKey) {
+    var table = tableOf(tableId); if (!table) return;
+    var field = fieldOf(table, fieldKey); if (!field) return;
+    if (fieldKey === 'id') { toast('记录ID为主键，不可删除', 'fail'); return; }
+    var run = function (reason) {
+      table.fields = (table.fields || []).filter(function (f) { return f.key !== fieldKey; });
+      (table.rows || []).forEach(function (r) { delete r[fieldKey]; });
+      var removedRel = {};
+      S.ws.relations = (S.ws.relations || []).filter(function (rel) {
+        if (rel.leftTableId === tableId) { rel.mappings = (rel.mappings || []).filter(function (m) { return m.leftField !== fieldKey; }); rel.sync = (rel.sync || []).filter(function (m) { return m.leftField !== fieldKey; }); }
+        if (rel.rightTableId === tableId) { rel.mappings = (rel.mappings || []).filter(function (m) { return m.rightField !== fieldKey; }); rel.sync = (rel.sync || []).filter(function (m) { return m.rightField !== fieldKey; }); }
+        if (!(rel.mappings || []).length) { removedRel[rel.id] = 1; return false; }
+        return true;
+      });
+      S.ws.views = (S.ws.views || []).filter(function (v) {
+        if (v.type === 'relation' && removedRel[v.relationId]) return false;
+        if (removedRel[v.relationId]) v.relationId = '';
+        return true;
+      });
+      if (!S.ws.views.length) S.ws.views.push({ id: uid('view'), name: '数据视图', tableId: tableId, type: 'grid' });
+      if (!viewOf(S.activeViewId)) { S.activeViewId = S.ws.views[0].id; S.activeTableId = S.ws.views[0].tableId; }
+      (S.ws.scenes || []).forEach(function (sc) { (sc.bindings || []).forEach(function (b) { if (b.tableId !== tableId) return; if (b.statusField === fieldKey) b.statusField = ''; if (b.labelField === fieldKey) b.labelField = fieldOf(table, 'name') ? 'name' : 'id'; if (Array.isArray(b.metricFields)) b.metricFields = b.metricFields.filter(function (k) { return k !== fieldKey; }); }); });
+      return saveWorkspace(reason || '删除字段', false);
+    };
+    if (C.promptAction) C.promptAction('删除字段 · ' + (field.label || fieldKey), '删除字段会同时清理所有记录中的该列、关联映射/同步引用和 3D 绑定引用；是否继续？', { danger: true, submitLabel: '删除字段', onConfirm: function (x) { return run(x.reason); } }).then(function (r) { if (r) { toast('字段已删除'); renderAll(); } }).catch(function (e) { toast(errMsg(e), 'fail'); });
+    else if (window.confirm('删除字段 ' + (field.label || fieldKey) + '？')) run('删除字段');
+  }
+  function deleteTwinTable(tableId) {
+    if ((S.ws.tables || []).length <= 1) { toast('至少保留一张数据表', 'fail'); return; }
+    var table = tableOf(tableId); if (!table) return;
+    var run = function (reason) {
+      var removedRel = {};
+      S.ws.relations = (S.ws.relations || []).filter(function (rel) { if (rel.leftTableId === tableId || rel.rightTableId === tableId) { removedRel[rel.id] = 1; return false; } return true; });
+      S.ws.views = (S.ws.views || []).filter(function (v) { if (v.tableId === tableId) return false; if (v.type === 'relation' && removedRel[v.relationId]) return false; if (removedRel[v.relationId]) v.relationId = ''; return true; });
+      (S.ws.scenes || []).forEach(function (sc) { sc.bindings = (sc.bindings || []).filter(function (b) { return b.tableId !== tableId; }); });
+      S.ws.tables = (S.ws.tables || []).filter(function (t) { return t.id !== tableId; });
+      if (!S.ws.views.length) S.ws.views.push({ id: uid('view'), name: S.ws.tables[0].name + '视图', tableId: S.ws.tables[0].id, type: 'grid' });
+      if (!viewOf(S.activeViewId)) { var nv = S.ws.views[0]; S.activeViewId = nv.id; S.activeTableId = nv.tableId; if (nv.sceneId) S.sceneId = nv.sceneId; }
+      S.selectedRowId = ''; S.selectedObjectId = '';
+      return saveWorkspace(reason || '删除数据表', false);
+    };
+    if (C.promptAction) C.promptAction('删除数据表 · ' + table.name, '删除数据表会同时删除其全部记录、引用它的表关系与视图配置及 3D 绑定；是否继续？', { danger: true, submitLabel: '删除数据表', onConfirm: function (x) { return run(x.reason); } }).then(function (r) { if (r) { toast('数据表已删除'); renderAll(); } }).catch(function (e) { toast(errMsg(e), 'fail'); });
+    else if (window.confirm('删除数据表 ' + table.name + '？')) run('删除数据表');
+  }
+  function openColumnSettings(view, table) {
+    var hidden = view.hiddenFields || [];
+    var body = '<p class="a-muted">勾选要在当前视图显示的字段；取消勾选只隐藏列，不会删除任何数据。</p><div class="tw-check-grid tw-col-grid">' + (table.fields || []).map(function (f) { return '<label class="tw-check"><input type="checkbox" data-tw-col value="' + esc(f.key) + '"' + (hidden.indexOf(f.key) < 0 ? ' checked' : '') + '>' + esc(f.label || f.key) + '</label>'; }).join('') + '</div>';
+    var footer = '<button type="button" class="a-btn" data-tw-cancel>取消</button><button type="button" class="a-btn a-btn-primary" data-tw-save-col>保存列设置</button>';
+    openModal('视图列设置 · ' + view.name, body, footer, function (m) {
+      m.q('[data-tw-cancel]').addEventListener('click', closeModal);
+      m.q('[data-tw-save-col]').addEventListener('click', function () {
+        var visible = m.qa('[data-tw-col]:checked').map(function (c) { return c.value; });
+        view.hiddenFields = (table.fields || []).map(function (f) { return f.key; }).filter(function (k) { return visible.indexOf(k) < 0; });
+        closeModal(); saveWorkspace('更新视图列显示', false).then(function () { toast('列显示已更新'); renderAll(); }).catch(function (e) { toast(errMsg(e), 'fail'); });
+      });
+    });
+  }
+
   /* ---------------- event binding ---------------- */
   function bindShellEvents(canManage) {
     var root = ROOT;
@@ -735,6 +793,7 @@
     root.querySelectorAll('[data-tw-table]').forEach(function (b) {
       b.addEventListener('click', function (ev) {
         if (ev.target.closest('[data-tw-add-field]')) { ev.stopPropagation(); openAddField(ev.target.closest('[data-tw-add-field]').getAttribute('data-tw-add-field')); return; }
+        if (ev.target.closest('[data-tw-table-del]')) return;
         var t = tableOf(b.getAttribute('data-tw-table')); if (!t) return; var vid = b.getAttribute('data-tw-open-view'); var v = viewOf(vid);
         if (v) { S.activeViewId = v.id; S.activeTableId = t.id; } else { var nv = { id: uid('view'), name: t.name + '视图', tableId: t.id, type: 'grid' }; S.ws.views.push(nv); S.activeViewId = nv.id; S.activeTableId = t.id; }
         S.selectedRowId = ''; S.search = ''; renderAll();
@@ -752,6 +811,7 @@
         else if (op === 'import') { var fi = root.querySelector('#tw-import-file'); if (fi) fi.click(); }
         else if (op === 'save') saveWorkspace('手动保存数据孪生工作区').then(function () { toast('工作区已保存'); }).catch(function (e) { toast(errMsg(e), 'fail'); });
         else if (op === 'add-row') addRow(S.activeTableId);
+        else if (op === 'columns') { var cv = viewOf(S.activeViewId), ct = tableOf(S.activeTableId); if (cv && ct) openColumnSettings(cv, ct); }
         else if (op === 'mode-three') { if (S.gisMode !== 'three') { S.gisMode = 'three'; renderAll(); } }
         else if (op === 'mode-navara') { if (S.gisMode !== 'navara') { S.gisMode = 'navara'; renderAll(); } }
         else if (op === 'toggle-labels') { S.showLabels = !S.showLabels; renderAll(); }
@@ -763,7 +823,9 @@
       });
     });
     var sceneSel = root.querySelector('[data-tw-scene-select]'); if (sceneSel) sceneSel.addEventListener('change', function () { S.sceneId = sceneSel.value; var v = viewOf(S.activeViewId); if (v) { v.sceneId = S.sceneId; saveWorkspace('切换 3D 场景').catch(function (e) { toast(errMsg(e), 'fail'); }); } else renderAll(); });
-    root.querySelectorAll('[data-tw-sort]').forEach(function (th) { th.addEventListener('click', function () { var k = th.getAttribute('data-tw-sort'); if (S.sortField === k) S.sortDir = S.sortDir === 'asc' ? 'desc' : 'asc'; else { S.sortField = k; S.sortDir = 'asc'; } renderAll(); }); });
+    root.querySelectorAll('[data-tw-sort]').forEach(function (th) { th.addEventListener('click', function (ev) { if (ev.target.closest('[data-tw-field-del]')) return; var k = th.getAttribute('data-tw-sort'); if (S.sortField === k) S.sortDir = S.sortDir === 'asc' ? 'desc' : 'asc'; else { S.sortField = k; S.sortDir = 'asc'; } renderAll(); }); });
+    root.querySelectorAll('[data-tw-table-del]').forEach(function (el) { el.addEventListener('click', function (ev) { ev.stopPropagation(); deleteTwinTable(el.getAttribute('data-tw-table-del')); }); el.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); ev.stopPropagation(); deleteTwinTable(el.getAttribute('data-tw-table-del')); } }); });
+    root.querySelectorAll('[data-tw-field-del]').forEach(function (el) { el.addEventListener('click', function (ev) { ev.stopPropagation(); deleteTwinField(el.getAttribute('data-table-id'), el.getAttribute('data-tw-field-del')); }); el.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); ev.stopPropagation(); deleteTwinField(el.getAttribute('data-table-id'), el.getAttribute('data-tw-field-del')); } }); });
     root.querySelectorAll('[data-tw-select-row]').forEach(function (b) { b.addEventListener('click', function (ev) { ev.stopPropagation(); var rid = b.getAttribute('data-tw-select-row'); S.selectedRowId = rid; var sd = sceneOf(S.sceneId); var bind = sd ? (sd.bindings || []).filter(function (x) { return x.rowId === rid; })[0] : null; S.selectedObjectId = bind ? bind.objectId : '';
       if (S.gisMode === 'navara') {
         root.querySelectorAll('.tw-twin-row').forEach(function (row) { row.classList.toggle('is-selected', row.getAttribute('data-tw-select-row') === rid); });

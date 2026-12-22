@@ -51,6 +51,9 @@
 .tw-th-idx { width: 38px; cursor: default !important; color: var(--a-faint) !important; }
 .tw-th-ops { width: 48px; cursor: default !important; }
 .tw-th-label { margin-right: 5px; }
+.tw-th-del { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-left: 5px; border-radius: 5px; color: var(--a-faint); font-size: 12px; vertical-align: middle; cursor: pointer; }
+.tw-th-del:hover { color: var(--a-danger); background: color-mix(in srgb, var(--a-danger) 12%, transparent); }
+.tw-col-grid { max-height: 280px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .tw-th-type { font-size: 9px; font-weight: 500; color: var(--a-faint); background: var(--a-panel); padding: 1px 4px; border-radius: 4px; }
 .tw-grid td { padding: 4px 7px; border-bottom: 1px solid color-mix(in srgb, var(--a-border) 65%, transparent); vertical-align: middle; }
 .tw-grid tbody tr:hover { background: color-mix(in srgb, var(--a-accent) 4%, transparent); }
