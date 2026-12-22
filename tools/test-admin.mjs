@@ -2783,6 +2783,22 @@ await test('角色、等级与通用记录编辑版本时间戳单调递增', as
   assert(recPatch.status === 200, 'record patch failed ' + JSON.stringify(recPatch.data));
   assert(Number(sqlite.prepare('SELECT updated_at FROM mt_records WHERE id=?').get(cid).updated_at) > future, 'record updated_at must increase monotonically');
 });
+await test('孪生标量字段拒绝对象/非法日期并归一化重复选项', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  const adminTok = adminLogin.data.token;
+  const badObj = await call('POST', '/twin/ops', { action: 'updateCell', tableId: 'assets', rowId: 'a1', fieldId: 'name', value: { x: 1 }, reason: '对象写入文本字段测试' }, adminTok);
+  assert(badObj.status === 400 && badObj.data.error === 'invalid_value', 'scalar twin field must reject object value ' + JSON.stringify(badObj.data));
+  const badDate = await call('POST', '/twin/ops', { action: 'updateCell', tableId: 'tasks', rowId: 't1', fieldId: 'due', value: '2026/12/30', reason: '非法日期格式测试' }, adminTok);
+  assert(badDate.status === 400 && badDate.data.error === 'invalid_date', 'twin date field must validate format');
+  const got = await call('GET', '/twin', undefined, adminTok);
+  const ws = got.data.workspace; const updatedAt = got.data.updatedAt;
+  const statusField = ws.tables.find((t) => t.id === 'sites').fields.find((f) => f.key === 'status');
+  statusField.options = ['online', 'online', 'active', 'warning', 'alert', 'offline'];
+  const put = await call('PUT', '/twin', { workspace: ws, expectedUpdatedAt: updatedAt, reason: '选择项去重测试' }, adminTok);
+  assert(put.status === 200, 'put dedupe options failed ' + JSON.stringify(put.data));
+  const opts = put.data.workspace.tables.find((t) => t.id === 'sites').fields.find((f) => f.key === 'status').options;
+  assert(opts.length === 5 && new Set(opts).size === 5, 'select options must be deduplicated');
+});
 await test('平台重置租户管理员密码同时作废其公开密码重置令牌', async () => {
   const adminRow = sqlite.prepare("SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)='admin@test.example' AND deleted_at IS NULL").get(tenantId);
   assert(adminRow && adminRow.id, 'tenant admin row missing');

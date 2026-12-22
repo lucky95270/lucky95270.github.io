@@ -2756,7 +2756,10 @@ function normalTwinField(raw, idx) {
   const type = TWIN_FIELD_TYPES.includes(f.type) ? f.type : 'text';
   let safeKey = str(f.key, 60) || ('field_' + (idx + 1)); if (!twinSafeKey(safeKey)) safeKey = 'field_' + (idx + 1);
   const out = { id: str(f.id, 80) || ('fld-' + idx), key: safeKey, label: str(f.label, 80) || str(f.key, 60) || ('字段 ' + (idx + 1)), type: type };
-  if (type === 'select' || type === 'multi_select') out.options = Array.isArray(f.options) ? f.options.slice(0, 80).map((x) => (x && typeof x === 'object' ? { value: str(x.value, 80), label: str(x.label || x.value, 80) } : str(x, 80))).filter((x) => (typeof x === 'string' ? x : x.value)) : [];
+  if (type === 'select' || type === 'multi_select') {
+    const seenOpts = new Set();
+    out.options = Array.isArray(f.options) ? f.options.slice(0, 80).map((x) => (x && typeof x === 'object' ? { value: str(x.value, 80), label: str(x.label || x.value, 80) } : str(x, 80))).filter((x) => { const v = typeof x === 'string' ? x : x.value; if (!v || seenOpts.has(v)) return false; seenOpts.add(v); return true; }) : [];
+  }
   out.required = !!f.required;
   if (type === 'formula' && f.formula && typeof f.formula === 'object') {
     out.formula = { type: str(f.formula.type, 20) || 'rollup', relationId: str(f.formula.relationId, 80), fieldId: str(f.formula.fieldId, 80), aggregate: str(f.formula.aggregate, 20) || 'sum' };
@@ -3090,7 +3093,12 @@ function twinCoerceFieldValue(field, raw) {
     if (opts.length && arr.some((x) => !opts.includes(x))) fail(400, 'invalid_option', { fields: [field.key] });
     return arr.slice(0, 50);
   }
-  return twinFieldValue(raw);
+  if (raw && typeof raw === 'object') fail(400, 'invalid_value', { fields: [field.key], message: '该字段只接受文本值' });
+  const val = twinFieldValue(raw);
+  if (field.type === 'date' && val && !/^\d{4}-\d{2}-\d{2}$/.test(val)) fail(400, 'invalid_date', { fields: [field.key], message: '日期格式必须为 YYYY-MM-DD' });
+  if (field.type === 'email' && val && !validAdminEmail(val)) fail(400, 'invalid_email', { fields: [field.key] });
+  if (field.type === 'url' && val && !/^https?:\/\/[^\s]+$/i.test(val)) fail(400, 'invalid_url', { fields: [field.key] });
+  return val;
 }
 function twinRequiredOk(field, value) {
   if (!field || !field.required) return true;

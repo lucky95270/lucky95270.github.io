@@ -1049,7 +1049,7 @@ async function handleReset(request, env, db) {
   // 令牌消费、改密与撤销会话必须同批原子完成：条件更新保证并发重放最多成功一次，
   // 任一步失败时整批回滚，不会出现“令牌已废但密码未改”的中间态。
   const resetResults = await db.batch([
-    db.prepare('UPDATE public_password_resets SET used_at=? WHERE id=? AND used_at IS NULL AND expires_at>?').bind(ts, row.id, ts),
+    db.prepare("UPDATE public_password_resets SET used_at=? WHERE id=? AND used_at IS NULL AND expires_at>? AND EXISTS (SELECT 1 FROM mt_tenant_users u JOIN mt_tenants t ON t.id=u.tenant_id WHERE u.id=public_password_resets.user_id AND u.tenant_id=public_password_resets.tenant_id AND u.status='active' AND u.deleted_at IS NULL AND t.status NOT IN ('suspended','trashed','destroyed','expired') AND (t.expires_at IS NULL OR t.expires_at>?))").bind(ts, row.id, ts, ts),
     db.prepare('UPDATE public_password_resets SET used_at=? WHERE tenant_id=? AND user_id=? AND used_at IS NULL AND EXISTS (SELECT 1 FROM public_password_resets r2 WHERE r2.id=? AND r2.used_at=?)').bind(ts, row.tenant_id, row.user_id, row.id, ts),
     db.prepare("UPDATE mt_password_resets SET used_at=? WHERE scope='tenant' AND user_id=? AND used_at IS NULL AND EXISTS (SELECT 1 FROM public_password_resets WHERE id=? AND used_at=?)").bind(ts, row.user_id, row.id, ts),
     db.prepare('UPDATE mt_tenant_users SET password_hash=?, must_change_password=0, updated_at=? WHERE id=? AND tenant_id=? AND EXISTS (SELECT 1 FROM public_password_resets WHERE id=? AND used_at=?)').bind(passwordHash, ts, row.user_id, row.tenant_id, row.id, ts),

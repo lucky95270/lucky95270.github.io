@@ -269,9 +269,9 @@ async function handleList(request, env, userFiles, route) {
   const entries = await userFiles.list(relativePath);
   const root = userFiles.rootPath;
   const prefix = root + '/';
-  const mapped = entries.map((item) => {
+  const mapped = entries.filter((item) => String(item.path || '').startsWith(prefix)).map((item) => {
     const fullPath = String(item.path || '');
-    const rel = fullPath.startsWith(prefix) ? fullPath.slice(prefix.length) : fullPath;
+    const rel = fullPath.slice(prefix.length);
     return {
       name: item.name,
       path: rel,
