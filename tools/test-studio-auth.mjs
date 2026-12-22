@@ -991,7 +991,7 @@ await test('前端静态断言：app.js/admin.js 无浏览器 GitHub Token 存�
   assert(admin.includes('tempGrants') && admin.includes('roleNames.indexOf(r.name) < 0'), 'user detail must dedupe roles and show temp grants');
   assert(admin.includes("['lume-dark', '流光暗色']") && admin.includes("['aurora', '极光']"), 'site settings must expose all supported themes');
   assert(admin.includes("perm: 'tenant.subscription.view'") && admin.includes("route: '/tenant/audit'") && admin.includes("route: '/tenant/backups'"), 'system hub cards must match routes and expose audit/backups');
-  assert(admin.includes("adminFields.push({ key: 'reason', label: '操作原因'") && admin.includes("hint: '留空自动生成，首次登录强制修改' }, { key: 'reason'") && admin.includes("{ key: 'features', label: '功能权限集（JSON 数组）', type: 'textarea' }, { key: 'reason'"), 'tenant/plan/admin forms must collect audit reason');
+  assert(admin.includes("adminFields.push({ key: 'reason', label: '操作原因'") && admin.includes("hint: '留空自动生成，首次登录强制修改' }, { key: 'reason'") && admin.includes("{ key: 'features', label: '功能权限集（JSON 数组）', type: 'textarea' }, { key: 'benefits', label: '购买权益说明（JSON 数组）', type: 'textarea' }, { key: 'reason'"), 'tenant/plan/admin forms must collect audit reason');
   assert(admin.includes('descendants[x.id]'), 'role edit parent select must exclude descendants');
   assert(admin.includes('data-user-action="unmute"') && admin.includes("action === 'unmute'"), 'user list must expose unmute action');
   assert(admin.includes('data-record-action="schedule"') && admin.includes('定时发布 · '), 'article UI must expose schedule action');

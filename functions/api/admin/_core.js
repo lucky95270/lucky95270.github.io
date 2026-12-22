@@ -180,7 +180,11 @@ function assertCanGrantPermission(auth, key, dataScope) {
   if (!hasPerm(auth, k)) fail(403, 'permission_denied', { permission: k });
   if (!unrestricted && permissionScopeRank(dataScope) > permissionScopeRank(auth.permissions[k])) fail(403, 'permission_scope_denied', { permission: k });
 }
-function requireReason(body, code = 'reason_required') { const r = str(body && body.reason, 500); if (!r) fail(400, code); return r; }
+function requireReason(body, code = 'reason_required') {
+  const raw = body && body.reason;
+  if (raw !== undefined && raw !== null && typeof raw !== 'string') fail(400, 'invalid_value', { fields: ['reason'] });
+  const r = str(raw, 500); if (!r) fail(400, code); return r;
+}
 function ensureStringFields(body, keys) { if (!body || typeof body !== 'object') return; for (const k of keys) { if (body[k] !== undefined && body[k] !== null && typeof body[k] !== 'string') fail(400, 'invalid_value', { fields: [k] }); } }
 const ADMIN_EMAIL_RE = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
 function validAdminEmail(v) {
@@ -190,7 +194,7 @@ function validAdminEmail(v) {
 }
 function normalizeTags(v) {
   const arr = Array.isArray(v) ? v : String(v == null ? '' : v).split(',');
-  return Array.from(new Set(arr.map((x) => str(x, 80)).filter(Boolean))).slice(0, 100);
+  return Array.from(new Set(arr.map((x) => (typeof x === 'string' || typeof x === 'number') ? str(x, 80) : '').filter(Boolean))).slice(0, 100);
 }
 const TENANT_USER_TYPES = ['reader', 'author', 'editor', 'admin', 'moderator', 'operator'];
 function normalizeUserType(v, fallback = 'reader') {
@@ -1981,6 +1985,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
     if (!['disable', 'enable', 'mute', 'assign_role', 'tag'].includes(action)) fail(400, 'unknown_action');
     if (action === 'assign_role') { const batchRole = await tenantRoleById(db, tenantId, str(body.roleId, 80)); if (!batchRole) fail(400, 'role_invalid'); }
     const batchMuteDays = action === 'mute' ? parseMuteDurationDays(body.durationDays) : null;
+    if (action === 'tag' && Array.isArray(body.tags) && body.tags.some((x) => typeof x !== 'string' && typeof x !== 'number')) fail(400, 'invalid_value', { fields: ['tags'] });
     if (action === 'tag' && (Array.isArray(body.tags) ? body.tags.length : String(body.tags == null ? '' : body.tags).split(',').length) > 100) fail(400, 'too_many_items', { field: 'tags', limit: 100 });
     if (action === 'tag' && !normalizeTags(body.tags).length) fail(400, 'tags_required', { message: '批量打标签至少需要一个标签' });
     for (const id of ids) {
@@ -2038,6 +2043,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
           if (u.role_id !== role.id || nextType !== u.user_type) await revokeSessions(db, 'tenant', id);
         }
         else if (action === 'tag') {
+          if (Array.isArray(body.tags) && body.tags.some((x) => typeof x !== 'string' && typeof x !== 'number')) throw new Error('invalid_value');
           const tags = normalizeTags(body.tags); const cur = normalizeTags(safeJson(u.tags_json, [])); const next = normalizeTags(cur.concat(tags));
           if (JSON.stringify(next) === JSON.stringify(cur)) { continue; }
           const tagTs = Math.max(now(), Number(u.updated_at || 0) + 1);
@@ -2083,6 +2089,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
       if (loginName && !/^[A-Za-z0-9_.-]{3,32}$/.test(loginName)) fail(400, 'login_name_invalid', { message: '登录账号需为 3-32 位字母、数字、点、下划线或连字符' });
       const pwd = str(body.password, 200) || strongPassword(); const id = uuid(); const ts = now();
       if (body.password) assertPasswordPolicy(pwd, { email, nickname, username: loginName });
+      if (Array.isArray(body.tags) && body.tags.some((x) => typeof x !== 'string' && typeof x !== 'number')) fail(400, 'invalid_value', { fields: ['tags'] });
       if ((Array.isArray(body.tags) ? body.tags.length : String(body.tags == null ? '' : body.tags).split(',').length) > 100) fail(400, 'too_many_items', { field: 'tags', limit: 100 });
       const tags = normalizeTags(body.tags);
       if (body.phone !== undefined && typeof body.phone !== 'string') fail(400, 'invalid_value', { fields: ['phone'] });
@@ -2258,6 +2265,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
       }
       roleId = role.id;
     }
+    if (body.tags !== undefined && Array.isArray(body.tags) && body.tags.some((x) => typeof x !== 'string' && typeof x !== 'number')) fail(400, 'invalid_value', { fields: ['tags'] });
     if (body.tags !== undefined && (Array.isArray(body.tags) ? body.tags.length : String(body.tags == null ? '' : body.tags).split(',').length) > 100) fail(400, 'too_many_items', { field: 'tags', limit: 100 });
     const tags = body.tags !== undefined ? normalizeTags(body.tags) : safeJson(row.tags_json, []);
     const roleChanged = body.roleId !== undefined && roleId !== row.role_id;

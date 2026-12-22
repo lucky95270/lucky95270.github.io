@@ -248,7 +248,8 @@ function bytesToBase64(bytes) {
 function base64ToBytes(value) {
   if (typeof value !== 'string') fail(400, 'invalid_content', { message: 'base64 内容必须是字符串' });
   const clean = value.replace(/\s+/g, '');
-  if (!clean || clean.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(clean)) {
+  if (!clean) return new Uint8Array(0);
+  if (clean.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(clean)) {
     fail(400, 'invalid_base64', { message: '内容不是合法的 base64' });
   }
   let binary;
