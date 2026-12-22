@@ -990,7 +990,7 @@ async function handlePlatformTenants(request, env, db, seg, method, url) {
     const logs = await all(db, "SELECT id, actor_name, action, object_label, reason, created_at FROM mt_audit_logs WHERE tenant_id=? ORDER BY created_at DESC LIMIT 20", id);
     const settings = await all(db, 'SELECT key, value_json, updated_at FROM mt_settings WHERE scope=? AND tenant_id=?', 'tenant', id);
     const sensitiveSettingKeys = new Set(['integrations', 'service', 'security']);
-    const visibleSettings = auth.isSuper ? settings : settings.filter((s) => !sensitiveSettingKeys.has(String(s.key || '')));
+    const visibleSettings = auth.isSuper ? settings : settings.filter((s) => !sensitiveSettingKeys.has(String(s.key || '').toLowerCase()));
     const plan = tenant.plan_id ? await first(db, 'SELECT * FROM mt_plans WHERE id=?', tenant.plan_id) : null;
     return respond(request, 'GET', { ok: true, tenant: serializeTenant(tenant), plan: plan ? serializePlan(plan) : null, admins: admins.map((a) => ({ id: a.id, nickname: a.nickname, email: a.email, status: a.status, roleName: a.role_name, lastLoginAt: a.last_login_at })), logs, settings: visibleSettings.map((s) => ({ key: s.key, value: safeJson(s.value_json, {}), updatedAt: s.updated_at })), settingsFiltered: !auth.isSuper });
   }
@@ -1945,8 +1945,10 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
     const action = str(body.action, 30); const reason = requireReason(body); const ts = now(); let changed = 0; const errors = [];
     if (action === 'assign_role') { const batchRole = await tenantRoleById(db, tenantId, str(body.roleId, 80)); if (!batchRole) fail(400, 'role_invalid'); }
     const batchMuteDays = action === 'mute' ? parseMuteDurationDays(body.durationDays) : null;
+    if (action === 'tag' && !normalizeTags(body.tags).length) fail(400, 'tags_required', { message: '批量打标签至少需要一个标签' });
     for (const id of ids) {
       const u = await first(db, 'SELECT * FROM mt_tenant_users WHERE id=? AND tenant_id=? AND deleted_at IS NULL', id, tenantId); if (!u) { errors.push({ id, error: 'not_found' }); continue; }
+      const ts = Math.max(now(), Number(u.updated_at || 0) + 1);
       try {
         await assertCanGrantUserRoles(db, auth, tenantId, u.id, u.role_id);
         if (action === 'disable') {
@@ -2099,7 +2101,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
     return respond(request, 'GET', { ok: true, user: serializeTenantUser(Object.assign({}, row, { role_name: (await first(db, "SELECT name FROM mt_roles WHERE id=? AND scope='tenant' AND tenant_id=?", row.role_id, tenantId))?.name || '' })), roles, tempGrants: tempGrants.map((g) => ({ id: g.id, roleId: g.role_id, roleName: g.role_name || '', permissionKey: g.permission_key || '', reason: g.reason || '', expiresAt: g.expires_at })), logs });
   }
   if (seg[1] === 'actions' && method === 'POST') {
-    const body = await readJson(request); const action = str(body.action, 30); const reason = requireReason(body); const ts = now(); const ip = await ipHash(request, env);
+    const body = await readJson(request); const action = str(body.action, 30); const reason = requireReason(body); const ts = Math.max(now(), Number(row.updated_at || 0) + 1); const ip = await ipHash(request, env);
     await assertCanGrantUserRoles(db, auth, tenantId, id, row.role_id);
     const before = { status: row.status, mutedUntil: row.muted_until, banReason: row.ban_reason };
     if (action === 'set_password') {
@@ -2375,7 +2377,7 @@ async function handleTenantInvites(request, env, db, seg, method, url, auth) {
   }
   if (seg.length === 1 && method === 'DELETE') {
     requirePerm(auth, 'tenant.users.invite'); const inv = await first(db, 'SELECT * FROM mt_invites WHERE id=? AND tenant_id=?', seg[0], tenantId); if (!inv) fail(404, 'invite_not_found');
-    const invBody = await readJson(request).catch(() => ({})); const invReason = str(invBody.reason, 300);
+    const invBody = await readJson(request).catch(() => ({})); const invReason = requireReason(invBody);
     if (inv.status !== 'pending') fail(409, 'invite_not_pending');
     const invUpd = await run(db, 'UPDATE mt_invites SET status=? WHERE id=? AND tenant_id=? AND status=?', 'revoked', inv.id, tenantId, 'pending');
     if (!invUpd || !invUpd.meta || Number(invUpd.meta.changes) !== 1) fail(409, 'invite_not_pending');

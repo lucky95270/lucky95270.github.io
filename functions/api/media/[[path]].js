@@ -67,66 +67,43 @@ function cors(request, env) {
   return headers;
 }
 
+const SECURITY_ERROR_HEADERS = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox", 'Referrer-Policy': 'no-referrer' };
+function mediaErrorResponse(request, env, status, error, extra) {
+  return new Response(JSON.stringify({ ok: false, error }), {
+    status,
+    headers: { 'Content-Type': 'application/json; charset=utf-8', ...SECURITY_ERROR_HEADERS, ...cors(request, env), ...(extra || {}) }
+  });
+}
 export async function onRequest(context) {
   const { request, params, env } = context;
   const origin = request.headers.get('Origin') || '';
-  if (origin && !mediaAllowedOrigins(env).includes(origin)) {
-    return new Response(JSON.stringify({ ok: false, error: 'forbidden_origin' }), { status: 403, headers: { 'Content-Type': 'application/json', Vary: 'Origin' } });
-  }
-  if (!origin && !['GET', 'HEAD', 'OPTIONS'].includes(request.method)) {
-    return new Response(JSON.stringify({ ok: false, error: 'forbidden_origin' }), { status: 403, headers: { 'Content-Type': 'application/json', Vary: 'Origin' } });
-  }
-  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(request, env) });
-  if (!ALLOWED_METHODS.includes(request.method)) {
-    return new Response(JSON.stringify({ ok: false, error: 'method_not_allowed' }), { status: 405, headers: { 'Content-Type': 'application/json', ...cors(request, env) } });
-  }
+  if (origin && !mediaAllowedOrigins(env).includes(origin)) return mediaErrorResponse(request, env, 403, 'forbidden_origin');
+  if (!origin && !['GET', 'HEAD', 'OPTIONS'].includes(request.method)) return mediaErrorResponse(request, env, 403, 'forbidden_origin');
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: { ...cors(request, env), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
+  if (!ALLOWED_METHODS.includes(request.method)) return mediaErrorResponse(request, env, 405, 'method_not_allowed');
   // 媒体代理不再对匿名请求注入上传令牌：读取列表、上传与删除都必须是已登录的 Studio 会话。
   const db = env && env.ANALYTICS_DB;
-  if (!db) {
-    return new Response(JSON.stringify({ ok: false, error: 'media_unconfigured' }), { status: 503, headers: { 'Content-Type': 'application/json', ...cors(request, env) } });
-  }
+  if (!db) return mediaErrorResponse(request, env, 503, 'media_unconfigured');
   let session = null;
   try { session = await loadStudioSession(db, request, env); } catch (e) { session = null; }
-  if (!session) {
-    return new Response(JSON.stringify({ ok: false, error: 'studio_session_required' }), { status: 401, headers: { 'Content-Type': 'application/json', ...cors(request, env) } });
-  }
+  if (!session) return mediaErrorResponse(request, env, 401, 'studio_session_required');
   const segs = params.path;
   const rest = '/' + (Array.isArray(segs) ? segs.join('/') : String(segs || ''));
-  if (!mediaPathAllowed(rest)) {
-    return new Response(JSON.stringify({ ok: false, error: 'media_path_not_allowed' }), {
-      status: 403,
-      headers: { 'Content-Type': 'application/json', ...cors(request, env) },
-    });
-  }
-  if (!mediaMethodAllowed(rest, request.method)) {
-    return new Response(JSON.stringify({ ok: false, error: 'media_method_not_allowed' }), {
-      status: 405,
-      headers: { 'Content-Type': 'application/json', ...cors(request, env), Allow: (rest === '/list' ? 'GET, HEAD' : (rest === '/object' ? 'GET, HEAD, DELETE' : 'POST')) + ', OPTIONS' },
-    });
-  }
+  if (!mediaPathAllowed(rest)) return mediaErrorResponse(request, env, 403, 'media_path_not_allowed');
+  if (!mediaMethodAllowed(rest, request.method)) return mediaErrorResponse(request, env, 405, 'media_method_not_allowed', { Allow: (rest === '/list' ? 'GET, HEAD' : (rest === '/object' ? 'GET, HEAD, DELETE' : 'POST')) + ', OPTIONS' });
   const url = new URL(request.url);
   const target = 'https://blog-media-upload.gmyyds2022.workers.dev' + rest + url.search;
   const headers = { 'User-Agent': 'blog-studio-pages' };
   // 媒体 Worker 的上传令牌只保存在 Pages 服务端环境变量 MEDIA_UPLOAD_TOKEN（Secret），
   // 浏览器永远不需要持有或发送上传令牌。旧的浏览器令牌请求头会被丢弃。
   const serverToken = env && env.MEDIA_UPLOAD_TOKEN;
-  if (!serverToken) {
-    return new Response(JSON.stringify({ ok: false, error: 'media_unconfigured' }), {
-      status: 503,
-      headers: { 'Content-Type': 'application/json', ...cors(request, env) },
-    });
-  }
+  if (!serverToken) return mediaErrorResponse(request, env, 503, 'media_unconfigured');
   headers.Authorization = 'Bearer ' + serverToken;
   const ct = request.headers.get('Content-Type');
   if (ct) headers['Content-Type'] = ct;
   if (!['GET', 'HEAD'].includes(request.method)) {
     const declaredLength = Number(request.headers.get('Content-Length') || 0);
-    if (Number.isFinite(declaredLength) && declaredLength > MEDIA_MAX_UPLOAD_BYTES) {
-      return new Response(JSON.stringify({ ok: false, error: 'media_body_too_large' }), {
-        status: 413,
-        headers: { 'Content-Type': 'application/json; charset=utf-8', ...cors(request, env), 'Cache-Control': 'no-store' },
-      });
-    }
+    if (Number.isFinite(declaredLength) && declaredLength > MEDIA_MAX_UPLOAD_BYTES) return mediaErrorResponse(request, env, 413, 'media_body_too_large');
   }
   const controller = new AbortController();
   const timer = setTimeout(function () { controller.abort(); }, 120000);
