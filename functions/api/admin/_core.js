@@ -2693,8 +2693,12 @@ async function handleTenantBlacklists(request, env, db, seg, method, url, auth) 
       if (!ipv4 && !ipv6) fail(400, 'ip_invalid');
       if (ipv4) value = value.split('.').map(function (n) { return String(Number(n)); }).join('.');
     }
-    const expiresAt = int(body.expiresAt, 0) || null;
-    if (expiresAt && expiresAt <= now()) fail(400, 'expires_invalid');
+    let expiresAt = null;
+    if (body.expiresAt !== undefined && body.expiresAt !== null && body.expiresAt !== '') {
+      const expN = Number(body.expiresAt);
+      if (!Number.isFinite(expN) || expN <= now()) fail(400, 'expires_invalid');
+      expiresAt = Math.floor(expN);
+    }
     const id = uuid(); const blNow = now();
     await run(db, 'DELETE FROM mt_blacklists WHERE tenant_id=? AND expires_at IS NOT NULL AND expires_at<=?', tenantId, blNow);
     const blIns = await run(db, "INSERT INTO mt_blacklists (id, tenant_id, kind, value, reason, expires_at, created_by, created_at) SELECT ?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM mt_blacklists WHERE tenant_id=? AND kind=? AND lower(value)=lower(?) AND (expires_at IS NULL OR expires_at>?))", id, tenantId, kind, value, reason, expiresAt, auth.userId, blNow, tenantId, kind, value, blNow);
@@ -2725,6 +2729,7 @@ async function handleTenantRealname(request, env, db, seg, method, url, auth) {
   }
   if (method === 'POST') {
     const body = await readJson(request); const id = str(body.id, 80);
+    if (body.reason !== undefined && body.reason !== null && typeof body.reason !== 'string') fail(400, 'invalid_value', { fields: ['reason'] });
     if (body.action === 'create' || body.userId || body.userEmail) {
       if (!hasPerm(auth, 'tenant.users.edit')) fail(403, 'permission_denied', { permission: 'tenant.users.edit' });
       const rnEmail = str(body.userEmail, 200).toLowerCase();
@@ -2769,6 +2774,7 @@ async function handleTenantAppeals(request, env, db, seg, method, url, auth) {
   }
   if (method === 'POST') {
     const body = await readJson(request);
+    if (body.reason !== undefined && body.reason !== null && typeof body.reason !== 'string') fail(400, 'invalid_value', { fields: ['reason'] });
     if (body.action === 'create' || body.userId || body.userEmail) {
       if (!hasPerm(auth, 'tenant.users.edit')) fail(403, 'permission_denied', { permission: 'tenant.users.edit' });
       const apEmail = str(body.userEmail, 200).toLowerCase();
@@ -2817,7 +2823,7 @@ async function handleTenantTempGrants(request, env, db, seg, method, url, auth) 
     return respond(request, 'GET', { ok: true, grants: rows.map((g) => ({ id: g.id, userId: g.user_id, user: g.nickname || '', email: g.email || '', roleId: g.role_id, roleName: g.role_name || '', permissionKey: g.permission_key, reason: g.reason, expiresAt: g.expires_at, revokedAt: g.revoked_at, createdAt: g.created_at })), total, page, pageSize, pages: Math.max(1, Math.ceil(total / pageSize)) });
   }
   if (method === 'POST') {
-    requirePerm(auth, 'tenant.temp_grants.manage'); const body = await readJson(request); const userEmail = str(body.userEmail !== undefined ? body.userEmail : body.email, 200).toLowerCase(); let userId = str(body.userId, 80); let u; if (userEmail) u = await first(db, 'SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)=? AND deleted_at IS NULL AND status=?', tenantId, userEmail, 'active'); else u = await first(db, 'SELECT id FROM mt_tenant_users WHERE id=? AND tenant_id=? AND deleted_at IS NULL AND status=?', userId, tenantId, 'active'); if (!u) fail(400, 'user_invalid'); userId = u.id; const reason = requireReason(body); const days = Math.max(1, Math.min(365, int(body.days, 7))); const grantNow = now(); const maxExpires = grantNow + 365 * 86400000; const requestedExpires = int(body.expiresAt, 0); const expiresAt = requestedExpires > 0 ? Math.min(requestedExpires, maxExpires) : grantNow + days * 86400000; if (expiresAt <= grantNow) fail(400, 'expires_invalid');
+    requirePerm(auth, 'tenant.temp_grants.manage'); const body = await readJson(request); const userEmail = str(body.userEmail !== undefined ? body.userEmail : body.email, 200).toLowerCase(); let userId = str(body.userId, 80); let u; if (userEmail) u = await first(db, 'SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)=? AND deleted_at IS NULL AND status=?', tenantId, userEmail, 'active'); else u = await first(db, 'SELECT id FROM mt_tenant_users WHERE id=? AND tenant_id=? AND deleted_at IS NULL AND status=?', userId, tenantId, 'active'); if (!u) fail(400, 'user_invalid'); userId = u.id; const reason = requireReason(body); const days = Math.max(1, Math.min(365, int(body.days, 7))); const grantNow = now(); const maxExpires = grantNow + 365 * 86400000; let requestedExpires = 0; if (body.expiresAt !== undefined && body.expiresAt !== null && body.expiresAt !== '') { const gExp = Number(body.expiresAt); if (!Number.isFinite(gExp) || gExp <= 0) fail(400, 'expires_invalid'); requestedExpires = Math.floor(gExp); } const expiresAt = requestedExpires > 0 ? Math.min(requestedExpires, maxExpires) : grantNow + days * 86400000; if (expiresAt <= grantNow) fail(400, 'expires_invalid');
     let roleId = ''; let permissionKey = '';
     if (body.roleId) { const role = await tenantRoleById(db, tenantId, body.roleId); if (!role) fail(400, 'role_invalid'); await assertCanGrantRole(db, auth, role); roleId = role.id; }
     if (body.permissionKey) {
@@ -2862,7 +2868,12 @@ async function handleTenantSupportGrants(request, env, db, seg, method, url, aut
     const p = platformEmail
       ? await first(db, 'SELECT id FROM mt_platform_users WHERE lower(email)=? AND status=?', platformEmail, 'active')
       : await first(db, 'SELECT id FROM mt_platform_users WHERE id=? AND status=?', str(body.platformUserId, 80), 'active');
-    if (!p) fail(400, 'platform_user_invalid'); const reason = requireReason(body); const hours = Math.max(1, Math.min(72, int(body.hours, 1))); const ts = now(); const expiresAt = ts + hours * 3600000;
+    if (!p) fail(400, 'platform_user_invalid'); const reason = requireReason(body); let hours = 1;
+    if (body.hours !== undefined && body.hours !== null && body.hours !== '') {
+      const hN = Number(body.hours); if (!Number.isFinite(hN) || hN <= 0) fail(400, 'invalid_option', { fields: ['hours'] });
+      hours = Math.max(1, Math.min(72, Math.floor(hN)));
+    }
+    const ts = now(); const expiresAt = ts + hours * 3600000;
     const id = uuid();
     const sgIns = await run(db, "INSERT INTO mt_support_grants (id, tenant_id, platform_user_id, reason, granted_by, expires_at, created_at) SELECT ?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM mt_support_grants WHERE tenant_id=? AND platform_user_id=? AND revoked_at IS NULL AND expires_at>?)", id, tenantId, p.id, reason, auth.userId, expiresAt, ts, tenantId, p.id, ts);
     if (!sgIns || !sgIns.meta || Number(sgIns.meta.changes) !== 1) fail(409, 'grant_exists');
