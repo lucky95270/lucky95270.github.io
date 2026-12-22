@@ -124,6 +124,7 @@
       expires_invalid: '有效期不合法',
       export_not_supported: '该模块不支持导出',
       github_owner_only: '仅仓库所有者可执行该 GitHub 操作',
+      github_user_unavailable: 'GitHub 账号创建出现并发冲突，请稍后重试',
       github_token_invalid: 'GitHub 令牌无效或已过期',
       github_unavailable: 'GitHub 服务暂时不可用',
       grant_already_revoked: '授权已撤销',

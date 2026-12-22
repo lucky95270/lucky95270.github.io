@@ -2353,7 +2353,7 @@ await test('黑名单删除必须填写原因，用户角色切换原子同步�
   assert(adminLogin.status === 200 && adminLogin.data.token, 'tenant admin login failed');
   const adminTok = adminLogin.data.token;
   const stamp = Date.now().toString(36);
-  const ip = '198.51.100.' + ((Date.now() % 200) + 1);
+  const ip = '192.0.2.' + (220 + (Date.now() % 25));
   const bl = await call('POST', '/tenant/blacklists', { kind: 'ip', value: ip, reason: '删除原因测试' }, adminTok);
   assert(bl.status === 200 && bl.data.id, 'create blacklist failed');
   const delBad = await call('DELETE', '/tenant/blacklists/' + bl.data.id, {}, adminTok);

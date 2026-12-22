@@ -8,6 +8,7 @@ import { loadStudioSession } from '../studio/_core.js';
 import { validatePassword } from '../public-auth/_core.js';
 
 const ALLOWED_ORIGINS = ['https://lucky95270.github.io', 'https://lucky95270-blog.pages.dev'];
+const ADMIN_SECURITY_HEADERS = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': "default-src 'none'; sandbox" };
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const SUPPORT_TTL_MS = 30 * 60 * 1000;
 const MAX_BODY = 256 * 1024;
@@ -78,11 +79,11 @@ function corsHeaders(request, methods) {
   return h;
 }
 function respond(request, methods, body, status = 200, extra = {}) {
-  const headers = Object.assign({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }, corsHeaders(request, methods), extra);
+  const headers = Object.assign({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...ADMIN_SECURITY_HEADERS }, corsHeaders(request, methods), extra);
   return new Response(JSON.stringify(body), { status, headers });
 }
 function textResponse(request, methods, text, contentType, filename) {
-  const headers = Object.assign({ 'Content-Type': contentType, 'Cache-Control': 'no-store', 'Content-Disposition': 'attachment; filename="' + filename + '"' }, corsHeaders(request, methods));
+  const headers = Object.assign({ 'Content-Type': contentType, 'Cache-Control': 'no-store', 'Content-Disposition': 'attachment; filename="' + filename + '"', ...ADMIN_SECURITY_HEADERS }, corsHeaders(request, methods));
   return new Response(text, { status: 200, headers });
 }
 function errorResponse(request, methods, err) {
@@ -577,6 +578,24 @@ async function loginLimitReservePair(db, key1, key2) {
 /* ============================================================
    Handler: auth
    ============================================================ */
+async function ensureGithubPlatformUser(db, gh, createdBy) {
+  const owner = String(gh.login || '');
+  const email = str(gh.email || (owner + '@users.noreply.github.com'), 200).toLowerCase();
+  let p = await first(db, 'SELECT * FROM mt_platform_users WHERE lower(email)=?', email);
+  if (p) return p;
+  const role = await first(db, "SELECT id FROM mt_roles WHERE scope='platform' AND role_key='super_admin' LIMIT 1");
+  if (!role) fail(503, 'super_admin_role_missing');
+  const id = uuid(); const ts = now();
+  try {
+    await run(db, 'INSERT INTO mt_platform_users (id, name, email, phone, password_hash, role_id, status, must_change_password, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+      id, str(gh.name || owner, 80), email, '', '', role.id, 'active', 0, createdBy, ts, ts);
+  } catch (e) {
+    if (!/unique|constraint/i.test(String(e && e.message ? e.message : e))) throw e;
+  }
+  p = await first(db, 'SELECT * FROM mt_platform_users WHERE lower(email)=?', email);
+  if (!p) fail(503, 'github_user_unavailable');
+  return p;
+}
 async function handleAuth(request, env, db, seg, method) {
   const action = seg[1] || '';
   if (action === 'login' && method === 'POST') {
@@ -646,16 +665,7 @@ async function handleAuth(request, env, db, seg, method) {
     } finally { clearTimeout(ghTimer); }
     const owner = env.GITHUB_OWNER || 'lucky95270';
     if (!gh || gh.login !== owner) fail(403, 'github_owner_only');
-    const email = str(gh.email || (owner + '@users.noreply.github.com'), 200).toLowerCase();
-    let p = await first(db, 'SELECT * FROM mt_platform_users WHERE lower(email)=?', email);
-    if (!p) {
-      const role = await first(db, "SELECT id FROM mt_roles WHERE scope='platform' AND role_key='super_admin' LIMIT 1");
-      if (!role) fail(503, 'super_admin_role_missing');
-      const id = uuid(); const ts = now();
-      await run(db, 'INSERT INTO mt_platform_users (id, name, email, phone, password_hash, role_id, status, must_change_password, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
-        id, str(gh.name || owner, 80), email, '', '', role.id, 'active', 0, 'github_owner', ts, ts);
-      p = await first(db, 'SELECT * FROM mt_platform_users WHERE id=?', id);
-    }
+    const p = await ensureGithubPlatformUser(db, gh, 'github_owner');
     if (p.status !== 'active') fail(403, 'account_disabled');
     const token = await issueSession(db, { userType: 'platform', userId: p.id, request, env });
     await run(db, 'UPDATE mt_platform_users SET last_login_at=? WHERE id=?', now(), p.id);
@@ -664,7 +674,7 @@ async function handleAuth(request, env, db, seg, method) {
   }
 
   if (action === 'github-session' && method === 'POST') {
-    if (originOf(request) && !allowOrigin(request)) fail(403, 'forbidden_origin');
+    if (!allowOrigin(request)) fail(403, 'forbidden_origin');
     let studio;
     try {
       studio = await loadStudioSession(db, request, env);
@@ -677,16 +687,7 @@ async function handleAuth(request, env, db, seg, method) {
     const gh = studio.user;
     const owner = env.GITHUB_OWNER || 'lucky95270';
     if (gh.login !== owner) fail(403, 'github_owner_only');
-    const email = str(gh.email || (owner + '@users.noreply.github.com'), 200).toLowerCase();
-    let p = await first(db, 'SELECT * FROM mt_platform_users WHERE lower(email)=?', email);
-    if (!p) {
-      const role = await first(db, "SELECT id FROM mt_roles WHERE scope='platform' AND role_key='super_admin' LIMIT 1");
-      if (!role) fail(503, 'super_admin_role_missing');
-      const id = uuid(); const ts = now();
-      await run(db, 'INSERT INTO mt_platform_users (id, name, email, phone, password_hash, role_id, status, must_change_password, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
-        id, str(gh.name || owner, 80), email, '', '', role.id, 'active', 0, 'github_session', ts, ts);
-      p = await first(db, 'SELECT * FROM mt_platform_users WHERE id=?', id);
-    }
+    const p = await ensureGithubPlatformUser(db, gh, 'github_session');
     if (p.status !== 'active') fail(403, 'account_disabled');
     const token = await issueSession(db, { userType: 'platform', userId: p.id, request, env });
     await run(db, 'UPDATE mt_platform_users SET last_login_at=? WHERE id=?', now(), p.id);
@@ -3811,7 +3812,7 @@ async function handleNotifications(request, env, db, seg, method, url, auth) {
    ============================================================ */
 export async function handleAdmin(request, env) {
   const methods = 'GET, POST, PUT, PATCH, DELETE';
-  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: corsHeaders(request, methods) });
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: Object.assign(corsHeaders(request, methods), ADMIN_SECURITY_HEADERS, { 'Cache-Control': 'no-store' }) });
   try {
     const db = env.ANALYTICS_DB;
     if (!db) fail(503, 'database_unavailable');

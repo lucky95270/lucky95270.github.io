@@ -128,15 +128,16 @@ function respond(request, env, methods, body, status = 200, extra = {}) {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
-    'Referrer-Policy': 'no-referrer'
+    'Referrer-Policy': 'no-referrer',
+    'Content-Security-Policy': "default-src 'none'; sandbox"
   }, corsHeaders(request, env, methods), extra);
   return new Response(JSON.stringify(body), { status, headers });
 }
 function preflight(request, env, methods) {
   if (!isOriginAllowed(request, env)) {
-    return new Response(null, { status: 403, headers: { Vary: 'Origin', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
+    return new Response(null, { status: 403, headers: { Vary: 'Origin', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': "default-src 'none'; sandbox" } });
   }
-  return new Response(null, { status: 204, headers: Object.assign(corsHeaders(request, env, methods), { 'Cache-Control': 'no-store' }) });
+  return new Response(null, { status: 204, headers: Object.assign(corsHeaders(request, env, methods), { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': "default-src 'none'; sandbox" }) });
 }
 function errorResponse(request, env, methods, err) {
   const status = err instanceof HttpError ? err.status : 500;
