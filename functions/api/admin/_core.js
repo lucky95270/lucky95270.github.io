@@ -2081,6 +2081,8 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
       if (body.password) assertPasswordPolicy(pwd, { email, nickname, username: loginName });
       if ((Array.isArray(body.tags) ? body.tags.length : String(body.tags == null ? '' : body.tags).split(',').length) > 100) fail(400, 'too_many_items', { field: 'tags', limit: 100 });
       const tags = normalizeTags(body.tags);
+      if (body.phone !== undefined && typeof body.phone !== 'string') fail(400, 'invalid_value', { fields: ['phone'] });
+      if (body.remark !== undefined && typeof body.remark !== 'string') fail(400, 'invalid_value', { fields: ['remark'] });
       const phone = str(body.phone, 40);
       if (loginName && await first(db, 'SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(COALESCE(login_name,\'\'))=lower(?) AND deleted_at IS NULL', tenantId, loginName)) fail(409, 'login_name_exists');
       let userType = normalizeUserType(body.userType, '');
@@ -2263,6 +2265,8 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
     else if (!body.userType || nextUserType === 'reader' || (roleChanged && nextUserType === 'author')) nextUserType = userTypeForRoleKey(roleKeyNow);
     const nextLevelId = body.levelId !== undefined ? await assertTenantLevel(db, tenantId, str(body.levelId, 80)) : row.level_id;
     if (body.nickname !== undefined && (typeof body.nickname !== 'string' || !str(body.nickname, 80))) fail(400, 'nickname_required');
+    if (body.phone !== undefined && typeof body.phone !== 'string') fail(400, 'invalid_value', { fields: ['phone'] });
+    if (body.remark !== undefined && typeof body.remark !== 'string') fail(400, 'invalid_value', { fields: ['remark'] });
     const nextLoginName = body.loginName !== undefined || body.login !== undefined ? str(body.loginName !== undefined ? body.loginName : body.login, 80) : (row.login_name || '');
     if ((body.loginName !== undefined || body.login !== undefined) && nextLoginName && nextLoginName !== (row.login_name || '') && !/^[A-Za-z0-9_.-]{3,32}$/.test(nextLoginName)) fail(400, 'login_name_invalid', { message: '登录账号需为 3-32 位字母、数字、点、下划线或连字符' });
     if (body.password) {
@@ -3431,6 +3435,7 @@ async function handleRecords(request, env, db, seg, method, url, auth, resource)
       if (resource === 'articles') { if (!['draft', 'pending_review'].includes(status)) status = 'draft'; }
       if (cfg.fields.some((f) => f.key === 'status')) data.status = status;
       if (body.name !== undefined && !data.name && cfg.fields.every((f) => f.key !== 'name')) data.name = str(body.name, 200);
+      if (body.name !== undefined && typeof body.name !== 'string') fail(400, 'invalid_value', { fields: ['name'] });
       const id = uuid(); const ts = now(); const name = data.name || data.title || data.code || (cfg.label + ' #' + id.slice(0, 6));
       const articleQuotaLimit = cfg.scope === 'tenant' && resource === 'articles' ? await tenantQuotaLimit(db, tenantId, 'articles') : null;
       const recordInsertSql = 'INSERT INTO mt_records (id, scope, tenant_id, resource, name, status, data_json, created_by, updated_by, created_at, updated_at) SELECT ?,?,?,?,?,?,?,?,?,?,?' + (articleQuotaLimit !== null ? " WHERE (SELECT COUNT(*) FROM mt_records WHERE scope='tenant' AND tenant_id=? AND resource='articles' AND deleted_at IS NULL) < ?" : '');

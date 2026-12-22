@@ -168,7 +168,16 @@ export function validateRecordFields(cfg, body) {
   const out = {}; const missing = [];
   for (const f of cfg.fields || []) {
     let v = body[f.key];
-    if (f.type === 'number' || f.type === 'datetime') { v = v === '' || v === undefined || v === null ? '' : String(v); if (f.type === 'number' && v !== '') { const n = Number(v); if (!Number.isFinite(n)) { const err = new Error('invalid_number'); err.code = 'invalid_number'; err.fields = [f.key]; throw err; } } }
+    if (v !== undefined && v !== null && typeof v === 'object') { const err = new Error('invalid_value'); err.code = 'invalid_value'; err.fields = [f.key]; throw err; }
+    if (f.type === 'number' || f.type === 'datetime') {
+      v = v === '' || v === undefined || v === null ? '' : String(v).trim();
+      if (f.type === 'number' && v !== '') { const n = Number(v); if (!Number.isFinite(n)) { const err = new Error('invalid_number'); err.code = 'invalid_number'; err.fields = [f.key]; throw err; } }
+      if (f.type === 'datetime' && v !== '') {
+        const numericTs = /^\d{10,16}$/.test(v);
+        const dt = new Date(v);
+        if (!numericTs && (!/^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?)?$/.test(v) || Number.isNaN(dt.getTime()))) { const err = new Error('invalid_datetime'); err.code = 'invalid_datetime'; err.fields = [f.key]; throw err; }
+      }
+    }
     else if (f.type === 'textarea' || f.type === 'text' || f.type === 'select') v = v == null ? '' : String(v).slice(0, 20000);
     else v = v == null ? '' : String(v);
     if (f.type === 'select' && Array.isArray(f.options) && String(v).trim() !== '' && !f.options.map(String).includes(String(v))) { const err = new Error('invalid_option'); err.code = 'invalid_option'; err.fields = [f.key]; throw err; }
