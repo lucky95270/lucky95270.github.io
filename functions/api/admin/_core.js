@@ -973,9 +973,11 @@ async function listTenants(db, url, auth, forceTrash = false, exportAll = false)
   const q = str(url.searchParams.get('q'), 100);
   if (q) { where.push("(t.name LIKE ? ESCAPE '\\' OR t.slug LIKE ? ESCAPE '\\' OR t.contact_email LIKE ? ESCAPE '\\' OR t.contact_name LIKE ? ESCAPE '\\' OR t.domain LIKE ? ESCAPE '\\')"); const like = likePattern(q); args.push(like, like, like, like, like); }
   const planId = str(url.searchParams.get('planId'), 80); if (planId) { where.push('t.plan_id=?'); args.push(planId); }
-  const from = int(url.searchParams.get('from'), 0); if (from) { where.push('t.created_at>=?'); args.push(from); }
-  const to = int(url.searchParams.get('to'), 0); if (to) { where.push('t.created_at<=?'); args.push(to); }
-  if (from < 0 || to < 0 || (from && to && from > to)) fail(400, 'invalid_time_range');
+  const fromRaw = url.searchParams.get('from'); const toRaw = url.searchParams.get('to');
+  const from = fromRaw && fromRaw.trim() !== '' ? Number(fromRaw) : 0; const to = toRaw && toRaw.trim() !== '' ? Number(toRaw) : 0;
+  if (!Number.isFinite(from) || !Number.isFinite(to) || from < 0 || to < 0 || (from && to && from > to)) fail(400, 'invalid_time_range');
+  if (from) { where.push('t.created_at>=?'); args.push(from); }
+  if (to) { where.push('t.created_at<=?'); args.push(to); }
   const whereSql = where.length ? 'WHERE ' + where.join(' AND ') : '';
   const total = Number((await first(db, 'SELECT COUNT(*) AS c FROM mt_tenants t ' + whereSql, ...args))?.c || 0);
   if (exportAll && total > 10000) fail(413, 'export_too_large', { total, limit: 10000 });
@@ -2005,9 +2007,11 @@ function buildTenantUserWhere(url, tenantId) {
   const roleId = str(url.searchParams.get('roleId'), 80); if (roleId) { where.push('(u.role_id=? OR EXISTS (SELECT 1 FROM mt_tenant_user_roles ur WHERE ur.user_id=u.id AND ur.role_id=?) OR EXISTS (SELECT 1 FROM mt_temp_grants g WHERE g.tenant_id=u.tenant_id AND g.user_id=u.id AND g.role_id=? AND g.revoked_at IS NULL AND g.expires_at>?))'); args.push(roleId, roleId, roleId, now()); }
   const userType = str(url.searchParams.get('userType'), 30); if (userType) { where.push('u.user_type=?'); args.push(userType); }
   const tag = str(url.searchParams.get('tag'), 60); if (tag) { where.push('EXISTS (SELECT 1 FROM mt_user_tag_links l JOIN mt_user_tags t ON t.id=l.tag_id WHERE l.tenant_id=u.tenant_id AND l.user_id=u.id AND t.name=?)'); args.push(tag); }
-  const from = int(url.searchParams.get('from'), 0); if (from) { where.push('u.created_at>=?'); args.push(from); }
-  const to = int(url.searchParams.get('to'), 0); if (to) { where.push('u.created_at<=?'); args.push(to); }
-  if (from < 0 || to < 0 || (from && to && from > to)) fail(400, 'invalid_time_range');
+  const fromRaw = url.searchParams.get('from'); const toRaw = url.searchParams.get('to');
+  const from = fromRaw && fromRaw.trim() !== '' ? Number(fromRaw) : 0; const to = toRaw && toRaw.trim() !== '' ? Number(toRaw) : 0;
+  if (!Number.isFinite(from) || !Number.isFinite(to) || from < 0 || to < 0 || (from && to && from > to)) fail(400, 'invalid_time_range');
+  if (from) { where.push('u.created_at>=?'); args.push(from); }
+  if (to) { where.push('u.created_at<=?'); args.push(to); }
   const muted = url.searchParams.get('muted'); if (muted === '1') { where.push('(u.muted_until IS NULL AND u.mute_reason<>\'\' OR u.muted_until>?)'); args.push(now()); }
   return { whereSql: 'WHERE ' + where.join(' AND '), args };
 }
@@ -2146,6 +2150,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
       if (role.role_key === 'tenant_admin') userType = 'admin';
       else if (role.role_key === 'tenant_reader') userType = 'reader';
       else if (!userType || userType === 'reader') userType = userTypeForRoleKey(role.role_key);
+      if (body.growthValue !== undefined && (body.growthValue === null || body.growthValue === '' || typeof body.growthValue === 'boolean' || !Number.isFinite(Number(body.growthValue)))) fail(400, 'invalid_number', { fields: ['growthValue'] });
       const levelId = await assertTenantLevel(db, tenantId, str(body.levelId, 80));
       const userQuotaLimit = await tenantQuotaLimit(db, tenantId, 'users');
       const userPwdHash = await hashPassword(pwd);
@@ -2325,6 +2330,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
     if (body.nickname !== undefined && (typeof body.nickname !== 'string' || !str(body.nickname, 80))) fail(400, 'nickname_required');
     if (body.phone !== undefined && typeof body.phone !== 'string') fail(400, 'invalid_value', { fields: ['phone'] });
     if (body.remark !== undefined && typeof body.remark !== 'string') fail(400, 'invalid_value', { fields: ['remark'] });
+    if (body.growthValue !== undefined && (body.growthValue === null || body.growthValue === '' || typeof body.growthValue === 'boolean' || !Number.isFinite(Number(body.growthValue)))) fail(400, 'invalid_number', { fields: ['growthValue'] });
     const nextLoginName = body.loginName !== undefined || body.login !== undefined ? str(body.loginName !== undefined ? body.loginName : body.login, 80) : (row.login_name || '');
     if ((body.loginName !== undefined || body.login !== undefined) && nextLoginName && nextLoginName !== (row.login_name || '') && !/^[A-Za-z0-9_.-]{3,32}$/.test(nextLoginName)) fail(400, 'login_name_invalid', { message: '登录账号需为 3-32 位字母、数字、点、下划线或连字符' });
     if (body.password) {
@@ -3559,7 +3565,7 @@ async function handleRecords(request, env, db, seg, method, url, auth, resource)
       await audit(db, auth, 'article.delete', 'articles', id, row.name, reason, { status: row.status }, { deleted: true }, { ipHash: await ipHash(request, env) });
       return respond(request, 'POST', { ok: true, status: 'deleted' });
     }
-    else if (action === 'pin') { if (row.status === 'trash') fail(409, 'state_not_allowed'); data.pinned = !data.pinned; const pinExp = body.expiresAt !== undefined && body.expiresAt !== null && body.expiresAt !== '' ? int(body.expiresAt, 0) : 0; if (pinExp && pinExp <= now()) fail(400, 'invalid_time_range'); data.pinExpiresAt = pinExp || null; status = row.status; }
+    else if (action === 'pin') { if (row.status === 'trash') fail(409, 'state_not_allowed'); data.pinned = !data.pinned; let pinExp = 0; if (body.expiresAt !== undefined && body.expiresAt !== null && body.expiresAt !== '') { if (typeof body.expiresAt === 'boolean' || !Number.isFinite(Number(body.expiresAt))) fail(400, 'invalid_time_range'); pinExp = Math.floor(Number(body.expiresAt)); if (pinExp <= now()) fail(400, 'invalid_time_range'); } data.pinExpiresAt = pinExp || null; status = row.status; }
     else if (action === 'recommend') { if (row.status === 'trash') fail(409, 'state_not_allowed'); data.recommended = !data.recommended; data.recommendSort = int(body.sort, 0); status = row.status; }
     else if (action === 'schedule') { if (row.status === 'trash') fail(409, 'state_not_allowed'); const at = int(body.scheduledAt, 0); if (!at) fail(400, 'scheduled_at_required'); if (at <= now()) fail(400, 'scheduled_at_invalid'); data.scheduledAt = at; data.status = row.status; status = row.status; }
     data.status = status;
