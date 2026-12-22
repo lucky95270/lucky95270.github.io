@@ -1340,6 +1340,14 @@
         function drawObject2D(o, saved, level, t) {
           var p = worldToScreen(saved.x, saved.z, level); var w = o.w * 26 * (saved.scale || 1); var h = altitudePx(o, level) * (saved.scale || 1);
           var selected = state.selectedId === o.id; var baseX = p.x, baseY = p.y;
+          if (level === 'surface') {
+            var sunElS = Number(state.params.sunAngle) || 0, sunAzS = Number(state.params.sunAzimuth) || 0;
+            var sunDay = Math.max(0, Math.min(1, (sunElS + 5) / 55));
+            if (sunDay > 0.02) {
+              var azR = sunAzS * Math.PI / 180; var shX = baseX - Math.cos(azR) * h * 0.42, shY = baseY + 4 - Math.sin(azR) * h * 0.05;
+              ctx.save(); ctx.fillStyle = 'rgba(12,16,24,' + (0.12 + 0.22 * sunDay) + ')'; ctx.beginPath(); ctx.ellipse(shX, shY, Math.max(10, w * 0.58), Math.max(4, h * 0.13), -Math.cos(azR) * 0.25, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+            }
+          }
           ctx.save(); ctx.translate(baseX, baseY); if (saved.rot) ctx.rotate(saved.rot * Math.PI / 180);
           var col = o.color || '#d7dee8';
           if (level === 'interior') {
@@ -1363,6 +1371,12 @@
               ctx.fillStyle = grad; ctx.beginPath(); ctx.ellipse(0, -h * 0.42, w * 0.42, h * 0.52, 0, Math.PI, 0); ctx.lineTo(w * 0.42, -h * 0.08); ctx.lineTo(-w * 0.42, -h * 0.08); ctx.closePath(); ctx.fill();
               ctx.fillStyle = '#2d3747'; ctx.fillRect(-w * 0.44, -h * 0.12, w * 0.88, h * 0.12);
               ctx.fillStyle = 'rgba(86,210,255,.85)'; ctx.fillRect(-w * 0.16, -h * 0.36, w * 0.32, h * 0.11);
+              var nightGlow = Math.max(0, Math.min(1, (12 - (Number(state.params.sunAngle) || 0)) / 28));
+              if (nightGlow > 0.05) {
+                var wg = ctx.createRadialGradient(0, -h * 0.32, 1, 0, -h * 0.32, w * 0.34); wg.addColorStop(0, 'rgba(255,205,130,' + (0.28 + 0.42 * nightGlow) + ')'); wg.addColorStop(1, 'rgba(255,190,100,0)');
+                ctx.fillStyle = wg; ctx.fillRect(-w * 0.35, -h * 0.56, w * 0.7, h * 0.42);
+                ctx.fillStyle = 'rgba(255,214,145,' + (0.45 + 0.4 * nightGlow) + ')'; ctx.fillRect(-w * 0.1, -h * 0.35, w * 0.07, h * 0.08); ctx.fillRect(w * 0.03, -h * 0.35, w * 0.07, h * 0.08);
+              }
               ctx.strokeStyle = 'rgba(100,210,255,.45)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(0, -h * 0.08, w * 0.46, h * 0.08, 0, 0, Math.PI * 2); ctx.stroke();
               // 拱形骨架
               ctx.strokeStyle = 'rgba(50,62,78,.3)'; for (var b = -2; b <= 2; b++) { ctx.beginPath(); ctx.ellipse(b * w * 0.08, -h * 0.42, w * 0.38, h * 0.5, 0, Math.PI, Math.PI * 1.5); ctx.stroke(); }
@@ -1430,8 +1444,21 @@
             hitBoxes.push({ id: 'moon_surface', x: 300, y: 105, w: 360, h: 370 });
           } else if (state.level === 'surface') {
             var sky = ctx.createLinearGradient(0, 0, 0, 330); sky.addColorStop(0, '#02030a'); sky.addColorStop(0.7, '#0a1020'); sky.addColorStop(1, '#252a37'); ctx.fillStyle = sky; ctx.fillRect(0, 0, 960, 540); drawStars(t);
+            var horizon = 246;
+            var sunAzSky = Number(p.sunAzimuth) || 0, sunElSky = Number(p.sunAngle) || 0;
+            if (sunElSky > -15 && sunElSky < 35) {
+              var hg = ctx.createLinearGradient(0, horizon - 85, 0, horizon + 8); var hGa = Math.sin(Math.max(0, Math.min(1, (sunElSky + 15) / 50)) * Math.PI) * 0.24;
+              hg.addColorStop(0, 'rgba(255,176,104,0)'); hg.addColorStop(0.72, 'rgba(255,176,104,' + hGa + ')'); hg.addColorStop(1, 'rgba(255,210,160,' + (hGa * 0.55) + ')');
+              ctx.fillStyle = hg; ctx.fillRect(0, horizon - 88, 960, 100);
+            }
+            if (sunElSky > -6) {
+              var sunX = 90 + (((sunAzSky + 180) % 360 + 360) % 360) / 360 * 780; var sunY = horizon - 24 - Math.max(0, sunElSky) * 1.7;
+              var sg = ctx.createRadialGradient(sunX, sunY, 2, sunX, sunY, 96); sg.addColorStop(0, 'rgba(255,246,214,.95)'); sg.addColorStop(0.16, 'rgba(255,214,145,.55)'); sg.addColorStop(1, 'rgba(255,180,90,0)');
+              ctx.fillStyle = sg; ctx.beginPath(); ctx.arc(sunX, sunY, 96, 0, Math.PI * 2); ctx.fill();
+              ctx.fillStyle = sunElSky < 10 ? '#ffd49a' : '#fff4d0'; ctx.beginPath(); ctx.arc(sunX, sunY, 15 + Math.max(0, sunElSky) * 0.045, 0, Math.PI * 2); ctx.fill();
+            }
             drawEarth(800, 95, 40, t);
-            var horizon = 246; ctx.fillStyle = '#1a1e28'; ctx.beginPath(); ctx.moveTo(0, horizon); for (var x = 0; x <= 960; x += 40) ctx.lineTo(x, horizon - Math.sin(x * 0.017) * 16 - Math.cos(x * 0.008) * 10); ctx.lineTo(960, 540); ctx.lineTo(0, 540); ctx.fill();
+            ctx.fillStyle = '#1a1e28'; ctx.beginPath(); ctx.moveTo(0, horizon); for (var x = 0; x <= 960; x += 40) ctx.lineTo(x, horizon - Math.sin(x * 0.017) * 16 - Math.cos(x * 0.008) * 10); ctx.lineTo(960, 540); ctx.lineTo(0, 540); ctx.fill();
             var groundGrad = ctx.createLinearGradient(0, horizon, 0, 540); groundGrad.addColorStop(0, '#8e939d'); groundGrad.addColorStop(0.5, '#6d727c'); groundGrad.addColorStop(1, '#474c57'); ctx.fillStyle = groundGrad; ctx.beginPath(); ctx.moveTo(0, horizon + 14); for (var x2 = 0; x2 <= 960; x2 += 30) ctx.lineTo(x2, horizon + 8 + Math.sin(x2 * 0.012) * 9); ctx.lineTo(960, 540); ctx.lineTo(0, 540); ctx.fill();
             if (canvasTextures.moon) {
               ctx.save(); ctx.beginPath(); ctx.moveTo(0, horizon + 14); for (var x3 = 0; x3 <= 960; x3 += 30) ctx.lineTo(x3, horizon + 8 + Math.sin(x3 * 0.012) * 9); ctx.lineTo(960, 540); ctx.lineTo(0, 540); ctx.closePath(); ctx.clip();
@@ -1453,6 +1480,13 @@
               if (it.o.id === 'rover_1' && state.selectedId !== 'rover_1') it.saved = Object.assign({}, it.saved, { x: it.saved.x + Math.sin(t * 0.00055) * 0.35 });
               drawObject2D(it.o, it.saved, 'surface', t);
             });
+            var dustVis = Math.max(0, Math.min(1, (Number(p.sunAngle) || 0) + 18) / 60);
+            if (dustVis > 0.02) {
+              for (var di = 0; di < 42; di++) {
+                var dx = ((di * 137.5 + t * 0.01 * (0.4 + (di % 5) * 0.15)) % 1080) - 60; var dy = horizon + 30 + ((di * 83.7) % 235) + Math.sin(t * 0.001 + di) * 8;
+                var da = (0.06 + 0.14 * (0.5 + 0.5 * Math.sin(t * 0.002 + di * 1.3))) * dustVis; ctx.fillStyle = 'rgba(226,233,244,' + da + ')'; ctx.beginPath(); ctx.arc(dx, dy, 0.8 + (di % 3) * 0.45, 0, Math.PI * 2); ctx.fill();
+              }
+            }
             var sunElevDraw = Number(p.sunAngle) || 0;
             if (sunElevDraw < 25) { ctx.fillStyle = 'rgba(18,32,74,' + Math.min(0.5, Math.max(0, (25 - sunElevDraw) / 110)) + ')'; ctx.fillRect(0, 0, 960, 540); }
             else if (sunElevDraw > 65) { ctx.fillStyle = 'rgba(255,232,196,' + Math.min(0.07, (sunElevDraw - 65) / 500) + ')'; ctx.fillRect(0, 0, 960, 540); }
