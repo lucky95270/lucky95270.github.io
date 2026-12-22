@@ -7071,9 +7071,18 @@
     if (!scene3dState.cam) scene3dState.cam = eng.defaultCamera(scene3dState.scene);
     return eng;
   }
+  function scene3dFitCanvas(c) {
+    if (!c) return;
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var cssW = c.clientWidth || 960;
+    var targetW = Math.min(2560, Math.max(960, Math.round(cssW * dpr)));
+    var targetH = Math.round(targetW * 9 / 16);
+    if (c.width !== targetW || c.height !== targetH) { c.width = targetW; c.height = targetH; }
+  }
   function scene3dDraw() {
     var eng = scene3dEngine(); if (!eng || !scene3dState.scene) return;
     var c = $('#scene3d-canvas'); if (!c) return;
+    scene3dFitCanvas(c);
     eng.render(c, scene3dState.scene, scene3dState.cam, scene3dState.time, { selectedId: scene3dState.selectedId, showLabels: scene3dState.showLabels });
   }
   function scene3dSelected() {
@@ -7093,7 +7102,7 @@
       var btn = document.createElement('button'); btn.type = 'button'; btn.className = 'scene3d-obj' + (o.id === scene3dState.selectedId ? ' is-selected' : ''); btn.setAttribute('data-scene3d-obj', o.id);
       var dot = document.createElement('span'); dot.className = 'scene3d-obj-dot'; dot.style.background = o.status ? scene3dStatusColor(o.status) : o.color;
       var name = document.createElement('span'); name.className = 'scene3d-obj-name'; name.textContent = o.name;
-      var type = document.createElement('span'); type.className = 'scene3d-obj-type'; type.textContent = (scene3dEngine() && scene3dEngine().TYPE_LABELS[o.type]) || o.type;
+      var type = document.createElement('span'); type.className = 'scene3d-obj-type'; var s3eng = scene3dEngine(); type.textContent = (s3eng && o.model && s3eng.MODEL_LABELS && s3eng.MODEL_LABELS[o.model]) || (s3eng && s3eng.TYPE_LABELS[o.type]) || o.type;
       btn.appendChild(dot); btn.appendChild(name); btn.appendChild(type);
       btn.addEventListener('click', function () { scene3dState.selectedId = o.id; scene3dState.tab = 'objects'; scene3dRenderTabs(); scene3dRenderObjectList(); scene3dRenderInspector(); scene3dDraw(); });
       box.appendChild(btn);
@@ -7184,9 +7193,12 @@
     }
     var o = scene3dSelected();
     if (!o) return;
-    var typeLabel = (eng && eng.TYPE_LABELS[o.type]) || o.type;
+    var typeLabel = (eng && o.model && eng.MODEL_LABELS && eng.MODEL_LABELS[o.model]) || (eng && eng.TYPE_LABELS[o.type]) || o.type;
+    var modelKeys = eng && eng.MODEL_LABELS ? Object.keys(eng.MODEL_LABELS) : [];
+    var modelSelect = '<select data-scene3d-field="model"><option value="">自动识别（按名称/类型）</option>' + modelKeys.map(function (k) { return '<option value="' + k + '"' + (o.model === k ? ' selected' : '') + '>' + esc(eng.MODEL_LABELS[k]) + ' · ' + k + '</option>'; }).join('') + '</select>';
     var html2 = '<div class="scene3d-object-fields is-active"><h3>' + esc(o.name) + '</h3><div class="hint" style="margin-bottom:6px">' + esc(typeLabel) + ' · ' + esc(o.id) + '</div>' +
       scene3dFieldRow('名称', scene3dInput('name', o.name)) +
+      (o.type === 'box' || o.type === 'cylinder' || o.type === 'sphere' ? scene3dFieldRow('真实设备模型', modelSelect) : '') +
       '<div class="scene3d-inspector-grid">' + scene3dFieldRow('状态', '<select data-scene3d-field="status">' + ['', 'online', 'active', 'warning', 'alert', 'offline'].map(function (k) { return '<option value="' + k + '"' + (o.status === k ? ' selected' : '') + '>' + (k ? ((eng.STATUS_LABELS[k] || k) + ' · ' + k) : '无') + '</option>'; }).join('') + '</select>') +
       scene3dFieldRow('颜色', '<div class="scene3d-color-row"><input type="color" data-scene3d-field="color" value="' + esc(o.color) + '">' + scene3dInput('colorHex', o.color) + '</div>') + '</div>' +
       '<div class="scene3d-inspector-grid-3">' + scene3dFieldRow('X', scene3dInput('x', o.x, { type: 'number', step: 0.5 })) + scene3dFieldRow('Y', scene3dInput('y', o.y, { type: 'number', step: 0.5 })) + scene3dFieldRow('Z', scene3dInput('z', o.z, { type: 'number', step: 0.5 })) + '</div>';
@@ -7252,16 +7264,19 @@
     else if (field === 'text') o.text = String(value || '').slice(0, 60);
     else if (field === 'name') { o.name = String(value || '').slice(0, 80) || o.name; }
     else if (field === 'status') o.status = eng.STATUS_COLORS[value] ? value : '';
+    else if (field === 'model') o.model = (eng.MODEL_LABELS && eng.MODEL_LABELS[value]) ? value : '';
     else if (field === 'type') { /* type immutable */ }
     else if (['pulse', 'blink', 'label', 'showLabel', 'vertical', 'dashed', 'closed', 'flow'].indexOf(field) >= 0) o[field] = !!checked;
     else if (field === 'rot' || field === 'spin' || field === 'routeSpeed' || field === 'routePhase' || field === 'opacity' || field === 'glow' || field === 'w' || field === 'h' || field === 'd' || field === 'radius' || field === 'height' || field === 'width' || field === 'inner' || field === 'ringWidth' || field === 'x' || field === 'y' || field === 'z') o[field] = Number(value);
     else if (raw === 'radius' || raw === 'speed' || raw === 'phase' || raw === 'y') { if (o.orbit) o.orbit[raw] = Number(value); }
-    if (field === 'name' || field === 'color' || field === 'status' || field === 'type') scene3dRenderObjectList();
-    if (field === 'orbitOn') scene3dRenderInspector();
+    if (field === 'name' || field === 'color' || field === 'status' || field === 'type' || field === 'model') scene3dRenderObjectList();
+    if (field === 'orbitOn' || field === 'model') scene3dRenderInspector();
   }
   function scene3dBind() {
     if (scene3dState.bound) return; scene3dState.bound = true;
     var c = $('#scene3d-canvas'); if (!c) return;
+    window.addEventListener('resize', function () { if (scene3dState.scene) scene3dDraw(); });
+    if (window.ResizeObserver) { try { new ResizeObserver(function () { if (scene3dState.scene) scene3dDraw(); }).observe(c); } catch (e) {} }
     c.addEventListener('pointerdown', function (e) { if (e.pointerType === 'mouse' && e.button !== 0) return; e.preventDefault(); try { c.setPointerCapture(e.pointerId); } catch (err) {} scene3dState.dragging = true; scene3dState.dragMoved = false; scene3dState.lastX = e.clientX; scene3dState.lastY = e.clientY; });
     c.addEventListener('pointermove', function (e) {
       if (!scene3dState.dragging) return; e.preventDefault();
@@ -7314,16 +7329,32 @@
     $('#scene3d-add').addEventListener('click', function () {
       var eng = scene3dEngine(); if (!eng || !scene3dState.scene) return;
       if (scene3dState.scene.objects.length >= eng.MAX_OBJECTS) { toast('对象数量已达上限', 'fail'); return; }
-      var typeEl = $('#scene3d-add-type'); var type = typeEl ? typeEl.value : 'box';
+      var typeEl = $('#scene3d-add-type'); var rawType = typeEl ? typeEl.value : 'box'; var typeParts = String(rawType).split(':'); var type = typeParts[0] || 'box'; var model = (typeParts[1] && eng.MODEL_LABELS && eng.MODEL_LABELS[typeParts[1]]) ? typeParts[1] : '';
+      var prefix = model || type;
       var used = {}; scene3dState.scene.objects.forEach(function (o) { used[o.id] = 1; });
-      var n = 1; while (used[type + '-' + n]) n++;
-      var base = { id: type + '-' + n, name: (eng.TYPE_LABELS[type] || type) + ' ' + n, type: type, x: 0, y: type === 'path' ? 0.05 : (type === 'ring' ? 0 : 1.2), z: 0, color: ['#38bdf8', '#0ea5a4', '#f59e0b', '#8b5cf6', '#ef4444'][n % 5], status: 'online', label: true, showLabel: true, description: '', metrics: {} };
+      var n = 1; while (used[prefix + '-' + n]) n++;
+      var base = { id: prefix + '-' + n, name: ((model && eng.MODEL_LABELS[model]) || eng.TYPE_LABELS[type] || type) + ' ' + n, type: type, model: model, x: 0, y: type === 'path' ? 0.05 : (type === 'ring' ? 0 : 1.2), z: 0, color: ['#38bdf8', '#0ea5a4', '#f59e0b', '#8b5cf6', '#ef4444'][n % 5], status: 'online', label: true, showLabel: true, description: '', metrics: {} };
       if (type === 'box') { base.w = 1.4; base.h = 1.8; base.d = 1.4; }
       else if (type === 'cylinder') { base.radius = 0.6; base.height = 2.2; base.y = 1.1; }
       else if (type === 'sphere') { base.radius = 0.8; base.y = 1.0; }
       else if (type === 'ring') { base.radius = 2.4; base.inner = 0.55; base.ringWidth = 1.2; base.y = 0.05; }
       else if (type === 'path') { base.points = [[-4, 0], [4, 0]]; base.width = 2; base.y = 0.05; }
       else if (type === 'label') { base.y = 2.2; base.text = '新标注'; }
+      if (model === 'habitat' || model === 'lab') { base.w = 2.8; base.h = 2.6; base.d = 2.8; base.y = 1.3; }
+      else if (model === 'airlock') { base.type = 'cylinder'; base.radius = 0.85; base.height = 2.0; base.y = 1.0; }
+      else if (model === 'building') { base.w = 3.2; base.h = 4.0; base.d = 3.0; base.y = 2.0; }
+      else if (model === 'warehouse') { base.w = 4.0; base.h = 2.4; base.d = 3.0; base.y = 1.2; }
+      else if (model === 'rack') { base.w = 1.2; base.h = 2.2; base.d = 1.2; base.y = 1.1; }
+      else if (model === 'solar') { base.w = 3.6; base.h = 0.24; base.d = 2.0; base.y = 1.4; base.rot = -24; }
+      else if (model === 'tank') { base.type = 'cylinder'; base.radius = 1.2; base.height = 3.0; base.y = 1.5; }
+      else if (model === 'antenna') { base.type = 'cylinder'; base.radius = 0.32; base.height = 5.0; base.y = 2.5; }
+      else if (model === 'pump') { base.type = 'cylinder'; base.radius = 0.72; base.height = 1.6; base.y = 0.8; }
+      else if (model === 'robotArm') { base.w = 1.2; base.h = 2.6; base.d = 1.2; base.y = 1.3; }
+      else if (model === 'rover') { base.w = 1.6; base.h = 1.3; base.d = 2.6; base.y = 0.65; }
+      else if (model === 'drone') { base.w = 1.5; base.h = 0.7; base.d = 1.5; base.y = 2.2; }
+      else if (model === 'human') { base.w = 0.8; base.h = 1.8; base.d = 0.8; base.y = 0.9; }
+      else if (model === 'console') { base.w = 2.4; base.h = 1.3; base.d = 1.3; base.y = 0.65; }
+      else if (model === 'conveyor') { base.w = 4.2; base.h = 0.8; base.d = 1.2; base.y = 0.4; }
       var obj = eng.normalizeObject(base, scene3dState.scene.objects.length);
       scene3dState.scene.objects.push(obj); scene3dState.selectedId = obj.id; scene3dState.tab = 'objects';
       scene3dRenderAll(); toast('已添加对象：' + obj.name);
@@ -7359,7 +7390,7 @@
       }
     });
     $('#scene3d-close').addEventListener('click', function () { try { $('#dlg-scene3d').close(); } catch (e) {} });
-    function scene3dBlob() { return new Promise(function (resolve) { var c = $('#scene3d-canvas'); var eng = scene3dEngine(); if (!c) return resolve(null); if (eng && scene3dState.scene) eng.render(c, scene3dState.scene, scene3dState.cam, scene3dState.time, {}); else scene3dDraw(); c.toBlob(resolve, 'image/png'); }); }
+    function scene3dBlob() { return new Promise(function (resolve) { var c = $('#scene3d-canvas'); var eng = scene3dEngine(); if (!c) return resolve(null); scene3dFitCanvas(c); if (eng && scene3dState.scene) eng.render(c, scene3dState.scene, scene3dState.cam, scene3dState.time, {}); else scene3dDraw(); c.toBlob(resolve, 'image/png'); }); }
     $('#scene3d-export').addEventListener('click', async function () {
       var blob = await scene3dBlob(); if (!blob) { toast('导出失败', 'fail'); return; }
       var url = URL.createObjectURL(blob); var a = document.createElement('a'); a.href = url; a.download = 'scene3d-' + Date.now() + '.png'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { try { URL.revokeObjectURL(url); } catch (err) {} }, 1500);

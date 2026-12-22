@@ -594,8 +594,25 @@ layout: null
         <div class="scene3d-object-list" id="scene3d-object-list"></div>
         <div class="scene3d-add-row">
           <select id="scene3d-add-type" aria-label="新增对象类型">
-            <option value="box">立方体 / 建筑</option>
-            <option value="cylinder">圆柱 / 设备</option>
+            <option value="box:habitat">真实模型 · 居住舱 / 舱体</option>
+            <option value="box:building">真实模型 · 建筑 / 厂房</option>
+            <option value="box:rack">真实模型 · 服务器 / 设备机柜</option>
+            <option value="box:warehouse">真实模型 · 仓库 / 物资库</option>
+            <option value="box:solar">真实模型 · 光伏阵列</option>
+            <option value="cylinder:tank">真实模型 · 储罐 / 反应釜</option>
+            <option value="cylinder:antenna">真实模型 · 通信天线 / 塔</option>
+            <option value="cylinder:pump">真实模型 · 泵 / 阀组</option>
+            <option value="box:robotArm">真实模型 · 工业机械臂</option>
+            <option value="box:rover">真实模型 · 巡检车 / AGV</option>
+            <option value="box:drone">真实模型 · 巡检无人机</option>
+            <option value="box:human">真实模型 · 航天员 / 操作员</option>
+            <option value="box:console">真实模型 · 控制台 / 工位</option>
+            <option value="box:conveyor">真实模型 · 传送带 / 产线</option>
+            <option value="box:vehicle">真实模型 · 车辆 / 巴士</option>
+            <option value="cylinder:airlock">真实模型 · 气闸舱</option>
+            <option value="box:generator">真实模型 · 发电机组</option>
+            <option value="box">通用箱体 / 设备模块</option>
+            <option value="cylinder">通用圆柱 / 罐体</option>
             <option value="sphere">球体 / 星体</option>
             <option value="ring">环形 / 轨道</option>
             <option value="path">路径 / 管线</option>
@@ -611,7 +628,7 @@ layout: null
       </div>
       <aside class="scene3d-inspector" id="scene3d-inspector"></aside>
     </div>
-    <p class="hint">纯本地 Canvas 3D 渲染，无需外部依赖；支持对象、数据指标、任务、仪器与动态轨道/路线/旋转；插入文章后为交互式 3D 场景（并保留 PNG 兜底图）。</p>
+    <p class="hint">高 DPI WebGL 3D 渲染（不可用时自动回退 Canvas），支持真实设备模型：居住舱、机柜、储罐、机械臂、无人机、航天员、光伏、天线、泵阀等；支持数据指标、任务、仪器与动态轨道/路线/旋转；插入文章后为交互式 3D 场景（并保留 PNG 兜底图）。</p>
   </div>
 </dialog>
 

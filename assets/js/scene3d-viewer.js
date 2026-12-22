@@ -98,7 +98,16 @@
     var showLabels = true;
     var dragging = false, dragX = 0, dragY = 0, dragMoved = false;
     var startedAt = performance.now();
+    function fitCanvas() {
+      var dpr = Math.min(window.devicePixelRatio || 1, 2);
+      var rect = canvas.getBoundingClientRect();
+      var cssW = rect.width || 960;
+      var tw = Math.min(2560, Math.max(960, Math.round(cssW * dpr)));
+      var th = Math.round(tw * 9 / 16);
+      if (canvas.width !== tw || canvas.height !== th) { canvas.width = tw; canvas.height = th; }
+    }
     function draw(time) {
+      fitCanvas();
       window.MGScene3D.render(canvas, scene, camera, time, { selectedId: selectedId, showLabels: showLabels });
     }
     function setZoom(z) {
@@ -125,7 +134,7 @@
         metrics.forEach(function (k) { var item = el('div'); item.appendChild(el('span', '', k)); item.appendChild(el('b', '', String(o.metrics[k]))); grid.appendChild(item); });
         info.appendChild(grid);
       }
-      var extra = el('small', 'scene3d-info-type', (window.MGScene3D.TYPE_LABELS[o.type] || o.type));
+      var extra = el('small', 'scene3d-info-type', (o.model && window.MGScene3D.MODEL_LABELS && window.MGScene3D.MODEL_LABELS[o.model]) || window.MGScene3D.TYPE_LABELS[o.type] || o.type);
       info.appendChild(extra);
     }
     function pickAt(ev) {

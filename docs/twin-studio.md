@@ -102,3 +102,14 @@ POST /api/admin/twin/ops
   - 选择主居住舱点击「进入基地内部」成功；将能源输出调整为 77% 后 HUD 与面板数值同步为 77%；
   - 直接截取 WebGL 渲染帧：768×1426，dataURL 457,774 字节，采样 5,184/5,184 像素非空（100%）。
 - 局限：上述为真实 GPU 引擎/性能/像素/交互客观验证，未包含人工视觉美学评分；软件 WebGL 环境仍自动使用高清 Canvas2D 回退。
+
+## 通用 3D 数字孪生真实设备模型与高分辨率升级
+
+- `scene3d.js` 新增 `model` 字段与 `MODEL_LABELS`（habitat/lab/airlock/building/warehouse/solar/antenna/rover/vehicle/drone/rack/tank/pump/robotArm/human/console/conveyor/generator/generic），旧场景数据保持兼容，未指定 `model` 时按对象名称/类型自动识别。
+- `scene3d-three.js` 新增组合几何模型库（不再只绘制单一 box/cylinder/sphere）：居住舱/实验舱/气闸舱、建筑/仓库、服务器机柜、储罐/反应釜、光伏阵列、通信天线塔、巡检车/AGV、车辆/巴士、无人机（旋翼动画）、航天员/操作员、控制台、工业机械臂（关节摆动）、泵/阀组、传送带/产线（滚筒动画）、发电机组、通用设备模块、圆形平台等。
+- Studio 3D 编辑器「新增对象类型」可直接添加真实设备模型；对象检查器新增「真实设备模型」选择（自动识别或手动指定），对象列表显示型号；插入文章后保存 `model` 字段，文章 viewer 对象信息显示型号。
+- 清晰度：Studio 编辑器与文章 viewer 根据 CSS 宽度 × devicePixelRatio（上限 2x、最大 2560 宽）设置 16:9 画布 backing；通用 Three 叠加标题/角标按画布比例缩放；三维标签纹理升级 768×208，建筑立面纹理升级 256×512，阴影贴图 2048×2048。
+- 真机 Adreno 830 验证（1600×900 缓冲）：
+  - 18 类真实设备模型矩阵：`engine=three-webgl`，20 对象 / 428 网格 / 453 draw calls / 36,178 三角形，像素非空 100%、着色像素 60%，`ALL_MODELS=OK`，`PICK=rack-pick`（WebGL 点击拾取命中真实服务器机柜代理），无着色器错误、无上下文丢失。
+  - 全部预设：`lunar-base` OK（14 节点/188 网格/209 calls/100%）、`rack` OK（16/395/414/100%）、`digital-room` OK（5/84/92/100%）、`city-traffic` OK（22/369/396/99%）、`solar-system` OK（23/72/95/98%）、`stage` OK（5/29/38/100%）。
+  - 机柜阵列已优化为每机柜 5 层×3 绘制部件（原 8 层×8 部件，网格由 1130 降至 395）。

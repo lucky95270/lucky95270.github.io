@@ -6,7 +6,8 @@
   var MAX_OBJECTS = 180;
   var STATUS_COLORS = { online: '#22c55e', active: '#38bdf8', warning: '#f59e0b', alert: '#ef4444', offline: '#94a3b8' };
   var STATUS_LABELS = { online: '在线', active: '运行中', warning: '预警', alert: '告警', offline: '离线' };
-  var TYPE_LABELS = { box: '立方体 / 建筑', cylinder: '圆柱 / 设备', sphere: '球体 / 星体', ring: '环形 / 轨道', path: '路径 / 管线', label: '标注 / 点位' };
+  var TYPE_LABELS = { box: '箱体 / 模块', cylinder: '圆柱 / 罐体', sphere: '球体 / 星体', ring: '环形 / 轨道', path: '路径 / 管线', label: '标注 / 点位' };
+  var MODEL_LABELS = { habitat: '居住舱 / 舱体', lab: '实验舱', airlock: '气闸舱', building: '建筑 / 厂房', warehouse: '仓库 / 物资库', solar: '光伏阵列 / 能源', antenna: '通信天线 / 塔', rover: '巡检车 / AGV', drone: '巡检无人机', rack: '服务器 / 设备机柜', tank: '储罐 / 反应釜', pump: '泵 / 阀组', robotArm: '工业机械臂', human: '航天员 / 操作员', console: '控制台 / 工位', conveyor: '传送带 / 产线', generator: '发电机组', vehicle: '车辆 / 巴士', generic: '设备模块' };
   var THEMES = {
     cosmic: { top: '#050914', bottom: '#0b1430', grid: 'rgba(120,160,255,.12)', star: true, text: '#dbeafe' },
     lunar: { top: '#070b13', bottom: '#1b2230', grid: 'rgba(190,205,230,.12)', star: true, text: '#e5edf8' },
@@ -27,10 +28,12 @@
   function normalizeObject(raw, index) {
     var o = raw && typeof raw === 'object' ? raw : {};
     var type = ['box', 'cylinder', 'sphere', 'ring', 'path', 'label'].indexOf(o.type) >= 0 ? o.type : 'box';
+    var model = MODEL_LABELS[o.model] ? o.model : '';
     var out = {
       id: String(o.id || ('obj-' + (index + 1))).slice(0, 80),
       name: String(o.name || ('对象 ' + (index + 1))).slice(0, 80),
       type: type,
+      model: model,
       x: num(o.x, 0), y: num(o.y, 0), z: num(o.z, 0),
       w: clamp(num(o.w, 1.6), 0.05, 400), h: clamp(num(o.h, 1.2), 0.05, 400), d: clamp(num(o.d, 1.6), 0.05, 400),
       radius: clamp(num(o.radius, 1), 0.05, 400), height: clamp(num(o.height, 2), 0.05, 400),
@@ -437,6 +440,7 @@
     STATUS_COLORS: STATUS_COLORS,
     STATUS_LABELS: STATUS_LABELS,
     TYPE_LABELS: TYPE_LABELS,
+    MODEL_LABELS: MODEL_LABELS,
     THEMES: THEMES,
     MAX_OBJECTS: MAX_OBJECTS,
     getPreset: getPreset,
