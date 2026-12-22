@@ -98,6 +98,7 @@
       hud.appendChild(crumb);
       hud.appendChild(levelTitle); hud.appendChild(levelSub); hud.appendChild(levelDesc); hud.appendChild(metrics);
       hud.appendChild(el('div', 'moon-credits', '纹理：Solar System Scope · CC BY 4.0'));
+      var perfBadge = el('div', 'moon-perf', '初始化渲染…'); hud.appendChild(perfBadge);
 
       var side = el('aside', 'moon-panel');
       side.appendChild(el('div', 'moon-panel-title', '场景检视与参数'));
@@ -158,7 +159,7 @@
       shotBtn.addEventListener('click', function () { try { if (handle && handle.screenshot) handle.screenshot(); else if (window.console) console.warn('截图功能未就绪'); } catch (e) {} });
       sideActions.appendChild(focusBtn); sideActions.appendChild(shotBtn); sideActions.appendChild(resetBtn); sideActions.appendChild(resetAllBtn); sideActions.appendChild(fullBtn);
       side.appendChild(sideActions);
-      var hint = el('div', 'moon-hint', '拖动旋转 · 滚轮缩放 · 点击对象选中 · 拖拽选中对象移动 · 方向键微调 · 双击居住舱进入内部');
+      var hint = el('div', 'moon-hint', '拖动旋转 · 滚轮/双指缩放 · 右键/Shift 拖动平移 · 点击对象选中 · 拖拽移动 · 清晰度≥150% 自动加载 8K 原画质');
       var zoneBar = el('div', 'moon-zones');
       zoneBar.setAttribute('role', 'tablist'); zoneBar.setAttribute('aria-label', '基地内部舱室分区'); zoneBar.hidden = true;
       INTERIOR_ZONES.forEach(function (z) {
@@ -610,6 +611,31 @@
           groundMat.map = gt; groundMat.bumpMap = gt; groundMat.bumpScale = 0.07; groundMat.color.setHex(0xdfe2e8); groundMat.needsUpdate = true;
           winMat.map = tex; winMat.color.setHex(0xffffff); winMat.needsUpdate = true;
         });
+        // 地球夜景灯光壳：仅在背光面显示城市灯光
+        var blackTex = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1, THREE.RGBAFormat); blackTex.needsUpdate = true; addDisposable(blackTex);
+        var earthNightMat = new THREE.ShaderMaterial({
+          uniforms: { uMap: { value: blackTex }, uSunDir: { value: new THREE.Vector3(-0.6, 0.6, 0.55).normalize() }, uIntensity: { value: 1.15 } },
+          vertexShader: 'varying vec2 vUv; varying vec3 vNormalW; void main(){ vUv=uv; vNormalW=normalize(mat3(modelMatrix)*normal); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+          fragmentShader: 'uniform sampler2D uMap; uniform vec3 uSunDir; uniform float uIntensity; varying vec2 vUv; varying vec3 vNormalW; void main(){ float night=smoothstep(0.18,-0.25,dot(normalize(vNormalW), normalize(uSunDir))); vec3 c=texture2D(uMap,vUv).rgb*night*uIntensity; gl_FragColor=vec4(c, night); }',
+          transparent: true, blending: THREE.AdditiveBlending, depthWrite: false
+        });
+        addDisposable(earthNightMat);
+        var earthNightGeo = new THREE.SphereGeometry(3.218, 64, 48); addDisposable(earthNightGeo);
+        var earthNightMesh = new THREE.Mesh(earthNightGeo, earthNightMat); earthNightMesh.position.copy(earthMesh.position); spaceGroup.add(earthNightMesh);
+        var highResLoaded = false, highResLoading = false;
+        function ensureHighResTextures() {
+          if (highResLoaded || highResLoading) return;
+          highResLoading = true;
+          loadImageTexture('/assets/img/moon/8k_moon.jpg', function (tex) {
+            moonMat.map = tex; moonMat.bumpMap = tex; moonMat.bumpScale = 0.03; moonMat.needsUpdate = true;
+            var gt = tex.clone(); gt.wrapS = gt.wrapT = THREE.RepeatWrapping; gt.repeat.set(7, 7); gt.encoding = THREE.sRGBEncoding; gt.anisotropy = Math.min(16, texLoaderAniso); gt.needsUpdate = true; addDisposable(gt);
+            groundMat.map = gt; groundMat.bumpMap = gt; groundMat.bumpScale = 0.06; groundMat.color.setHex(0xe8ebef); groundMat.needsUpdate = true;
+            winMat.map = tex; winMat.color.setHex(0xffffff); winMat.needsUpdate = true;
+            highResLoaded = true;
+          });
+          loadImageTexture('/assets/img/moon/8k_earth_daymap.jpg', function (tex) { earthMat.map = tex; earthMat.needsUpdate = true; });
+          loadImageTexture('/assets/img/moon/8k_earth_nightmap.jpg', function (tex) { earthNightMat.uniforms.uMap.value = tex; });
+        }
         // 内部舱室分区：半高隔断与地面舱室标记
         var partitionMat = mat('#414e5f', { roughness: 0.62, metalness: 0.35 });
         addPart(interiorGroup, new THREE.BoxGeometry(0.16, 2.35, 2.6), partitionMat, -2.45, 1.18, 3.7);
@@ -679,15 +705,25 @@
           interiorPoint.intensity = 0.3 + (p.interiorLight / 100) * 2.2;
           interiorAmbient.intensity = 0.15 + (p.interiorLight / 100) * 0.9;
           ceilingLights.forEach(function (lp) { lp.material.emissiveIntensity = 0.2 + (p.interiorLight / 100) * 1.6; });
+          if (Number(p.quality) >= 150) ensureHighResTextures();
           var sunDeg = Number.isFinite(Number(p.sunAngle)) ? Number(p.sunAngle) : 35; var sunRad = sunDeg * Math.PI / 180; var sunH = Math.sin(sunRad), sunX = Math.cos(sunRad);
           sun.position.set(-sunX * 26 * 0.82, Math.max(2, Math.abs(sunH) * 26 + 2), sunX * 26 * 0.55);
           sun.intensity = Math.max(0.16, Math.abs(sunH)) * (1.2 + (p.power / 100) * 1.7);
           fill.intensity = 0.25 + Math.max(0, 0.32 - sunH * 0.12);
+          try { earthNightMat.uniforms.uSunDir.value.copy(sun.position).sub(earthMesh.position).normalize(); } catch (e) {}
           solarPanels.forEach(function (panel) { panel.rotation.x = -0.28 + Math.max(-0.6, Math.min(0.65, sunDeg * 0.004)); });
           // 月面基地状态灯颜色随能源/氧浓度变化（可视化参数影响）
           var ok = p.power >= 25 && p.oxygen >= 60;
           padRing.material.color.setHex(ok ? 0x63d8ff : 0xff8a4c);
           baseMarker.material.color.setHex(ok ? 0x4be0ff : 0xff8a4c);
+        }
+        function panByPixels(dx, dy) {
+          var k = cam.dist * 0.0015;
+          var rx = Math.cos(cam.yaw), rz = -Math.sin(cam.yaw);
+          var ux = -Math.sin(cam.yaw) * Math.sin(cam.pitch), uy = Math.cos(cam.pitch), uz = -Math.cos(cam.yaw) * Math.sin(cam.pitch);
+          cam.target.x = Math.max(-18, Math.min(18, cam.target.x + (-dx * rx + dy * ux) * k));
+          cam.target.y = Math.max(0.2, Math.min(15, cam.target.y + dy * uy * k));
+          cam.target.z = Math.max(-18, Math.min(18, cam.target.z + (-dx * rz + dy * uz) * k));
         }
         function focusSelected() {
           var o = selectedDef(); if (!o) return;
@@ -705,7 +741,7 @@
         }
         // ---- 拾取与拖拽 ----
         var raycaster = new THREE.Raycaster(); var ndc = new THREE.Vector2(); var dragPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-        var pointer = { down: false, moved: false, x: 0, y: 0, hitId: '', dragId: '', orbitStart: null, dragStart: null, lastClick: 0, pointers: new Map(), pinch: null };
+        var pointer = { down: false, moved: false, x: 0, y: 0, hitId: '', dragId: '', orbitStart: null, dragStart: null, lastClick: 0, pointers: new Map(), pinch: null, panStart: null };
         function pointerNdc(ev) { var r = renderer.domElement.getBoundingClientRect(); ndc.x = ((ev.clientX - r.left) / r.width) * 2 - 1; ndc.y = -((ev.clientY - r.top) / r.height) * 2 + 1; return ndc; }
         function pickAt(ev) {
           if (!interactive.length) return '';
@@ -721,16 +757,17 @@
           return '';
         }
         function onPointerDown(ev) {
-          if (ev.button !== 0 && ev.pointerType !== 'touch') return;
+          if (ev.button !== 0 && ev.button !== 2 && ev.pointerType !== 'touch') return;
+          if (ev.button === 2 || (ev.shiftKey && ev.button === 0)) { pointer.panStart = { x: ev.clientX, y: ev.clientY, moved: false }; pointer.down = true; pointer.moved = false; pointer.dragId = ''; pointer.orbitStart = null; pointer.x = ev.clientX; pointer.y = ev.clientY; try { renderer.domElement.setPointerCapture(ev.pointerId); } catch (e) {} return; }
           pointer.pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
           try { renderer.domElement.setPointerCapture(ev.pointerId); } catch (e) {}
           if (pointer.pointers.size >= 2) {
             var pts = Array.from(pointer.pointers.values());
             pointer.pinch = { dist: Math.max(1, Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y)), camDist: cam.dist, yaw: cam.yaw, pitch: cam.pitch, midX: (pts[0].x + pts[1].x) / 2, midY: (pts[0].y + pts[1].y) / 2 };
-            pointer.down = false; pointer.dragId = ''; pointer.orbitStart = null; pointer.moved = true;
+            pointer.down = false; pointer.dragId = ''; pointer.orbitStart = null; pointer.panStart = null; pointer.moved = true;
             return;
           }
-          pointer.down = true; pointer.moved = false; pointer.x = ev.clientX; pointer.y = ev.clientY;
+          pointer.down = true; pointer.moved = false; pointer.x = ev.clientX; pointer.y = ev.clientY; pointer.panStart = null;
           var hit = pickAt(ev);
           if (hit && hit === state.selectedId) { pointer.dragId = hit; pointer.dragStart = { el: ev.currentTarget, pointerId: ev.pointerId }; }
           else { pointer.dragId = ''; pointer.orbitStart = { yaw: cam.yaw, pitch: cam.pitch }; }
@@ -742,11 +779,19 @@
             var d2 = Math.max(1, Math.hypot(pts2[0].x - pts2[1].x, pts2[0].y - pts2[1].y));
             var midX2 = (pts2[0].x + pts2[1].x) / 2, midY2 = (pts2[0].y + pts2[1].y) / 2;
             cam.dist = Math.max(state.level === 'interior' ? 4 : 6.5, Math.min(60, pointer.pinch.camDist * (pointer.pinch.dist / d2)));
-            cam.yaw = pointer.pinch.yaw - (midX2 - pointer.pinch.midX) * 0.005;
-            cam.pitch = Math.max(state.level === 'interior' ? -0.05 : -0.1, Math.min(1.35, pointer.pinch.pitch + (midY2 - pointer.pinch.midY) * 0.003));
+            panByPixels(midX2 - pointer.pinch.midX, midY2 - pointer.pinch.midY);
+            pointer.pinch.midX = midX2; pointer.pinch.midY = midY2;
             return;
           }
-          if (!pointer.down) return;
+          if (!pointer.down) {
+            try { renderer.domElement.style.cursor = pickAt(ev) ? 'pointer' : 'grab'; } catch (e) {}
+            return;
+          }
+          if (pointer.panStart) {
+            var pdx = ev.clientX - pointer.panStart.x, pdy = ev.clientY - pointer.panStart.y;
+            if (Math.abs(pdx) + Math.abs(pdy) > 2) { pointer.panStart.moved = true; panByPixels(pdx, pdy); pointer.panStart.x = ev.clientX; pointer.panStart.y = ev.clientY; }
+            return;
+          }
           var dx = ev.clientX - pointer.x, dy = ev.clientY - pointer.y;
           if (Math.abs(dx) + Math.abs(dy) > 3) pointer.moved = true;
           if (pointer.dragId) {
@@ -764,6 +809,7 @@
         }
         function onPointerUp(ev) {
           pointer.pointers.delete(ev.pointerId);
+          if (pointer.panStart) { var pWasMoved = pointer.panStart.moved; pointer.panStart = null; pointer.down = false; try { renderer.domElement.releasePointerCapture(ev.pointerId); } catch (e) {} if (pWasMoved) { pointer.moved = true; return; } }
           if (pointer.pinch) {
             if (pointer.pointers.size < 2) pointer.pinch = null;
             pointer.down = false; pointer.dragId = ''; pointer.orbitStart = null; pointer.moved = true;
@@ -802,11 +848,14 @@
         renderer.domElement.addEventListener('pointercancel', onPointerUp);
         renderer.domElement.addEventListener('wheel', onWheel, { passive: false });
         renderer.domElement.addEventListener('dblclick', onDblClick);
-        disposeFns.push(function () { renderer.domElement.removeEventListener('pointerdown', onPointerDown); renderer.domElement.removeEventListener('pointermove', onPointerMove); renderer.domElement.removeEventListener('pointerup', onPointerUp); renderer.domElement.removeEventListener('pointercancel', onPointerUp); renderer.domElement.removeEventListener('wheel', onWheel); renderer.domElement.removeEventListener('dblclick', onDblClick); });
+        var onContextMenu = function (e) { e.preventDefault(); };
+        renderer.domElement.addEventListener('contextmenu', onContextMenu);
+        disposeFns.push(function () { renderer.domElement.removeEventListener('pointerdown', onPointerDown); renderer.domElement.removeEventListener('pointermove', onPointerMove); renderer.domElement.removeEventListener('pointerup', onPointerUp); renderer.domElement.removeEventListener('pointercancel', onPointerUp); renderer.domElement.removeEventListener('wheel', onWheel); renderer.domElement.removeEventListener('dblclick', onDblClick); renderer.domElement.removeEventListener('contextmenu', onContextMenu); });
         var resizeObs = new ResizeObserver(function () { var w = canvasHost.clientWidth || 960, h = canvasHost.clientHeight || 540; camera.aspect = w / h; camera.updateProjectionMatrix(); renderer.setSize(w, h, false); });
         resizeObs.observe(canvasHost); disposeFns.push(function () { resizeObs.disconnect(); });
-        var ro = 0; var lastT = performance.now();
+        var ro = 0; var lastT = performance.now(); var fpsFrames = 0, fpsT0 = performance.now();
         var anim = function (now) { ro = requestAnimationFrame(anim); if (!renderer.domElement.isConnected) return; var dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
+          fpsFrames++; if (now - fpsT0 >= 600) { var fps = Math.round(fpsFrames * 1000 / (now - fpsT0)); perfBadge.textContent = 'WebGL · ' + fps + ' FPS · 8K ' + (highResLoaded ? '就绪' : (highResLoading ? '加载中' : '按需')); fpsFrames = 0; fpsT0 = now; }
           if (camAnim) {
             var k = Math.min(1, (now - camAnim.t0) / camAnim.dur); var e = 1 - Math.pow(1 - k, 3);
             cam.yaw = camAnim.from.yaw + (camAnim.to.yaw - camAnim.from.yaw) * e; cam.pitch = camAnim.from.pitch + (camAnim.to.pitch - camAnim.from.pitch) * e; cam.dist = camAnim.from.dist + (camAnim.to.dist - camAnim.from.dist) * e; cam.target.lerpVectors(camAnim.from.target, camAnim.to.target, e);
@@ -814,7 +863,7 @@
           }
           updateCamera();
           earthMesh.rotation.y += dt * 0.06; moonLarge.rotation.y += dt * 0.025; spaceMoon.rotation.y += dt * 0.03; spaceGroupSurfaceEarth.rotation.y += dt * 0.04; moonEarth.rotation.y += dt * 0.05;
-          if (earthCloudsMesh) earthCloudsMesh.rotation.y += dt * 0.075; skyDome.rotation.y += dt * 0.004; dustPoints.rotation.y += dt * 0.012; if (beacon) { beacon.scale.setScalar(1 + Math.sin(now * 0.006) * 0.35); beaconLight.intensity = 0.55 + Math.max(0, Math.sin(now * 0.006)) * 0.85; }
+          if (earthCloudsMesh) earthCloudsMesh.rotation.y += dt * 0.075; earthNightMesh.rotation.y = earthMesh.rotation.y; skyDome.rotation.y += dt * 0.004; dustPoints.rotation.y += dt * 0.012; if (beacon) { beacon.scale.setScalar(1 + Math.sin(now * 0.006) * 0.35); beaconLight.intensity = 0.55 + Math.max(0, Math.sin(now * 0.006)) * 0.85; }
           pin.scale.setScalar(1 + Math.sin(now * 0.003) * 0.12); selectionRing.material.opacity = 0.65 + Math.sin(now * 0.005) * 0.25;
           var rover = objectNodes['rover_1']; if (rover && state.level === 'surface' && state.selectedId !== 'rover_1') { var rv = state.objects['rover_1']; rover.position.x = rv.x + Math.sin(now * 0.00055) * 0.35; rover.rotation.y = (rv.rot || 0) * Math.PI / 180 + Math.sin(now * 0.00055) * 0.18; }
           var dish = objectNodes['comm_tower']; if (dish) dish.rotation.y = Math.sin(now * 0.0004) * 0.16;
@@ -944,8 +993,9 @@
           var sDot = statusColor(saved.status || 'online'); ctx.fillStyle = sDot; ctx.beginPath(); ctx.arc(baseX + Math.max(18, w * 0.45), baseY - h - 14, 4.2 + (Number(saved.efficiency) || 0) / 160, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = 'rgba(0,0,0,.65)'; ctx.lineWidth = 1; ctx.stroke();
           hitBoxes.push({ id: o.id, x: baseX - Math.max(w, 42) / 2, y: baseY - h - 24, w: Math.max(w, 42), h: h + 32 });
         }
+        var canvasFpsFrames = 0, canvasFpsT0 = performance.now();
         function draw() {
-          resizeBacking();
+          resizeBacking(); var fpsNow = performance.now(); canvasFpsFrames++; if (fpsNow - canvasFpsT0 >= 600) { perfBadge.textContent = 'Canvas 2D · ' + Math.round(canvasFpsFrames * 1000 / (fpsNow - canvasFpsT0)) + ' FPS'; canvasFpsFrames = 0; canvasFpsT0 = fpsNow; }
           var sx = canvas.width / 960, sy = canvas.height / 540; ctx.setTransform(sx, 0, 0, sy, 0, 0);
           ctx.clearRect(0, 0, 960, 540); hitBoxes = [];
           var t = performance.now(); var p = state.params;
@@ -1012,7 +1062,7 @@
           try { canvas.setPointerCapture(ev.pointerId); } catch (e) {}
         }
         function onMove(ev) {
-          if (!pointerDown) return;
+          if (!pointerDown) { try { canvas.style.cursor = hitAt(ev.clientX, ev.clientY) ? 'pointer' : 'grab'; } catch (e) {} return; }
           if (Math.abs(ev.clientX - pointerDown.x) + Math.abs(ev.clientY - pointerDown.y) > 4) pointerDown.moved = true;
           if (dragId && pointerDown.moved) {
             var r = canvas.getBoundingClientRect(); var wx = ((ev.clientX - r.left) / r.width * 960 - 480) / 26, wz = (((ev.clientY - r.top) / r.height * 540) - 320 - wx * 2.6) / 16;

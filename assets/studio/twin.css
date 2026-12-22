@@ -315,3 +315,4 @@
   .moon-zones { top: auto; bottom: calc(40% + 16px); left: 10px; right: 10px; transform: none; justify-content: center; flex-wrap: wrap; }
   .moon-credits { display: none; }
 }
+.moon-perf { font-size: 9px; color: rgba(143, 226, 255, .72); letter-spacing: .02em; }
