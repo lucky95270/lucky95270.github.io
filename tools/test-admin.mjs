@@ -2516,6 +2516,12 @@ await test('多维表格工作区：多字段关系同步、联动操作与版�
   const badBindFieldWs = JSON.parse(JSON.stringify(wsNow)); badBindFieldWs.scenes[0].bindings[0].labelField = 'missingField';
   const badBindField = await call('PUT', '/twin', { workspace: badBindFieldWs, expectedUpdatedAt: formulaPut.data.updatedAt, reason: '非法绑定字段校验' }, adminTok);
   assert(badBindField.status === 400 && badBindField.data.error === 'twin_binding_invalid', 'strict twin PUT must reject binding to missing field');
+  const badKeyWs = JSON.parse(JSON.stringify(formulaWs)); badKeyWs.tables.find((t) => t.id === 'assets').fields.push({ id: 'fld-bad-key', key: '__proto__', label: '危险字段', type: 'text' });
+  const badKey = await call('PUT', '/twin', { workspace: badKeyWs, expectedUpdatedAt: formulaPut.data.updatedAt, reason: '非法字段标识校验' }, adminTok);
+  assert(badKey.status === 400 && badKey.data.error === 'twin_field_key_invalid', 'strict twin PUT must reject unsafe field key');
+  const badIdWs = JSON.parse(JSON.stringify(formulaWs)); badIdWs.tables[0].id = 'bad id!';
+  const badId = await call('PUT', '/twin', { workspace: badIdWs, expectedUpdatedAt: formulaPut.data.updatedAt, reason: '非法数据表ID校验' }, adminTok);
+  assert(badId.status === 400 && badId.data.error === 'twin_id_invalid', 'strict twin PUT must reject unsafe table id');
   const badBindWs = JSON.parse(JSON.stringify(wsNow)); badBindWs.scenes[0].bindings[0].objectId = 'missing-object';
   const badBind = await call('PUT', '/twin', { workspace: badBindWs, expectedUpdatedAt: formulaPut.data.updatedAt, reason: '非法 3D 绑定校验' }, adminTok);
   assert(badBind.status === 400 && badBind.data.error === 'twin_binding_invalid', 'strict twin PUT must reject binding to missing scene object');
@@ -2700,6 +2706,22 @@ await test('租户详情敏感设置过滤、标签类型校验与临时授权�
   const expAt = Date.now() + 30 * 86400000;
   const grant = await call('POST', '/tenant/temp-grants', { userId: tenantUserId, permissionKey: 'tenant.temp_grants.view', expiresAt: expAt, reason: '测试自定义临时授权到期日' }, adminTok);
   assert(grant.status === 200 && Number(grant.data.expiresAt) >= expAt - 5000 && Number(grant.data.expiresAt) <= expAt, 'custom expiresAt must not be capped by default 7 days: ' + JSON.stringify(grant.data));
+});
+await test('公告负时间戳、申诉类型/证据限幅与套餐数组校验', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  const adminTok = adminLogin.data.token;
+  const stamp = Date.now().toString(36);
+  const negAnn = await call('POST', '/platform/announcements', { title: '负时间公告' + stamp, targetType: 'all', status: 'draft', startsAt: -5, reason: '负时间戳测试' }, ownerToken);
+  assert(negAnn.status === 400 && negAnn.data.error === 'invalid_time_range', 'negative announcement start must fail');
+  const badAppeal = await call('POST', '/tenant/appeals', { action: 'create', userId: tenantUserId, kind: 'bogus', reason: '非法申诉类型测试' }, adminTok);
+  assert(badAppeal.status === 400 && badAppeal.data.error === 'invalid_option', 'invalid appeal kind must fail ' + JSON.stringify(badAppeal.data));
+  const evidence = Array.from({ length: 30 }, (_, i) => '证据项' + i + '-' + 'x'.repeat(30));
+  const goodAppeal = await call('POST', '/tenant/appeals', { action: 'create', userId: tenantUserId, kind: 'other', targetId: 'appeal-target-' + stamp, reason: '证据限幅测试', evidence }, adminTok);
+  assert(goodAppeal.status === 200 && goodAppeal.data.id, 'create appeal evidence test failed ' + JSON.stringify(goodAppeal.data));
+  const storedEvidence = JSON.parse(sqlite.prepare('SELECT evidence_json FROM mt_appeals WHERE id=?').get(goodAppeal.data.id).evidence_json || '[]');
+  assert(storedEvidence.length === 20 && storedEvidence[0].length <= 500, 'appeal evidence must be capped to 20 items and 500 chars');
+  const badPlan = await call('POST', '/platform/plans', { name: '超限套餐' + stamp, features: Array.from({ length: 101 }, (_, i) => 'feature-' + i), reason: '套餐数组超限测试' }, ownerToken);
+  assert(badPlan.status === 400 && badPlan.data.error === 'invalid_plan_payload', 'plan feature array over 100 items must fail ' + JSON.stringify(badPlan.data));
 });
 await test('平台重置租户管理员密码同时作废其公开密码重置令牌', async () => {
   const adminRow = sqlite.prepare("SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)='admin@test.example' AND deleted_at IS NULL").get(tenantId);

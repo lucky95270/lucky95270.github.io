@@ -1175,11 +1175,11 @@ async function handlePlatformPlans(request, env, db, seg, method, url, auth) {
       if (makeDefault && planStatus !== 'active') fail(400, 'default_plan_must_be_active');
       const createQuotas = sanitizeQuotas(body.quotas !== undefined ? body.quotas : {}) || {};
       const createPlanStmt = db.prepare('INSERT INTO mt_plans (id, name, version_key, description, price_month_cents, price_year_cents, features_json, quotas_json, benefits_json, trial_days, is_default_trial, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(
-        id, name, str(body.versionKey, 40), str(body.description, 500), Math.max(0, int(body.priceMonthCents, 0)), Math.max(0, int(body.priceYearCents, 0)), JSON.stringify((function (f) { const a = Array.isArray(f) ? f : safeJson(f, []); return Array.isArray(a) ? a : []; })(body.features)), JSON.stringify(createQuotas), JSON.stringify(Array.isArray(body.benefits) ? body.benefits : []), trialDays, bool(body.isDefaultTrial) ? 1 : 0, planStatus, ts, ts);
+        id, name, str(body.versionKey, 40), str(body.description, 500), Math.max(0, int(body.priceMonthCents, 0)), Math.max(0, int(body.priceYearCents, 0)), planListJson(Array.isArray(body.features) ? body.features : safeJson(body.features, []), 'features'), JSON.stringify(createQuotas), planListJson(body.benefits === undefined ? [] : body.benefits, 'benefits'), trialDays, bool(body.isDefaultTrial) ? 1 : 0, planStatus, ts, ts);
       try {
         if (makeDefault) await db.batch([createPlanStmt, db.prepare('UPDATE mt_plans SET is_default_trial=0 WHERE id<>?').bind(id)]);
         else await run(db, 'INSERT INTO mt_plans (id, name, version_key, description, price_month_cents, price_year_cents, features_json, quotas_json, benefits_json, trial_days, is_default_trial, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-          id, name, str(body.versionKey, 40), str(body.description, 500), Math.max(0, int(body.priceMonthCents, 0)), Math.max(0, int(body.priceYearCents, 0)), JSON.stringify((function (f) { const a = Array.isArray(f) ? f : safeJson(f, []); return Array.isArray(a) ? a : []; })(body.features)), JSON.stringify(createQuotas), JSON.stringify(Array.isArray(body.benefits) ? body.benefits : []), trialDays, 0, planStatus, ts, ts);
+          id, name, str(body.versionKey, 40), str(body.description, 500), Math.max(0, int(body.priceMonthCents, 0)), Math.max(0, int(body.priceYearCents, 0)), planListJson(Array.isArray(body.features) ? body.features : safeJson(body.features, []), 'features'), JSON.stringify(createQuotas), planListJson(body.benefits === undefined ? [] : body.benefits, 'benefits'), trialDays, 0, planStatus, ts, ts);
       } catch (e) {
         if (/unique|constraint/i.test(String(e && e.message ? e.message : e))) fail(409, 'plan_exists');
         throw e;
@@ -1242,9 +1242,9 @@ async function handlePlatformPlans(request, env, db, seg, method, url, auth) {
       const otherDefault = await first(db, "SELECT id FROM mt_plans WHERE id<>? AND is_default_trial=1 AND status='active'", id);
       if (!otherDefault) fail(409, 'default_plan_required');
     }
-    const nextFeatures = body.features !== undefined ? JSON.stringify((function (f) { const a = Array.isArray(f) ? f : safeJson(f, []); return Array.isArray(a) ? a : []; })(body.features)) : plan.features_json;
+    const nextFeatures = body.features !== undefined ? planListJson(Array.isArray(body.features) ? body.features : safeJson(body.features, []), 'features') : plan.features_json;
     const nextQuotas = body.quotas !== undefined ? JSON.stringify(sanitizeQuotas(body.quotas)) : plan.quotas_json;
-    const nextBenefits = body.benefits !== undefined ? JSON.stringify(Array.isArray(body.benefits) ? body.benefits : []) : plan.benefits_json;
+    const nextBenefits = body.benefits !== undefined ? planListJson(body.benefits, 'benefits') : plan.benefits_json;
     const nextTrialDays = body.trialDays !== undefined ? Math.max(0, Math.min(3650, int(body.trialDays, plan.trial_days))) : plan.trial_days;
     const planTs = now();
     const planStmts = [db.prepare('UPDATE mt_plans SET name=?, version_key=?, description=?, price_month_cents=?, price_year_cents=?, features_json=?, quotas_json=?, benefits_json=?, trial_days=?, is_default_trial=?, status=?, updated_at=? WHERE id=? AND updated_at=?').bind(
@@ -1755,7 +1755,9 @@ async function handleAnnouncements(request, env, db, seg, method, url, auth, sco
       const body = await readJson(request); const annReason = requireReason(body); const title = str(body.title, 160); if (!title) fail(400, 'title_required');
       const targetType = str(body.targetType, 20) || 'all';
       if (!['all', 'tenant', 'role'].includes(targetType)) fail(400, 'target_type_invalid');
-      const startsAt = int(body.startsAt, 0) || null; const endsAt = int(body.endsAt, 0) || null;
+      const startsAtRaw = int(body.startsAt, 0); const endsAtRaw = int(body.endsAt, 0);
+      if (startsAtRaw < 0 || endsAtRaw < 0) fail(400, 'invalid_time_range');
+      const startsAt = startsAtRaw || null; const endsAt = endsAtRaw || null;
       if (startsAt && endsAt && endsAt <= startsAt) fail(400, 'invalid_time_range');
       const annStatus = body.status !== undefined ? str(body.status, 20) : 'draft';
       if (!['draft', 'active', 'expired', 'archived'].includes(annStatus)) fail(400, 'status_invalid');
@@ -1773,8 +1775,10 @@ async function handleAnnouncements(request, env, db, seg, method, url, auth, sco
     const body = await readJson(request); const reason = requireReason(body);
     const status = body.status !== undefined ? str(body.status, 20) : 'active';
     if (!['draft', 'active', 'expired', 'archived'].includes(status)) fail(400, 'status_invalid');
-    const startsAt = body.startsAt !== undefined ? (int(body.startsAt, 0) || null) : row.starts_at;
-    const endsAt = body.endsAt !== undefined ? (int(body.endsAt, 0) || null) : row.ends_at;
+    const pStartsRaw = body.startsAt !== undefined ? int(body.startsAt, 0) : 0; const pEndsRaw = body.endsAt !== undefined ? int(body.endsAt, 0) : 0;
+    if ((body.startsAt !== undefined && pStartsRaw < 0) || (body.endsAt !== undefined && pEndsRaw < 0)) fail(400, 'invalid_time_range');
+    const startsAt = body.startsAt !== undefined ? (pStartsRaw || null) : row.starts_at;
+    const endsAt = body.endsAt !== undefined ? (pEndsRaw || null) : row.ends_at;
     if (startsAt && endsAt && endsAt <= startsAt) fail(400, 'invalid_time_range');
     const published = await run(db, 'UPDATE mt_announcements SET status=?, starts_at=?, ends_at=?, updated_at=? WHERE id=? AND updated_at=?', status, startsAt, endsAt, now(), id, row.updated_at);
     if (!published || !published.meta || Number(published.meta.changes) !== 1) fail(409, 'announcement_changed');
@@ -1794,8 +1798,10 @@ async function handleAnnouncements(request, env, db, seg, method, url, auth, sco
     }
     const nextTargetType = body.targetType !== undefined ? str(body.targetType, 20) : row.target_type;
     if (!['all', 'tenant', 'role'].includes(nextTargetType)) fail(400, 'target_type_invalid');
-    const nextStarts = body.startsAt !== undefined ? (int(body.startsAt, 0) || null) : row.starts_at;
-    const nextEnds = body.endsAt !== undefined ? (int(body.endsAt, 0) || null) : row.ends_at;
+    const nextStartsRaw = body.startsAt !== undefined ? int(body.startsAt, 0) : 0; const nextEndsRaw = body.endsAt !== undefined ? int(body.endsAt, 0) : 0;
+    if ((body.startsAt !== undefined && nextStartsRaw < 0) || (body.endsAt !== undefined && nextEndsRaw < 0)) fail(400, 'invalid_time_range');
+    const nextStarts = body.startsAt !== undefined ? (nextStartsRaw || null) : row.starts_at;
+    const nextEnds = body.endsAt !== undefined ? (nextEndsRaw || null) : row.ends_at;
     if (nextStarts && nextEnds && nextEnds <= nextStarts) fail(400, 'invalid_time_range');
     const rawNextTargetIds = body.targetIds !== undefined ? body.targetIds : safeJson(row.target_ids_json, []);
     let effectiveNextTargetIds = nextTargetType === 'all' ? [] : normalizeAnnouncementTargetIds(rawNextTargetIds);
@@ -2602,10 +2608,12 @@ async function handleTenantAppeals(request, env, db, seg, method, url, auth) {
       if (!u) fail(400, 'user_invalid');
       const userId = u.id;
       if (!str(body.reason, 2000)) fail(400, 'reason_required');
-      const appealKind = str(body.kind, 30) || 'account';
+      const appealKind = body.kind === undefined ? 'account' : str(body.kind, 30);
+      if (!['account', 'content', 'other'].includes(appealKind)) fail(400, 'invalid_option', { fields: ['kind'] });
       const appealTarget = str(body.targetId, 100);
+      const appealEvidence = Array.isArray(body.evidence) ? body.evidence.slice(0, 20).map((x) => (typeof x === 'string' ? str(x, 500) : (x && typeof x === 'object' ? JSON.stringify(x).slice(0, 500) : ''))).filter(Boolean) : [];
       const id = uuid(); const apNow = now();
-      const apIns = await run(db, "INSERT INTO mt_appeals (id, tenant_id, user_id, kind, target_id, reason, evidence_json, status, created_at) SELECT ?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM mt_appeals WHERE tenant_id=? AND user_id=? AND kind=? AND target_id=? AND status='pending')", id, tenantId, userId, appealKind, appealTarget, str(body.reason, 2000), JSON.stringify(Array.isArray(body.evidence) ? body.evidence : []), 'pending', apNow, tenantId, userId, appealKind, appealTarget);
+      const apIns = await run(db, "INSERT INTO mt_appeals (id, tenant_id, user_id, kind, target_id, reason, evidence_json, status, created_at) SELECT ?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM mt_appeals WHERE tenant_id=? AND user_id=? AND kind=? AND target_id=? AND status='pending')", id, tenantId, userId, appealKind, appealTarget, str(body.reason, 2000), JSON.stringify(appealEvidence), 'pending', apNow, tenantId, userId, appealKind, appealTarget);
       if (!apIns || !apIns.meta || Number(apIns.meta.changes) !== 1) fail(409, 'appeal_pending_exists');
       await audit(db, auth, 'appeal.submit', 'appeal', id, userId, str(body.reason, 300), null, { userId }, { ipHash: await ipHash(request, env) }); return respond(request, 'POST', { ok: true, id });
     }
@@ -2717,10 +2725,27 @@ function twinFieldValue(v) {
   if (v && typeof v === 'object') return {};
   return str(v, 2000);
 }
+function twinSafeKey(k) { return /^[A-Za-z_][A-Za-z0-9_]{0,39}$/.test(String(k || '')) && !['__proto__', 'prototype', 'constructor'].includes(String(k)); }
+function twinSafeId(k) { return /^[A-Za-z0-9_-]{1,60}$/.test(String(k || '')); }
+function planListJson(value, field) {
+  if (!Array.isArray(value)) fail(400, 'invalid_plan_payload', { field });
+  if (value.length > 100) fail(400, 'invalid_plan_payload', { field, message: '最多 100 项' });
+  const out = value.map((x) => {
+    if (typeof x === 'string') return str(x, 500);
+    if (x && typeof x === 'object' && !Array.isArray(x)) {
+      try { const j = JSON.stringify(x); if (j.length > 2000) fail(400, 'invalid_plan_payload', { field, message: '单项内容过长' }); return JSON.parse(j); } catch (e) { if (e instanceof HttpError) throw e; return null; }
+    }
+    return null;
+  }).filter((x) => x !== null && x !== '');
+  const json = JSON.stringify(out);
+  if (json.length > 20000) fail(400, 'invalid_plan_payload', { field, message: '内容总长度过大' });
+  return json;
+}
 function normalTwinField(raw, idx) {
   const f = raw && typeof raw === 'object' ? raw : {};
   const type = TWIN_FIELD_TYPES.includes(f.type) ? f.type : 'text';
-  const out = { id: str(f.id, 80) || ('fld-' + idx), key: str(f.key, 60) || ('field_' + (idx + 1)), label: str(f.label, 80) || str(f.key, 60) || ('字段 ' + (idx + 1)), type: type };
+  let safeKey = str(f.key, 60) || ('field_' + (idx + 1)); if (!twinSafeKey(safeKey)) safeKey = 'field_' + (idx + 1);
+  const out = { id: str(f.id, 80) || ('fld-' + idx), key: safeKey, label: str(f.label, 80) || str(f.key, 60) || ('字段 ' + (idx + 1)), type: type };
   if (type === 'select' || type === 'multi_select') out.options = Array.isArray(f.options) ? f.options.slice(0, 80).map((x) => (x && typeof x === 'object' ? { value: str(x.value, 80), label: str(x.label || x.value, 80) } : str(x, 80))).filter((x) => (typeof x === 'string' ? x : x.value)) : [];
   out.required = !!f.required;
   if (type === 'formula' && f.formula && typeof f.formula === 'object') {
@@ -2766,11 +2791,15 @@ function normalizeTwinWorkspace(raw, strict = false) {
   const tables = Array.isArray(src.tables) ? src.tables.slice(0, 30) : [];
   tables.forEach((tRaw, ti) => {
     const t = tRaw && typeof tRaw === 'object' ? tRaw : {};
-    const id = str(t.id, 80) || ('tbl-' + (ti + 1));
+    const rawTableId = str(t.id, 80);
+    if (strict && rawTableId && !twinSafeId(rawTableId)) fail(400, 'twin_id_invalid', { entity: 'table', id: rawTableId });
+    const id = rawTableId && twinSafeId(rawTableId) ? rawTableId : ('tbl-' + (ti + 1));
     if (tableById[id]) return;
     const fields = [];
     const fieldKeys = new Set();
     (Array.isArray(t.fields) ? t.fields.slice(0, 80) : []).forEach((fRaw, fi) => {
+      const rawFieldKey = fRaw && typeof fRaw === 'object' ? str(fRaw.key, 60) : '';
+      if (strict && rawFieldKey && !twinSafeKey(rawFieldKey)) fail(400, 'twin_field_key_invalid', { tableId: id, fieldKey: rawFieldKey, message: '字段标识只允许字母/数字/下划线且不能使用保留名称' });
       const f = normalTwinField(fRaw, fi);
       while (fieldKeys.has(f.key)) f.key = f.key + '_' + (fi + 1);
       fieldKeys.add(f.key); fields.push(f);
@@ -2800,7 +2829,9 @@ function normalizeTwinWorkspace(raw, strict = false) {
     const mappings = (Array.isArray(r.mappings) ? r.mappings : []).slice(0, 10).map((m) => ({ leftField: str(m && m.leftField, 60), rightField: str(m && m.rightField, 60) })).filter((m) => leftKeys.has(m.leftField) && rightKeys.has(m.rightField));
     if (!mappings.length) { if (strict) fail(400, 'twin_relation_invalid', { relationId: str(r.id, 80), message: '表关系至少需要一个有效字段映射' }); return; }
     const sync = (Array.isArray(r.sync) ? r.sync : []).slice(0, 10).map((m) => ({ leftField: str(m && m.leftField, 60), rightField: str(m && m.rightField, 60) })).filter((m) => leftKeys.has(m.leftField) && rightKeys.has(m.rightField));
-    let id = str(r.id, 80) || ('rel-' + (ri + 1));
+    const rawRelId = str(r.id, 80);
+    if (strict && rawRelId && !twinSafeId(rawRelId)) fail(400, 'twin_id_invalid', { entity: 'relation', id: rawRelId });
+    let id = rawRelId && twinSafeId(rawRelId) ? rawRelId : ('rel-' + (ri + 1));
     while (relationIds.has(id)) id = id + '-' + (ri + 1);
     relationIds.add(id);
     out.relations.push({ id, name: str(r.name, 100) || (left.name + ' ↔ ' + right.name), leftTableId: left.id, rightTableId: right.id, mappings, sync, mode: r.mode === 'one_to_many' ? 'one_to_many' : 'many_to_many' });
@@ -2809,7 +2840,9 @@ function normalizeTwinWorkspace(raw, strict = false) {
   const sceneIds = new Set();
   (Array.isArray(src.scenes) ? src.scenes.slice(0, 30) : []).forEach((sRaw, si) => {
     const s = sRaw && typeof sRaw === 'object' ? sRaw : {};
-    let id = str(s.id, 80) || ('scene-' + (si + 1));
+    const rawSceneId = str(s.id, 80);
+    if (strict && rawSceneId && !twinSafeId(rawSceneId)) fail(400, 'twin_id_invalid', { entity: 'scene', id: rawSceneId });
+    let id = rawSceneId && twinSafeId(rawSceneId) ? rawSceneId : ('scene-' + (si + 1));
     while (sceneIds.has(id)) id = id + '-' + (si + 1);
     sceneIds.add(id);
     const bindings = [];
@@ -2860,12 +2893,14 @@ function normalizeTwinWorkspace(raw, strict = false) {
     const table = tableById[str(v.tableId, 80)];
     if (!table) { if (strict) fail(400, 'twin_view_invalid', { viewId: str(v.id, 80), message: '视图引用了不存在的数据表' }); return; }
     const type = ['grid', 'board', 'gallery', 'relation', 'calendar', 'twin3d'].includes(v.type) ? v.type : 'grid';
+    const rawViewId = str(v.id, 80);
+    if (strict && rawViewId && !twinSafeId(rawViewId)) fail(400, 'twin_id_invalid', { entity: 'view', id: rawViewId });
     if (strict) {
       if (type === 'relation' && str(v.relationId, 80) && !relationSet.has(str(v.relationId, 80))) fail(400, 'twin_view_invalid', { viewId: str(v.id, 80), message: '关系视图引用了不存在的表关系' });
       if (type === 'twin3d' && str(v.sceneId, 80) && !sceneIds.has(str(v.sceneId, 80))) fail(400, 'twin_view_invalid', { viewId: str(v.id, 80), message: '3D 视图引用了不存在的场景' });
       if (['board', 'gallery', 'calendar'].includes(type) && str(v.groupField, 60) && !table.fields.some((f) => f.key === str(v.groupField, 60))) fail(400, 'twin_view_invalid', { viewId: str(v.id, 80), message: '分组视图引用了不存在的字段' });
     }
-    const view = { id: str(v.id, 80) || ('view-' + (vi + 1)), name: str(v.name, 100) || (table.name + '视图'), tableId: table.id, type: type };
+    const view = { id: (rawViewId && twinSafeId(rawViewId) ? rawViewId : ('view-' + (vi + 1))), name: str(v.name, 100) || (table.name + '视图'), tableId: table.id, type: type };
     if (type === 'board' || type === 'calendar' || type === 'gallery') view.groupField = str(v.groupField, 60) || '';
     if (type === 'relation') view.relationId = relationSet.has(str(v.relationId, 80)) ? str(v.relationId, 80) : (out.relations[0] ? out.relations[0].id : '');
     if (strict) {
