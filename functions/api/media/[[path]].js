@@ -8,6 +8,18 @@ function mediaAllowedOrigins(env) {
   return [...new Set([...ALLOWED_ORIGINS, ...extra])];
 }
 const ALLOWED_METHODS = ['GET', 'HEAD', 'POST', 'DELETE'];
+export const MEDIA_MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
+export function mediaLimitBodyStream(body, maxBytes = MEDIA_MAX_UPLOAD_BYTES) {
+  if (!body) return null;
+  let total = 0;
+  return body.pipeThrough(new TransformStream({
+    transform(chunk, controller) {
+      total += chunk.byteLength;
+      if (total > maxBytes) { controller.error(Object.assign(new Error('media_body_too_large'), { code: 'media_body_too_large' })); return; }
+      controller.enqueue(chunk);
+    }
+  }));
+}
 export function mediaPathAllowed(path) {
   return ['/list', '/upload', '/move', '/object'].includes(String(path || ''));
 }
@@ -96,7 +108,7 @@ export async function onRequest(context) {
   if (ct) headers['Content-Type'] = ct;
   if (!['GET', 'HEAD'].includes(request.method)) {
     const declaredLength = Number(request.headers.get('Content-Length') || 0);
-    if (Number.isFinite(declaredLength) && declaredLength > 100 * 1024 * 1024) {
+    if (Number.isFinite(declaredLength) && declaredLength > MEDIA_MAX_UPLOAD_BYTES) {
       return new Response(JSON.stringify({ ok: false, error: 'media_body_too_large' }), {
         status: 413,
         headers: { 'Content-Type': 'application/json; charset=utf-8', ...cors(request, env), 'Cache-Control': 'no-store' },
@@ -109,7 +121,7 @@ export async function onRequest(context) {
   try { request.signal.addEventListener('abort', onClientAbort, { once: true }); } catch (e) {}
   if (request.signal && request.signal.aborted) controller.abort();
   const init = { method: request.method, headers: mediaForwardRequestHeaders(headers, request), redirect: 'manual', signal: controller.signal };
-  if (!['GET', 'HEAD'].includes(request.method)) init.body = request.body;
+  if (!['GET', 'HEAD'].includes(request.method) && request.body) init.body = mediaLimitBodyStream(request.body, MEDIA_MAX_UPLOAD_BYTES);
   try {
     const upstream = await fetch(target, init);
     if (upstream.status >= 300 && upstream.status < 400) {
@@ -128,6 +140,12 @@ export async function onRequest(context) {
     mediaCopyResponseHeaders(out, upstream);
     return new Response(upstream.body, { status: upstream.status, headers: out });
   } catch (e) {
+    if (e && (e.code === 'media_body_too_large' || /media_body_too_large/.test(String(e && e.message || '')))) {
+      return new Response(JSON.stringify({ ok: false, error: 'media_body_too_large' }), {
+        status: 413,
+        headers: { 'Content-Type': 'application/json; charset=utf-8', ...cors(request, env), 'Cache-Control': 'no-store' },
+      });
+    }
     if (request.signal && request.signal.aborted) {
       return new Response(JSON.stringify({ ok: false, error: 'media_request_aborted' }), {
         status: 499,

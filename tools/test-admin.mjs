@@ -2758,6 +2758,31 @@ await test('试用天数校验、通用记录删除原因、默认角色停用�
     await call('DELETE', '/tenant/users/' + noRole.data.user.id, { reason: '清理默认角色测试用户' }, adminTok);
   }
 });
+await test('角色、等级与通用记录编辑版本时间戳单调递增', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  const adminTok = adminLogin.data.token;
+  const stamp = Date.now().toString(36);
+  const role = await call('POST', '/roles', { scope: 'tenant', name: '版本单调角色' + stamp, permissions: [], reason: '版本单调角色测试' }, adminTok);
+  assert(role.status === 200 && role.data.role, 'create version role failed');
+  const rid = role.data.role.id; const future = Date.now() + 60000;
+  sqlite.prepare('UPDATE mt_roles SET updated_at=? WHERE id=?').run(future, rid);
+  const rolePatch = await call('PATCH', '/roles/' + rid, { name: '版本单调角色改' + stamp, reason: '验证角色版本单调递增' }, adminTok);
+  assert(rolePatch.status === 200, 'role patch failed ' + JSON.stringify(rolePatch.data));
+  assert(Number(sqlite.prepare('SELECT updated_at FROM mt_roles WHERE id=?').get(rid).updated_at) > future, 'role updated_at must increase monotonically past stale future version');
+  const level = await call('POST', '/tenant/tags', { type: 'level', name: '版本单调等级' + stamp, reason: '版本单调等级测试' }, adminTok);
+  assert(level.status === 200 && level.data.id, 'create version level failed');
+  sqlite.prepare('UPDATE mt_levels SET updated_at=? WHERE id=?').run(future, level.data.id);
+  const levelPatch = await call('PATCH', '/tenant/tags/' + level.data.id, { name: '版本单调等级改' + stamp, reason: '验证等级版本单调递增' }, adminTok);
+  assert(levelPatch.status === 200, 'level patch failed ' + JSON.stringify(levelPatch.data));
+  assert(Number(sqlite.prepare('SELECT updated_at FROM mt_levels WHERE id=?').get(level.data.id).updated_at) > future, 'level updated_at must increase monotonically');
+  const cat = await call('POST', '/records/categories', { name: '版本单调分类' + stamp, status: 'active', reason: '版本单调记录测试' }, adminTok);
+  assert(cat.status === 200 && cat.data.record, 'create version category failed');
+  const cid = cat.data.record.id;
+  sqlite.prepare('UPDATE mt_records SET updated_at=? WHERE id=?').run(future, cid);
+  const recPatch = await call('PATCH', '/records/categories/' + cid, { description: '版本单调说明', reason: '验证记录版本单调递增' }, adminTok);
+  assert(recPatch.status === 200, 'record patch failed ' + JSON.stringify(recPatch.data));
+  assert(Number(sqlite.prepare('SELECT updated_at FROM mt_records WHERE id=?').get(cid).updated_at) > future, 'record updated_at must increase monotonically');
+});
 await test('平台重置租户管理员密码同时作废其公开密码重置令牌', async () => {
   const adminRow = sqlite.prepare("SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)='admin@test.example' AND deleted_at IS NULL").get(tenantId);
   assert(adminRow && adminRow.id, 'tenant admin row missing');

@@ -10,7 +10,8 @@ export function githubPathAllowed(canonicalPath, method) {
   if (canonicalPath.includes('\\') || canonicalPath.includes('//') || /(^|\/)\.\.(\/|$)/.test(canonicalPath)) return false;
   const m = String(method || 'GET').toUpperCase();
   if (canonicalPath === '/user') return ['GET', 'HEAD'].includes(m);
-  return canonicalPath === ALLOWED_REPO || canonicalPath.startsWith(ALLOWED_REPO + '/');
+  if (canonicalPath === ALLOWED_REPO) return m !== 'DELETE';
+  return canonicalPath.startsWith(ALLOWED_REPO + '/');
 }
 
 function configuredOrigins(env) {

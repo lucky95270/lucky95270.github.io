@@ -1599,9 +1599,10 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
         cur = await first(db, 'SELECT * FROM mt_roles WHERE id=?', cur.parent_id);
       }
     }
+    const roleTs = Math.max(now(), Number(role.updated_at || 0) + 1);
     let roleEditUpd;
     try {
-      roleEditUpd = await run(db, 'UPDATE mt_roles SET name=?, parent_id=?, description=?, updated_at=? WHERE id=? AND scope=? AND tenant_id=? AND updated_at=?', name, parent, body.description !== undefined ? str(body.description, 500) : role.description, now(), id, role.scope, role.tenant_id, role.updated_at);
+      roleEditUpd = await run(db, 'UPDATE mt_roles SET name=?, parent_id=?, description=?, updated_at=? WHERE id=? AND scope=? AND tenant_id=? AND updated_at=?', name, parent, body.description !== undefined ? str(body.description, 500) : role.description, roleTs, id, role.scope, role.tenant_id, role.updated_at);
     } catch (e) {
       if (/unique|constraint/i.test(String(e && e.message ? e.message : e))) fail(409, 'role_exists');
       throw e;
@@ -2449,8 +2450,9 @@ async function handleTenantTags(request, env, db, seg, method, url, auth) {
     if (levelName !== level.name && await first(db, 'SELECT id FROM mt_levels WHERE tenant_id=? AND name=? AND id<>?', tenantId, levelName, id)) fail(409, 'level_exists');
     let levelPrivileges = level.privileges_json;
     if (body.privileges !== undefined) { if (!Array.isArray(body.privileges)) fail(400, 'invalid_privileges'); levelPrivileges = JSON.stringify(body.privileges.map((x) => str(x, 120)).filter(Boolean).slice(0, 50)); }
+    const levelTs = Math.max(now(), Number(level.updated_at || 0) + 1);
     let levelUpd;
-    try { levelUpd = await run(db, 'UPDATE mt_levels SET name=?, min_growth=?, privileges_json=?, updated_at=? WHERE id=? AND tenant_id=? AND updated_at=?', levelName, body.minGrowth !== undefined ? Math.max(0, int(body.minGrowth, level.min_growth)) : level.min_growth, levelPrivileges, now(), id, tenantId, level.updated_at); }
+    try { levelUpd = await run(db, 'UPDATE mt_levels SET name=?, min_growth=?, privileges_json=?, updated_at=? WHERE id=? AND tenant_id=? AND updated_at=?', levelName, body.minGrowth !== undefined ? Math.max(0, int(body.minGrowth, level.min_growth)) : level.min_growth, levelPrivileges, levelTs, id, tenantId, level.updated_at); }
     catch (e) {
       if (/unique|constraint/i.test(String(e && e.message ? e.message : e))) fail(409, 'level_exists');
       throw e;
@@ -3318,7 +3320,8 @@ async function handleRecords(request, env, db, seg, method, url, auth, resource)
     else if (action === 'recommend') { if (row.status === 'trash') fail(409, 'state_not_allowed'); data.recommended = !data.recommended; data.recommendSort = int(body.sort, 0); status = row.status; }
     else if (action === 'schedule') { if (row.status === 'trash') fail(409, 'state_not_allowed'); const at = int(body.scheduledAt, 0); if (!at) fail(400, 'scheduled_at_required'); if (at <= now()) fail(400, 'scheduled_at_invalid'); data.scheduledAt = at; data.status = row.status; status = row.status; }
     data.status = status;
-    const actionUpd = await run(db, 'UPDATE mt_records SET status=?, data_json=?, updated_by=?, updated_at=? WHERE id=? AND status=? AND deleted_at IS NULL AND updated_at=?', status, JSON.stringify(data), auth.userId, now(), id, row.status, row.updated_at);
+    const actionTs = Math.max(now(), Number(row.updated_at || 0) + 1);
+    const actionUpd = await run(db, 'UPDATE mt_records SET status=?, data_json=?, updated_by=?, updated_at=? WHERE id=? AND status=? AND deleted_at IS NULL AND updated_at=?', status, JSON.stringify(data), auth.userId, actionTs, id, row.status, row.updated_at);
     if (!actionUpd || !actionUpd.meta || Number(actionUpd.meta.changes) !== 1) fail(409, 'state_not_allowed');
     await audit(db, auth, 'article.' + action, 'articles', id, row.name, reason, { status: row.status }, { status, data: allowAuditData(data) }, { ipHash: await ipHash(request, env) });
     return respond(request, 'POST', { ok: true, record: recordRow(await first(db, 'SELECT * FROM mt_records WHERE id=?', id)) });
@@ -3333,7 +3336,8 @@ async function handleRecords(request, env, db, seg, method, url, auth, resource)
     let status = resource === 'articles' ? row.status : (body.status || data.status || row.status);
     if (cfg.fields.some((f) => f.key === 'status')) data.status = status;
     const name = data.name || data.title || data.code || row.name;
-    const recordUpd = await run(db, 'UPDATE mt_records SET name=?, status=?, data_json=?, updated_by=?, updated_at=? WHERE id=? AND scope=? AND tenant_id=? AND resource=? AND deleted_at IS NULL AND updated_at=?', name, status, JSON.stringify(data), auth.userId, now(), id, cfg.scope, tenantId, resource, row.updated_at);
+    const recordPatchTs = Math.max(now(), Number(row.updated_at || 0) + 1);
+    const recordUpd = await run(db, 'UPDATE mt_records SET name=?, status=?, data_json=?, updated_by=?, updated_at=? WHERE id=? AND scope=? AND tenant_id=? AND resource=? AND deleted_at IS NULL AND updated_at=?', name, status, JSON.stringify(data), auth.userId, recordPatchTs, id, cfg.scope, tenantId, resource, row.updated_at);
     if (!recordUpd || !recordUpd.meta || Number(recordUpd.meta.changes) !== 1) fail(409, 'record_changed');
     await audit(db, auth, 'record.edit.' + resource, resource, id, name, str(body.reason, 300), { name: row.name, status: row.status }, { name, status }, { ipHash: await ipHash(request, env) });
     return respond(request, 'PATCH', { ok: true, record: recordRow(await first(db, 'SELECT * FROM mt_records WHERE id=?', id)) });
@@ -3343,7 +3347,8 @@ async function handleRecords(request, env, db, seg, method, url, auth, resource)
     requirePerm(auth, cfg.permDelete || cfg.permManage);
     const body = await readJson(request).catch(() => ({}));
     const delReason = requireReason(body);
-    const recordDel = await run(db, 'UPDATE mt_records SET deleted_at=?, updated_by=?, updated_at=? WHERE id=? AND scope=? AND tenant_id=? AND resource=? AND deleted_at IS NULL AND updated_at=?', now(), auth.userId, now(), id, cfg.scope, tenantId, resource, row.updated_at);
+    const recordDelTs = Math.max(now(), Number(row.updated_at || 0) + 1);
+    const recordDel = await run(db, 'UPDATE mt_records SET deleted_at=?, updated_by=?, updated_at=? WHERE id=? AND scope=? AND tenant_id=? AND resource=? AND deleted_at IS NULL AND updated_at=?', recordDelTs, auth.userId, recordDelTs, id, cfg.scope, tenantId, resource, row.updated_at);
     if (!recordDel || !recordDel.meta || Number(recordDel.meta.changes) !== 1) fail(409, 'record_changed');
     await audit(db, auth, 'record.delete.' + resource, resource, id, row.name, str(body.reason, 300), { name: row.name }, null, { ipHash: await ipHash(request, env) });
     return respond(request, 'DELETE', { ok: true });
