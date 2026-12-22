@@ -941,6 +941,7 @@ async function handleLogin(request, env, db) {
   const tokenHash = await hashPublicSessionToken(token);
   const ts = now();
   const expiresAt = ts + sessionTtlMs(env);
+  try { const cutoff = ts - 7 * 86400000; await run(db, 'DELETE FROM public_sessions WHERE expires_at<=? OR (revoked_at IS NOT NULL AND revoked_at<=?)', ts, cutoff); } catch (e) {}
   await run(db, 'INSERT INTO public_sessions (token_hash, tenant_id, user_id, expires_at, created_at, last_seen_at, ip_hash, user_agent) VALUES (?,?,?,?,?,?,?,?)',
     tokenHash, tenant.id, user.id, expiresAt, ts, ts, ip, str(request.headers.get('User-Agent'), 300));
   await run(db, 'UPDATE mt_tenant_users SET last_login_at=?, last_active_at=? WHERE id=? AND tenant_id=?', ts, ts, user.id, tenant.id);
@@ -950,7 +951,7 @@ async function handleLogin(request, env, db) {
   return respond(request, env, 'POST', {
     ok: true,
     expiresAt,
-    user: serializePublicUser(Object.assign({}, user, { last_login_at: ts, updated_at: ts })),
+    user: serializePublicUser(Object.assign({}, user, { last_login_at: ts })),
     tenant: serializeTenant(tenant)
   }, 200, {
     'Set-Cookie': sessionCookieHeader(token, maxAge),
@@ -998,6 +999,7 @@ async function handleForgot(request, env, db, runtime) {
     const id = uuid();
     // 原子批处理：先废除此用户所有未使用重置令牌再插入新令牌；并发找回时事务串行化，最终仅最新令牌有效。
     await db.batch([
+      db.prepare('DELETE FROM public_password_resets WHERE expires_at<=? OR (used_at IS NOT NULL AND used_at<=?)').bind(ts, ts - 7 * 86400000),
       db.prepare('UPDATE public_password_resets SET used_at=? WHERE tenant_id=? AND user_id=? AND used_at IS NULL').bind(ts, tenant.id, user.id),
       db.prepare('INSERT INTO public_password_resets (id, tenant_id, user_id, token_hash, expires_at, created_at, requested_ip_hash) VALUES (?,?,?,?,?,?,?)')
         .bind(id, tenant.id, user.id, tokenHash, expiresAt, ts, ip)

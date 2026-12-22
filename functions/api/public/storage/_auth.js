@@ -145,7 +145,10 @@ export async function requirePublicStorageSession(db, request) {
       const blIp = await first(db, "SELECT id FROM mt_blacklists WHERE tenant_id=? AND kind='ip' AND lower(value)=lower(?) AND (expires_at IS NULL OR expires_at>?) LIMIT 1", row.tenant_id, ip, blTs);
       if (blIp) fail(403, 'access_denied', { message: '当前网络已被限制访问，请联系站点管理员。' });
     }
-  } catch (e) { if (e instanceof HttpError) throw e; }
+  } catch (e) {
+    if (e instanceof HttpError) throw e;
+    fail(503, 'storage_unavailable', { message: '黑名单校验暂时不可用，请稍后重试。' });
+  }
   if (!row.last_seen_at || now() - Number(row.last_seen_at) > 5 * 60 * 1000) {
     try {
       await run(db, 'UPDATE public_sessions SET last_seen_at=? WHERE token_hash=?', now(), tokenHash);

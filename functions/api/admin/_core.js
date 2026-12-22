@@ -409,6 +409,7 @@ async function issueSession(db, { userType, userId, tenantId = '', supportMode =
   const tokenHash = await hashToken(token);
   const ts = now();
   const ip = await ipHash(request, env);
+  try { const cutoff = ts - 7 * 86400000; await run(db, 'DELETE FROM mt_sessions WHERE expires_at<=? OR (revoked_at IS NOT NULL AND revoked_at<=?)', ts, cutoff); } catch (e) {}
   await run(db, 'INSERT INTO mt_sessions (token_hash, user_type, user_id, tenant_id, expires_at, created_at, last_seen_at, ip_hash, user_agent, support_mode, support_tenant_id, support_limited) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
     tokenHash, userType, userId, tenantId, ts + SESSION_TTL_MS, ts, ts, ip, str(request.headers.get('User-Agent'), 300), supportMode ? 1 : 0, supportTenantId, supportLimited ? 1 : 0);
   return token;
