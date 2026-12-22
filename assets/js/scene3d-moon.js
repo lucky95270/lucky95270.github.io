@@ -266,7 +266,7 @@
         try {
           var prev = handle; var three = initThree();
           if (prev && prev.dispose) prev.dispose();
-          handle = three; root.classList.remove('moon-fallback'); retryWebglBtn.hidden = true;
+          handle = three; root.classList.remove('moon-fallback'); retryWebglBtn.hidden = true; if (fitBtn) fitBtn.hidden = true; root.classList.remove('moon-contain'); canvasContainMode = false;
           if (walkBtn) walkBtn.disabled = false; if (orbitBtn) orbitBtn.disabled = false;
           if (handle.setLabelsVisible) handle.setLabelsVisible(labelsVisible);
           if (handle.setGridVisible) handle.setGridVisible(gridVisible);
@@ -276,6 +276,18 @@
           container.querySelectorAll('.moon-webgl-canvas').forEach(function (c) { if (c.parentNode) c.parentNode.removeChild(c); });
           pushLog('WebGL 仍不可用，继续使用高清 Canvas 2D');
         } finally { retryWebglBtn.disabled = false; }
+      });
+      var fitBtn = el('button', 'moon-btn', '适应画面'); fitBtn.type = 'button'; fitBtn.setAttribute('data-moon-fit', '1'); fitBtn.setAttribute('aria-pressed', 'false'); fitBtn.hidden = true;
+      var canvasContainMode = false;
+      fitBtn.addEventListener('click', function () {
+        if (!handle || handle.engine !== 'canvas2d') return;
+        canvasContainMode = !canvasContainMode;
+        root.classList.toggle('moon-contain', canvasContainMode);
+        if (handle.setFitMode) handle.setFitMode(canvasContainMode);
+        fitBtn.textContent = canvasContainMode ? '覆盖画面' : '适应画面';
+        fitBtn.setAttribute('aria-pressed', canvasContainMode ? 'true' : 'false');
+        fitBtn.classList.toggle('is-on', canvasContainMode);
+        pushLog(canvasContainMode ? 'Canvas 切换为适应画面（完整 16:9）' : 'Canvas 切换为覆盖画面');
       });
       var measureBtn = el('button', 'moon-btn', '测距模式'); measureBtn.type = 'button'; measureBtn.setAttribute('data-moon-measure', '1');
       measureBtn.addEventListener('click', function () {
@@ -313,7 +325,7 @@
           importInput.value = '';
         }).catch(function () { pushLog('导入配置失败：无法读取文件'); importInput.value = ''; });
       });
-      sideActions.appendChild(focusBtn); sideActions.appendChild(shotBtn); sideActions.appendChild(retryWebglBtn); sideActions.appendChild(walkBtn); sideActions.appendChild(orbitBtn); sideActions.appendChild(inspectBtn); sideActions.appendChild(repairBtn); sideActions.appendChild(measureBtn); sideActions.appendChild(topViewBtn); sideActions.appendChild(gridBtn); sideActions.appendChild(allResetBtn); sideActions.appendChild(exportCfgBtn); sideActions.appendChild(importBtn); sideActions.appendChild(resetViewBtn); sideActions.appendChild(resetBtn); sideActions.appendChild(resetAllBtn); sideActions.appendChild(fullBtn);
+      sideActions.appendChild(focusBtn); sideActions.appendChild(shotBtn); sideActions.appendChild(retryWebglBtn); sideActions.appendChild(fitBtn); sideActions.appendChild(walkBtn); sideActions.appendChild(orbitBtn); sideActions.appendChild(inspectBtn); sideActions.appendChild(repairBtn); sideActions.appendChild(measureBtn); sideActions.appendChild(topViewBtn); sideActions.appendChild(gridBtn); sideActions.appendChild(allResetBtn); sideActions.appendChild(exportCfgBtn); sideActions.appendChild(importBtn); sideActions.appendChild(resetViewBtn); sideActions.appendChild(resetBtn); sideActions.appendChild(resetAllBtn); sideActions.appendChild(fullBtn);
       side.appendChild(importInput);
       side.appendChild(sideActions);
       var hint = el('div', 'moon-hint', '拖动旋转 · 滚轮/双指缩放 · 右键/Shift 拖动平移 · 点击对象选中 · 拖拽移动 · 清晰度≥150% 自动加载 8K 原画质');
@@ -1242,7 +1254,7 @@
         if (backingObs) backingObs.observe(canvasHost);
         disposeFns.push(function () { if (backingObs) backingObs.disconnect(); });
         var hitBoxes = []; var raf = 0; var dragId = ''; var dragOffset = { x: 0, z: 0 }; var pointerDown = null; var lastClick = 0; var focusPulseId = ''; var focusPulseUntil = 0;
-        var canvasTextures = { moon: null, earth: null, clouds: null, stars: null }; var canvasHighResStarted = false;
+        var canvasTextures = { moon: null, earth: null, clouds: null, stars: null }; var canvasHighResStarted = false; var canvasContain = false;
         function stars() { var arr = []; var s = 4711; function rnd() { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; } for (var i = 0; i < 360; i++) arr.push({ x: rnd() * 960, y: rnd() * 540, r: rnd() * 1.4 + 0.3, a: 0.35 + rnd() * 0.65, tw: rnd() * 6 }); return arr; }
         var starArr = stars();
         var starCache = document.createElement('canvas'); starCache.width = 960; starCache.height = 540;
@@ -1470,7 +1482,8 @@
           raf = requestAnimationFrame(draw);
         }
         function coverMetrics() {
-          var r = canvas.getBoundingClientRect(); var scale = Math.max(r.width / 960, r.height / 540) || 1;
+          var r = canvas.getBoundingClientRect();
+          var scale = (canvasContain ? Math.min(r.width / 960, r.height / 540) : Math.max(r.width / 960, r.height / 540)) || 1;
           return { left: r.left + (r.width - 960 * scale) / 2, top: r.top + (r.height - 540 * scale) / 2, scale: scale };
         }
         function toLogical(clientX, clientY) { var m = coverMetrics(); return { x: (clientX - m.left) / m.scale, y: (clientY - m.top) / m.scale }; }
@@ -1523,7 +1536,7 @@
           setLevel: function () {}, applyParams: function () {}, applyObjectTransforms: function () {}, refreshSelection: function () {},
           focusSelected: function () { refreshSelection(); refreshHud(); if (state.selectedId) { focusPulseId = state.selectedId; focusPulseUntil = performance.now() + 1800; } },
           resetView: function () {},
-          setWalkMode: function () {}, setAutoRotate: function () {}, setLabelsVisible: function () {}, setWalkKey: function () {}, setCamera: function () {}, setGridVisible: function () {},
+          setWalkMode: function () {}, setAutoRotate: function () {}, setLabelsVisible: function () {}, setWalkKey: function () {}, setCamera: function () {}, setGridVisible: function () {}, setFitMode: function (on) { canvasContain = !!on; },
           screenshot: function () { try { var a2 = document.createElement('a'); a2.href = canvas.toDataURL('image/png'); a2.download = 'moonbase-' + state.level + '-' + Date.now() + '.png'; document.body.appendChild(a2); a2.click(); setTimeout(function () { try { a2.remove(); } catch (e) {} }, 900); } catch (e) {} },
           dispose: function () { cancelAnimationFrame(raf); disposeFns.forEach(function (f) { try { f(); } catch (e) {} }); if (canvas.parentNode) canvas.parentNode.removeChild(canvas); },
           getDebug: function () { return { engine: 'canvas2d', level: state.level, selectedId: state.selectedId, objects: currentDefs().length, textures: { moon: !!canvasTextures.moon, earth: !!canvasTextures.earth, clouds: !!canvasTextures.clouds, stars: !!canvasTextures.stars }, highResStarted: canvasHighResStarted }; }
@@ -1537,6 +1550,7 @@
         handle = initCanvas2D();
         root.classList.add('moon-fallback');
         if (retryWebglBtn) retryWebglBtn.hidden = false;
+        if (fitBtn) fitBtn.hidden = false;
         if (walkBtn) walkBtn.disabled = true; if (orbitBtn) orbitBtn.disabled = true;
         if (err) { console.warn('[MoonTwin] WebGL 不可用，已回退 Canvas2D：', err && err.message ? err.message : err); pushLog('WebGL 不可用，已切换到高清 Canvas 2D 渲染'); }
         refreshHud(); renderControls();
@@ -1572,7 +1586,7 @@
         applyObjectTransforms(); refreshSelection(); emitState();
       };
       window.addEventListener('keydown', keyHandler); disposeFns.push(function () { window.removeEventListener('keydown', keyHandler); });
-      if (handle && handle.engine !== 'three-webgl') { walkBtn.disabled = true; orbitBtn.disabled = true; }
+      if (handle && handle.engine !== 'three-webgl') { walkBtn.disabled = true; orbitBtn.disabled = true; if (fitBtn) fitBtn.hidden = false; }
       root.addEventListener('pointerdown', function () { root.focus && root.focus(); });
       refreshHud(); renderControls();
       handle.fallback = startFallback;
