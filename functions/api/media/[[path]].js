@@ -117,7 +117,7 @@ export async function onRequest(context) {
     if (upstream.status >= 300 && upstream.status < 400) {
       return new Response(JSON.stringify({ ok: false, error: 'media_unexpected_redirect' }), {
         status: 502,
-        headers: { 'Content-Type': 'application/json; charset=utf-8', ...cors(request, env), 'Cache-Control': 'no-store' }
+        headers: { 'Content-Type': 'application/json; charset=utf-8', ...SECURITY_ERROR_HEADERS, ...cors(request, env) }
       });
     }
     const out = new Headers(cors(request, env));
@@ -133,25 +133,25 @@ export async function onRequest(context) {
     if (e && (e.code === 'media_body_too_large' || /media_body_too_large/.test(String(e && e.message || '')))) {
       return new Response(JSON.stringify({ ok: false, error: 'media_body_too_large' }), {
         status: 413,
-        headers: { 'Content-Type': 'application/json; charset=utf-8', ...cors(request, env), 'Cache-Control': 'no-store' },
+        headers: { 'Content-Type': 'application/json; charset=utf-8', ...SECURITY_ERROR_HEADERS, ...cors(request, env) },
       });
     }
     if (request.signal && request.signal.aborted) {
       return new Response(JSON.stringify({ ok: false, error: 'media_request_aborted' }), {
         status: 499,
-        headers: { 'Content-Type': 'application/json', ...cors(request, env) },
+        headers: { 'Content-Type': 'application/json; charset=utf-8', ...SECURITY_ERROR_HEADERS, ...cors(request, env) },
       });
     }
     if (controller.signal.aborted) {
       return new Response(JSON.stringify({ ok: false, error: 'media_upstream_timeout' }), {
         status: 504,
-        headers: { 'Content-Type': 'application/json', ...cors(request, env) },
+        headers: { 'Content-Type': 'application/json; charset=utf-8', ...SECURITY_ERROR_HEADERS, ...cors(request, env) },
       });
     }
     try { console.error('[media-proxy] upstream failed', e); } catch (err) {}
     return new Response(JSON.stringify({ ok: false, error: 'media_upstream_failed' }), {
       status: 502,
-      headers: { 'Content-Type': 'application/json', ...cors(request, env) },
+      headers: { 'Content-Type': 'application/json; charset=utf-8', ...SECURITY_ERROR_HEADERS, ...cors(request, env) },
     });
   } finally {
     clearTimeout(timer);

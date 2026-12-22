@@ -5,6 +5,7 @@ import { loadStudioSession } from '../studio/_core.js';
 const ALLOWED_ORIGINS_DEFAULT = ['https://lucky95270.github.io', 'https://lucky95270-blog.pages.dev'];
 const AI_WORKER = 'https://studio-ai.gmyyds2022.workers.dev';
 const AI_ALLOWED_PATHS = ['/chat', '/config', '/models', '/test', '/sync/op', '/sync/state', '/sync/ticket'];
+const AI_SECURITY_HEADERS = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': "default-src 'none'; sandbox" };
 export function aiPathAllowed(path) {
   const raw = String(path || '');
   if (!raw.startsWith('/')) return false;
@@ -82,7 +83,7 @@ async function readBodyLimited(request, limit) {
 function jsonError(request, env, status, error) {
   return new Response(JSON.stringify({ ok: false, error }), {
     status,
-    headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...cors(request, env) }
+    headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...AI_SECURITY_HEADERS, ...cors(request, env) }
   });
 }
 
@@ -90,7 +91,7 @@ export async function onRequest(context) {
   const { request, params, env } = context;
   if (request.method === 'OPTIONS') {
     if (!isOriginAllowed(request, env)) return jsonError(request, env, 403, 'forbidden_origin');
-    return new Response(null, { status: 204, headers: cors(request, env) });
+    return new Response(null, { status: 204, headers: { ...cors(request, env), ...AI_SECURITY_HEADERS, 'Cache-Control': 'no-store' } });
   }
   if (!isOriginAllowed(request, env)) return jsonError(request, env, 403, 'forbidden_origin');
   const db = env && env.ANALYTICS_DB;
@@ -109,7 +110,7 @@ export async function onRequest(context) {
   const target = AI_WORKER + rest + url.search;
   let canonicalPath = '';
   try { canonicalPath = decodeURIComponent(new URL(target).pathname); } catch (e) { canonicalPath = ''; }
-  if (!canonicalPath || /(\.\.|%2e|%2f|%5c|\\|\/\/)/i.test(rest) || !aiPathAllowed(canonicalPath)) {
+  if (!canonicalPath || rest !== canonicalPath || /(\.\.|%2e|%2f|%5c|\\|\/\/)/i.test(rest) || !aiPathAllowed(canonicalPath)) {
     return jsonError(request, env, 403, 'ai_path_not_allowed');
   }
   if (!aiMethodAllowed(canonicalPath, request.method)) {
@@ -148,6 +149,7 @@ export async function onRequest(context) {
     const upstream = await fetch(target, init);
     if (upstream.status >= 300 && upstream.status < 400) return jsonError(request, env, 502, 'ai_unexpected_redirect');
     const out = new Headers(cors(request, env));
+    Object.keys(AI_SECURITY_HEADERS).forEach(function (k) { out.set(k, AI_SECURITY_HEADERS[k]); });
     const upstreamType = upstream.headers.get('Content-Type') || 'application/json';
     out.set('Content-Type', upstreamType);
     out.set('Cache-Control', 'no-store');
