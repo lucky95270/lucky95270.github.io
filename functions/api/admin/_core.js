@@ -1538,7 +1538,7 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
       requirePerm(auth, role.scope === 'platform' ? 'platform.roles.permissions' : 'tenant.roles.permissions');
       if (['super_admin', 'tenant_admin'].includes(role.role_key)) fail(409, 'builtin_admin_role_locked');
       await assertCanGrantRole(db, auth, role);
-      const body = await readJson(request);
+      const body = await readJson(request); ensureStringFields(body, ['reason']);
       if (!Array.isArray(body.permissions)) fail(400, 'invalid_option', { fields: ['permissions'] });
       if (body.permissions.length > 500) fail(400, 'too_many_items', { field: 'permissions', limit: 500 });
       const items = body.permissions;
@@ -1670,9 +1670,9 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
   }
   if (!seg[1] && method === 'DELETE') {
     requirePerm(auth, role.scope === 'platform' ? 'platform.roles.delete' : 'tenant.roles.delete');
-    const delBody = await readJson(request).catch(() => ({})); const delReason = str(delBody.reason, 300);
+    const delBody = await readJson(request).catch(() => ({}));
     if (role.builtin) fail(409, 'builtin_role_cannot_delete');
-    if (!delReason) fail(400, 'reason_required');
+    const delReason = requireReason(delBody);
     await assertCanGrantRole(db, auth, role);
     if (role.scope === 'tenant') {
       const members = await first(db, "SELECT COUNT(*) AS c FROM mt_tenant_users u WHERE u.tenant_id=? AND u.deleted_at IS NULL AND (u.role_id=? OR EXISTS (SELECT 1 FROM mt_tenant_user_roles ur WHERE ur.user_id=u.id AND ur.role_id=?) OR EXISTS (SELECT 1 FROM mt_temp_grants g WHERE g.tenant_id=u.tenant_id AND g.user_id=u.id AND g.role_id=? AND g.revoked_at IS NULL AND g.expires_at>?))", role.tenant_id, id, id, id, now());
@@ -1738,9 +1738,11 @@ async function handleMenus(request, env, db, seg, method, url, auth) {
     const nextPermission = body.permission !== undefined ? str(body.permission, 120) : menu.permission_key;
     if (nextPermission && !PERMISSIONS.some((p) => p.scope === menu.scope && p.key === nextPermission)) fail(400, 'permission_invalid');
     if (body.status !== undefined && !['active', 'disabled'].includes(body.status)) fail(400, 'status_invalid');
+    if (body.visible !== undefined && typeof body.visible !== 'boolean') fail(400, 'invalid_option', { fields: ['visible'] });
+    if (body.sortOrder !== undefined && (body.sortOrder === '' || body.sortOrder === null || !Number.isFinite(Number(body.sortOrder)))) fail(400, 'invalid_number', { fields: ['sortOrder'] });
     const nextIcon = body.icon !== undefined ? str(body.icon, 20) : menu.icon;
     const nextSort = body.sortOrder !== undefined ? int(body.sortOrder, menu.sort_order) : menu.sort_order;
-    const nextVisible = body.visible !== undefined ? (bool(body.visible) ? 1 : 0) : menu.visible;
+    const nextVisible = body.visible !== undefined ? (body.visible ? 1 : 0) : menu.visible;
     const nextStatus = body.status !== undefined ? body.status : menu.status;
     const beforeMenu = { label: menu.label, icon: menu.icon, path: menu.path, permission: menu.permission_key, sortOrder: menu.sort_order, visible: !!Number(menu.visible), status: menu.status };
     await run(db, 'UPDATE mt_menus SET label=?, icon=?, path=?, permission_key=?, sort_order=?, visible=?, status=? WHERE id=?', nextLabel, nextIcon, nextPath, nextPermission, nextSort, nextVisible, nextStatus, menu.id);
@@ -1766,9 +1768,10 @@ async function handleTenantMenus(request, env, db, method, url, auth) {
     const deduped = new Map();
     for (const it of items) {
       if (!it || typeof it !== 'object') fail(400, 'menu_invalid');
+      if (it.visible !== undefined && typeof it.visible !== 'boolean') fail(400, 'invalid_option', { fields: ['visible'] });
       const key = str(it.menuKey, 80); const menu = await first(db, 'SELECT * FROM mt_menus WHERE scope=? AND menu_key=?', 'tenant', key); if (!menu) fail(400, 'menu_invalid');
       const canShow = !!Number(menu.visible) && menu.status === 'active';
-      deduped.set(key, { key, visible: canShow && bool(it.visible) ? 1 : 0 });
+      deduped.set(key, { key, visible: canShow && it.visible === true ? 1 : 0 });
     }
     const normalized = Array.from(deduped.values());
     const stmts = normalized.map((it) => db.prepare('INSERT INTO mt_tenant_menus (tenant_id, menu_key, visible) VALUES (?,?,?) ON CONFLICT(tenant_id, menu_key) DO UPDATE SET visible=excluded.visible').bind(auth.tenantId, it.key, it.visible));
