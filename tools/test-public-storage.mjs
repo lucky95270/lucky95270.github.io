@@ -277,6 +277,9 @@ await test('健康检查与 CORS credentials / OPTIONS 预检', async () => {
   const deniedPreflight = await callStorage(fake, 'OPTIONS', '/list', undefined, undefined, { origin: 'https://evil.example' });
   assertEqual(deniedPreflight.status, 403, 'denied preflight status');
   assertEqual(deniedPreflight.headers.get('access-control-allow-origin'), null, 'denied preflight must not echo ACAO');
+  const localPreflight = await callStorage(fake, 'OPTIONS', '/list', undefined, undefined, { origin: 'http://localhost:5173' });
+  assertEqual(localPreflight.status, 403, 'localhost origin denied on production host');
+  assertEqual(localPreflight.headers.get('access-control-allow-origin'), null, 'localhost preflight must not echo ACAO');
 
   const list = await callStorage(fake, 'GET', '/list', undefined, alice, { headers: { Origin: TEST_ORIGIN } });
   assertEqual(list.status, 200, 'list with allowed origin');
@@ -380,6 +383,13 @@ await test('写删操作按用户限流并保护上游 GitHub 配额', async () 
   const del = await callStorage(fake, 'DELETE', '/file?path=rate/1.txt', undefined, rateUser, { env: limitedEnv });
   assertEqual(del.status, 429, 'rate-limited delete');
   assert(fake.state.files.has('tenants/tenant_default/users/user_rate_limit/rate/1.txt'), 'rate-limited delete must keep file');
+  const readEnv = makeEnv({ PUBLIC_STORAGE_READ_RATE_LIMIT: '2', PUBLIC_STORAGE_READ_RATE_WINDOW_SEC: '60' });
+  assertEqual((await callStorage(fake, 'GET', '/list', undefined, rateUser, { env: readEnv })).status, 200, 'read rate 1');
+  assertEqual((await callStorage(fake, 'GET', '/list', undefined, rateUser, { env: readEnv })).status, 200, 'read rate 2');
+  const readLimited = await callStorage(fake, 'GET', '/file?path=rate/1.txt', undefined, rateUser, { env: readEnv });
+  assertEqual(readLimited.status, 429, 'read rate 3 limited');
+  assertEqual(readLimited.data.error, 'too_many_attempts', 'read rate error code');
+  assert(Number(readLimited.headers.get('retry-after')) >= 1, 'read rate Retry-After');
 });
 
 await test('文本/base64 文件增删改查、目录列表与冲突/大小/格式错误', async () => {

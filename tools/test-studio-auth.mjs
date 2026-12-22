@@ -17,7 +17,7 @@ import {
 import { onRequest as githubProxy, githubPathAllowed } from '../functions/api/github/[[path]].js';
 import { onRequestGet as legacyOAuthCallback } from '../functions/api/callback.js';
 import { onRequest as aiProxy, aiPathAllowed, aiMethodAllowed } from '../functions/api/ai/[[path]].js';
-import { onRequest as mediaProxy, mediaPathAllowed, mediaForwardRequestHeaders, mediaCopyResponseHeaders, mediaLimitBodyStream } from '../functions/api/media/[[path]].js';
+import { onRequest as mediaProxy, mediaPathAllowed, mediaMethodAllowed, mediaForwardRequestHeaders, mediaCopyResponseHeaders, mediaLimitBodyStream } from '../functions/api/media/[[path]].js';
 import { handleAdmin } from '../functions/api/admin/_core.js';
 
 const ROOT = path.resolve(new URL('..', import.meta.url).pathname);
@@ -780,6 +780,7 @@ await test('GitHub 代理仓库路径边界：拒绝同前缀其他仓库与父�
   assertEqual(githubPathAllowed('/repos/lucky95270/lucky95270.github.io'), true, 'repo root allowed');
   assertEqual(githubPathAllowed('/repos/lucky95270/lucky95270.github.io/contents/_posts/a.md'), true, 'repo child allowed');
   assertEqual(githubPathAllowed('/repos/lucky95270/lucky95270.github.io', 'DELETE'), false, 'repo root delete denied');
+  assertEqual(githubPathAllowed('/repos/lucky95270/lucky95270.github.io', 'PATCH'), false, 'repo root patch denied');
   assertEqual(githubPathAllowed('/repos/lucky95270/lucky95270.github.io', 'GET'), true, 'repo root GET allowed');
   assertEqual(githubPathAllowed('/user', 'GET'), true, '/user GET allowed');
   assertEqual(githubPathAllowed('/user', 'DELETE'), false, '/user DELETE denied');
@@ -798,6 +799,9 @@ await test('媒体代理路径白名单：只允许 Studio 使用的四个端点
   assertEqual(mediaPathAllowed('/admin'), false, 'unknown media endpoint rejected');
   assertEqual(mediaPathAllowed('/../upload'), false, 'media parent traversal rejected');
   assertEqual(mediaPathAllowed(''), false, 'empty media path rejected');
+  assert(mediaMethodAllowed('/list', 'GET') && mediaMethodAllowed('/list', 'HEAD') && !mediaMethodAllowed('/list', 'POST'), 'media list methods');
+  assert(mediaMethodAllowed('/upload', 'POST') && !mediaMethodAllowed('/upload', 'GET') && mediaMethodAllowed('/move', 'POST') && !mediaMethodAllowed('/move', 'DELETE'), 'media upload/move methods');
+  assert(mediaMethodAllowed('/object', 'GET') && mediaMethodAllowed('/object', 'HEAD') && mediaMethodAllowed('/object', 'DELETE') && !mediaMethodAllowed('/object', 'POST'), 'media object methods');
   const okSrc = new ReadableStream({ start(c) { c.enqueue(new Uint8Array([1, 2])); c.enqueue(new Uint8Array([3, 4])); c.close(); } });
   const okReader = mediaLimitBodyStream(okSrc, 4).getReader(); let okBytes = 0; while (true) { const r = await okReader.read(); if (r.done) break; okBytes += r.value.byteLength; }
   assertEqual(okBytes, 4, 'media stream within limit passes through');

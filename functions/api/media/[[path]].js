@@ -23,6 +23,13 @@ export function mediaLimitBodyStream(body, maxBytes = MEDIA_MAX_UPLOAD_BYTES) {
 export function mediaPathAllowed(path) {
   return ['/list', '/upload', '/move', '/object'].includes(String(path || ''));
 }
+export function mediaMethodAllowed(path, method) {
+  const p = String(path || ''); const m = String(method || 'GET').toUpperCase();
+  if (p === '/list') return ['GET', 'HEAD'].includes(m);
+  if (p === '/upload' || p === '/move') return m === 'POST';
+  if (p === '/object') return ['GET', 'HEAD', 'DELETE'].includes(m);
+  return false;
+}
 export function mediaForwardRequestHeaders(baseHeaders, request) {
   const out = Object.assign({}, baseHeaders || {});
   if (['GET', 'HEAD'].includes(request.method)) {
@@ -89,6 +96,12 @@ export async function onRequest(context) {
     return new Response(JSON.stringify({ ok: false, error: 'media_path_not_allowed' }), {
       status: 403,
       headers: { 'Content-Type': 'application/json', ...cors(request, env) },
+    });
+  }
+  if (!mediaMethodAllowed(rest, request.method)) {
+    return new Response(JSON.stringify({ ok: false, error: 'media_method_not_allowed' }), {
+      status: 405,
+      headers: { 'Content-Type': 'application/json', ...cors(request, env), Allow: (rest === '/list' ? 'GET, HEAD' : (rest === '/object' ? 'GET, HEAD, DELETE' : 'POST')) + ', OPTIONS' },
     });
   }
   const url = new URL(request.url);

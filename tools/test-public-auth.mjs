@@ -703,6 +703,13 @@ await test('登录失败锁定、成功清零与固定窗口限流', async () =>
     const r = await login(email, 'Wrong#Pass92!', { env: lockEnv, ip });
     assertEqual(r.status, 401, 'failure attempt ' + i);
   }
+  const emailConc = 'concurrent.lock@example.test';
+  await register(emailConc, password, '并发锁定用户');
+  const burst = await Promise.all(Array.from({ length: 8 }, () => login(emailConc, 'Wrong#Pass92!', { env: lockEnv, ip: '198.51.100.77' })));
+  assert(burst.every((r) => r.status === 401 || r.status === 429), 'concurrent public failures must return 401/429');
+  assert(burst.filter((r) => r.status === 401).length <= 3, 'atomic public limiter must allow at most maxFailures password checks');
+  assert(burst.some((r) => r.status === 429), 'concurrent public burst must lock immediately');
+  assertEqual((await login(emailConc, password, { env: lockEnv, ip: '198.51.100.77' })).status, 429, 'concurrent public lock blocks valid password');
   const blocked = await login(email, password, { env: lockEnv, ip });
   assertEqual(blocked.status, 429, 'fourth attempt should be locked');
   assertEqual(blocked.data.error, 'too_many_attempts', 'lock error code');

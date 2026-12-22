@@ -78,7 +78,7 @@
       weak_password: '密码强度不足（至少 8 位，且包含大小写字母、数字、符号中的三类）', password_reuse: '新密码不能与当前密码相同',
       invalid_email: '邮箱格式不正确', request_timeout: '请求超时，请检查网络后重试', export_too_large: '导出数据过多，请先缩小筛选范围',
       scope_invalid: '设置范围无效', invalid_option: '选项值不合法', invalid_number: '数字字段格式不正确', invalid_time_range: '结束时间不能早于开始时间',
-      github_path_not_allowed: '该 GitHub 接口不允许通过代理访问', github_method_not_allowed: '该 GitHub 接口不支持此请求方法', ai_method_not_allowed: '该 AI 接口不支持此请求方法', github_timeout: 'GitHub 请求超时，请稍后重试',
+      github_path_not_allowed: '该 GitHub 接口不允许通过代理访问', github_method_not_allowed: '该 GitHub 接口不支持此请求方法', ai_method_not_allowed: '该 AI 接口不支持此请求方法', media_method_not_allowed: '该媒体接口不支持此请求方法', github_timeout: 'GitHub 请求超时，请稍后重试',
       ticket_replayed: '登录票据已使用，请重新登录', ticket_expired: '登录票据已过期，请重新登录',
       invalid_setting_key: '设置键不合法', invalid_face_result: '人脸核验结果不合法', use_unban_action: '请使用解封操作', primary_role_locked: '主角色成员请通过用户编辑调整角色',
       twin_workspace_invalid: '多维表格工作区数据不合法', twin_workspace_too_large: '多维表格工作区数据过大，请精简行数或字段', twin_workspace_changed: '工作区已被其他人更新，请刷新后重试',

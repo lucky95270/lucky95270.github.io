@@ -462,6 +462,16 @@ async function recordLoginFailure(db, bucket, maxFailures, lockMs) {
   await run(db, "INSERT INTO mt_login_attempts (bucket, failures, first_at, locked_until, updated_at) VALUES (?,1,?,NULL,?) ON CONFLICT(bucket) DO UPDATE SET failures=CASE WHEN mt_login_attempts.locked_until IS NOT NULL AND mt_login_attempts.locked_until <= ? THEN 1 ELSE mt_login_attempts.failures + 1 END, first_at=CASE WHEN mt_login_attempts.locked_until IS NOT NULL AND mt_login_attempts.locked_until <= ? THEN ? ELSE mt_login_attempts.first_at END, locked_until=CASE WHEN (CASE WHEN mt_login_attempts.locked_until IS NOT NULL AND mt_login_attempts.locked_until <= ? THEN 1 ELSE mt_login_attempts.failures + 1 END) >= ? THEN ? ELSE NULL END, updated_at=?",
     bucket, ts, ts, ts, ts, ts, ts, maxFailures, lockUntil, ts);
 }
+async function reserveLoginAttempt(db, bucket, maxFailures, lockMs) {
+  const ts = now(); const lockUntil = ts + lockMs;
+  await run(db, 'INSERT OR IGNORE INTO mt_login_attempts (bucket, failures, first_at, locked_until, updated_at) VALUES (?,0,?,NULL,?)', bucket, ts, ts);
+  const res = await run(db, "UPDATE mt_login_attempts SET failures=CASE WHEN locked_until IS NOT NULL AND locked_until<=? THEN 1 ELSE failures+1 END, first_at=CASE WHEN locked_until IS NOT NULL AND locked_until<=? THEN ? ELSE first_at END, locked_until=CASE WHEN (CASE WHEN locked_until IS NOT NULL AND locked_until<=? THEN 1 ELSE failures+1 END)>=? THEN ? ELSE NULL END, updated_at=? WHERE bucket=? AND (locked_until IS NULL OR locked_until<=?)", ts, ts, ts, ts, maxFailures, lockUntil, ts, bucket, ts);
+  if (!res || !res.meta || Number(res.meta.changes) !== 1) {
+    const row = await first(db, 'SELECT locked_until FROM mt_login_attempts WHERE bucket=?', bucket);
+    const retryAfter = Math.max(1, Math.ceil((Number(row && row.locked_until || 0) - now()) / 1000));
+    fail(429, 'too_many_attempts', { retryAfter }, { 'Retry-After': String(retryAfter) });
+  }
+}
 async function clearLoginFailures(db, bucket) {
   try { await run(db, 'DELETE FROM mt_login_attempts WHERE bucket=?', bucket); } catch (e) {}
 }
@@ -893,11 +903,9 @@ async function handleLogin(request, env, db) {
   await enforceRateLimit(db, env, 'login:identifier', [await sha256Hex(identifier.rateKey)], 'PUBLIC_AUTH_LOGIN_EMAIL_LIMIT', 20, 'PUBLIC_AUTH_LOGIN_WINDOW_SEC', 900);
 
   const attemptBucket = 'pub-login:' + await sha256Hex('public-login:v1:' + ip + ':' + identifier.rateKey);
-  const attempt = await first(db, 'SELECT * FROM mt_login_attempts WHERE bucket=?', attemptBucket);
-  if (attempt && attempt.locked_until && Number(attempt.locked_until) > now()) {
-    const retryAfter = Math.max(1, Math.ceil((Number(attempt.locked_until) - now()) / 1000));
-    fail(429, 'too_many_attempts', { retryAfter }, { 'Retry-After': String(retryAfter) });
-  }
+  const maxFailures = envInt(env, 'PUBLIC_AUTH_LOGIN_FAIL_MAX', 5, 1, 100);
+  const lockSec = envInt(env, 'PUBLIC_AUTH_LOGIN_LOCK_SEC', 300, 1, 86400);
+  await reserveLoginAttempt(db, attemptBucket, maxFailures, lockSec * 1000);
 
   const tenant = await resolveDefaultTenant(db, env);
   assertTenantUsable(tenant);
@@ -907,9 +915,6 @@ async function handleLogin(request, env, db) {
   else await dummyPasswordWork(password);
 
   if (!user || !passwordOk || user.status !== 'active') {
-    const maxFailures = envInt(env, 'PUBLIC_AUTH_LOGIN_FAIL_MAX', 5, 1, 100);
-    const lockSec = envInt(env, 'PUBLIC_AUTH_LOGIN_LOCK_SEC', 300, 1, 86400);
-    await recordLoginFailure(db, attemptBucket, maxFailures, lockSec * 1000);
     fail(401, 'invalid_credentials', { message: INVALID_CREDENTIALS_MESSAGE });
   }
 

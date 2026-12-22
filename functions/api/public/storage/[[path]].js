@@ -29,12 +29,13 @@ async function hashStorageRateKey(env, scope, value) {
 }
 async function firstDb(db, sql, ...args) { return (await db.prepare(sql).bind(...args).first()) || null; }
 async function runDb(db, sql, ...args) { return db.prepare(sql).bind(...args).run(); }
-async function enforceStorageWriteRate(db, env, session) {
-  const rawLimit = Number(env.PUBLIC_STORAGE_WRITE_RATE_LIMIT);
-  const rawWindow = Number(env.PUBLIC_STORAGE_WRITE_RATE_WINDOW_SEC);
-  const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(100000, Math.floor(rawLimit)) : 120;
+async function enforceStorageRate(db, env, session, kind) {
+  const write = kind === 'write';
+  const rawLimit = Number(write ? env.PUBLIC_STORAGE_WRITE_RATE_LIMIT : env.PUBLIC_STORAGE_READ_RATE_LIMIT);
+  const rawWindow = Number(write ? env.PUBLIC_STORAGE_WRITE_RATE_WINDOW_SEC : env.PUBLIC_STORAGE_READ_RATE_WINDOW_SEC);
+  const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(100000, Math.floor(rawLimit)) : (write ? 120 : 600);
   const windowSec = Number.isFinite(rawWindow) && rawWindow > 0 ? Math.min(86400, Math.floor(rawWindow)) : 300;
-  const bucket = await hashStorageRateKey(env, 'write', session.tenantId + ':' + session.userId);
+  const bucket = await hashStorageRateKey(env, kind, session.tenantId + ':' + session.userId);
   const ts = Date.now(); const expires = ts + windowSec * 1000;
   await runDb(db, 'INSERT OR IGNORE INTO public_auth_rate_limits (bucket, count, window_start, expires_at, updated_at) VALUES (?,0,?,?,?)', bucket, ts, expires, ts);
   await runDb(db, 'UPDATE public_auth_rate_limits SET count=0, window_start=?, expires_at=?, updated_at=? WHERE bucket=? AND expires_at<=?', ts, expires, ts, bucket, ts);
@@ -45,6 +46,8 @@ async function enforceStorageWriteRate(db, env, session) {
     fail(429, 'too_many_attempts', { retryAfter }, { 'Retry-After': String(retryAfter) });
   }
 }
+async function enforceStorageWriteRate(db, env, session) { return enforceStorageRate(db, env, session, 'write'); }
+async function enforceStorageReadRate(db, env, session) { return enforceStorageRate(db, env, session, 'read'); }
 
 /* ---------------- HTTP / CORS ---------------- */
 function originOf(request) { return request.headers.get('Origin') || ''; }
@@ -59,7 +62,9 @@ function requestOrigin(request) {
 function allowOrigin(request, env) {
   const origin = originOf(request);
   if (!origin) return '';
-  if (origin === requestOrigin(request) || configuredOrigins(env).includes(origin) || isLocalOrigin(origin)) return origin;
+  if (origin === requestOrigin(request) || configuredOrigins(env).includes(origin)) return origin;
+  if (isLocalOrigin(origin)) { try { const host = new URL(request.url).hostname; if (host === 'localhost' || host === '127.0.0.1' || String((env && env.PUBLIC_AUTH_ALLOW_LOCAL_ORIGINS) || '') === '1') return origin; } catch (e) {} }
+  return '';
   return '';
 }
 function isOriginAllowed(request, env) {
@@ -414,6 +419,8 @@ export async function handlePublicStorage(request, env) {
     if (mode === 'write' || mode === 'delete') {
       await requireCsrf(request, session.token, safeEnv);
       await enforceStorageWriteRate(db, safeEnv, session);
+    } else if (mode === 'read' || mode === 'list') {
+      await enforceStorageReadRate(db, safeEnv, session);
     }
 
     const storage = createGitHubUserStorage(safeEnv);
