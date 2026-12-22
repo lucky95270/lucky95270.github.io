@@ -5,12 +5,13 @@ import { loadStudioSession } from '../studio/_core.js';
 
 const ALLOWED_ORIGINS_DEFAULT = ['https://lucky95270.github.io', 'https://lucky95270-blog.pages.dev'];
 const ALLOWED_REPO = '/repos/lucky95270/lucky95270.github.io';
+const GITHUB_SECURITY_HEADERS = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': "default-src 'none'; sandbox" };
 export function githubPathAllowed(canonicalPath, method) {
   if (!canonicalPath) return false;
   if (canonicalPath.includes('\\') || canonicalPath.includes('//') || /(^|\/)\.\.(\/|$)/.test(canonicalPath)) return false;
   const m = String(method || 'GET').toUpperCase();
   if (canonicalPath === '/user') return ['GET', 'HEAD'].includes(m);
-  if (canonicalPath === ALLOWED_REPO) return ['GET', 'HEAD'].includes(m);
+  if (canonicalPath === ALLOWED_REPO || canonicalPath === ALLOWED_REPO + '/') return ['GET', 'HEAD'].includes(m);
   return canonicalPath.startsWith(ALLOWED_REPO + '/');
 }
 
@@ -72,7 +73,8 @@ function jsonError(request, env, status, message) {
     status,
     headers: Object.assign(Object.fromEntries(cors(request, env)), {
       'Content-Type': 'application/json; charset=utf-8',
-      'Cache-Control': 'no-store'
+      'Cache-Control': 'no-store',
+      ...GITHUB_SECURITY_HEADERS
     })
   });
 }
@@ -81,7 +83,7 @@ export async function onRequest(context) {
   const { request, params, env } = context;
   if (request.method === 'OPTIONS') {
     if (!isOriginAllowed(request, env)) return jsonError(request, env, 403, 'forbidden origin');
-    return new Response(null, { status: 204, headers: cors(request, env) });
+    const headers = cors(request, env); headers.set('Cache-Control', 'no-store'); Object.keys(GITHUB_SECURITY_HEADERS).forEach(function (k) { headers.set(k, GITHUB_SECURITY_HEADERS[k]); }); return new Response(null, { status: 204, headers });
   }
   if (!isOriginAllowed(request, env)) return jsonError(request, env, 403, 'forbidden origin');
 
@@ -142,6 +144,7 @@ export async function onRequest(context) {
       return jsonError(request, env, 502, 'github_unexpected_redirect');
     }
     const out = cors(request, env);
+    Object.keys(GITHUB_SECURITY_HEADERS).forEach(function (k) { out.set(k, GITHUB_SECURITY_HEADERS[k]); });
     out.set('Content-Type', upstream.headers.get('Content-Type') || 'application/json');
     out.set('Cache-Control', 'no-store');
     return new Response(upstream.body, { status: upstream.status, headers: out });

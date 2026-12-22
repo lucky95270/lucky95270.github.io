@@ -22,6 +22,7 @@ const SESSION_TOKEN_PURPOSE = 'studio-github-token:v1';
 const MAX_BODY_BYTES = 16 * 1024;
 const MAX_TICKET_LENGTH = 8192;
 const MAX_TICKET_LIFETIME_MS = 10 * 60 * 1000;
+const STUDIO_SECURITY_HEADERS = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': "default-src 'none'; sandbox" };
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -93,16 +94,15 @@ function respond(request, env, body, status = 200, extra = {}) {
   const headers = Object.assign({
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
-    'X-Content-Type-Options': 'nosniff',
-    'Referrer-Policy': 'no-referrer'
+    ...STUDIO_SECURITY_HEADERS
   }, corsHeaders(request, env), extra);
   return new Response(JSON.stringify(body), { status, headers });
 }
 function preflight(request, env) {
   if (!isOriginAllowed(request, env)) {
-    return new Response(null, { status: 403, headers: { Vary: 'Origin', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
+    return new Response(null, { status: 403, headers: Object.assign({ Vary: 'Origin', 'Cache-Control': 'no-store' }, STUDIO_SECURITY_HEADERS) });
   }
-  return new Response(null, { status: 204, headers: Object.assign(corsHeaders(request, env), { 'Cache-Control': 'no-store' }) });
+  return new Response(null, { status: 204, headers: Object.assign(corsHeaders(request, env), STUDIO_SECURITY_HEADERS, { 'Cache-Control': 'no-store' }) });
 }
 function errorResponse(request, env, err) {
   const status = err instanceof HttpError ? err.status : 500;

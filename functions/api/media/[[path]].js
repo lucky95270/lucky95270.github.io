@@ -79,7 +79,7 @@ export async function onRequest(context) {
   const origin = request.headers.get('Origin') || '';
   if (origin && !mediaAllowedOrigins(env).includes(origin)) return mediaErrorResponse(request, env, 403, 'forbidden_origin');
   if (!origin && !['GET', 'HEAD', 'OPTIONS'].includes(request.method)) return mediaErrorResponse(request, env, 403, 'forbidden_origin');
-  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: { ...cors(request, env), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: { ...SECURITY_ERROR_HEADERS, ...cors(request, env), 'Cache-Control': 'no-store' } });
   if (!ALLOWED_METHODS.includes(request.method)) return mediaErrorResponse(request, env, 405, 'method_not_allowed');
   // 媒体代理不再对匿名请求注入上传令牌：读取列表、上传与删除都必须是已登录的 Studio 会话。
   const db = env && env.ANALYTICS_DB;
