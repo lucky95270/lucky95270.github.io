@@ -248,7 +248,7 @@
 .tw-moon-container { position: relative; width: 100%; height: clamp(560px, 68vh, 760px); overflow: hidden; background: radial-gradient(circle at 50% 30%, #0a1830, #02040b 70%); }
 .moon-root { position: relative; width: 100%; height: 100%; overflow: hidden; color: #e6f2ff; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; user-select: none; }
 .moon-canvas-host { position: absolute; inset: 0; }
-.moon-canvas-host canvas { display: block; width: 100%; height: 100%; outline: none; touch-action: none; cursor: grab; }
+.moon-canvas-host canvas { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center; outline: none; touch-action: none; cursor: grab; }
 .moon-canvas-host canvas:active { cursor: grabbing; }
 .moon-hud { position: absolute; left: 14px; top: 12px; z-index: 5; max-width: min(520px, 54%); pointer-events: none; display: flex; flex-direction: column; gap: 5px; text-shadow: 0 1px 3px rgba(0,0,0,.75); }
 .moon-hud button, .moon-hud select { pointer-events: auto; }
@@ -358,3 +358,20 @@
 @media (max-width:720px){.moon-alerts{gap:4px}.moon-alert{font-size:10px;padding:2px 7px}}
 
 .moon-btn[hidden]{display:none!important}
+
+@media (max-width:860px){
+  .moon-hud{left:8px;top:8px;max-width:calc(100% - 16px);gap:3px}
+  .moon-brand{font-size:10px;letter-spacing:.1em}
+  .moon-crumb-btn{padding:2px 6px;font-size:9.5px}
+  .moon-level-title{font-size:18px;line-height:1.15;margin:0}
+  .moon-level-sub{font-size:9.5px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+  .moon-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+  .moon-metrics>div{min-width:0;padding:3px 6px;flex-direction:row;align-items:baseline;justify-content:space-between;gap:4px}
+  .moon-metrics b{font-size:11px}
+  .moon-metrics span{font-size:8px;white-space:nowrap}
+  .moon-alerts{margin-top:2px;gap:3px}
+  .moon-alert{font-size:9px;padding:1px 6px}
+  .moon-perf{font-size:9px}
+  .moon-panel{max-height:34%}
+  .moon-credits{font-size:8px}
+}

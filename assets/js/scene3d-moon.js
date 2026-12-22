@@ -1232,8 +1232,7 @@
         var ctx = canvas.getContext('2d', { willReadFrequently: true });
         var backingDpr = Math.min(window.devicePixelRatio || 1, 2);
         function resizeBacking() {
-          var r = canvas.getBoundingClientRect(); var cw = Math.max(320, r.width || 960), ch = Math.max(180, r.height || 540);
-          var w = Math.round(cw * backingDpr), h = Math.round(ch * backingDpr);
+          var w = Math.round(960 * backingDpr), h = Math.round(540 * backingDpr);
           if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
         }
         var backingObs = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(function () { resizeBacking(); }) : null;
@@ -1406,6 +1405,13 @@
             drawEarth(800, 95, 40, t);
             var horizon = 246; ctx.fillStyle = '#1a1e28'; ctx.beginPath(); ctx.moveTo(0, horizon); for (var x = 0; x <= 960; x += 40) ctx.lineTo(x, horizon - Math.sin(x * 0.017) * 16 - Math.cos(x * 0.008) * 10); ctx.lineTo(960, 540); ctx.lineTo(0, 540); ctx.fill();
             var groundGrad = ctx.createLinearGradient(0, horizon, 0, 540); groundGrad.addColorStop(0, '#8e939d'); groundGrad.addColorStop(0.5, '#6d727c'); groundGrad.addColorStop(1, '#474c57'); ctx.fillStyle = groundGrad; ctx.beginPath(); ctx.moveTo(0, horizon + 14); for (var x2 = 0; x2 <= 960; x2 += 30) ctx.lineTo(x2, horizon + 8 + Math.sin(x2 * 0.012) * 9); ctx.lineTo(960, 540); ctx.lineTo(0, 540); ctx.fill();
+            if (canvasTextures.moon) {
+              ctx.save(); ctx.beginPath(); ctx.moveTo(0, horizon + 14); for (var x3 = 0; x3 <= 960; x3 += 30) ctx.lineTo(x3, horizon + 8 + Math.sin(x3 * 0.012) * 9); ctx.lineTo(960, 540); ctx.lineTo(0, 540); ctx.closePath(); ctx.clip();
+              var gm = canvasTextures.moon; var gmc = Math.min(gm.width, gm.height);
+              ctx.globalAlpha = 0.55; ctx.drawImage(gm, gm.width * 0.25, gm.height * 0.35, gmc * 0.5, gmc * 0.5, 0, horizon, 960, 540 - horizon); ctx.globalAlpha = 1;
+              var gfade = ctx.createLinearGradient(0, horizon, 0, 540); gfade.addColorStop(0, 'rgba(142,147,157,.52)'); gfade.addColorStop(1, 'rgba(35,38,45,.22)');
+              ctx.fillStyle = gfade; ctx.fillRect(0, horizon, 960, 540 - horizon); ctx.restore();
+            }
             // 月面陨石坑
             [[120, 410, 70, 16], [330, 480, 95, 20], [770, 440, 85, 18], [870, 360, 52, 12], [530, 510, 70, 14], [650, 380, 42, 9]].forEach(function (c, i) { var cg = ctx.createRadialGradient(c[0] - c[2] * 0.2, c[1] - c[3] * 0.4, 2, c[0], c[1], c[2]); cg.addColorStop(0, 'rgba(40,44,52,.5)'); cg.addColorStop(0.75, 'rgba(64,69,78,.36)'); cg.addColorStop(1, 'rgba(180,184,192,0)'); ctx.fillStyle = cg; ctx.beginPath(); ctx.ellipse(c[0], c[1], c[2], c[3], 0, 0, Math.PI * 2); ctx.fill(); });
             if (gridVisible) {
@@ -1443,8 +1449,14 @@
           }
           raf = requestAnimationFrame(draw);
         }
+        function coverMetrics() {
+          var r = canvas.getBoundingClientRect(); var scale = Math.max(r.width / 960, r.height / 540) || 1;
+          return { left: r.left + (r.width - 960 * scale) / 2, top: r.top + (r.height - 540 * scale) / 2, scale: scale };
+        }
+        function toLogical(clientX, clientY) { var m = coverMetrics(); return { x: (clientX - m.left) / m.scale, y: (clientY - m.top) / m.scale }; }
         function hitAt(clientX, clientY) {
-          var r = canvas.getBoundingClientRect(); var x = (clientX - r.left) / r.width * 960, y = (clientY - r.top) / r.height * 540;
+          var pt = toLogical(clientX, clientY); var x = pt.x, y = pt.y;
+          if (x < 0 || x > 960 || y < 0 || y > 540) return '';
           for (var i = hitBoxes.length - 1; i >= 0; i--) { var b = hitBoxes[i]; if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) return b.id; }
           return '';
         }
@@ -1454,14 +1466,14 @@
           pointerDown = { id: id, x: ev.clientX, y: ev.clientY, moved: false, existing: id === state.selectedId };
           if (state.level === 'space' && id === 'space_moon') pointerDown.enterMoon = true;
           if (state.level === 'moon' && id === 'moon_surface') pointerDown.enterSurface = true;
-          if (pointerDown.existing && id) { var o = selectedDef(); if (o) { var r = canvas.getBoundingClientRect(); var wx = ((ev.clientX - r.left) / r.width * 960 - 480) / 26, wz = (((ev.clientY - r.top) / r.height * 540) - 320 - wx * 2.6) / 16; dragOffset = { x: wx - state.objects[o.id].x, z: wz - state.objects[o.id].z }; dragId = o.id; } }
+          if (pointerDown.existing && id) { var o = selectedDef(); if (o) { var pt0 = toLogical(ev.clientX, ev.clientY); var wx0 = (pt0.x - 480) / 26, wz0 = (pt0.y - 320 - wx0 * 2.6) / 16; dragOffset = { x: wx0 - state.objects[o.id].x, z: wz0 - state.objects[o.id].z }; dragId = o.id; } }
           try { canvas.setPointerCapture(ev.pointerId); } catch (e) {}
         }
         function onMove(ev) {
           if (!pointerDown) { try { canvas.style.cursor = hitAt(ev.clientX, ev.clientY) ? 'pointer' : 'grab'; } catch (e) {} return; }
           if (Math.abs(ev.clientX - pointerDown.x) + Math.abs(ev.clientY - pointerDown.y) > 4) pointerDown.moved = true;
           if (dragId && pointerDown.moved) {
-            var r = canvas.getBoundingClientRect(); var wx = ((ev.clientX - r.left) / r.width * 960 - 480) / 26, wz = (((ev.clientY - r.top) / r.height * 540) - 320 - wx * 2.6) / 16;
+            var ptMove = toLogical(ev.clientX, ev.clientY); var wx = (ptMove.x - 480) / 26, wz = (ptMove.y - 320 - wx * 2.6) / 16;
             var o = selectedDef(); if (o) { state.objects[o.id].x = Math.max(-12, Math.min(12, Math.round((wx - dragOffset.x) * 10) / 10)); state.objects[o.id].z = Math.max(-10, Math.min(10, Math.round((wz - dragOffset.z) * 10) / 10)); refreshSelection(); refreshHud(); }
           }
         }
