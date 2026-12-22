@@ -93,7 +93,8 @@ function respond(request, env, body, status = 200, extra = {}, methods = STORAGE
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
-    'Referrer-Policy': 'no-referrer'
+    'Referrer-Policy': 'no-referrer',
+    'Content-Security-Policy': "default-src 'none'; sandbox"
   }, corsHeaders(request, env, methods), extra);
   return new Response(JSON.stringify(body), { status, headers });
 }
@@ -101,12 +102,12 @@ function preflight(request, env) {
   if (!isOriginAllowed(request, env)) {
     return new Response(null, {
       status: 403,
-      headers: { Vary: 'Origin', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }
+      headers: { Vary: 'Origin', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': "default-src 'none'; sandbox" }
     });
   }
   return new Response(null, {
     status: 204,
-    headers: Object.assign(corsHeaders(request, env, STORAGE_METHODS), { 'Cache-Control': 'no-store' })
+    headers: Object.assign(corsHeaders(request, env, STORAGE_METHODS), { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': "default-src 'none'; sandbox" })
   });
 }
 function errorResponse(request, env, err) {
@@ -329,6 +330,8 @@ async function handleWrite(request, env, userFiles, route) {
     if (typeof body.content !== 'string') fail(400, 'invalid_content', { message: 'text 内容必须是字符串' });
     content = body.content;
   }
+  if (body.createOnly !== undefined && typeof body.createOnly !== 'boolean') fail(400, 'invalid_option', { fields: ['createOnly'] });
+  if (body.overwrite !== undefined && typeof body.overwrite !== 'boolean') fail(400, 'invalid_option', { fields: ['overwrite'] });
   const putOptions = {};
   if (typeof body.sha === 'string' && body.sha.trim()) putOptions.sha = body.sha.trim();
   if (body.createOnly === true) putOptions.createOnly = true;
@@ -349,6 +352,8 @@ async function handleWrite(request, env, userFiles, route) {
 async function handleDelete(request, env, userFiles, route) {
   const body = await readJsonBody(request, { optional: true });
   const relativePath = pathFromRequest(route, body);
+  if (body.sha !== undefined && body.sha !== null && typeof body.sha !== 'string') fail(400, 'invalid_option', { fields: ['sha'] });
+  if (body.message !== undefined && body.message !== null && typeof body.message !== 'string') fail(400, 'invalid_option', { fields: ['message'] });
   const deleteOptions = {};
   if (typeof body.sha === 'string' && body.sha.trim()) deleteOptions.sha = body.sha.trim();
   if (typeof body.message === 'string' && body.message.trim()) deleteOptions.message = body.message;
