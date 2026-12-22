@@ -418,6 +418,7 @@ await test('登录失败锁定与租户彻底销毁', async () => {
   }
   const locked = await call('POST', '/auth/login', { email: 'lock@example.test', password: 'GateCode#94!' });
   assert(locked.status === 429 && locked.data.error === 'too_many_attempts', 'expected lock got ' + JSON.stringify(locked.data));
+  assert(Number(locked.data.retryAfter) > 0 && Number(locked.headers.get('retry-after')) >= 1, '429 lock must include retryAfter and Retry-After header');
   const t = await call('POST', '/platform/tenants', { name: '销毁测试', slug: 'destroy-test', contactEmail: 'destroy@test.example', adminPassword: 'RemoveTenant#95!' }, ownerToken);
   assert(t.status === 200, 'create destroy tenant');
   const tid = t.data.tenantId;
@@ -2617,6 +2618,8 @@ await test('自助编辑邮箱/角色返回替换会话、禁止强制下线自�
   assert(newTokenMe.status === 200, 'replacement token must be valid');
   const selfLogout = await call('POST', '/platform/admins/' + adminId + '/actions', { action: 'force_logout', reason: '禁止自我强制下线测试' }, patched.data.token);
   assert(selfLogout.status === 400 && selfLogout.data.error === 'cannot_force_logout_self', 'self force logout must be rejected');
+  const selfResetPwd = await call('POST', '/platform/admins/' + adminId + '/actions', { action: 'reset_password', reason: '禁止本人平台管理员重置密码测试' }, patched.data.token);
+  assert(selfResetPwd.status === 400 && selfResetPwd.data.error === 'cannot_reset_own_password', 'platform self reset_password must be rejected');
   const opsRole = (pRoles.data.roles || []).find((r) => r.roleKey !== 'super_admin' && r.status === 'active');
   assert(opsRole, 'non-super platform role missing');
   const demoteForDelete = await call('PATCH', '/platform/admins/' + adminId, { roleId: opsRole.id, reason: '测试切换为非超管角色' }, ownerToken);
@@ -2649,6 +2652,26 @@ await test('自助编辑邮箱/角色返回替换会话、禁止强制下线自�
   assert((await call('GET', '/auth/me', undefined, tPatched.data.token)).status === 200, 'tenant replacement token must be valid');
   const tDel = await call('DELETE', '/tenant/users/' + tUid, { reason: '清理租户自助编辑测试账号' }, adminTok);
   assert(tDel.status === 200, 'delete tenant self edit user failed ' + JSON.stringify(tDel.data));
+});
+await test('禁止重置本人密码、搜索通配符转义与 CORS 本机来源限制', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  const adminTok = adminLogin.data.token;
+  const selfId = adminLogin.data.user && adminLogin.data.user.id;
+  const me = await call('GET', '/auth/me', undefined, adminTok);
+  const uid = (me.data.user && me.data.user.id) || selfId;
+  const selfReset = await call('POST', '/tenant/users/' + uid + '/actions', { action: 'set_password', reason: '禁止本人自助重置密码测试' }, adminTok);
+  assert(selfReset.status === 400 && selfReset.data.error === 'cannot_reset_own_password', 'tenant self set_password must be rejected ' + JSON.stringify(selfReset.data));
+  const wild = await call('GET', '/tenant/users?q=%25', undefined, adminTok);
+  assert(wild.status === 200 && wild.data.total === 0, 'percent wildcard search must be escaped, got total ' + (wild.data && wild.data.total));
+  const allUsers = await call('GET', '/tenant/users?pageSize=100', undefined, adminTok);
+  const under = await call('GET', '/tenant/users?q=_', undefined, adminTok);
+  assert(under.status === 200 && under.data.users.every((u) => (u.loginName || '').includes('_') || (u.nickname || '').includes('_') || (u.email || '').includes('_')) && under.data.total < allUsers.data.total, 'underscore wildcard search must be escaped');
+  const corsProd = await call('POST', '/auth/login', {}, undefined, { Origin: 'http://localhost:3000' });
+  assert(corsProd.status === 400 && !corsProd.headers.get('access-control-allow-origin'), 'production must not allow localhost CORS origin');
+  const corsProd2 = await call('POST', '/auth/login', {}, undefined, { Origin: 'http://127.0.0.1:5173' });
+  assert(!corsProd2.headers.get('access-control-allow-origin'), 'production must not allow 127.0.0.1 CORS origin');
+  const corsAllowed = await call('POST', '/auth/login', {}, undefined, { Origin: 'https://lucky95270.github.io' });
+  assert(corsAllowed.headers.get('access-control-allow-origin') === 'https://lucky95270.github.io', 'configured production origin must remain allowed');
 });
 await test('平台重置租户管理员密码同时作废其公开密码重置令牌', async () => {
   const adminRow = sqlite.prepare("SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)='admin@test.example' AND deleted_at IS NULL").get(tenantId);

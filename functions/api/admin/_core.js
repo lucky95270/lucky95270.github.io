@@ -62,11 +62,12 @@ function csvCell(v) {
   if (/^[=+\-@\t\r]/.test(s.replace(/^\s+/, ''))) s = "'" + s;
   return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 }
+function likePattern(q) { return '%' + String(q == null ? '' : q).replace(/[\\%_]/g, '\\$&') + '%'; }
 function csv(rows, headers) { return [headers.join(',')].concat(rows.map((r) => headers.map((h) => csvCell(r[h])).join(','))).join('\n'); }
 
 /* ---------------- HTTP / CORS ---------------- */
 function originOf(request) { return request.headers.get('Origin') || ''; }
-function allowOrigin(request) { const o = originOf(request); return ALLOWED_ORIGINS.includes(o) ? o : (o && /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(o) ? o : ''); }
+function allowOrigin(request) { const o = originOf(request); if (ALLOWED_ORIGINS.includes(o)) return o; if (!o || !/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(o)) return ''; try { const h = new URL(request.url).hostname; return (h === '127.0.0.1' || h === 'localhost') ? o : ''; } catch (e) { return ''; } }
 function corsHeaders(request, methods) {
   const h = { Vary: 'Origin', 'Access-Control-Allow-Methods': methods + ', OPTIONS', 'Access-Control-Allow-Headers': 'Authorization, Content-Type, Accept', 'Access-Control-Max-Age': '600', 'X-Content-Type-Options': 'nosniff' };
   const o = allowOrigin(request);
@@ -88,7 +89,9 @@ function errorResponse(request, methods, err) {
   const status = err instanceof HttpError ? err.status : 500;
   const code = err instanceof HttpError ? err.code : 'internal_error';
   if (!(err instanceof HttpError)) console.error('[admin]', err && err.stack ? err.stack : err);
-  return respond(request, methods, Object.assign({ ok: false, error: code }, err.extra || {}), status);
+  const extra = Object.assign({}, err.extra || {});
+  const headers = status === 429 ? { 'Retry-After': String(Math.max(1, Number(extra.retryAfter) || 300)) } : {};
+  return respond(request, methods, Object.assign({ ok: false, error: code }, extra), status, headers);
 }
 async function readTextLimited(request, maxBytes) {
   if (!request.body) return '';
@@ -534,7 +537,11 @@ async function loginLimitReserve(db, key) {
   const ts = now(); const lockUntil = ts + 5 * 60 * 1000;
   await run(db, 'INSERT OR IGNORE INTO mt_login_attempts (bucket, failures, first_at, locked_until, updated_at) VALUES (?,0,?,NULL,?)', key, ts, ts);
   const res = await run(db, "UPDATE mt_login_attempts SET failures=CASE WHEN locked_until IS NOT NULL AND locked_until<=? THEN 1 ELSE failures+1 END, first_at=CASE WHEN locked_until IS NOT NULL AND locked_until<=? THEN ? ELSE first_at END, locked_until=CASE WHEN (CASE WHEN locked_until IS NOT NULL AND locked_until<=? THEN 1 ELSE failures+1 END)>=5 THEN ? ELSE NULL END, updated_at=? WHERE bucket=? AND (locked_until IS NULL OR locked_until<=?)", ts, ts, ts, ts, lockUntil, ts, key, ts);
-  if (!res || !res.meta || Number(res.meta.changes) !== 1) fail(429, 'too_many_attempts');
+  if (!res || !res.meta || Number(res.meta.changes) !== 1) {
+    const row = await first(db, 'SELECT locked_until FROM mt_login_attempts WHERE bucket=?', key);
+    const retryAfter = Math.max(1, Math.ceil((Number(row && row.locked_until || 0) - now()) / 1000));
+    fail(429, 'too_many_attempts', { retryAfter });
+  }
 }
 async function loginLimitClear(db, key) { try { await run(db, 'DELETE FROM mt_login_attempts WHERE bucket=?', key); } catch (e) {} }
 
@@ -919,7 +926,7 @@ async function listTenants(db, url, auth, forceTrash = false, exportAll = false)
   else if (status) { where.push('t.status=?'); args.push(status); }
   else where.push("t.status!='trashed' AND t.status!='destroyed'");
   const q = str(url.searchParams.get('q'), 100);
-  if (q) { where.push('(t.name LIKE ? OR t.slug LIKE ? OR t.contact_email LIKE ? OR t.contact_name LIKE ? OR t.domain LIKE ?)'); const like = '%' + q + '%'; args.push(like, like, like, like, like); }
+  if (q) { where.push("(t.name LIKE ? ESCAPE '\\' OR t.slug LIKE ? ESCAPE '\\' OR t.contact_email LIKE ? ESCAPE '\\' OR t.contact_name LIKE ? ESCAPE '\\' OR t.domain LIKE ? ESCAPE '\\')"); const like = likePattern(q); args.push(like, like, like, like, like); }
   const planId = str(url.searchParams.get('planId'), 80); if (planId) { where.push('t.plan_id=?'); args.push(planId); }
   const from = int(url.searchParams.get('from'), 0); if (from) { where.push('t.created_at>=?'); args.push(from); }
   const to = int(url.searchParams.get('to'), 0); if (to) { where.push('t.created_at<=?'); args.push(to); }
@@ -1312,6 +1319,7 @@ async function handlePlatformAdmins(request, env, db, seg, method, url, auth) {
     if (action === 'reset_password') {
       requirePerm(auth, 'platform.admins.reset_password');
       if (targetRole) await assertCanGrantRole(db, auth, targetRole);
+      if (id === auth.userId) fail(400, 'cannot_reset_own_password', { message: '请使用修改密码，避免重置自己后当前会话立即失效' });
       const pwd = strongPassword();
       const pwdUpd = await run(db, 'UPDATE mt_platform_users SET password_hash=?, must_change_password=1, updated_at=? WHERE id=? AND status=?', await hashPassword(pwd), now(), id, 'active');
       if (!pwdUpd || !pwdUpd.meta || Number(pwdUpd.meta.changes) !== 1) fail(409, 'admin_not_active');
@@ -1880,7 +1888,7 @@ async function ensureTenantUserProfileColumns(db) {
 }
 function buildTenantUserWhere(url, tenantId) {
   const where = ['u.tenant_id=?', 'u.deleted_at IS NULL']; const args = [tenantId];
-  const q = str(url.searchParams.get('q'), 100); if (q) { where.push('(u.nickname LIKE ? OR u.email LIKE ? OR u.id LIKE ? OR COALESCE(u.phone,\'\') LIKE ? OR COALESCE(u.login_name,\'\') LIKE ?)'); const l = '%' + q + '%'; args.push(l, l, l, l, l); }
+  const q = str(url.searchParams.get('q'), 100); if (q) { where.push("(u.nickname LIKE ? ESCAPE '\\' OR u.email LIKE ? ESCAPE '\\' OR u.id LIKE ? ESCAPE '\\' OR COALESCE(u.phone,'') LIKE ? ESCAPE '\\' OR COALESCE(u.login_name,'') LIKE ? ESCAPE '\\')"); const l = likePattern(q); args.push(l, l, l, l, l); }
   const status = str(url.searchParams.get('status'), 30); if (status) { where.push('u.status=?'); args.push(status); }
   const roleId = str(url.searchParams.get('roleId'), 80); if (roleId) { where.push('(u.role_id=? OR EXISTS (SELECT 1 FROM mt_tenant_user_roles ur WHERE ur.user_id=u.id AND ur.role_id=?) OR EXISTS (SELECT 1 FROM mt_temp_grants g WHERE g.tenant_id=u.tenant_id AND g.user_id=u.id AND g.role_id=? AND g.revoked_at IS NULL AND g.expires_at>?))'); args.push(roleId, roleId, roleId, now()); }
   const userType = str(url.searchParams.get('userType'), 30); if (userType) { where.push('u.user_type=?'); args.push(userType); }
@@ -2063,7 +2071,9 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
     await assertCanGrantUserRoles(db, auth, tenantId, id, row.role_id);
     const before = { status: row.status, mutedUntil: row.muted_until, banReason: row.ban_reason };
     if (action === 'set_password') {
-      requirePerm(auth, 'tenant.users.reset_password'); const pwd = strongPassword(); const userPwd = await hashPassword(pwd);
+      requirePerm(auth, 'tenant.users.reset_password');
+      if (id === auth.userId) fail(400, 'cannot_reset_own_password', { message: '请使用编辑表单或修改密码，避免重置自己后当前会话立即失效' });
+      const pwd = strongPassword(); const userPwd = await hashPassword(pwd);
       const userPwdUpd = await run(db, 'UPDATE mt_tenant_users SET password_hash=?, must_change_password=1, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL', userPwd, ts, id, tenantId);
       if (!userPwdUpd || !userPwdUpd.meta || Number(userPwdUpd.meta.changes) !== 1) fail(404, 'user_not_found');
       await revokeSessions(db, 'tenant', id);
@@ -2246,7 +2256,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
     requirePerm(auth, 'tenant.users.delete'); if (id === auth.userId) fail(400, 'cannot_delete_self');
     await assertCanGrantUserRoles(db, auth, tenantId, id, row.role_id);
     const body = await readJson(request); const reason = requireReason(body);
-    const artCandidates = await all(db, "SELECT id, created_by, data_json FROM mt_records WHERE scope='tenant' AND tenant_id=? AND resource='articles' AND deleted_at IS NULL AND (created_by=? OR data_json LIKE ?)", tenantId, id, '%' + id + '%');
+    const artCandidates = await all(db, "SELECT id, created_by, data_json FROM mt_records WHERE scope='tenant' AND tenant_id=? AND resource='articles' AND deleted_at IS NULL AND (created_by=? OR data_json LIKE ? ESCAPE '\\')", tenantId, id, likePattern(id));
     let ownedArticles = 0;
     for (const ar of artCandidates) {
       if (ar.created_by === id) { ownedArticles++; continue; }
@@ -3141,7 +3151,7 @@ async function handleRecords(request, env, db, seg, method, url, auth, resource)
   if (seg[0] === 'export' && method === 'GET') {
     if (!cfg.export) fail(404, 'export_not_supported'); requirePerm(auth, cfg.export); const reason = str(url.searchParams.get('reason'), 300); if (!reason) fail(400, 'reason_required');
     const where = ['scope=?', 'tenant_id=?', 'resource=?', 'deleted_at IS NULL']; const args = [cfg.scope, tenantId, resource];
-    const q = str(url.searchParams.get('q'), 100); if (q) { where.push('(name LIKE ? OR data_json LIKE ? OR status LIKE ?)'); const l = '%' + q + '%'; args.push(l, l, l); }
+    const q = str(url.searchParams.get('q'), 100); if (q) { where.push("(name LIKE ? ESCAPE '\\' OR data_json LIKE ? ESCAPE '\\' OR status LIKE ? ESCAPE '\\')"); const l = likePattern(q); args.push(l, l, l); }
     const status = str(url.searchParams.get('status'), 40); if (status) { where.push('status=?'); args.push(status); }
     const rows = await all(db, 'SELECT * FROM mt_records WHERE ' + where.join(' AND ') + ' ORDER BY updated_at DESC', ...args);
     const list = rows.map(recordRow); const keys = Array.from(new Set(list.reduce((a, r) => a.concat(Object.keys(r.data || {})), [])));
@@ -3177,7 +3187,7 @@ async function handleRecords(request, env, db, seg, method, url, auth, resource)
   if (!seg.length) {
     if (method === 'GET') {
       const { page, pageSize, offset } = pageParams(url, 20); const where = ['scope=?', 'tenant_id=?', 'resource=?', 'deleted_at IS NULL']; const args = [cfg.scope, tenantId, resource];
-      const q = str(url.searchParams.get('q'), 100); if (q) { where.push('(name LIKE ? OR data_json LIKE ? OR status LIKE ?)'); const l = '%' + q + '%'; args.push(l, l, l); }
+      const q = str(url.searchParams.get('q'), 100); if (q) { where.push("(name LIKE ? ESCAPE '\\' OR data_json LIKE ? ESCAPE '\\' OR status LIKE ? ESCAPE '\\')"); const l = likePattern(q); args.push(l, l, l); }
       const status = str(url.searchParams.get('status'), 40); if (status) { where.push('status=?'); args.push(status); }
       const whereSql = 'WHERE ' + where.join(' AND ');
       const total = Number((await first(db, 'SELECT COUNT(*) AS c FROM mt_records ' + whereSql, ...args))?.c || 0);
@@ -3401,7 +3411,7 @@ async function handleAudit(request, env, db, seg, method, url, auth) {
     const scope = str(url.searchParams.get('scope'), 20); if (scope === 'platform' || scope === 'tenant') { where.push('scope=?'); args.push(scope); }
     const tid = str(url.searchParams.get('tenantId'), 80); if (tid) { where.push('tenant_id=?'); args.push(tid); }
   }
-  const q = str(url.searchParams.get('q'), 100); if (q) { where.push('(action LIKE ? OR object_label LIKE ? OR actor_name LIKE ? OR reason LIKE ?)'); const l = '%' + q + '%'; args.push(l, l, l, l); }
+  const q = str(url.searchParams.get('q'), 100); if (q) { where.push("(action LIKE ? ESCAPE '\\' OR object_label LIKE ? ESCAPE '\\' OR actor_name LIKE ? ESCAPE '\\' OR reason LIKE ? ESCAPE '\\')"); const l = likePattern(q); args.push(l, l, l, l); }
   if (from) { where.push('created_at>=?'); args.push(from); }
   if (to) { where.push('created_at<=?'); args.push(to); }
   const whereSql = where.length ? 'WHERE ' + where.join(' AND ') : '';
