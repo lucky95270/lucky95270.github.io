@@ -544,6 +544,7 @@ async function loginLimitFail(db, key) {
 }
 async function loginLimitReserve(db, key) {
   const ts = now(); const lockUntil = ts + 5 * 60 * 1000;
+  try { await run(db, 'DELETE FROM mt_login_attempts WHERE updated_at<?', ts - 7 * 86400000); } catch (e) {}
   await run(db, 'INSERT OR IGNORE INTO mt_login_attempts (bucket, failures, first_at, locked_until, updated_at) VALUES (?,0,?,NULL,?)', key, ts, ts);
   const res = await run(db, "UPDATE mt_login_attempts SET failures=CASE WHEN locked_until IS NOT NULL AND locked_until<=? THEN 1 ELSE failures+1 END, first_at=CASE WHEN locked_until IS NOT NULL AND locked_until<=? THEN ? ELSE first_at END, locked_until=CASE WHEN (CASE WHEN locked_until IS NOT NULL AND locked_until<=? THEN 1 ELSE failures+1 END)>=5 THEN ? ELSE NULL END, updated_at=? WHERE bucket=? AND (locked_until IS NULL OR locked_until<=?)", ts, ts, ts, ts, lockUntil, ts, key, ts);
   if (!res || !res.meta || Number(res.meta.changes) !== 1) {
@@ -1553,6 +1554,7 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
       if (role.builtin && role.role_key === 'tenant_admin') fail(409, 'builtin_admin_role_locked');
       const body = await readJson(request); const uid = str(body.userId, 80); const action = str(body.action, 20) || 'add';
       if (action !== 'add' && action !== 'remove') fail(400, 'unknown_action');
+      const memberReason = requireReason(body);
       await assertCanGrantRole(db, auth, role);
       const u = await first(db, 'SELECT * FROM mt_tenant_users WHERE id=? AND tenant_id=? AND deleted_at IS NULL', uid, role.tenant_id); if (!u) fail(400, 'user_invalid');
       if (action === 'remove') {
@@ -1572,7 +1574,7 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
         const roleStill = await first(db, 'SELECT id FROM mt_roles WHERE id=? AND scope=? AND tenant_id=?', id, 'tenant', role.tenant_id);
         if (!roleStill) fail(404, 'role_not_found');
       }
-      await audit(db, auth, 'role.members.' + action, 'role', id, role.name, str(body.reason, 300), null, { userId: uid }, { ipHash: await ipHash(request, env) });
+      await audit(db, auth, 'role.members.' + action, 'role', id, role.name, memberReason, null, { userId: uid }, { ipHash: await ipHash(request, env) });
       return respond(request, 'POST', { ok: true });
     }
     fail(405, 'method_not_allowed');
@@ -1600,7 +1602,7 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
   if (!seg[1] && method === 'PATCH') {
     requirePerm(auth, role.scope === 'platform' ? 'platform.roles.edit' : 'tenant.roles.edit');
     await assertCanGrantRole(db, auth, role);
-    const body = await readJson(request); if (role.builtin && role.scope === 'tenant' && body.name !== undefined && str(body.name, 80) !== role.name) fail(409, 'builtin_name_locked');
+    const body = await readJson(request); if (role.builtin && body.name !== undefined && str(body.name, 80) !== role.name) fail(409, 'builtin_name_locked');
     const name = body.name !== undefined ? str(body.name, 80) : role.name; if (!name) fail(400, 'name_required');
     if (name !== role.name && await first(db, 'SELECT id FROM mt_roles WHERE scope=? AND tenant_id=? AND name=? AND id<>?', role.scope, role.tenant_id, name, id)) fail(409, 'role_exists');
     let parent = body.parentId !== undefined ? str(body.parentId, 80) : role.parent_id;
@@ -1961,6 +1963,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
     if (!['disable', 'enable', 'mute', 'assign_role', 'tag'].includes(action)) fail(400, 'unknown_action');
     if (action === 'assign_role') { const batchRole = await tenantRoleById(db, tenantId, str(body.roleId, 80)); if (!batchRole) fail(400, 'role_invalid'); }
     const batchMuteDays = action === 'mute' ? parseMuteDurationDays(body.durationDays) : null;
+    if (action === 'tag' && Array.isArray(body.tags) && body.tags.length > 100) fail(400, 'too_many_items', { field: 'tags', limit: 100 });
     if (action === 'tag' && !normalizeTags(body.tags).length) fail(400, 'tags_required', { message: '批量打标签至少需要一个标签' });
     for (const id of ids) {
       const u = await first(db, 'SELECT * FROM mt_tenant_users WHERE id=? AND tenant_id=? AND deleted_at IS NULL', id, tenantId); if (!u) { errors.push({ id, error: 'not_found' }); continue; }
@@ -2057,6 +2060,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
       if (loginName && !/^[A-Za-z0-9_.-]{3,32}$/.test(loginName)) fail(400, 'login_name_invalid', { message: '登录账号需为 3-32 位字母、数字、点、下划线或连字符' });
       const pwd = str(body.password, 200) || strongPassword(); const id = uuid(); const ts = now();
       if (body.password) assertPasswordPolicy(pwd, { email, nickname, username: loginName });
+      if (Array.isArray(body.tags) && body.tags.length > 100) fail(400, 'too_many_items', { field: 'tags', limit: 100 });
       const tags = normalizeTags(body.tags);
       const phone = str(body.phone, 40);
       if (loginName && await first(db, 'SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(COALESCE(login_name,\'\'))=lower(?) AND deleted_at IS NULL', tenantId, loginName)) fail(409, 'login_name_exists');
@@ -2227,6 +2231,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
       }
       roleId = role.id;
     }
+    if (body.tags !== undefined && Array.isArray(body.tags) && body.tags.length > 100) fail(400, 'too_many_items', { field: 'tags', limit: 100 });
     const tags = body.tags !== undefined ? normalizeTags(body.tags) : safeJson(row.tags_json, []);
     const roleChanged = body.roleId !== undefined && roleId !== row.role_id;
     let nextUserType = body.userType !== undefined ? normalizeUserType(body.userType, row.user_type || 'reader') : (row.user_type || 'reader');

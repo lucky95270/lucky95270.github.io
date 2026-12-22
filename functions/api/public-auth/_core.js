@@ -464,6 +464,7 @@ async function recordLoginFailure(db, bucket, maxFailures, lockMs) {
 }
 async function reserveLoginAttempt(db, bucket, maxFailures, lockMs) {
   const ts = now(); const lockUntil = ts + lockMs;
+  try { await run(db, 'DELETE FROM mt_login_attempts WHERE updated_at<?', ts - 7 * 86400000); } catch (e) {}
   await run(db, 'INSERT OR IGNORE INTO mt_login_attempts (bucket, failures, first_at, locked_until, updated_at) VALUES (?,0,?,NULL,?)', bucket, ts, ts);
   const res = await run(db, "UPDATE mt_login_attempts SET failures=CASE WHEN locked_until IS NOT NULL AND locked_until<=? THEN 1 ELSE failures+1 END, first_at=CASE WHEN locked_until IS NOT NULL AND locked_until<=? THEN ? ELSE first_at END, locked_until=CASE WHEN (CASE WHEN locked_until IS NOT NULL AND locked_until<=? THEN 1 ELSE failures+1 END)>=? THEN ? ELSE NULL END, updated_at=? WHERE bucket=? AND (locked_until IS NULL OR locked_until<=?)", ts, ts, ts, ts, maxFailures, lockUntil, ts, bucket, ts);
   if (!res || !res.meta || Number(res.meta.changes) !== 1) {
