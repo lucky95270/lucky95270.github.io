@@ -1960,6 +1960,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
   if (seg[0] === 'batch' && method === 'POST') {
     requirePerm(auth, 'tenant.users.batch'); const body = await readJson(request); const ids = Array.isArray(body.ids) ? Array.from(new Set(body.ids.map((x) => str(x, 80)).filter(Boolean))).slice(0, 500) : []; if (!ids.length) fail(400, 'ids_required');
     const action = str(body.action, 30); const reason = requireReason(body); const ts = now(); let changed = 0; const errors = [];
+    if (!['disable', 'enable', 'mute', 'assign_role', 'tag'].includes(action)) fail(400, 'unknown_action');
     if (action === 'assign_role') { const batchRole = await tenantRoleById(db, tenantId, str(body.roleId, 80)); if (!batchRole) fail(400, 'role_invalid'); }
     const batchMuteDays = action === 'mute' ? parseMuteDurationDays(body.durationDays) : null;
     if (action === 'tag' && !normalizeTags(body.tags).length) fail(400, 'tags_required', { message: '批量打标签至少需要一个标签' });
@@ -2016,6 +2017,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
         }
         else if (action === 'tag') {
           const tags = normalizeTags(body.tags); const cur = normalizeTags(safeJson(u.tags_json, [])); const next = normalizeTags(cur.concat(tags));
+          if (JSON.stringify(next) === JSON.stringify(cur)) { continue; }
           const tagTs = Math.max(now(), Number(u.updated_at || 0) + 1);
           const tagStmts = [db.prepare('UPDATE mt_tenant_users SET tags_json=?, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL').bind(JSON.stringify(next), tagTs, id, tenantId)];
           const tagIds = [];
@@ -2429,10 +2431,11 @@ async function handleTenantTags(request, env, db, seg, method, url, auth) {
     if (await first(db, 'SELECT id FROM mt_user_tags WHERE tenant_id=? AND name=?', tenantId, name)) fail(409, 'tag_exists');
     const tagKind = ['manual', 'auto'].includes(body.kind) ? body.kind : 'manual';
     const tagRule = body.rule && typeof body.rule === 'object' && !Array.isArray(body.rule) ? body.rule : {};
+    const tagRuleJson = JSON.stringify(tagRule); if (tagRuleJson.length > 10000) fail(413, 'rule_too_large', { limit: 10000 });
     const tagStatus = body.status !== undefined ? str(body.status, 20) : 'active';
     if (!['active', 'disabled'].includes(tagStatus)) fail(400, 'status_invalid');
     try {
-      await run(db, 'INSERT INTO mt_user_tags (id, tenant_id, name, kind, rule_json, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)', id, tenantId, name, tagKind, JSON.stringify(tagRule), tagStatus, ts, ts);
+      await run(db, 'INSERT INTO mt_user_tags (id, tenant_id, name, kind, rule_json, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)', id, tenantId, name, tagKind, tagRuleJson, tagStatus, ts, ts);
     } catch (e) {
       if (/unique|constraint/i.test(String(e && e.message ? e.message : e))) fail(409, 'tag_exists');
       throw e;
@@ -2454,7 +2457,7 @@ async function handleTenantTags(request, env, db, seg, method, url, auth) {
       if (body.rule !== undefined) {
         if (body.rule === null || body.rule === '') nextRule = '{}';
         else if (typeof body.rule !== 'object' || Array.isArray(body.rule)) fail(400, 'invalid_json');
-        else nextRule = JSON.stringify(body.rule);
+        else { nextRule = JSON.stringify(body.rule); if (nextRule.length > 10000) fail(413, 'rule_too_large', { limit: 10000 }); }
       }
       const tagTs = Math.max(now(), Number(tag.updated_at || 0) + 1);
       const tagStmts = [db.prepare('UPDATE mt_user_tags SET name=?, kind=?, rule_json=?, status=?, updated_at=? WHERE id=? AND tenant_id=? AND updated_at=?').bind(nextName, nextKind, nextRule, nextStatus, tagTs, id, tenantId, tag.updated_at)];

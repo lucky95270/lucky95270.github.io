@@ -351,6 +351,7 @@ async function issueStudioSession(db, request, env, githubToken, user) {
   const ts = now();
   const expiresAt = ts + sessionTtlMs(env);
   const ipHash = await sha256Hex('studio-ip:v1:' + secret + ':' + clientIp(request));
+  try { const cutoff = ts - 7 * 86400000; await run(db, 'DELETE FROM studio_sessions WHERE expires_at<=? OR (revoked_at IS NOT NULL AND revoked_at<=?)', cutoff, cutoff); } catch (e) {}
   await run(db,
     'INSERT INTO studio_sessions (token_hash, github_token_enc, github_login, github_user_json, expires_at, revoked_at, created_at, last_seen_at, ip_hash, user_agent) VALUES (?,?,?,?,?,?,?,?,?,?)',
     tokenHash, encryptedToken, str(user.login, 100), JSON.stringify(user), expiresAt, null, ts, 0, ipHash, str(request.headers.get('User-Agent'), 300));
@@ -407,8 +408,9 @@ async function handleExchange(request, env, db) {
     }
     throw e;
   }
-  await revokeSessionByToken(db, sessionCookieToken(request));
+  const oldToken = sessionCookieToken(request);
   const session = await issueStudioSession(db, request, env, payload.token, user);
+  await revokeSessionByToken(db, oldToken);
   return respond(request, env, {
     ok: true,
     authenticated: true,
@@ -423,8 +425,9 @@ async function handleTokenImport(request, env, db) {
   const token = str(body.token, 512);
   if (!/^(gh[pousr]_[A-Za-z0-9_]{10,}|github_pat_[A-Za-z0-9_]{20,})$/.test(token)) fail(400, 'invalid_token_format');
   const user = await fetchGithubUser(token);
-  await revokeSessionByToken(db, sessionCookieToken(request));
+  const oldToken = sessionCookieToken(request);
   const session = await issueStudioSession(db, request, env, token, user);
+  await revokeSessionByToken(db, oldToken);
   return respond(request, env, {
     ok: true,
     authenticated: true,
