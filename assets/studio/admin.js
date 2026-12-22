@@ -65,7 +65,7 @@
     var map = {
       unauthorized: '登录已失效，请重新登录', forbidden_origin: '来源不被允许', permission_denied: '没有该操作权限', tenant_required: '当前不是租户上下文',
       reason_required: '请填写操作原因', invalid_credentials: '邮箱或密码错误', account_disabled: '账号已停用', account_banned: '账号已被封禁',
-      tenant_suspended: '租户已停用', tenant_unavailable: '租户不可用', tenant_expired: '租户已到期，请联系平台管理员续费', email_exists: '邮箱已存在', role_has_members: '该角色仍有成员，请先迁移成员',
+      tenant_suspended: '租户已停用', tenant_unavailable: '租户不可用', tenant_expired: '租户已到期，请联系平台管理员续费', email_exists: '邮箱已存在', emails_required: '请提供至少一个邀请邮箱', role_has_members: '该角色仍有成员，请先迁移成员',
       invalid_quotas: '配额格式无效，必须为键值对象且值为非负数字', quotas_too_large: '配额字段过多或内容过大', quota_exceeded: '已达到配额上限，请升级套餐或调整配额',
       settings_changed: '设置已被其他管理员更新，请刷新页面后重新编辑', expected_updated_at_required: '页面版本已过期，请刷新页面后重新编辑', expected_updated_at_invalid: '设置版本参数无效',
       label_required: '菜单名称不能为空', path_invalid: '菜单路径不合法，必须以 / 开头且不能包含 .. 或 //', permission_invalid: '菜单所需权限不存在或不属于当前范围', status_invalid: '状态值不合法', tenant_trial: '试用租户需通过续费/升级转正，不能直接启用',

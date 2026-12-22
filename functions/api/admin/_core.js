@@ -1501,7 +1501,9 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
         await assertCanGrantRole(db, auth, p);
         parent = p.id;
       }
+      if (body.permissions !== undefined && !Array.isArray(body.permissions)) fail(400, 'invalid_option', { fields: ['permissions'] });
       const permList = Array.isArray(body.permissions) ? body.permissions : [];
+      if (permList.length > 500) fail(400, 'too_many_items', { field: 'permissions', limit: 500 });
       const plannedPerms = [];
       for (const item of permList) {
         if (!item || typeof item !== 'object') continue;
@@ -1536,7 +1538,10 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
       requirePerm(auth, role.scope === 'platform' ? 'platform.roles.permissions' : 'tenant.roles.permissions');
       if (['super_admin', 'tenant_admin'].includes(role.role_key)) fail(409, 'builtin_admin_role_locked');
       await assertCanGrantRole(db, auth, role);
-      const body = await readJson(request); const items = Array.isArray(body.permissions) ? body.permissions : [];
+      const body = await readJson(request);
+      if (!Array.isArray(body.permissions)) fail(400, 'invalid_option', { fields: ['permissions'] });
+      if (body.permissions.length > 500) fail(400, 'too_many_items', { field: 'permissions', limit: 500 });
+      const items = body.permissions;
       const valid = await all(db, 'SELECT permission_key FROM mt_permissions WHERE scope=?', role.scope); const validKeys = new Set(valid.map((x) => x.permission_key));
       const before = rolePermView(await collectRolePerms(db, [id], role.scope, {}));
       const plannedPerms = [];
@@ -2423,7 +2428,10 @@ async function handleTenantInvites(request, env, db, seg, method, url, auth) {
   }
   if (method === 'POST') {
     requirePerm(auth, 'tenant.users.invite'); const body = await readJson(request);
-    const emails = Array.isArray(body.emails) ? body.emails : [body.email]; if (emails.length > 100) fail(400, 'too_many_items', { field: 'emails', limit: 100 }); const roleId = body.roleId ? str(body.roleId, 80) : '';
+    ensureStringFields(body, ['reason']);
+    const emails = Array.isArray(body.emails) ? body.emails : (body.email !== undefined ? [body.email] : []);
+    if (!emails.length) fail(400, 'emails_required');
+    if (emails.length > 100) fail(400, 'too_many_items', { field: 'emails', limit: 100 }); const roleId = body.roleId ? str(body.roleId, 80) : '';
     let role = roleId ? await tenantRoleById(db, tenantId, roleId) : await defaultReaderRole(db, tenantId); if (!role) fail(400, 'role_required');
     const callerAdmin = !!(auth.isSuper || (auth.permissions && auth.permissions['*']));
     if (role.role_key === 'tenant_admin' && !callerAdmin) fail(403, 'tenant_admin_required');
