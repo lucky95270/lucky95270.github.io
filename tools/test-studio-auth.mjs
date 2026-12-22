@@ -906,6 +906,7 @@ await test('前端静态断言：app.js/admin.js 无浏览器 GitHub Token 存�
   }
   assert(twinJs.includes('openEditRelation') && twinJs.includes('data-tw-rel-edit') && twinJs.includes('duplicateRow') && twinJs.includes('data-tw-dup-row'), 'twin relation editing and row duplication UI');
   assert(admin.includes("site: '站点设置'") && admin.includes("integrations: '第三方服务'"), 'settings audit labels must be localized');
+  assert(admin.includes('adoptSessionToken') && admin.includes('cannot_force_logout_self') && admin.includes("unban: '解封'"), 'self edit token adoption, self force logout error and audit unban labels');
   assert(twinJs.includes('tw-cell-readonly') && twinJs.includes('记录ID为主键'), 'twin grid record id cell must be readonly');
   assert(admin.includes('if (keepId && r.id === keepId) return true;'), 'assignable role options must retain current role even if non-assignable');
   assert(admin.includes('notificationTypeLabel') && admin.includes('NOTIFICATION_TYPE_LABELS'), 'notification types must be localized');

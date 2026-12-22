@@ -1340,6 +1340,7 @@ async function handlePlatformAdmins(request, env, db, seg, method, url, auth) {
     if (action === 'force_logout') {
       requirePerm(auth, 'platform.admins.force_logout');
       if (targetRole) await assertCanGrantRole(db, auth, targetRole);
+      if (id === auth.userId) fail(400, 'cannot_force_logout_self', { message: '不能强制下线自己，请使用退出登录' });
       await revokeSessions(db, 'platform', id);
       await audit(db, auth, 'platform_admin.force_logout', 'platform_user', id, row.name, reason, null, null, { ipHash: await ipHash(request, env) });
       return respond(request, 'POST', { ok: true });
@@ -1380,12 +1381,14 @@ async function handlePlatformAdmins(request, env, db, seg, method, url, auth) {
       if (/unique|constraint/i.test(String(e && e.message ? e.message : e))) fail(409, 'email_exists');
       throw e;
     }
+    let replacementToken = '';
     if ((role && role.id !== row.role_id) || nextEmail !== row.email) {
       await revokeSessions(db, 'platform', id);
       if (nextEmail !== row.email) await invalidatePlatformPasswordResets(db, id);
+      if (id === auth.userId) replacementToken = await issueSession(db, { userType: 'platform', userId: id, request, env });
     }
     await audit(db, auth, 'platform_admin.edit', 'platform_user', id, row.name, str(body.reason, 300), { name: row.name, email: row.email, roleId: row.role_id }, { email: nextEmail, roleId: role ? role.id : row.role_id }, { ipHash: await ipHash(request, env) });
-    return respond(request, 'PATCH', { ok: true, admin: serializePlatformAdmin(await first(db, "SELECT p.*, r.name AS role_name FROM mt_platform_users p LEFT JOIN mt_roles r ON r.id=p.role_id AND r.scope='platform' WHERE p.id=?", id)) });
+    return respond(request, 'PATCH', { ok: true, token: replacementToken || undefined, admin: serializePlatformAdmin(await first(db, "SELECT p.*, r.name AS role_name FROM mt_platform_users p LEFT JOIN mt_roles r ON r.id=p.role_id AND r.scope='platform' WHERE p.id=?", id)) });
   }
   if (method === 'DELETE') {
     if (!auth.isSuper) fail(403, 'super_admin_required');
@@ -1393,10 +1396,16 @@ async function handlePlatformAdmins(request, env, db, seg, method, url, auth) {
     const role = await first(db, 'SELECT role_key FROM mt_roles WHERE id=?', row.role_id);
     if (role && role.role_key === 'super_admin') fail(400, 'cannot_delete_super_admin');
     if (id === auth.userId) fail(400, 'cannot_delete_self');
-    const adminDel = await run(db, 'DELETE FROM mt_platform_users WHERE id=? AND role_id=?', id, row.role_id);
+    await ensureNotificationReads(db);
+    const adminDelTs = now();
+    const adminDelResults = await db.batch([
+      db.prepare('DELETE FROM mt_platform_users WHERE id=? AND role_id=?').bind(id, row.role_id),
+      db.prepare("DELETE FROM mt_password_resets WHERE scope='platform' AND user_id=? AND NOT EXISTS (SELECT 1 FROM mt_platform_users WHERE id=?)").bind(id, id),
+      db.prepare("DELETE FROM mt_notification_reads WHERE scope='platform' AND user_id=? AND NOT EXISTS (SELECT 1 FROM mt_platform_users WHERE id=?)").bind(id, id),
+      db.prepare("UPDATE mt_sessions SET revoked_at=? WHERE user_type='platform' AND user_id=? AND revoked_at IS NULL AND NOT EXISTS (SELECT 1 FROM mt_platform_users WHERE id=?)").bind(adminDelTs, id, id)
+    ]);
+    const adminDel = adminDelResults[0];
     if (!adminDel || !adminDel.meta || Number(adminDel.meta.changes) !== 1) fail(409, 'admin_state_changed');
-    await revokeSessions(db, 'platform', id);
-    await run(db, 'DELETE FROM mt_password_resets WHERE scope=? AND user_id=?', 'platform', id);
     await audit(db, auth, 'platform_admin.delete', 'platform_user', id, row.name, str(adminDelBody.reason, 300), { email: row.email }, null, { ipHash: await ipHash(request, env) });
     return respond(request, 'DELETE', { ok: true });
   }
@@ -2223,10 +2232,15 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
       if (nextLoginName && await first(db, 'SELECT id FROM mt_tenant_users WHERE tenant_id=? AND id<>? AND lower(COALESCE(login_name,\'\'))=lower(?) AND deleted_at IS NULL', tenantId, id, nextLoginName)) fail(409, 'login_name_exists');
       fail(409, demoteLastGuard ? 'cannot_demote_last_admin' : 'user_state_changed');
     }
-    if (roleId !== row.role_id || nextUserType !== row.user_type || nextPasswordHash || (body.email !== undefined && email !== row.email)) await revokeSessions(db, 'tenant', id);
+    const selfSessionRevoked = roleId !== row.role_id || nextUserType !== row.user_type || !!nextPasswordHash || (body.email !== undefined && email !== row.email);
+    let selfReplacementToken = '';
+    if (selfSessionRevoked) {
+      await revokeSessions(db, 'tenant', id);
+      if (id === auth.userId) selfReplacementToken = await issueSession(db, { userType: 'tenant', userId: id, tenantId, request, env });
+    }
     if (nextPasswordHash || (body.email !== undefined && email !== row.email)) await invalidatePublicPasswordResets(db, tenantId, id);
     await audit(db, auth, 'user.edit', 'tenant_user', id, body.nickname !== undefined ? str(body.nickname, 80) : row.nickname, str(body.reason, 300), { nickname: row.nickname, email: row.email, roleId: row.role_id, tags: safeJson(row.tags_json, []) }, { email, roleId, tags }, { ipHash: await ipHash(request, env) });
-    return respond(request, 'PATCH', { ok: true, user: serializeTenantUser(await first(db, "SELECT u.*, r.name AS role_name FROM mt_tenant_users u LEFT JOIN mt_roles r ON r.id=u.role_id AND r.scope='tenant' AND r.tenant_id=u.tenant_id WHERE u.id=?", id)) });
+    return respond(request, 'PATCH', { ok: true, token: selfReplacementToken || undefined, user: serializeTenantUser(await first(db, "SELECT u.*, r.name AS role_name FROM mt_tenant_users u LEFT JOIN mt_roles r ON r.id=u.role_id AND r.scope='tenant' AND r.tenant_id=u.tenant_id WHERE u.id=?", id)) });
   }
   if (!seg[1] && method === 'DELETE') {
     requirePerm(auth, 'tenant.users.delete'); if (id === auth.userId) fail(400, 'cannot_delete_self');
