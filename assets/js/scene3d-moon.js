@@ -38,7 +38,7 @@
     { id: 'living', name: '乘员生活舱', desc: '餐饮 / 睡眠 / 科研乘员', x: 3.2, z: 2.2, color: 0xffc76b, objects: ['crew_table', 'bed_crew', 'astronaut_sci'] }
   ];
   function objectZone(id) { var z = INTERIOR_ZONES.filter(function (zz) { return zz.objects.indexOf(id) >= 0; })[0]; return z ? z.id : 'control'; }
-  var DEFAULT_PARAMS = { gravity: 1.62, power: 86, oxygen: 94, habitatTemp: 22, interiorLight: 78, quality: 100, sunAngle: 35 };
+  var DEFAULT_PARAMS = { gravity: 1.62, power: 86, oxygen: 94, habitatTemp: 22, interiorLight: 78, quality: 100, sunAngle: 35, sunAzimuth: -35 };
   function clone(v) { return JSON.parse(JSON.stringify(v)); }
   function mergeState(raw) {
     raw = raw && typeof raw === 'object' ? raw : {};
@@ -87,7 +87,7 @@
         if (idx) crumb.appendChild(el('span', 'moon-crumb-sep', '›'));
         var b = el('button', 'moon-crumb-btn', lv.name);
         b.type = 'button'; b.setAttribute('data-moon-level', lv.id); b.setAttribute('role', 'tab');
-        b.addEventListener('click', function () { setLevel(lv.id); });
+        b.addEventListener('click', function () { stopTour(); setLevel(lv.id); });
         crumb.appendChild(b);
       });
       var levelTitle = el('div', 'moon-level-title');
@@ -105,6 +105,31 @@
         pushLog(on ? '进入专注视图' : '退出专注视图');
       });
       hud.appendChild(focusViewBtn);
+      var labelsVisible = true;
+      var labelsBtn = el('button', 'moon-btn moon-hud-btn', '隐藏标签'); labelsBtn.type = 'button'; labelsBtn.setAttribute('data-moon-labels', '1'); labelsBtn.setAttribute('aria-pressed', 'true');
+      labelsBtn.addEventListener('click', function () {
+        labelsVisible = !labelsVisible; labelsBtn.textContent = labelsVisible ? '隐藏标签' : '显示标签'; labelsBtn.setAttribute('aria-pressed', labelsVisible ? 'true' : 'false');
+        labelsBtn.classList.toggle('is-on', !labelsVisible);
+        if (handle && handle.setLabelsVisible) handle.setLabelsVisible(labelsVisible);
+        pushLog(labelsVisible ? '显示对象标签' : '隐藏对象标签');
+      });
+      hud.appendChild(labelsBtn);
+      var tourBtn = el('button', 'moon-btn moon-hud-btn', '自动导览'); tourBtn.type = 'button'; tourBtn.setAttribute('data-moon-tour', '1'); tourBtn.setAttribute('aria-pressed', 'false');
+      var tourTimer = null, tourIndex = 0;
+      function stopTour(quiet) {
+        if (tourTimer) { clearInterval(tourTimer); tourTimer = null; tourBtn.textContent = '自动导览'; tourBtn.classList.remove('is-on'); tourBtn.setAttribute('aria-pressed', 'false'); if (!quiet) pushLog('停止自动导览'); }
+      }
+      tourBtn.addEventListener('click', function () {
+        if (tourTimer) { stopTour(); return; }
+        tourIndex = Math.max(0, LEVELS.findIndex(function (l) { return l.id === state.level; })) + 1; if (tourIndex >= LEVELS.length) tourIndex = 0;
+        tourBtn.textContent = '停止导览'; tourBtn.classList.add('is-on'); tourBtn.setAttribute('aria-pressed', 'true'); pushLog('开启自动导览（每 4 秒切换尺度）');
+        setLevel(LEVELS[tourIndex].id);
+        tourTimer = setInterval(function () {
+          tourIndex = (tourIndex + 1) % LEVELS.length;
+          setLevel(LEVELS[tourIndex].id);
+        }, 4000);
+      });
+      hud.appendChild(tourBtn);
 
       var side = el('aside', 'moon-panel');
       side.appendChild(el('div', 'moon-panel-title', '场景检视与参数'));
@@ -124,7 +149,8 @@
         ['habitatTemp', '舱内温度', -40, 50, 1, '℃'],
         ['interiorLight', '内部照明', 0, 100, 1, '%'],
         ['quality', '渲染清晰度', 50, 200, 5, '%'],
-        ['sunAngle', '太阳高度角', -80, 180, 1, '°']
+        ['sunAngle', '太阳高度角', -80, 180, 1, '°'],
+        ['sunAzimuth', '太阳方位角', -180, 180, 1, '°']
       ];
       var paramInputs = {};
       paramDefs.forEach(function (pd) {
@@ -178,6 +204,7 @@
       }
       walkBtn.addEventListener('click', function () {
         if (!handle || handle.engine !== 'three-webgl') { pushLog('舱内漫游仅在 WebGL 模式可用'); return; }
+        stopTour(true);
         if (state.level !== 'interior') setLevel('interior');
         setWalkUi(!walkMode); pushLog(walkMode ? '开启舱内漫游（W/A/S/D 移动，Shift 加速）' : '退出舱内漫游');
       });
@@ -186,7 +213,16 @@
         autoOrbit = !autoOrbit; if (handle.setAutoRotate) handle.setAutoRotate(autoOrbit);
         orbitBtn.textContent = autoOrbit ? '停止环绕' : '自动环绕'; orbitBtn.classList.toggle('is-on', autoOrbit); pushLog(autoOrbit ? '开启自动环绕' : '停止自动环绕');
       });
-      sideActions.appendChild(focusBtn); sideActions.appendChild(shotBtn); sideActions.appendChild(walkBtn); sideActions.appendChild(orbitBtn); sideActions.appendChild(resetBtn); sideActions.appendChild(resetAllBtn); sideActions.appendChild(fullBtn);
+      var exportCfgBtn = el('button', 'moon-btn', '导出配置'); exportCfgBtn.type = 'button'; exportCfgBtn.setAttribute('data-moon-export', '1');
+      exportCfgBtn.addEventListener('click', function () {
+        try {
+          var payload = { version: 1, exportedAt: new Date().toISOString(), site: 'moonbase-alpha', level: state.level, zone: state.zone, params: clone(state.params), objects: clone(state.objects) };
+          var blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }); var url = URL.createObjectURL(blob);
+          var a = document.createElement('a'); a.href = url; a.download = 'moonbase-twin-config-' + Date.now() + '.json'; document.body.appendChild(a); a.click();
+          setTimeout(function () { try { URL.revokeObjectURL(url); a.remove(); } catch (e) {} }, 1200); pushLog('导出当前孪生配置 JSON');
+        } catch (e) {}
+      });
+      sideActions.appendChild(focusBtn); sideActions.appendChild(shotBtn); sideActions.appendChild(walkBtn); sideActions.appendChild(orbitBtn); sideActions.appendChild(exportCfgBtn); sideActions.appendChild(resetBtn); sideActions.appendChild(resetAllBtn); sideActions.appendChild(fullBtn);
       side.appendChild(sideActions);
       var hint = el('div', 'moon-hint', '拖动旋转 · 滚轮/双指缩放 · 右键/Shift 拖动平移 · 点击对象选中 · 拖拽移动 · 清晰度≥150% 自动加载 8K 原画质');
       var logPanel = el('div', 'moon-log'); logPanel.setAttribute('aria-live', 'polite');
@@ -204,7 +240,7 @@
       INTERIOR_ZONES.forEach(function (z) {
         var zb = el('button', 'moon-zone-btn', z.name);
         zb.type = 'button'; zb.setAttribute('data-moon-zone', z.id); zb.title = z.desc;
-        zb.addEventListener('click', function () { setInteriorZone(z.id); });
+        zb.addEventListener('click', function () { stopTour(); setInteriorZone(z.id); });
         zoneBar.appendChild(zb);
       });
       root.appendChild(canvasHost); root.appendChild(hud); root.appendChild(zoneBar); root.appendChild(side); root.appendChild(hint); root.appendChild(logPanel);
@@ -250,7 +286,7 @@
         metrics.innerHTML = '<div><b>' + Number(p.gravity).toFixed(2) + '</b><span>重力 m/s²</span></div><div><b>' + Math.round(p.power) + '%</b><span>能源</span></div><div><b>' + Math.round(p.oxygen) + '%</b><span>氧浓度</span></div><div><b>' + Math.round(p.habitatTemp) + '℃</b><span>舱温</span></div><div><b>' + Math.round(p.interiorLight) + '%</b><span>照明</span></div><div><b>' + devCount + '</b><span>联动设备</span></div>';
         Object.keys(paramInputs).forEach(function (k) {
           if (document.activeElement !== paramInputs[k]) paramInputs[k].value = p[k];
-          var out = root.querySelector('[data-moon-out="' + k + '"]'); if (out) out.textContent = Number(p[k]).toFixed(k === 'gravity' ? 2 : 0) + (k === 'gravity' ? ' m/s²' : (k === 'habitatTemp' ? ' ℃' : (k === 'sunAngle' ? '°' : '%')));
+          var out = root.querySelector('[data-moon-out="' + k + '"]'); if (out) out.textContent = Number(p[k]).toFixed(k === 'gravity' ? 2 : 0) + (k === 'gravity' ? ' m/s²' : (k === 'habitatTemp' ? ' ℃' : ((k === 'sunAngle' || k === 'sunAzimuth') ? '°' : '%')));
         });
         enterBtn.textContent = state.level === 'interior' ? '← 返回月面基地' : (state.level === 'surface' ? '进入基地内部 →' : '前往月面基地 →');
         enterBtn.style.display = 'inline-flex';
@@ -758,6 +794,7 @@
           ring.scale.setScalar(r / 0.7); ring.position.x = saved.x; ring.position.z = saved.z; ring.visible = true;
         }
         // 参数应用
+        var lampCold = new THREE.Color(0x86d8ff), lampWarm = new THREE.Color(0xffc27a), lampMix = new THREE.Color();
         function applySceneParams() {
           var p = state.params;
           renderer.setPixelRatio(Math.min(3, Math.min(window.devicePixelRatio || 1, 2) * Math.max(0.5, p.quality / 100)));
@@ -767,9 +804,14 @@
           ceilingLights.forEach(function (lp) { lp.material.emissiveIntensity = 0.2 + (p.interiorLight / 100) * 1.6; });
           if (Number(p.quality) >= 150) ensureHighResTextures();
           var sunDeg = Number.isFinite(Number(p.sunAngle)) ? Number(p.sunAngle) : 35; var sunRad = sunDeg * Math.PI / 180; var sunH = Math.sin(sunRad), sunX = Math.cos(sunRad);
-          sun.position.set(-sunX * 26 * 0.82, Math.max(2, Math.abs(sunH) * 26 + 2), sunX * 26 * 0.55);
+          var azDeg = Number.isFinite(Number(p.sunAzimuth)) ? Number(p.sunAzimuth) : -35; var azRad = azDeg * Math.PI / 180;
+          var sunHoriz = Math.max(0.1, Math.abs(sunX));
+          sun.position.set(Math.sin(azRad) * 26 * sunHoriz * 0.95, Math.max(2, Math.abs(sunH) * 26 + 2), -Math.cos(azRad) * 26 * sunHoriz * 0.95);
           sun.intensity = Math.max(0.16, Math.abs(sunH)) * (1.2 + (p.power / 100) * 1.7);
           fill.intensity = 0.25 + Math.max(0, 0.32 - sunH * 0.12);
+          var tempC = Math.max(-40, Math.min(50, Number(p.habitatTemp))); var tempNorm = Math.max(0, Math.min(1, (tempC + 40) / 90));
+          lampMix.copy(lampCold).lerp(lampWarm, tempNorm); interiorPoint.color.copy(lampMix); interiorAmbient.color.copy(lampMix);
+          var o2base = 0.3 + (p.interiorLight / 100) * 2.2; interiorPoint.intensity = (Number(p.oxygen) < 60 ? o2base * 0.45 : o2base);
           try { earthNightMat.uniforms.uSunDir.value.copy(sun.position).sub(earthMesh.position).normalize(); } catch (e) {}
           solarPanels.forEach(function (panel) { panel.rotation.x = -0.28 + Math.max(-0.6, Math.min(0.65, sunDeg * 0.004)); });
           // 月面基地状态灯颜色随能源/氧浓度变化（可视化参数影响）
@@ -941,6 +983,11 @@
             }
           }
           if (autoRotate && !pointer.down && (!pointer.pointers || pointer.pointers.size === 0) && !camAnim) cam.yaw += dt * 0.14;
+          if (state.level === 'interior') {
+            var o2baseAnim = 0.3 + (state.params.interiorLight / 100) * 2.2;
+            interiorPoint.intensity = Number(state.params.oxygen) < 60 ? o2baseAnim * (0.5 + Math.abs(Math.sin(now * 0.006)) * 1.1) : o2baseAnim;
+            interiorAmbient.intensity = Number(state.params.oxygen) < 60 ? 0.16 + Math.abs(Math.sin(now * 0.006)) * 0.18 : 0.15 + (state.params.interiorLight / 100) * 0.9;
+          }
           updateCamera();
           earthMesh.rotation.y += dt * 0.06; moonLarge.rotation.y += dt * 0.025; spaceMoon.rotation.y += dt * 0.03; spaceGroupSurfaceEarth.rotation.y += dt * 0.04; moonEarth.rotation.y += dt * 0.05;
           if (earthCloudsMesh) earthCloudsMesh.rotation.y += dt * 0.075; earthNightMesh.rotation.y = earthMesh.rotation.y; skyDome.rotation.y += dt * 0.004; dustPoints.rotation.y += dt * 0.012; if (beacon) { beacon.scale.setScalar(1 + Math.sin(now * 0.006) * 0.35); beaconLight.intensity = 0.55 + Math.max(0, Math.sin(now * 0.006)) * 0.85; }
@@ -964,6 +1011,7 @@
           screenshot: screenshot,
           setWalkMode: function (on) { walkEnabled = !!on; walkKeys = {}; if (walkEnabled) { camAnim = null; cam.dist = Math.max(3.8, Math.min(5.2, cam.dist || 4.4)); cam.pitch = Math.max(-0.02, Math.min(0.35, cam.pitch)); cam.target.y = Math.max(0.8, Math.min(2.0, cam.target.y)); } },
           setAutoRotate: function (on) { autoRotate = !!on; },
+          setLabelsVisible: function (on) { labelsVisible = !!on; Object.keys(labelSprites).forEach(function (k) { if (labelSprites[k]) labelSprites[k].visible = labelsVisible; }); },
           applyParams: applySceneParams,
           applyObjectTransforms: function () { applyObjectTransforms(); },
           refreshSelection: function () { applyObjectTransforms(); },
@@ -1014,6 +1062,7 @@
         }
         function altitudePx(o, level) { return level === 'interior' ? o.h * 36 : o.h * 22; }
         function drawLabel(text, x, y, color, active) {
+          if (!labelsVisible) return;
           ctx.font = '600 12px system-ui,sans-serif'; var w = ctx.measureText(text).width + 16;
           ctx.fillStyle = active ? 'rgba(16,82,128,.92)' : 'rgba(5,14,28,.78)'; ctx.strokeStyle = active ? '#67e8ff' : 'rgba(100,170,230,.55)'; ctx.lineWidth = 1;
           ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x - w / 2, y - 20, w, 19, 6); else ctx.rect(x - w / 2, y - 20, w, 19); ctx.fill(); ctx.stroke();
@@ -1112,6 +1161,8 @@
             var bg3 = '#121a26'; ctx.fillStyle = bg3; ctx.fillRect(0, 0, 960, 540);
             var light = Math.max(0, Math.min(1, p.interiorLight / 100));
             var roomGrad = ctx.createRadialGradient(480, 240, 30, 480, 270, 560); roomGrad.addColorStop(0, 'rgba(88,128,162,' + (0.28 + light * 0.42) + ')'); roomGrad.addColorStop(1, 'rgba(10,16,26,1)'); ctx.fillStyle = roomGrad; ctx.fillRect(0, 0, 960, 540);
+            var tempC2 = Math.max(-40, Math.min(50, Number(p.habitatTemp))); var coldA = Math.max(0, Math.min(1, (10 - tempC2) / 50)), warmA = Math.max(0, Math.min(1, (tempC2 - 15) / 35));
+            ctx.fillStyle = coldA > 0 ? 'rgba(80,170,255,' + (0.14 * coldA) + ')' : 'rgba(255,170,85,' + (0.13 * warmA) + ')'; ctx.fillRect(0, 0, 960, 540);
             // 舱壁与地板透视线
             ctx.strokeStyle = 'rgba(130,170,205,.32)'; ctx.lineWidth = 2; ctx.strokeRect(120, 70, 720, 300);
             ctx.beginPath(); ctx.moveTo(120, 70); ctx.lineTo(240, 140); ctx.lineTo(720, 140); ctx.lineTo(840, 70); ctx.moveTo(120, 370); ctx.lineTo(240, 320); ctx.lineTo(720, 320); ctx.lineTo(840, 370); ctx.stroke();
@@ -1125,6 +1176,7 @@
             ilist.forEach(function (it) { var inZone = objectZone(it.o.id) === state.zone; ctx.globalAlpha = inZone ? 1 : 0.36; drawObject2D(it.o, it.saved, 'interior', t); ctx.globalAlpha = 1; });
             ctx.fillStyle = 'rgba(230,245,255,' + (0.32 + light * 0.45) + ')'; ctx.font = '600 13px system-ui,sans-serif'; ctx.textAlign = 'left'; ctx.fillText('O₂ ' + Math.round(p.oxygen) + '%   ·   ' + Math.round(p.habitatTemp) + '℃   ·   照明 ' + Math.round(p.interiorLight) + '%', 138, 102);
             ctx.textAlign = 'right'; ctx.fillStyle = '#9fe7ff'; ctx.font = '700 13px system-ui,sans-serif'; ctx.fillText('当前舱室 · ' + zoneDef.name, 822, 102);
+            if (Number(p.oxygen) < 60) { ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(255,94,78,' + (0.55 + Math.abs(Math.sin(t * 0.006)) * 0.4) + ')'; ctx.font = '700 14px system-ui,sans-serif'; ctx.fillText('氧浓度告警 · OXYGEN LOW', 480, 512); }
             ctx.strokeStyle = 'rgba(91,228,255,.5)'; ctx.strokeRect(128, 86, 704, 24);
           }
           raf = requestAnimationFrame(draw);
@@ -1174,7 +1226,7 @@
           engine: 'canvas2d', canvas: canvas,
           setLevel: function () {}, applyParams: function () {}, applyObjectTransforms: function () {}, refreshSelection: function () {},
           focusSelected: function () { refreshSelection(); refreshHud(); },
-          setWalkMode: function () {}, setAutoRotate: function () {},
+          setWalkMode: function () {}, setAutoRotate: function () {}, setLabelsVisible: function () {},
           screenshot: function () { try { var a2 = document.createElement('a'); a2.href = canvas.toDataURL('image/png'); a2.download = 'moonbase-' + state.level + '-' + Date.now() + '.png'; document.body.appendChild(a2); a2.click(); setTimeout(function () { try { a2.remove(); } catch (e) {} }, 900); } catch (e) {} },
           dispose: function () { cancelAnimationFrame(raf); disposeFns.forEach(function (f) { try { f(); } catch (e) {} }); if (canvas.parentNode) canvas.parentNode.removeChild(canvas); },
           getDebug: function () { return { engine: 'canvas2d', level: state.level, selectedId: state.selectedId, objects: currentDefs().length }; }
@@ -1232,6 +1284,7 @@
         getState: function () { return clone(state); },
         getDebug: function () { return handle && handle.getDebug ? handle.getDebug() : {}; },
         dispose: function () {
+          if (tourTimer) { clearInterval(tourTimer); tourTimer = null; }
           if (handle && handle.dispose) { try { handle.dispose(); } catch (e) {} }
           disposeFns.forEach(function (f) { try { f(); } catch (e) {} });
           if (root.parentNode) root.parentNode.removeChild(root);
