@@ -2506,8 +2506,10 @@ async function handleTenantTags(request, env, db, seg, method, url, auth) {
     return respond(request, 'GET', { ok: true, tags: tags.map((t) => ({ id: t.id, name: t.name, kind: t.kind, rule: safeJson(t.rule_json, {}), status: t.status, createdAt: t.created_at })), levels: levels.map((l) => ({ id: l.id, name: l.name, minGrowth: l.min_growth, privileges: safeJson(l.privileges_json, []), createdAt: l.created_at })) });
   }
   if (method === 'POST') {
-    requirePerm(auth, 'tenant.user_tags.manage'); const body = await readJson(request); const type = body.type === undefined ? 'tag' : str(body.type, 20); if (!['tag', 'level'].includes(type)) fail(400, 'invalid_option', { fields: ['type'] }); if (typeof body.name !== 'string') fail(400, 'name_required'); const name = str(body.name, 60); if (!name) fail(400, 'name_required'); const id = uuid(); const ts = now();
+    requirePerm(auth, 'tenant.user_tags.manage'); const body = await readJson(request); ensureStringFields(body, ['reason']); const type = body.type === undefined ? 'tag' : str(body.type, 20); if (!['tag', 'level'].includes(type)) fail(400, 'invalid_option', { fields: ['type'] }); if (typeof body.name !== 'string') fail(400, 'name_required'); const name = str(body.name, 60); if (!name) fail(400, 'name_required'); const id = uuid(); const ts = now();
     if (type === 'level') {
+      if (body.minGrowth !== undefined && (body.minGrowth === null || body.minGrowth === '' || typeof body.minGrowth === 'boolean' || !Number.isFinite(Number(body.minGrowth)))) fail(400, 'invalid_number', { fields: ['minGrowth'] });
+      if (body.privileges !== undefined && !Array.isArray(body.privileges)) fail(400, 'invalid_privileges', { fields: ['privileges'] });
       if (await first(db, 'SELECT id FROM mt_levels WHERE tenant_id=? AND name=?', tenantId, name)) fail(409, 'level_exists');
       const levelPrivileges = Array.isArray(body.privileges) ? body.privileges.map((x) => str(x, 120)).filter(Boolean).slice(0, 50) : [];
       try {
@@ -2520,7 +2522,9 @@ async function handleTenantTags(request, env, db, seg, method, url, auth) {
       return respond(request, 'POST', { ok: true, id, type: 'level' });
     }
     if (await first(db, 'SELECT id FROM mt_user_tags WHERE tenant_id=? AND name=?', tenantId, name)) fail(409, 'tag_exists');
-    const tagKind = ['manual', 'auto'].includes(body.kind) ? body.kind : 'manual';
+    if (body.kind !== undefined && !['manual', 'auto'].includes(body.kind)) fail(400, 'invalid_option', { fields: ['kind'] });
+    if (body.rule !== undefined && body.rule !== null && body.rule !== '' && (typeof body.rule !== 'object' || Array.isArray(body.rule))) fail(400, 'invalid_json', { fields: ['rule'] });
+    const tagKind = body.kind === undefined ? 'manual' : body.kind;
     const tagRule = body.rule && typeof body.rule === 'object' && !Array.isArray(body.rule) ? body.rule : {};
     const tagRuleJson = JSON.stringify(tagRule); if (tagRuleJson.length > 10000) fail(413, 'rule_too_large', { limit: 10000 });
     const tagStatus = body.status !== undefined ? str(body.status, 20) : 'active';
@@ -2580,7 +2584,7 @@ async function handleTenantTags(request, env, db, seg, method, url, auth) {
     return respond(request, 'DELETE', { ok: true });
   }
   if (seg.length === 1 && method === 'PATCH') {
-    requirePerm(auth, 'tenant.user_tags.manage'); const body = await readJson(request); const id = seg[0];
+    requirePerm(auth, 'tenant.user_tags.manage'); const body = await readJson(request); ensureStringFields(body, ['reason']); const id = seg[0];
     const tag = await first(db, 'SELECT * FROM mt_user_tags WHERE id=? AND tenant_id=?', id, tenantId);
     if (tag) {
       if (body.name !== undefined && typeof body.name !== 'string') fail(400, 'name_required');
@@ -2639,6 +2643,7 @@ async function handleTenantTags(request, env, db, seg, method, url, auth) {
     const level = await first(db, 'SELECT * FROM mt_levels WHERE id=? AND tenant_id=?', id, tenantId); if (!level) fail(404, 'tag_not_found');
     if (body.name !== undefined && typeof body.name !== 'string') fail(400, 'name_required');
     const levelName = body.name !== undefined ? str(body.name, 60) : level.name; if (!levelName) fail(400, 'name_required');
+    if (body.minGrowth !== undefined && (body.minGrowth === null || body.minGrowth === '' || typeof body.minGrowth === 'boolean' || !Number.isFinite(Number(body.minGrowth)))) fail(400, 'invalid_number', { fields: ['minGrowth'] });
     if (levelName !== level.name && await first(db, 'SELECT id FROM mt_levels WHERE tenant_id=? AND name=? AND id<>?', tenantId, levelName, id)) fail(409, 'level_exists');
     let levelPrivileges = level.privileges_json;
     if (body.privileges !== undefined) { if (!Array.isArray(body.privileges)) fail(400, 'invalid_privileges'); levelPrivileges = JSON.stringify(body.privileges.map((x) => str(x, 120)).filter(Boolean).slice(0, 50)); }
