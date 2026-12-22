@@ -2379,6 +2379,92 @@ await test('试用订阅立即取消会撤销会话并通知租户', async () =>
   const notif = sqlite.prepare("SELECT title FROM mt_notifications WHERE tenant_id=? AND type='subscription' ORDER BY created_at DESC LIMIT 1").get(tid);
   assert(notif && notif.title === '订阅已取消', 'immediate cancel must notify tenant');
 });
+await test('标签改名原子同步用户、撤销接口强制原因、支持授权撤销吊销会话', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  assert(adminLogin.status === 200 && adminLogin.data.token, 'tenant admin login failed');
+  const adminTok = adminLogin.data.token;
+  const stamp = Date.now().toString(36);
+  const roles = await call('GET', '/roles?scope=tenant', undefined, adminTok);
+  const workerRole = (roles.data.roles || []).find((r) => r.roleKey && !['tenant_reader', 'tenant_admin'].includes(r.roleKey));
+  const tag = await call('POST', '/tenant/tags', { type: 'tag', name: '改名前' + stamp, reason: '创建改名标签' }, adminTok);
+  assert(tag.status === 200 && tag.data.id, 'create rename tag failed');
+  const oldName = '改名前' + stamp, newName = '改名后' + stamp;
+  const user = await call('POST', '/tenant/users', { email: 'tagrename' + stamp + '@test.example', nickname: '标签改名用户', roleId: workerRole.id, password: 'TagRename#88!', tags: [oldName] }, adminTok);
+  assert(user.status === 200 && user.data.user, 'create tag rename user failed');
+  const uid = user.data.user.id;
+  const renamed = await call('PATCH', '/tenant/tags/' + tag.data.id, { name: newName, reason: '标签改名测试' }, adminTok);
+  assert(renamed.status === 200, 'tag rename failed ' + JSON.stringify(renamed.data));
+  const tagsAfter = JSON.parse(sqlite.prepare('SELECT tags_json FROM mt_tenant_users WHERE id=?').get(uid).tags_json || '[]');
+  assert(tagsAfter.includes(newName) && !tagsAfter.includes(oldName), 'tag rename must atomically update user tags_json');
+  const delNoReason = await call('DELETE', '/tenant/tags/' + tag.data.id, {}, adminTok);
+  assert(delNoReason.status === 400 && delNoReason.data.error === 'reason_required', 'tag delete without reason must fail');
+  const tg = await call('POST', '/tenant/temp-grants', { userId: uid, permissionKey: 'tenant.blacklists.manage', days: 1, reason: '临时授权原因测试' }, adminTok);
+  assert(tg.status === 200 && tg.data.id, 'create temp grant failed ' + JSON.stringify(tg.data));
+  const tgDelNoReason = await call('DELETE', '/tenant/temp-grants/' + tg.data.id, {}, adminTok);
+  assert(tgDelNoReason.status === 400 && tgDelNoReason.data.error === 'reason_required', 'temp grant revoke without reason must fail');
+  const tgDel = await call('DELETE', '/tenant/temp-grants/' + tg.data.id, { reason: '撤销临时授权' }, adminTok);
+  assert(tgDel.status === 200, 'temp grant revoke with reason failed');
+  const pu = sqlite.prepare("SELECT id FROM mt_platform_users WHERE status='active' ORDER BY id LIMIT 1").get();
+  assert(pu, 'platform user missing');
+  const sgBefore = sqlite.prepare('SELECT id FROM mt_support_grants WHERE tenant_id=? AND platform_user_id=? AND revoked_at IS NULL AND expires_at>?').get(tenantId, pu.id, Date.now());
+  if (sgBefore) await call('DELETE', '/tenant/support-grants/' + sgBefore.id, { reason: '清理旧授权' }, adminTok);
+  const sg = await call('POST', '/tenant/support-grants', { platformUserId: pu.id, hours: 1, reason: '支持会话撤销测试' }, adminTok);
+  assert(sg.status === 200 && sg.data.id, 'create support grant failed ' + JSON.stringify(sg.data));
+  const sessHash = 'support-revoke-' + stamp;
+  sqlite.prepare("INSERT INTO mt_sessions (token_hash, user_type, user_id, tenant_id, expires_at, created_at, support_mode, support_tenant_id, support_limited) VALUES (?,?,?,?,?,?,1,?,0)").run(sessHash, 'platform', pu.id, '', Date.now() + 3600000, Date.now(), tenantId);
+  const sgNoReason = await call('DELETE', '/tenant/support-grants/' + sg.data.id, {}, adminTok);
+  assert(sgNoReason.status === 400 && sgNoReason.data.error === 'reason_required', 'support grant revoke without reason must fail');
+  const sgDel = await call('DELETE', '/tenant/support-grants/' + sg.data.id, { reason: '撤销支持授权' }, adminTok);
+  assert(sgDel.status === 200, 'support grant revoke failed');
+  const sess = sqlite.prepare('SELECT revoked_at FROM mt_sessions WHERE token_hash=?').get(sessHash);
+  assert(sess && sess.revoked_at, 'support grant revoke must revoke active support sessions');
+});
+await test('多维表格工作区：多字段关系同步、联动操作与版本冲突保护', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  assert(adminLogin.status === 200 && adminLogin.data.token, 'tenant admin login failed');
+  const adminTok = adminLogin.data.token;
+  const me = await call('GET', '/auth/me', undefined, adminTok);
+  var menuPaths = []; (function walk(items) { (items || []).forEach(function (m) { if (m.path) menuPaths.push(m.path); if (m.children) walk(m.children); }); })(me.status === 200 ? me.data.menus : []);
+  assert(me.status === 200 && menuPaths.includes('/tenant/twin'), 'twin menu missing in /auth/me');
+  const got = await call('GET', '/twin', undefined, adminTok);
+  assert(got.status === 200 && got.data.workspace, 'twin workspace GET failed ' + JSON.stringify(got.data));
+  const ws = got.data.workspace;
+  assert(ws.tables.length >= 3 && ws.relations.length >= 2 && ws.scenes.length >= 1, 'default twin workspace structure');
+  assert(ws.views.some((v) => v.type === 'twin3d' && v.sceneId), 'default twin3d view missing');
+  const a1 = ws.tables.find((t) => t.id === 'assets').rows.find((r) => r.id === 'a1');
+  assert(a1 && a1.siteName === '上海临港智算中心', 'seed asset a1 missing');
+  // 多字段关系同步：修改站点名称，应同步到所有 siteId 匹配的设备
+  const op1 = await call('POST', '/twin/ops', { action: 'updateCell', tableId: 'sites', rowId: 's1', fieldId: 'name', value: '上海临港智算中心（升级）', reason: '站点改名联动测试' }, adminTok);
+  assert(op1.status === 200 && op1.data.workspace, 'twin updateCell name failed ' + JSON.stringify(op1.data));
+  const ws1 = op1.data.workspace;
+  const synced = ws1.tables.find((t) => t.id === 'assets').rows.filter((r) => r.siteId === 's1');
+  assert(synced.length >= 3 && synced.every((r) => r.siteName === '上海临港智算中心（升级）'), 'relation sync must update all linked rows');
+  assert((op1.data.changes || []).length >= 4, 'relation sync change log should include source + linked rows');
+  // 断言：资产改名同步到关联任务 assetName，且旧名称不存在
+  const op2 = await call('POST', '/twin/ops', { action: 'updateCell', tableId: 'assets', rowId: 'a1', fieldId: 'name', value: '液冷计算节点 A-01 Pro', reason: '资产改名同步任务' }, adminTok);
+  assert(op2.status === 200, 'asset rename op failed');
+  const task1 = op2.data.workspace.tables.find((t) => t.id === 'tasks').rows.find((r) => r.id === 't1');
+  assert(task1 && task1.assetName === '液冷计算节点 A-01 Pro', 'asset relation sync must update linked task assetName');
+  // 联动操作：站点 s1 状态变化批量更新所有关联资产
+  const op3 = await call('POST', '/twin/ops', { action: 'linkOperation', relationId: 'rel_asset_site', sourceTableId: 'sites', sourceRowId: 's1', changes: { status: 'online', zone: '联动区域' }, reason: '站点联动批量更新设备' }, adminTok);
+  assert(op3.status === 200 && op3.data.changes && op3.data.changes.length >= 6, 'linkOperation failed ' + JSON.stringify(op3.data));
+  const linkedAssets = op3.data.workspace.tables.find((t) => t.id === 'assets').rows.filter((r) => r.siteId === 's1');
+  assert(linkedAssets.every((r) => r.status === 'online' && r.zone === '联动区域'), 'linkOperation must update all matched rows');
+  // 未匹配记录应返回 409
+  const opNone = await call('POST', '/twin/ops', { action: 'linkOperation', relationId: 'rel_asset_task', sourceTableId: 'assets', sourceRowId: 'a3', changes: { status: 'done' }, reason: '无关联记录测试' }, adminTok);
+  // a3 没有运维任务，应失败
+  assert(opNone.status === 409 && opNone.data.error === 'twin_no_linked_records', 'linkOperation no links should fail ' + JSON.stringify(opNone.data));
+  // PUT 保存与版本冲突
+  const wsNow = op3.data.workspace; wsNow.title = '智算基础设施数字孪生 · 升级';
+  const put = await call('PUT', '/twin', { workspace: wsNow, expectedUpdatedAt: op3.data.updatedAt, reason: '保存工作区标题' }, adminTok);
+  assert(put.status === 200 && put.data.updatedAt >= op3.data.updatedAt, 'twin PUT save failed ' + JSON.stringify(put.data));
+  const stale = await call('PUT', '/twin', { workspace: wsNow, expectedUpdatedAt: got.data.updatedAt, reason: '过期版本保存' }, adminTok);
+  assert(stale.status === 409 && stale.data.error === 'twin_workspace_changed', 'stale twin save must conflict');
+  const missingReason = await call('PUT', '/twin', { workspace: wsNow, expectedUpdatedAt: put.data.updatedAt }, adminTok);
+  assert(missingReason.status === 400 && missingReason.data.error === 'reason_required', 'twin PUT must require reason');
+  // 恢复默认标题，避免影响后续测试数据外观（可选）
+  wsNow.title = '智算基础设施数字孪生'; await call('PUT', '/twin', { workspace: wsNow, expectedUpdatedAt: put.data.updatedAt, reason: '恢复标题' }, adminTok);
+});
 await test('平台重置租户管理员密码同时作废其公开密码重置令牌', async () => {
   const adminRow = sqlite.prepare("SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)='admin@test.example' AND deleted_at IS NULL").get(tenantId);
   assert(adminRow && adminRow.id, 'tenant admin row missing');

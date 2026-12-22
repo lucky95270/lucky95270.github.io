@@ -71,6 +71,8 @@
       github_path_not_allowed: '该 GitHub 接口不允许通过代理访问', github_timeout: 'GitHub 请求超时，请稍后重试',
       ticket_replayed: '登录票据已使用，请重新登录', ticket_expired: '登录票据已过期，请重新登录',
       invalid_setting_key: '设置键不合法', invalid_face_result: '人脸核验结果不合法', use_unban_action: '请使用解封操作', primary_role_locked: '主角色成员请通过用户编辑调整角色',
+      twin_workspace_invalid: '多维表格工作区数据不合法', twin_workspace_too_large: '多维表格工作区数据过大，请精简行数或字段', twin_workspace_changed: '工作区已被其他人更新，请刷新后重试',
+      twin_table_not_found: '数据表不存在', twin_record_not_found: '记录不存在', twin_field_not_found: '字段不存在', twin_relation_not_found: '表关系不存在', twin_relation_invalid: '表关系配置不合法', twin_action_invalid: '联动操作不支持', twin_no_linked_records: '当前记录没有关联记录',
       tenant_changed: '租户已被其他管理员修改，请刷新后重试', user_state_changed: '用户状态已变化，请刷新后重试', role_exists: '角色名称已存在', tag_exists: '标签名称已存在', level_exists: '等级名称已存在',
       grant_exists: '已有有效授权', login_name_exists: '登录账号已被使用', announcement_changed: '公告已被其他管理员修改，请刷新后重试', user_has_articles: '该用户仍有文章，暂不能删除',
       cannot_demote_last_admin: '不能降级最后一个租户管理员', cannot_disable_last_admin: '不能停用最后一个租户管理员', cannot_ban_last_admin: '不能封禁最后一个租户管理员',
@@ -428,6 +430,7 @@
     if (route === '/tenant/realname') return { any: ['tenant.realname.view'] };
     if (route === '/tenant/appeals') return { any: ['tenant.appeals.view'] };
     if (route === '/tenant/roles') return { any: ['tenant.roles.view'] };
+    if (route === '/tenant/twin') return { any: ['tenant.twin.view'] };
     if (route === '/tenant/permissions') return { any: ['tenant.roles.view'] };
     if (route === '/tenant/temp-grants') return { any: ['tenant.temp_grants.view'] };
     if (route === '/tenant/subscription') return { any: ['tenant.subscription.view'] };
@@ -1473,6 +1476,11 @@
     if (path === '/tenant/integrations') { await renderSettingsPage(root, 'tenant', 'integrations', '第三方服务', '存储、邮件/SMS、统计代码与支付服务'); return; }
     if (path === '/tenant/subscription') { await renderSubscription(root); return; }
     if (path === '/tenant/article-trash') { await renderRecords(root, 'articles', { title: '草稿箱与回收站', status: 'trash', noCreate: true }); return; }
+    if (path === '/tenant/twin') {
+      if (!window.AdminTwin) { root.innerHTML = pageHead('数据孪生工作台', '多维表格与 3D 场景') + '<div class="a-card a-empty"><h2>孪生模块未加载</h2><p class="a-muted">请强制刷新页面后重试。</p></div>'; return; }
+      await window.AdminTwin.render(root, { api: api, can: can, toast: toast, errMsg: errMsg, esc: esc, fmtTime: fmtTime, promptAction: promptAction, pageHead: pageHead, openForm: openForm, openInfo: openInfo, state: state, $: $, $$: $$ });
+      return;
+    }
     var map = recordRouteMap(); if (map[path]) { await renderRecords(root, map[path], {}); return; }
     root.innerHTML = pageHead('未找到页面', path) + '<div class="a-card a-empty">当前路由没有对应页面。</div>';
   }

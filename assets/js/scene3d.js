@@ -358,7 +358,7 @@
   function roundRect(ctx, x, y, w, h, r) { r = Math.min(r, w / 2, h / 2); ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
   function render(canvas, rawScene, camera, timeMs, opts) {
     if (!canvas || !canvas.getContext) return;
-    var ctx = canvas.getContext('2d'); if (!ctx) return;
+    var ctx = canvas.getContext('2d', { willReadFrequently: true }); if (!ctx) return;
     var scene = rawScene && rawScene.version ? rawScene : normalizeScene(rawScene);
     var W = canvas.width || 960, H = canvas.height || 540;
     var theme = THEMES[scene.theme] || THEMES.studio;
@@ -408,6 +408,7 @@
         ctx.save(); ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2; ctx.setLineDash([6, 4]); ctx.beginPath(); ctx.arc(cs.x, cs.y, Math.min(rr, Math.max(W, H)), 0, Math.PI * 2); ctx.stroke(); ctx.restore();
       }
     }
+    drawLabels(ctx, pr, scene, objects, timeMs, opts && opts.selectedId, opts && opts.showLabels);
     // 标题水印
     ctx.save(); ctx.fillStyle = theme.text; ctx.globalAlpha = 0.92; ctx.font = '600 18px system-ui,-apple-system,"Noto Sans SC",sans-serif'; ctx.textBaseline = 'top'; ctx.fillText(scene.title, 20, 16);
     if (scene.subtitle) { ctx.font = '11px system-ui,-apple-system,"Noto Sans SC",sans-serif'; ctx.fillStyle = hexRgba(theme.text, 0.72); ctx.fillText(scene.subtitle.slice(0, 80), 20, 42); }

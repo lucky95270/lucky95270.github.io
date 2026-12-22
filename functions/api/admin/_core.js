@@ -1971,7 +1971,11 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
       const userInsertArgs = [id, tenantId, nickname, email, phone, loginName, userPwdHash, role.id, userType, 'active', 1, JSON.stringify(tags), levelId, Math.max(0, int(body.growthValue, 0)), str(body.remark, 500), auth.userId, ts, ts];
       userInsertArgs.push(...userExtraArgs);
       try {
-        const userIns = await run(db, userInsertSql, ...userInsertArgs);
+        const createResults = await db.batch([
+          db.prepare(userInsertSql).bind(...userInsertArgs),
+          db.prepare('INSERT OR IGNORE INTO mt_tenant_user_roles (user_id, role_id, created_at) SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM mt_tenant_users WHERE id=?)').bind(id, role.id, ts, id)
+        ]);
+        const userIns = createResults[0];
         if ((userQuotaLimit !== null || loginName) && (!userIns || !userIns.meta || Number(userIns.meta.changes) !== 1)) {
           if (loginName && await first(db, 'SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(COALESCE(login_name,\'\'))=lower(?) AND deleted_at IS NULL', tenantId, loginName)) fail(409, 'login_name_exists');
           if (userQuotaLimit !== null) fail(409, 'quota_exceeded', { resource: 'users', limit: userQuotaLimit });
@@ -1982,7 +1986,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
         if (/unique|constraint/i.test(String(e && e.message ? e.message : e))) fail(409, 'email_exists');
         throw e;
       }
-      await run(db, 'INSERT OR IGNORE INTO mt_tenant_user_roles (user_id, role_id, created_at) VALUES (?,?,?)', id, role.id, ts); await syncUserTags(db, tenantId, id, tags);
+      await syncUserTags(db, tenantId, id, tags);
       await audit(db, auth, 'user.create', 'tenant_user', id, nickname, str(body.reason, 300), null, { email, roleId: role.id }, { ipHash: await ipHash(request, env) });
       await queueNotification(db, { scope: 'tenant', tenantId, userId: id, email, channel: 'email', type: 'user_created', title: '账号已创建', body: '管理员已为您创建账号，首次登录必须修改密码' });
       return respond(request, 'POST', { ok: true, user: serializeTenantUser(await first(db, "SELECT u.*, r.name AS role_name FROM mt_tenant_users u LEFT JOIN mt_roles r ON r.id=u.role_id AND r.scope='tenant' AND r.tenant_id=u.tenant_id WHERE u.id=?", id)), temporaryPassword: pwd });
@@ -2182,28 +2186,38 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
     }
     if (ownedArticles > 0) fail(409, 'user_has_articles', { count: ownedArticles });
     const delTargetRole = await first(db, "SELECT role_key FROM mt_roles WHERE id=? AND scope='tenant' AND tenant_id=?", row.role_id || '', tenantId);
-    let delUpd;
-    if (delTargetRole && delTargetRole.role_key === 'tenant_admin') {
-      delUpd = await run(db, "UPDATE mt_tenant_users SET deleted_at=?, status=?, email=?, password_hash=?, updated_at=? WHERE id=? AND deleted_at IS NULL AND status=? AND (SELECT COUNT(*) FROM mt_tenant_users u JOIN mt_roles r ON r.id=u.role_id WHERE u.tenant_id=? AND u.status='active' AND u.deleted_at IS NULL AND r.scope='tenant' AND r.tenant_id=? AND r.role_key='tenant_admin') > 1", now(), 'deleted', 'deleted.' + id + '.' + row.email, '', now(), id, row.status, tenantId, tenantId);
-      if (!delUpd || !delUpd.meta || Number(delUpd.meta.changes) !== 1) fail(409, 'cannot_delete_last_admin');
-    } else {
-      delUpd = await run(db, 'UPDATE mt_tenant_users SET deleted_at=?, status=?, email=?, password_hash=?, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL AND status=?', now(), 'deleted', 'deleted.' + id + '.' + row.email, '', now(), id, tenantId, row.status);
-      if (!delUpd || !delUpd.meta || Number(delUpd.meta.changes) !== 1) fail(409, 'user_state_changed');
-    }
-    await revokeSessions(db, 'tenant', id);
-    await run(db, 'DELETE FROM mt_tenant_user_roles WHERE user_id=?', id);
-    await run(db, 'DELETE FROM mt_user_tag_links WHERE tenant_id=? AND user_id=?', tenantId, id);
-    await run(db, 'DELETE FROM mt_temp_grants WHERE tenant_id=? AND user_id=?', tenantId, id);
-    await run(db, 'DELETE FROM public_sessions WHERE tenant_id=? AND user_id=?', tenantId, id);
-    await run(db, 'DELETE FROM public_password_resets WHERE tenant_id=? AND user_id=?', tenantId, id);
-    await run(db, 'DELETE FROM public_account_names WHERE tenant_id=? AND user_id=?', tenantId, id);
-    await run(db, 'DELETE FROM public_auth_deliveries WHERE tenant_id=? AND user_id=?', tenantId, id);
-    await run(db, 'DELETE FROM mt_notifications WHERE tenant_id=? AND (user_id=? OR lower(recipient_email)=?)', tenantId, id, String(row.email || '').toLowerCase());
-    await run(db, 'DELETE FROM mt_realname_requests WHERE tenant_id=? AND user_id=?', tenantId, id);
-    await run(db, 'DELETE FROM mt_appeals WHERE tenant_id=? AND user_id=?', tenantId, id);
-    await run(db, 'DELETE FROM mt_blacklists WHERE tenant_id=? AND kind=? AND value=?', tenantId, 'user', id);
-    await run(db, 'DELETE FROM mt_password_resets WHERE scope=? AND user_id=?', 'tenant', id);
-    await run(db, 'UPDATE mt_invites SET status=? WHERE tenant_id=? AND lower(email)=? AND status=?', 'revoked', tenantId, String(row.email || '').toLowerCase(), 'pending');
+    const delTs = now();
+    const deletedEmail = 'deleted.' + id + '.' + row.email;
+    const isAdminRole = !!(delTargetRole && delTargetRole.role_key === 'tenant_admin');
+    const delSql = isAdminRole
+      ? "UPDATE mt_tenant_users SET deleted_at=?, status=?, email=?, password_hash=?, updated_at=? WHERE id=? AND deleted_at IS NULL AND status=? AND (SELECT COUNT(*) FROM mt_tenant_users u JOIN mt_roles r ON r.id=u.role_id WHERE u.tenant_id=? AND u.status='active' AND u.deleted_at IS NULL AND r.scope='tenant' AND r.tenant_id=? AND r.role_key='tenant_admin') > 1"
+      : 'UPDATE mt_tenant_users SET deleted_at=?, status=?, email=?, password_hash=?, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL AND status=?';
+    const delArgs = isAdminRole
+      ? [delTs, 'deleted', deletedEmail, '', delTs, id, row.status, tenantId, tenantId]
+      : [delTs, 'deleted', deletedEmail, '', delTs, id, tenantId, row.status];
+    const cond = 'EXISTS (SELECT 1 FROM mt_tenant_users WHERE id=? AND tenant_id=? AND deleted_at=? AND status=\'deleted\')';
+    const cArgs = [id, tenantId, delTs];
+    const lowerEmail = String(row.email || '').toLowerCase();
+    const delStmts = [
+      db.prepare(delSql).bind(...delArgs),
+      db.prepare('UPDATE mt_sessions SET revoked_at=? WHERE user_type=? AND user_id=? AND revoked_at IS NULL AND ' + cond).bind(delTs, 'tenant', id, ...cArgs),
+      db.prepare('DELETE FROM mt_tenant_user_roles WHERE user_id=? AND ' + cond).bind(id, ...cArgs),
+      db.prepare('DELETE FROM mt_user_tag_links WHERE tenant_id=? AND user_id=? AND ' + cond).bind(tenantId, id, ...cArgs),
+      db.prepare('DELETE FROM mt_temp_grants WHERE tenant_id=? AND user_id=? AND ' + cond).bind(tenantId, id, ...cArgs),
+      db.prepare('DELETE FROM public_sessions WHERE tenant_id=? AND user_id=? AND ' + cond).bind(tenantId, id, ...cArgs),
+      db.prepare('DELETE FROM public_password_resets WHERE tenant_id=? AND user_id=? AND ' + cond).bind(tenantId, id, ...cArgs),
+      db.prepare('DELETE FROM public_account_names WHERE tenant_id=? AND user_id=? AND ' + cond).bind(tenantId, id, ...cArgs),
+      db.prepare('DELETE FROM public_auth_deliveries WHERE tenant_id=? AND user_id=? AND ' + cond).bind(tenantId, id, ...cArgs),
+      db.prepare('DELETE FROM mt_notifications WHERE tenant_id=? AND (user_id=? OR lower(recipient_email)=?) AND ' + cond).bind(tenantId, id, lowerEmail, ...cArgs),
+      db.prepare('DELETE FROM mt_realname_requests WHERE tenant_id=? AND user_id=? AND ' + cond).bind(tenantId, id, ...cArgs),
+      db.prepare('DELETE FROM mt_appeals WHERE tenant_id=? AND user_id=? AND ' + cond).bind(tenantId, id, ...cArgs),
+      db.prepare('DELETE FROM mt_blacklists WHERE tenant_id=? AND kind=? AND value=? AND ' + cond).bind(tenantId, 'user', id, ...cArgs),
+      db.prepare('DELETE FROM mt_password_resets WHERE scope=? AND user_id=? AND ' + cond).bind('tenant', id, ...cArgs),
+      db.prepare('UPDATE mt_invites SET status=? WHERE tenant_id=? AND lower(email)=? AND status=? AND ' + cond).bind('revoked', tenantId, lowerEmail, 'pending', ...cArgs)
+    ];
+    const delResults = await db.batch(delStmts);
+    const delUpd = delResults[0];
+    if (!delUpd || !delUpd.meta || Number(delUpd.meta.changes) !== 1) fail(409, isAdminRole ? 'cannot_delete_last_admin' : 'user_state_changed');
     await audit(db, auth, 'user.delete', 'tenant_user', id, row.nickname, reason, { email: row.email }, { deleted: true }, { ipHash: await ipHash(request, env) });
     return respond(request, 'DELETE', { ok: true });
   }
@@ -2311,23 +2325,26 @@ async function handleTenantTags(request, env, db, seg, method, url, auth) {
         else if (typeof body.rule !== 'object' || Array.isArray(body.rule)) fail(400, 'invalid_json');
         else nextRule = JSON.stringify(body.rule);
       }
-      let tagUpd;
-      try { tagUpd = await run(db, 'UPDATE mt_user_tags SET name=?, kind=?, rule_json=?, status=?, updated_at=? WHERE id=? AND tenant_id=? AND updated_at=?', nextName, nextKind, nextRule, nextStatus, now(), id, tenantId, tag.updated_at); }
-      catch (e) {
-        if (/unique|constraint/i.test(String(e && e.message ? e.message : e))) fail(409, 'tag_exists');
-        throw e;
-      }
-      if (!tagUpd || !tagUpd.meta || Number(tagUpd.meta.changes) !== 1) fail(409, 'tag_changed');
+      const tagTs = Math.max(now(), Number(tag.updated_at || 0) + 1);
+      const tagStmts = [db.prepare('UPDATE mt_user_tags SET name=?, kind=?, rule_json=?, status=?, updated_at=? WHERE id=? AND tenant_id=? AND updated_at=?').bind(nextName, nextKind, nextRule, nextStatus, tagTs, id, tenantId, tag.updated_at)];
       if (nextName !== tag.name) {
         const linkedUsers = await all(db, 'SELECT u.id, u.tags_json FROM mt_tenant_users u JOIN mt_user_tag_links l ON l.user_id=u.id AND l.tenant_id=u.tenant_id WHERE l.tenant_id=? AND l.tag_id=? AND u.deleted_at IS NULL', tenantId, id);
         for (const lu of linkedUsers) {
           const currentTags = normalizeTags(safeJson(lu.tags_json, []));
           const renamed = normalizeTags(currentTags.map((t) => (t === tag.name ? nextName : t)));
           if (JSON.stringify(renamed) !== JSON.stringify(currentTags)) {
-            await run(db, 'UPDATE mt_tenant_users SET tags_json=?, updated_at=? WHERE id=? AND tenant_id=?', JSON.stringify(renamed), now(), lu.id, tenantId);
+            tagStmts.push(db.prepare('UPDATE mt_tenant_users SET tags_json=?, updated_at=? WHERE id=? AND tenant_id=? AND EXISTS (SELECT 1 FROM mt_user_tags WHERE id=? AND tenant_id=? AND name=? AND updated_at=?)').bind(JSON.stringify(renamed), tagTs, lu.id, tenantId, id, tenantId, nextName, tagTs));
           }
         }
       }
+      let tagResults;
+      try { tagResults = await db.batch(tagStmts); }
+      catch (e) {
+        if (/unique|constraint/i.test(String(e && e.message ? e.message : e))) fail(409, 'tag_exists');
+        throw e;
+      }
+      const tagUpd = tagResults[0];
+      if (!tagUpd || !tagUpd.meta || Number(tagUpd.meta.changes) !== 1) fail(409, 'tag_changed');
       await audit(db, auth, 'tag.edit', 'tag', id, tag.name, str(body.reason, 300), { name: tag.name }, { name: nextName }, { ipHash: await ipHash(request, env) }); return respond(request, 'PATCH', { ok: true });
     }
     const level = await first(db, 'SELECT * FROM mt_levels WHERE id=? AND tenant_id=?', id, tenantId); if (!level) fail(404, 'tag_not_found');
@@ -2346,7 +2363,7 @@ async function handleTenantTags(request, env, db, seg, method, url, auth) {
     return respond(request, 'PATCH', { ok: true });
   }
   if (seg.length === 1 && method === 'DELETE') {
-    requirePerm(auth, 'tenant.user_tags.manage'); const id = seg[0]; const body = await readJson(request).catch(() => ({})); const reason = str(body.reason, 300) || str(url.searchParams.get('reason'), 300);
+    requirePerm(auth, 'tenant.user_tags.manage'); const id = seg[0]; const body = await readJson(request).catch(() => ({})); const reason = str(body.reason, 300) || str(url.searchParams.get('reason'), 300); if (!reason) fail(400, 'reason_required');
     const tag = await first(db, 'SELECT * FROM mt_user_tags WHERE id=? AND tenant_id=?', id, tenantId);
     if (tag) {
       const linkedUsers = await all(db, 'SELECT u.id, u.tags_json FROM mt_tenant_users u JOIN mt_user_tag_links l ON l.user_id=u.id AND l.tenant_id=u.tenant_id WHERE l.tenant_id=? AND l.tag_id=? AND u.deleted_at IS NULL', tenantId, id);
@@ -2558,9 +2575,10 @@ async function handleTenantTempGrants(request, env, db, seg, method, url, auth) 
     requirePerm(auth, 'tenant.temp_grants.manage'); const row = await first(db, 'SELECT * FROM mt_temp_grants WHERE id=? AND tenant_id=?', seg[0], tenantId); if (!row) fail(404, 'grant_not_found');
     if (row.revoked_at) fail(409, 'grant_already_revoked');
     const body = await readJson(request).catch(() => ({}));
+    const tempReason = requireReason(body);
     const tempUpd = await run(db, 'UPDATE mt_temp_grants SET revoked_at=? WHERE id=? AND tenant_id=? AND revoked_at IS NULL', now(), row.id, tenantId);
     if (!tempUpd || !tempUpd.meta || Number(tempUpd.meta.changes) !== 1) fail(409, 'grant_already_revoked');
-    await audit(db, auth, 'temp_grant.revoke', 'temp_grant', row.id, row.user_id, str(body.reason, 300), null, null, { ipHash: await ipHash(request, env) });
+    await audit(db, auth, 'temp_grant.revoke', 'temp_grant', row.id, row.user_id, tempReason, null, null, { ipHash: await ipHash(request, env) });
     return respond(request, 'DELETE', { ok: true });
   }
   fail(405, 'method_not_allowed');
@@ -2591,10 +2609,369 @@ async function handleTenantSupportGrants(request, env, db, seg, method, url, aut
   if (seg.length === 1 && method === 'DELETE') {
     requirePerm(auth, 'tenant.security.manage'); const row = await first(db, 'SELECT * FROM mt_support_grants WHERE id=? AND tenant_id=?', seg[0], tenantId); if (!row) fail(404, 'grant_not_found'); if (row.revoked_at) fail(409, 'grant_already_revoked');
     const supportBody = await readJson(request).catch(() => ({}));
+    const supportReason = requireReason(supportBody);
     const supportUpd = await run(db, 'UPDATE mt_support_grants SET revoked_at=? WHERE id=? AND tenant_id=? AND revoked_at IS NULL', now(), row.id, tenantId);
     if (!supportUpd || !supportUpd.meta || Number(supportUpd.meta.changes) !== 1) fail(409, 'grant_already_revoked');
-    await audit(db, auth, 'support_grant.revoke', 'support_grant', row.id, row.platform_user_id, str(supportBody.reason, 300), null, null, { ipHash: await ipHash(request, env) });
+    await run(db, "UPDATE mt_sessions SET revoked_at=? WHERE user_type='platform' AND support_mode=1 AND support_tenant_id=? AND user_id=? AND revoked_at IS NULL", now(), tenantId, row.platform_user_id);
+    await audit(db, auth, 'support_grant.revoke', 'support_grant', row.id, row.platform_user_id, supportReason, null, null, { ipHash: await ipHash(request, env) });
     return respond(request, 'DELETE', { ok: true });
+  }
+  fail(405, 'method_not_allowed');
+}
+
+/* ============================================================
+   多维表格 / 多字段关系 / 联动操作 / 3D 数字孪生工作区
+   ------------------------------------------------------------
+   工作区保存在 mt_records(resource='twin_workspace') 的单行 JSON 中，
+   不新增表结构；读取和保存都按租户隔离，并做字段/关系/视图结构校验。
+   ============================================================ */
+const TWIN_MAX_BYTES = 180000;
+const TWIN_FIELD_TYPES = ['text', 'longtext', 'number', 'date', 'select', 'multi_select', 'checkbox', 'url', 'email', 'relation', 'formula'];
+function twinFieldValue(v) {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : 0;
+  if (typeof v === 'boolean') return v;
+  if (Array.isArray(v)) return v.slice(0, 50).map((x) => str(x, 200));
+  if (v && typeof v === 'object') return {};
+  return str(v, 2000);
+}
+function normalTwinField(raw, idx) {
+  const f = raw && typeof raw === 'object' ? raw : {};
+  const type = TWIN_FIELD_TYPES.includes(f.type) ? f.type : 'text';
+  const out = { id: str(f.id, 80) || ('fld-' + idx), key: str(f.key, 60) || ('field_' + (idx + 1)), label: str(f.label, 80) || str(f.key, 60) || ('字段 ' + (idx + 1)), type: type };
+  if (type === 'select' || type === 'multi_select') out.options = Array.isArray(f.options) ? f.options.slice(0, 80).map((x) => (x && typeof x === 'object' ? { value: str(x.value, 80), label: str(x.label || x.value, 80) } : str(x, 80))).filter((x) => (typeof x === 'string' ? x : x.value)) : [];
+  out.required = !!f.required;
+  if (type === 'formula' && f.formula && typeof f.formula === 'object') {
+    out.formula = { type: str(f.formula.type, 20) || 'rollup', relationId: str(f.formula.relationId, 80), fieldId: str(f.formula.fieldId, 80), aggregate: str(f.formula.aggregate, 20) || 'sum' };
+  }
+  if (f.defaultValue !== undefined) out.defaultValue = twinFieldValue(f.defaultValue);
+  if (f.width !== undefined) out.width = Math.max(60, Math.min(480, int(f.width, 160)));
+  return out;
+}
+function normalizeTwinWorkspace(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const out = { version: 2, title: str(src.title, 120) || '多维表格 · 3D 数字孪生工作区', description: str(src.description, 400) || '', tables: [], relations: [], views: [], scenes: [] };
+  const tableById = {};
+  const tables = Array.isArray(src.tables) ? src.tables.slice(0, 30) : [];
+  tables.forEach((tRaw, ti) => {
+    const t = tRaw && typeof tRaw === 'object' ? tRaw : {};
+    const id = str(t.id, 80) || ('tbl-' + (ti + 1));
+    if (tableById[id]) return;
+    const fields = [];
+    const fieldKeys = new Set();
+    (Array.isArray(t.fields) ? t.fields.slice(0, 80) : []).forEach((fRaw, fi) => {
+      const f = normalTwinField(fRaw, fi);
+      while (fieldKeys.has(f.key)) f.key = f.key + '_' + (fi + 1);
+      fieldKeys.add(f.key); fields.push(f);
+    });
+    if (!fields.some((f) => f.key === 'id')) fields.unshift({ id: 'fld-id', key: 'id', label: '记录ID', type: 'text', required: true });
+    const rows = [];
+    const rowIds = new Set();
+    (Array.isArray(t.rows) ? t.rows.slice(0, 5000) : []).forEach((rRaw, ri) => {
+      const r = rRaw && typeof rRaw === 'object' ? rRaw : {};
+      let rid = str(r.id, 80) || ('row-' + (ri + 1));
+      while (rowIds.has(rid)) rid = rid + '-' + (ri + 1);
+      rowIds.add(rid);
+      const row = { id: rid };
+      fields.forEach((f) => { row[f.key] = r[f.key] === undefined ? (f.type === 'checkbox' ? false : (f.type === 'number' ? 0 : '')) : twinFieldValue(r[f.key]); });
+      rows.push(row);
+    });
+    const table = { id, name: str(t.name, 80) || ('数据表 ' + (ti + 1)), icon: str(t.icon, 8) || '▦', description: str(t.description, 200) || '', fields, rows };
+    tableById[id] = table; out.tables.push(table);
+  });
+  const relationIds = new Set();
+  (Array.isArray(src.relations) ? src.relations.slice(0, 40) : []).forEach((rRaw, ri) => {
+    const r = rRaw && typeof rRaw === 'object' ? rRaw : {};
+    const left = tableById[str(r.leftTableId, 80)], right = tableById[str(r.rightTableId, 80)];
+    if (!left || !right) return;
+    const leftKeys = new Set(left.fields.map((f) => f.key)), rightKeys = new Set(right.fields.map((f) => f.key));
+    const mappings = (Array.isArray(r.mappings) ? r.mappings : []).slice(0, 10).map((m) => ({ leftField: str(m && m.leftField, 60), rightField: str(m && m.rightField, 60) })).filter((m) => leftKeys.has(m.leftField) && rightKeys.has(m.rightField));
+    if (!mappings.length) return;
+    const sync = (Array.isArray(r.sync) ? r.sync : []).slice(0, 10).map((m) => ({ leftField: str(m && m.leftField, 60), rightField: str(m && m.rightField, 60) })).filter((m) => leftKeys.has(m.leftField) && rightKeys.has(m.rightField));
+    let id = str(r.id, 80) || ('rel-' + (ri + 1));
+    while (relationIds.has(id)) id = id + '-' + (ri + 1);
+    relationIds.add(id);
+    out.relations.push({ id, name: str(r.name, 100) || (left.name + ' ↔ ' + right.name), leftTableId: left.id, rightTableId: right.id, mappings, sync, mode: r.mode === 'one_to_many' ? 'one_to_many' : 'many_to_many' });
+  });
+  const relationSet = new Set(out.relations.map((r) => r.id));
+  const sceneIds = new Set();
+  (Array.isArray(src.scenes) ? src.scenes.slice(0, 30) : []).forEach((sRaw, si) => {
+    const s = sRaw && typeof sRaw === 'object' ? sRaw : {};
+    let id = str(s.id, 80) || ('scene-' + (si + 1));
+    while (sceneIds.has(id)) id = id + '-' + (si + 1);
+    sceneIds.add(id);
+    const bindings = [];
+    (Array.isArray(s.bindings) ? s.bindings.slice(0, 300) : []).forEach((bRaw) => {
+      const b = bRaw && typeof bRaw === 'object' ? bRaw : {};
+      const tb = tableById[str(b.tableId, 80)];
+      if (!tb) return;
+      const rowId = str(b.rowId, 80);
+      if (rowId && !tb.rows.some((row) => row.id === rowId)) return;
+      bindings.push({ objectId: str(b.objectId, 80), tableId: tb.id, rowId, labelField: str(b.labelField, 60) || 'name', statusField: str(b.statusField, 60) || 'status', metricFields: Array.isArray(b.metricFields) ? b.metricFields.slice(0, 6).map((x) => str(x, 60)) : [], colorByStatus: b.colorByStatus !== false });
+    });
+    out.scenes.push({ id, name: str(s.name, 100) || ('3D 场景 ' + (si + 1)), title: str(s.title, 120) || (str(s.name, 100) || '3D 数字孪生场景'), scene: s.scene && typeof s.scene === 'object' ? s.scene : {}, bindings });
+  });
+  (Array.isArray(src.views) ? src.views.slice(0, 60) : []).forEach((vRaw, vi) => {
+    const v = vRaw && typeof vRaw === 'object' ? vRaw : {};
+    const table = tableById[str(v.tableId, 80)];
+    if (!table) return;
+    const type = ['grid', 'board', 'gallery', 'relation', 'calendar', 'twin3d'].includes(v.type) ? v.type : 'grid';
+    const view = { id: str(v.id, 80) || ('view-' + (vi + 1)), name: str(v.name, 100) || (table.name + '视图'), tableId: table.id, type: type };
+    if (type === 'board' || type === 'calendar' || type === 'gallery') view.groupField = str(v.groupField, 60) || '';
+    if (type === 'relation') view.relationId = relationSet.has(str(v.relationId, 80)) ? str(v.relationId, 80) : (out.relations[0] ? out.relations[0].id : '');
+    if (type === 'twin3d') {
+      view.sceneId = sceneIds.has(str(v.sceneId, 80)) ? str(v.sceneId, 80) : (out.scenes[0] ? out.scenes[0].id : '');
+      view.relationId = relationSet.has(str(v.relationId, 80)) ? str(v.relationId, 80) : '';
+    }
+    view.sortField = str(v.sortField, 60) || ''; view.sortDir = v.sortDir === 'desc' ? 'desc' : 'asc';
+    view.filters = Array.isArray(v.filters) ? v.filters.slice(0, 12).map((f) => ({ field: str(f && f.field, 60), op: ['eq', 'neq', 'contains', 'gt', 'lt', 'not_empty'].includes(f && f.op) ? f.op : 'eq', value: twinFieldValue(f && f.value) })).filter((f) => table.fields.some((x) => x.key === f.field)) : [];
+    view.hiddenFields = Array.isArray(v.hiddenFields) ? v.hiddenFields.slice(0, 80).map((x) => str(x, 60)).filter((k) => table.fields.some((f) => f.key === k)) : [];
+    view.limit = Math.max(5, Math.min(500, int(v.limit, 50)));
+    out.views.push(view);
+  });
+  if (JSON.stringify(out).length > TWIN_MAX_BYTES) fail(413, 'twin_workspace_too_large', { limit: TWIN_MAX_BYTES });
+  return out;
+}
+function defaultTwinWorkspace() {
+  return {
+    title: '智算基础设施数字孪生', description: '多维表格、多字段关系联动与 3D 数字孪生一体化工作台（示例数据，可直接编辑）',
+    tables: [
+      { id: 'sites', name: '站点与机房', icon: '⌂', fields: [
+        { id: 'f_id', key: 'id', label: '站点ID', type: 'text', required: true },
+        { id: 'f_name', key: 'name', label: '站点名称', type: 'text', required: true },
+        { id: 'f_loc', key: 'location', label: '位置', type: 'text' },
+        { id: 'f_tier', key: 'tier', label: '保障等级', type: 'select', options: ['A', 'B', 'C'] },
+        { id: 'f_cap', key: 'capacity', label: '机柜容量', type: 'number' },
+        { id: 'f_status', key: 'status', label: '运行状态', type: 'select', options: ['online', 'active', 'warning', 'alert', 'offline'] },
+        { id: 'f_mgr', key: 'manager', label: '负责人', type: 'text' }
+      ], rows: [
+        { id: 's1', name: '上海临港智算中心', location: '上海市浦东新区 · 临港新片区', tier: 'A', capacity: 1200, status: 'warning', manager: '陈工' },
+        { id: 's2', name: '苏州工业园边缘节点', location: '江苏省苏州市 · 工业园区', tier: 'B', capacity: 600, status: 'online', manager: '林工' },
+        { id: 's3', name: '杭州云栖灾备中心', location: '浙江省杭州市 · 云栖小镇', tier: 'A', capacity: 900, status: 'online', manager: '周工' },
+        { id: 's4', name: '成都天府算力站', location: '四川省成都市 · 天府新区', tier: 'B', capacity: 480, status: 'alert', manager: '王工' }
+      ] },
+      { id: 'assets', name: '设备资产台账', icon: '▣', fields: [
+        { id: 'f_id', key: 'id', label: '资产ID', type: 'text', required: true },
+        { id: 'f_name', key: 'name', label: '资产名称', type: 'text', required: true },
+        { id: 'f_type', key: 'type', label: '设备类型', type: 'select', options: ['server', 'storage', 'network', 'power', 'sensor', 'building'] },
+        { id: 'f_status', key: 'status', label: '状态', type: 'select', options: ['online', 'active', 'warning', 'alert', 'offline'] },
+        { id: 'f_site', key: 'siteId', label: '所属站点ID', type: 'text' },
+        { id: 'f_sitename', key: 'siteName', label: '所属站点', type: 'text' },
+        { id: 'f_zone', key: 'zone', label: '区域', type: 'text' },
+        { id: 'f_owner', key: 'owner', label: '责任人', type: 'text' },
+        { id: 'f_temp', key: 'temperature', label: '温度℃', type: 'number' },
+        { id: 'f_load', key: 'load', label: '负载%', type: 'number' },
+        { id: 'f_power', key: 'power', label: '功率kW', type: 'number' }
+      ], rows: [
+        { id: 'a1', name: '液冷计算节点 A-01', type: 'server', status: 'warning', siteId: 's1', siteName: '上海临港智算中心', zone: 'A 区', owner: '陈工', temperature: 47, load: 82, power: 18.4 },
+        { id: 'a2', name: '全闪存储阵列 S-02', type: 'storage', status: 'online', siteId: 's1', siteName: '上海临港智算中心', zone: 'B 区', owner: '陈工', temperature: 24, load: 61, power: 7.8 },
+        { id: 'a3', name: '骨干网络核心 N-01', type: 'network', status: 'online', siteId: 's1', siteName: '上海临港智算中心', zone: 'A 区', owner: '周工', temperature: 31, load: 54, power: 4.2 },
+        { id: 'a4', name: '边缘 AI 网关 E-07', type: 'network', status: 'active', siteId: 's2', siteName: '苏州工业园边缘节点', zone: '机房 1', owner: '林工', temperature: 29, load: 68, power: 2.1 },
+        { id: 'a5', name: '储能电池柜 P-03', type: 'power', status: 'alert', siteId: 's2', siteName: '苏州工业园边缘节点', zone: '能源区', owner: '林工', temperature: 41, load: 91, power: 28.5 },
+        { id: 'a6', name: '灾备对象存储 S-09', type: 'storage', status: 'online', siteId: 's3', siteName: '杭州云栖灾备中心', zone: 'C 区', owner: '周工', temperature: 25, load: 58, power: 8.4 },
+        { id: 'a7', name: '环境传感阵列 T-12', type: 'sensor', status: 'online', siteId: 's3', siteName: '杭州云栖灾备中心', zone: '机房', owner: '周工', temperature: 22, load: 20, power: 0.6 },
+        { id: 'a8', name: 'AI 推理服务器 G-05', type: 'server', status: 'warning', siteId: 's4', siteName: '成都天府算力站', zone: '核心区', owner: '王工', temperature: 52, load: 88, power: 14.7 }
+      ] },
+      { id: 'tasks', name: '运维任务', icon: '✓', fields: [
+        { id: 'f_id', key: 'id', label: '任务ID', type: 'text', required: true },
+        { id: 'f_title', key: 'title', label: '任务', type: 'text', required: true },
+        { id: 'f_assetid', key: 'assetId', label: '关联资产ID', type: 'text' },
+        { id: 'f_assetname', key: 'assetName', label: '关联资产', type: 'text' },
+        { id: 'f_status', key: 'status', label: '状态', type: 'select', options: ['open', 'in_progress', 'done', 'blocked'] },
+        { id: 'f_prio', key: 'priority', label: '优先级', type: 'select', options: ['P0', 'P1', 'P2'] },
+        { id: 'f_prog', key: 'progress', label: '进度%', type: 'number' },
+        { id: 'f_owner', key: 'owner', label: '负责人', type: 'text' },
+        { id: 'f_due', key: 'due', label: '截止日期', type: 'date' }
+      ], rows: [
+        { id: 't1', title: 'A-01 液冷回路压差异常排查', assetId: 'a1', assetName: '液冷计算节点 A-01', status: 'in_progress', priority: 'P1', progress: 62, owner: '陈工', due: '2026-12-24' },
+        { id: 't2', title: 'P-03 储能柜 BMS 告警处置', assetId: 'a5', assetName: '储能电池柜 P-03', status: 'open', priority: 'P0', progress: 15, owner: '林工', due: '2026-12-22' },
+        { id: 't3', title: 'E-07 边缘网关固件升级', assetId: 'a4', assetName: '边缘 AI 网关 E-07', status: 'in_progress', priority: 'P2', progress: 78, owner: '林工', due: '2026-12-26' },
+        { id: 't4', title: 'G-05 推理卡温度治理', assetId: 'a8', assetName: 'AI 推理服务器 G-05', status: 'open', priority: 'P1', progress: 8, owner: '王工', due: '2026-12-25' }
+      ] }
+    ],
+    relations: [
+      { id: 'rel_asset_site', name: '设备所属站点', leftTableId: 'assets', rightTableId: 'sites', mappings: [{ leftField: 'siteId', rightField: 'id' }], sync: [{ leftField: 'siteName', rightField: 'name' }], mode: 'many_to_many' },
+      { id: 'rel_asset_task', name: '设备运维任务', leftTableId: 'assets', rightTableId: 'tasks', mappings: [{ leftField: 'id', rightField: 'assetId' }], sync: [{ leftField: 'name', rightField: 'assetName' }], mode: 'many_to_many' }
+    ],
+    views: [
+      { id: 'v_assets_grid', name: '设备资产台账', tableId: 'assets', type: 'grid', sortField: 'id', sortDir: 'asc' },
+      { id: 'v_assets_board', name: '资产状态看板', tableId: 'assets', type: 'board', groupField: 'status' },
+      { id: 'v_assets_relation', name: '设备 ↔ 站点联动', tableId: 'assets', type: 'relation', relationId: 'rel_asset_site' },
+      { id: 'v_sites_grid', name: '站点与机房', tableId: 'sites', type: 'grid' },
+      { id: 'v_tasks_grid', name: '运维任务', tableId: 'tasks', type: 'grid' },
+      { id: 'v_twin3d', name: '3D 孪生联动视图', tableId: 'assets', type: 'twin3d', sceneId: 'scene_dc', relationId: 'rel_asset_site' }
+    ],
+    scenes: [{ id: 'scene_dc', name: '智算中心 3D 孪生', title: '智算中心 · 设备数字孪生', scene: exampleTwinScene(), bindings: [
+      { objectId: 'asset-a1', tableId: 'assets', rowId: 'a1', labelField: 'name', statusField: 'status', metricFields: ['temperature', 'load'], colorByStatus: true },
+      { objectId: 'asset-a2', tableId: 'assets', rowId: 'a2', labelField: 'name', statusField: 'status', metricFields: ['temperature', 'load'], colorByStatus: true },
+      { objectId: 'asset-a3', tableId: 'assets', rowId: 'a3', labelField: 'name', statusField: 'status', metricFields: ['temperature', 'load'], colorByStatus: true },
+      { objectId: 'asset-a4', tableId: 'assets', rowId: 'a4', labelField: 'name', statusField: 'status', metricFields: ['temperature', 'load'], colorByStatus: true },
+      { objectId: 'asset-a5', tableId: 'assets', rowId: 'a5', labelField: 'name', statusField: 'status', metricFields: ['temperature', 'load'], colorByStatus: true },
+      { objectId: 'asset-a6', tableId: 'assets', rowId: 'a6', labelField: 'name', statusField: 'status', metricFields: ['temperature', 'load'], colorByStatus: true },
+      { objectId: 'asset-a7', tableId: 'assets', rowId: 'a7', labelField: 'name', statusField: 'status', metricFields: ['temperature', 'load'], colorByStatus: true },
+      { objectId: 'asset-a8', tableId: 'assets', rowId: 'a8', labelField: 'name', statusField: 'status', metricFields: ['temperature', 'load'], colorByStatus: true }
+    ] }]
+  };
+}
+function exampleTwinScene() {
+  return {
+    preset: 'custom', title: '智算中心 · 设备数字孪生', subtitle: '设备台账 / 站点关系 / 实时状态与 3D 场景双向联动',
+    theme: 'studio', distance: 26, center: [0, 1.2, 0], floor: 12, grid: true, camera: { rotX: 0.52, rotY: -0.62 }, animated: true,
+    objects: [
+      { id: 'ground', name: '园区平台', type: 'cylinder', x: 0, y: -0.14, z: 0, radius: 8.2, height: 0.28, color: '#18263b', status: 'online', label: false, showLabel: false },
+      { id: 'asset-a1', name: '液冷计算节点 A-01', type: 'box', x: -4.6, y: 1.5, z: -2.8, w: 2.0, h: 3.0, d: 2.0, color: '#f59e0b', status: 'warning', metrics: { '温度': '47℃', '负载': '82%' } },
+      { id: 'asset-a2', name: '全闪存储阵列 S-02', type: 'box', x: -1.9, y: 1.25, z: -3.0, w: 1.8, h: 2.5, d: 1.9, color: '#22c55e', status: 'online', metrics: { '温度': '24℃', '负载': '61%' } },
+      { id: 'asset-a3', name: '骨干网络核心 N-01', type: 'box', x: 0.8, y: 1.35, z: -3.0, w: 1.8, h: 2.7, d: 1.9, color: '#22c55e', status: 'online', metrics: { '温度': '31℃', '负载': '54%' } },
+      { id: 'asset-a4', name: '边缘 AI 网关 E-07', type: 'box', x: 3.6, y: 1.05, z: -2.6, w: 1.6, h: 2.1, d: 1.6, color: '#38bdf8', status: 'active', metrics: { '温度': '29℃', '负载': '68%' } },
+      { id: 'asset-a5', name: '储能电池柜 P-03', type: 'cylinder', x: -3.8, y: 1.15, z: 1.2, radius: 1.05, height: 2.3, color: '#ef4444', status: 'alert', metrics: { '温度': '41℃', '负载': '91%' } },
+      { id: 'asset-a6', name: '灾备对象存储 S-09', type: 'box', x: -0.6, y: 1.2, z: 1.4, w: 2.2, h: 2.4, d: 2.0, color: '#22c55e', status: 'online', metrics: { '温度': '25℃', '负载': '58%' } },
+      { id: 'asset-a7', name: '环境传感阵列 T-12', type: 'sphere', x: 2.4, y: 0.9, z: 1.0, radius: 0.62, color: '#22c55e', status: 'online', metrics: { '温度': '22℃', '负载': '20%' } },
+      { id: 'asset-a8', name: 'AI 推理服务器 G-05', type: 'box', x: 4.8, y: 1.5, z: 1.6, w: 2.0, h: 3.0, d: 2.0, color: '#f59e0b', status: 'warning', metrics: { '温度': '52℃', '负载': '88%' } },
+      { id: 'backbone', name: '骨干链路', type: 'path', x: 0, y: 0.12, z: 0, points: [[-4.6, -2.8], [-1.9, -3.0], [0.8, -3.0], [3.6, -2.6], [4.8, 1.6]], width: 0.16, color: '#38bdf8', dashed: true, flow: true, label: false, showLabel: false },
+      { id: 'power-link', name: '供能链路', type: 'path', x: 0, y: 0.1, z: 0, points: [[-3.8, 1.2], [-0.6, 1.4], [2.4, 1.0], [4.8, 1.6]], width: 0.14, color: '#f59e0b', dashed: true, label: false, showLabel: false }
+    ],
+    stats: [{ label: '资产在线', value: '5 / 8', status: 'online' }, { label: '告警设备', value: '1', status: 'alert' }, { label: '预警设备', value: '2', status: 'warning' }],
+    tasks: [{ name: 'P-03 储能柜告警处置', status: '待执行', owner: '林工', progress: 15 }],
+    instruments: [{ name: 'DCIM 采集网关', value: 'DCIM-01', status: 'online' }]
+  };
+}
+async function twinLoad(db, tenantId) {
+  const row = await first(db, "SELECT * FROM mt_records WHERE scope='tenant' AND tenant_id=? AND resource='twin_workspace' AND deleted_at IS NULL LIMIT 1", tenantId);
+  if (!row) return { workspace: normalizeTwinWorkspace(defaultTwinWorkspace()), updatedAt: 0, row: null, exists: false };
+  const ws = normalizeTwinWorkspace(safeJson(row.data_json, {}));
+  return { workspace: ws, updatedAt: Number(row.updated_at) || 0, row, exists: true };
+}
+async function twinSave(db, tenantId, workspace, existingRow, expectedUpdatedAt, auth, request, env, reason, action) {
+  const json = JSON.stringify(workspace);
+  if (json.length > TWIN_MAX_BYTES) fail(413, 'twin_workspace_too_large', { limit: TWIN_MAX_BYTES });
+  const ts = Math.max(now(), existingRow ? Number(existingRow.updated_at || 0) + 1 : now());
+  if (existingRow) {
+    const hasExpected = expectedUpdatedAt !== undefined && expectedUpdatedAt !== null && expectedUpdatedAt !== '';
+    if (action === 'save' && !hasExpected) fail(428, 'expected_updated_at_required', { updatedAt: Number(existingRow.updated_at) || 0 });
+    if (hasExpected && Math.floor(Number(expectedUpdatedAt)) !== Number(existingRow.updated_at)) fail(409, 'twin_workspace_changed', { updatedAt: Number(existingRow.updated_at) || 0 });
+    const upd = await run(db, 'UPDATE mt_records SET name=?, data_json=?, updated_by=?, updated_at=? WHERE id=? AND tenant_id=? AND updated_at=?', workspace.title, json, auth.userId, ts, existingRow.id, tenantId, existingRow.updated_at);
+    if (!upd || !upd.meta || Number(upd.meta.changes) !== 1) fail(409, 'twin_workspace_changed', { updatedAt: Number(existingRow.updated_at) || 0 });
+  } else {
+    const hasExpected = expectedUpdatedAt !== undefined && expectedUpdatedAt !== null && expectedUpdatedAt !== '';
+    if (hasExpected && Number(expectedUpdatedAt) !== 0) fail(409, 'twin_workspace_changed', { updatedAt: 0 });
+    const id = 'twin_' + tenantId;
+    try {
+      await run(db, 'INSERT INTO mt_records (id, scope, tenant_id, resource, name, status, data_json, created_by, updated_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)', id, 'tenant', tenantId, 'twin_workspace', workspace.title, 'active', json, auth.userId, auth.userId, ts, ts);
+    } catch (e) {
+      if (/unique|constraint/i.test(String(e && e.message ? e.message : e))) fail(409, 'twin_workspace_changed', { updatedAt: 0 });
+      throw e;
+    }
+  }
+  await audit(db, auth, action === 'save' ? 'twin.workspace.save' : 'twin.workspace.operate', 'twin_workspace', 'twin_' + tenantId, workspace.title, reason, null, { tables: workspace.tables.length, relations: workspace.relations.length, views: workspace.views.length, scenes: workspace.scenes.length }, { ipHash: await ipHash(request, env) });
+  return ts;
+}
+function twinTable(ws, tableId) { return (ws.tables || []).filter((t) => t.id === tableId)[0] || null; }
+function twinRow(table, rowId) { return (table.rows || []).filter((r) => r.id === rowId)[0] || null; }
+function twinField(table, fieldKey) { return (table.fields || []).filter((f) => f.key === fieldKey)[0] || null; }
+function twinCompare(v) { if (v === undefined || v === null) return ''; if (Array.isArray(v)) return v.map((x) => String(x)).join('|').trim(); return String(v).trim(); }
+function twinMatchRows(ws, relation, sourceTableId, sourceRow) {
+  const isLeft = relation.leftTableId === sourceTableId;
+  const target = twinTable(ws, isLeft ? relation.rightTableId : relation.leftTableId);
+  if (!target) return [];
+  for (const m of relation.mappings || []) {
+    const sf = isLeft ? m.leftField : m.rightField;
+    if (!twinCompare(sourceRow[sf])) return [];
+  }
+  return (target.rows || []).filter((row) => (relation.mappings || []).every((m) => {
+    const sf = isLeft ? m.leftField : m.rightField;
+    const tf = isLeft ? m.rightField : m.leftField;
+    return twinCompare(row[tf]) === twinCompare(sourceRow[sf]);
+  }));
+}
+function twinPropagate(ws, tableId, rowId, fieldKey, value, changes) {
+  const queue = [{ tableId, rowId, fieldKey, value }]; const visited = new Set();
+  let guard = 0;
+  while (queue.length && guard++ < 500) {
+    const job = queue.shift();
+    const key = job.tableId + '|' + job.rowId + '|' + job.fieldKey;
+    if (visited.has(key)) continue; visited.add(key);
+    const table = twinTable(ws, job.tableId); if (!table) continue;
+    const row = twinRow(table, job.rowId); if (!row) continue;
+    const fld = twinField(table, job.fieldKey); if (!fld) continue;
+    const nextVal = twinFieldValue(job.value);
+    if (twinCompare(row[job.fieldKey]) !== twinCompare(nextVal)) { row[job.fieldKey] = nextVal; if (changes) changes.push({ tableId: job.tableId, rowId: job.rowId, fieldId: fld.id, field: job.fieldKey, value: nextVal }); }
+    for (const rel of ws.relations || []) {
+      const isLeft = rel.leftTableId === job.tableId ? true : (rel.rightTableId === job.tableId ? false : null);
+      if (isLeft === null) continue;
+      const matches = twinMatchRows(ws, rel, job.tableId, row);
+      if (!matches.length) continue;
+      const otherTableId = isLeft ? rel.rightTableId : rel.leftTableId;
+      const otherTable = twinTable(ws, otherTableId); if (!otherTable) continue;
+      for (const m of rel.sync || []) {
+        const fromKey = isLeft ? m.leftField : m.rightField;
+        const toKey = isLeft ? m.rightField : m.leftField;
+        if (fromKey !== job.fieldKey) continue;
+        if (!twinField(otherTable, toKey)) continue;
+        for (const targetRow of matches) queue.push({ tableId: otherTableId, rowId: targetRow.id, fieldKey: toKey, value: nextVal });
+      }
+    }
+  }
+}
+async function handleTwinWorkspace(request, env, db, seg, method, url, auth) {
+  const tenantId = requireTenant(auth);
+  if (!seg.length && method === 'GET') {
+    requirePerm(auth, 'tenant.twin.view');
+    const loaded = await twinLoad(db, tenantId);
+    return respond(request, 'GET', { ok: true, workspace: loaded.workspace, updatedAt: loaded.updatedAt, exists: loaded.exists });
+  }
+  if (!seg.length && method === 'PUT') {
+    requirePerm(auth, 'tenant.twin.manage');
+    const body = await readJson(request);
+    const reason = requireReason(body);
+    const rawWs = body.workspace && typeof body.workspace === 'object' ? body.workspace : null;
+    if (!rawWs) fail(400, 'twin_workspace_invalid', { message: 'workspace 必须为对象' });
+    const workspace = normalizeTwinWorkspace(rawWs);
+    const existing = await first(db, "SELECT * FROM mt_records WHERE scope='tenant' AND tenant_id=? AND resource='twin_workspace' AND deleted_at IS NULL LIMIT 1", tenantId);
+    const updatedAt = await twinSave(db, tenantId, workspace, existing, body.expectedUpdatedAt, auth, request, env, reason, 'save');
+    return respond(request, 'PUT', { ok: true, workspace, updatedAt });
+  }
+  if (seg[0] === 'ops' && method === 'POST') {
+    requirePerm(auth, 'tenant.twin.manage');
+    const body = await readJson(request);
+    const reason = requireReason(body);
+    const action = str(body.action, 30);
+    const loaded = await twinLoad(db, tenantId);
+    const ws = loaded.workspace;
+    const changes = [];
+    if (action === 'updateCell') {
+      const table = twinTable(ws, str(body.tableId, 80)); if (!table) fail(404, 'twin_table_not_found');
+      const row = twinRow(table, str(body.rowId, 80)); if (!row) fail(404, 'twin_record_not_found');
+      const field = twinField(table, str(body.fieldId, 80)) || twinField(table, str(body.fieldId, 60)); if (!field) fail(404, 'twin_field_not_found');
+      const value = twinFieldValue(body.value);
+      if (field.type === 'select' && field.options && field.options.length) {
+        const allowed = field.options.map((o) => (typeof o === 'string' ? o : o.value));
+        if (value !== '' && !allowed.includes(String(value))) fail(400, 'invalid_option', { fields: [field.key] });
+      }
+      row[field.key] = value;
+      changes.push({ tableId: table.id, rowId: row.id, fieldId: field.id, field: field.key, value });
+      twinPropagate(ws, table.id, row.id, field.key, value, changes);
+    } else if (action === 'linkOperation') {
+      const rel = (ws.relations || []).filter((r) => r.id === str(body.relationId, 80))[0]; if (!rel) fail(404, 'twin_relation_not_found');
+      const sourceTableId = str(body.sourceTableId, 80);
+      if (![rel.leftTableId, rel.rightTableId].includes(sourceTableId)) fail(400, 'twin_relation_invalid', { message: '源表不属于该关系' });
+      const sourceTable = twinTable(ws, sourceTableId); if (!sourceTable) fail(404, 'twin_table_not_found');
+      const sourceRow = twinRow(sourceTable, str(body.sourceRowId, 80)); if (!sourceRow) fail(404, 'twin_record_not_found');
+      const targets = twinMatchRows(ws, rel, sourceTableId, sourceRow);
+      const targetTable = twinTable(ws, sourceTableId === rel.leftTableId ? rel.rightTableId : rel.leftTableId);
+      const updates = body.changes && typeof body.changes === 'object' && !Array.isArray(body.changes) ? body.changes : {};
+      const allowedKeys = Object.keys(updates).filter((k) => twinField(targetTable, k));
+      if (!allowedKeys.length) fail(400, 'twin_field_not_found');
+      if (!targets.length) fail(409, 'twin_no_linked_records', { message: '当前记录没有关联记录' });
+      for (const tr of targets) {
+        for (const k of allowedKeys) {
+          const value = twinFieldValue(updates[k]);
+          tr[k] = value;
+          changes.push({ tableId: targetTable.id, rowId: tr.id, fieldId: twinField(targetTable, k).id, field: k, value });
+          twinPropagate(ws, targetTable.id, tr.id, k, value, changes);
+        }
+      }
+    } else fail(400, 'twin_action_invalid');
+    const updatedAt = await twinSave(db, tenantId, ws, loaded.row, undefined, auth, request, env, reason, 'ops');
+    return respond(request, 'POST', { ok: true, workspace: ws, updatedAt, changes });
   }
   fail(405, 'method_not_allowed');
 }
@@ -3020,6 +3397,7 @@ export async function handleAdmin(request, env) {
     if (seg[0] === 'audit-logs') { const auth = await requireAuth(db, request, env); return await handleAudit(request, env, db, seg.slice(1), method, url, auth); }
     if (seg[0] === 'overview') { const auth = await requireAuth(db, request, env); return await handleOverview(request, env, db, seg.slice(1), method, url, auth); }
     if (seg[0] === 'notifications') { const auth = await requireAuth(db, request, env); return await handleNotifications(request, env, db, seg.slice(1), method, url, auth); }
+    if (seg[0] === 'twin') { const auth = await requireAuth(db, request, env); return await handleTwinWorkspace(request, env, db, seg.slice(1), method, url, auth); }
     fail(404, 'not_found');
   } catch (e) {
     return errorResponse(request, methods, e);

@@ -7074,7 +7074,7 @@
   function scene3dDraw() {
     var eng = scene3dEngine(); if (!eng || !scene3dState.scene) return;
     var c = $('#scene3d-canvas'); if (!c) return;
-    eng.render(c, scene3dState.scene, scene3dState.cam, scene3dState.time, { selectedId: scene3dState.selectedId });
+    eng.render(c, scene3dState.scene, scene3dState.cam, scene3dState.time, { selectedId: scene3dState.selectedId, showLabels: scene3dState.showLabels });
   }
   function scene3dSelected() {
     if (!scene3dState.scene || !scene3dState.selectedId) return null;

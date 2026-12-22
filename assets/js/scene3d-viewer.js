@@ -99,7 +99,7 @@
     var dragging = false, dragX = 0, dragY = 0, dragMoved = false;
     var startedAt = performance.now();
     function draw(time) {
-      window.MGScene3D.render(canvas, scene, camera, time, { selectedId: selectedId });
+      window.MGScene3D.render(canvas, scene, camera, time, { selectedId: selectedId, showLabels: showLabels });
     }
     function setZoom(z) {
       camera.zoom = Math.max(0.5, Math.min(2.4, Number(z) || 1));

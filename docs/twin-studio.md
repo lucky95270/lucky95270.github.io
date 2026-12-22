@@ -1,0 +1,63 @@
+# 后台数据孪生工作台（多维表格 · 多字段关系 · 3D 数字孪生）
+
+访问入口：后台侧栏「多维表格与 3D 孪生 → 数据孪生工作台」，路由 `/tenant/twin`。
+
+## 功能范围
+
+- **多维表格**：一个工作区可包含多张数据表，每张表支持文本、长文本、数字、日期、单选、多选、勾选、链接、邮箱、公式/汇总字段；支持行内编辑、搜索、排序、新增/删除记录、新增字段、新建数据表。
+- **多字段关系**：表关系由「多字段关联键（AND）」定义，例如 `设备.siteId = 站点.id`；支持 1~10 个字段组合匹配，任一关联字段为空时不匹配，避免空值误关联。
+- **关系联动同步**：关系可配置多个「同步字段」（如 `资产.name ↔ 任务.assetName`、`站点.name ↔ 资产.siteName`），在任意一侧修改字段时自动更新全部匹配记录，带循环保护与变更日志。
+- **联动操作**：可对一个源记录的全部关联记录批量修改一个或多个目标字段（例如站点状态变化同步到所有关联设备），后端在同一工作区快照内完成并写审计日志。
+- **多维视图**：网格、看板（按状态等单选分组）、画廊、关系联动表、日历（网格降级视图）以及 3D 孪生联动视图；视图配置随工作区持久化。
+- **3D 数字孪生**：
+  - 3D 场景对象可绑定到任意表的记录，配置标签字段、状态字段、数值指标字段、是否按状态着色。
+  - 表格编辑即时刷新 3D 对象颜色、状态光环、标签与指标；点击 3D 对象定位表格记录，点击表格记录高亮 3D 对象。
+  - 支持「自动绑定当前表」为每条记录生成 3D 对象并绑定；支持手动绑定/改绑对象。
+  - 3D 引擎优先使用本地 `Three.js` WebGL 2：PBR 材质、程序化楼宇窗格、软阴影、ACES 色调映射、发光体、状态光环、3D 标注 Sprite、Raycaster 拾取；WebGL 不可用或上下文丢失时自动回退 Canvas2D（保留标注与交互），无头环境默认使用 Canvas2D。
+- **持久化与审计**：工作区按租户存储于 `mt_records(resource='twin_workspace')` 单行 JSON，不新增数据库表；保存带 `expectedUpdatedAt` 乐观锁；每次保存/联动操作必须有原因并写入审计日志 `twin.workspace.save` / `twin.workspace.operate`。
+
+## API
+
+需要权限 `tenant.twin.view`（读取）与 `tenant.twin.manage`（保存/操作），均按租户隔离。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/admin/twin` | 读取工作区与 `updatedAt`；首次访问返回内置示例工作区 |
+| PUT | `/api/admin/twin` | 保存工作区，body：`{workspace, expectedUpdatedAt, reason}` |
+| POST | `/api/admin/twin/ops` | 联动操作：`updateCell`（单元格修改并触发关系同步）或 `linkOperation`（对关联记录批量更新） |
+
+示例：
+
+```json
+POST /api/admin/twin/ops
+{
+  "action": "updateCell",
+  "tableId": "sites",
+  "rowId": "s1",
+  "fieldId": "name",
+  "value": "上海临港智算中心（升级）",
+  "reason": "站点改名联动"
+}
+```
+
+```json
+POST /api/admin/twin/ops
+{
+  "action": "linkOperation",
+  "relationId": "rel_asset_site",
+  "sourceTableId": "sites",
+  "sourceRowId": "s1",
+  "changes": { "status": "online", "zone": "联动区域" },
+  "reason": "站点状态联动全部设备"
+}
+```
+
+## 默认示例数据
+
+内置三张关联表（站点与机房、设备资产台账、运维任务）、两条多字段关系、六个视图与一个「智算中心 3D 孪生」场景（8 个设备对象 + 园区平台 + 供能/骨干链路），首次打开即可直接编辑、体验联动与 3D 绑定；可通过 `PUT` 重置为默认数据（删除工作区记录后自动重新生成）。
+
+## 渲染降级策略
+
+1. 加载本地 `assets/js/vendor/three.min.js`。
+2. `assets/js/scene3d-three.js` 优先启用 WebGL 2 PBR 渲染；上下文丢失或首帧/着色器异常立即切回 `assets/js/scene3d.js` 的 Canvas2D 实现。
+3. `navigator.webdriver` 自动化环境默认直接使用 Canvas2D，避免无头 GPU 进程崩溃导致画布空白；设置 `window.MG_FORCE_WEBGL = true` 可强制测试 WebGL 路径。
