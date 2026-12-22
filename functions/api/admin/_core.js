@@ -464,6 +464,7 @@ async function createTenant(db, input, actor, request, env) {
   }
   const adminEmail = input.adminEmail ? validAdminEmail(input.adminEmail) : contactEmail;
   if (!adminEmail) fail(400, 'invalid_email');
+  if (await first(db, 'SELECT id FROM mt_platform_users WHERE lower(email)=?', adminEmail)) fail(409, 'email_exists', { message: '该邮箱已是平台管理员账号，请为租户管理员使用其他邮箱' });
   const adminName = str(input.adminName, 80) || (str(input.contactName, 80) || name + ' 管理员');
   const adminPassword = str(input.adminPassword, 200) || strongPassword();
   if (input.adminPassword) assertPasswordPolicy(adminPassword, { email: adminEmail, nickname: adminName });
@@ -3722,13 +3723,16 @@ async function buildOverview(db, auth) {
   return { scope: 'tenant', generatedAt: now(), tenant: tenant ? { id: tenant.id, name: tenant.name, status: tenant.status, planId: tenant.plan_id, planName: plan ? plan.name : '', expiresAt: tenant.expires_at, trialEndsAt: tenant.trial_ends_at, cancelAtPeriodEnd: !!tenant.cancel_at_period_end, quotas: safeJson(tenant.quotas_json, {}) } : null, users: { total: Number(userStats?.total || 0), active: Number(userStats?.active || 0), disabled: Number(userStats?.disabled || 0), banned: Number(userStats?.banned || 0), muted: Number(userStats?.muted || 0) }, recordCounts: counts, pending: { articles: Number(pendingArticles?.c || 0), comments: Number(pendingComments?.c || 0), reports: Number(pendingReports?.c || 0) }, recentAudits: logs };
 }
 async function handleOverview(request, env, db, seg, method, url, auth) {
+  if (method !== 'GET') fail(405, 'method_not_allowed', {}, { Allow: 'GET, OPTIONS' });
   if (auth.effectiveScope === 'platform' && !auth.supportMode) requirePerm(auth, 'platform.ops.view');
   else if (!hasPerm(auth, 'tenant.dashboard.view') && !hasPerm(auth, 'tenant.stats.view')) fail(403, 'permission_denied');
-  if (seg[0] === 'export' && method === 'GET') {
+  if (seg[0] === 'export') {
+    if (seg.length > 1) fail(404, 'not_found');
     if (auth.effectiveScope === 'platform') fail(404, 'not_supported'); requireTenant(auth); requirePerm(auth, 'tenant.stats.export'); const reason = str(url.searchParams.get('reason'), 300); if (!reason) fail(400, 'reason_required');
     const data = await buildOverview(db, auth); await audit(db, auth, 'stats.export', 'overview', auth.tenantId, '统计报表导出', reason, null, null, { ipHash: await ipHash(request, env) });
     const rows = Object.keys(data.recordCounts).map((resource) => Object.assign({ 资源: resource }, data.recordCounts[resource])); return textResponse(request, 'GET', '\ufeff' + csv(rows, Array.from(new Set(rows.reduce((a, r) => a.concat(Object.keys(r)), [])))), 'text/csv; charset=utf-8', 'tenant-stats.csv');
   }
+  if (seg.length) fail(404, 'not_found');
   return respond(request, 'GET', Object.assign({ ok: true }, await buildOverview(db, auth)));
 }
 
@@ -3779,12 +3783,11 @@ async function handleNotifications(request, env, db, seg, method, url, auth) {
   }
   if (seg[0] === 'read-all' && method === 'POST') {
     const ts = now();
-    await run(db, 'UPDATE mt_notifications SET status=?, read_at=? WHERE ' + scopeSql + ' AND ' + recipientSql + ' AND NOT ' + broadcastSql + ' AND status=?', 'read', ts, ...scopeArgs, ...recipientArgs, 'unread');
-    if (isPlatform) {
-      await run(db, 'INSERT OR IGNORE INTO mt_notification_reads (scope, tenant_id, user_id, notification_id, read_at) SELECT scope, tenant_id, ?, id, ? FROM mt_notifications WHERE scope=? AND ' + broadcastSql + " AND status='unread' AND NOT EXISTS (SELECT 1 FROM mt_notification_reads r WHERE r.scope=mt_notifications.scope AND r.tenant_id=mt_notifications.tenant_id AND r.user_id=? AND r.notification_id=mt_notifications.id)", auth.userId, ts, 'platform', auth.userId);
-    } else {
-      await run(db, 'INSERT OR IGNORE INTO mt_notification_reads (scope, tenant_id, user_id, notification_id, read_at) SELECT scope, tenant_id, ?, id, ? FROM mt_notifications WHERE scope=? AND tenant_id=? AND ' + broadcastSql + " AND status='unread' AND NOT EXISTS (SELECT 1 FROM mt_notification_reads r WHERE r.scope=mt_notifications.scope AND r.tenant_id=mt_notifications.tenant_id AND r.user_id=? AND r.notification_id=mt_notifications.id)", auth.userId, ts, 'tenant', tid, auth.userId);
-    }
+    const directStmt = db.prepare('UPDATE mt_notifications SET status=?, read_at=? WHERE ' + scopeSql + ' AND ' + recipientSql + ' AND NOT ' + broadcastSql + ' AND status=?').bind('read', ts, ...scopeArgs, ...recipientArgs, 'unread');
+    const broadcastStmt = isPlatform
+      ? db.prepare('INSERT OR IGNORE INTO mt_notification_reads (scope, tenant_id, user_id, notification_id, read_at) SELECT scope, tenant_id, ?, id, ? FROM mt_notifications WHERE scope=? AND ' + broadcastSql + " AND status='unread' AND NOT EXISTS (SELECT 1 FROM mt_notification_reads r WHERE r.scope=mt_notifications.scope AND r.tenant_id=mt_notifications.tenant_id AND r.user_id=? AND r.notification_id=mt_notifications.id)").bind(auth.userId, ts, 'platform', auth.userId)
+      : db.prepare('INSERT OR IGNORE INTO mt_notification_reads (scope, tenant_id, user_id, notification_id, read_at) SELECT scope, tenant_id, ?, id, ? FROM mt_notifications WHERE scope=? AND tenant_id=? AND ' + broadcastSql + " AND status='unread' AND NOT EXISTS (SELECT 1 FROM mt_notification_reads r WHERE r.scope=mt_notifications.scope AND r.tenant_id=mt_notifications.tenant_id AND r.user_id=? AND r.notification_id=mt_notifications.id)").bind(auth.userId, ts, 'tenant', tid, auth.userId);
+    await db.batch([directStmt, broadcastStmt]);
     return respond(request, 'POST', { ok: true });
   }
   if (seg.length === 1 && method === 'POST') {
@@ -3794,9 +3797,9 @@ async function handleNotifications(request, env, db, seg, method, url, auth) {
     const isMine = nrow && (nrow.user_id === auth.userId || (nrow.recipient_email && String(nrow.recipient_email).toLowerCase() === email) || isBroadcast);
     if (!nrow || !isMine) fail(404, 'notification_not_found');
     if (isBroadcast) {
-      await run(db, 'INSERT INTO mt_notification_reads (scope, tenant_id, user_id, notification_id, read_at) VALUES (?,?,?,?,?) ON CONFLICT(scope, tenant_id, user_id, notification_id) DO UPDATE SET read_at=excluded.read_at', ...scopeArgs, auth.userId, notifId, now());
+      await run(db, 'INSERT OR IGNORE INTO mt_notification_reads (scope, tenant_id, user_id, notification_id, read_at) VALUES (?,?,?,?,?)', ...scopeArgs, auth.userId, notifId, now());
     } else {
-      await run(db, 'UPDATE mt_notifications SET status=?, read_at=? WHERE id=? AND ' + scopeSql + ' AND ' + recipientSql, 'read', now(), notifId, ...scopeArgs, ...recipientArgs);
+      await run(db, 'UPDATE mt_notifications SET status=?, read_at=? WHERE id=? AND ' + scopeSql + ' AND ' + recipientSql + ' AND status=?', 'read', now(), notifId, ...scopeArgs, ...recipientArgs, 'unread');
     }
     return respond(request, 'POST', { ok: true });
   }
