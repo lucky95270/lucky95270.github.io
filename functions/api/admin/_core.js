@@ -775,7 +775,10 @@ async function handleAuth(request, env, db, seg, method) {
       const inviteInsertArgs = [id, inv.tenant_id, nickname || inv.email.split('@')[0], inv.email.toLowerCase(), ph, invitedRoleId, invitedUserType, 'active', 0, inv.invited_by, ts, ts];
       if (inviteQuotaLimit !== null) inviteInsertArgs.push(inv.tenant_id, inviteQuotaLimit);
       try {
-        const inviteIns = await run(db, inviteInsertSql, ...inviteInsertArgs);
+        const inviteStmts = [db.prepare(inviteInsertSql).bind(...inviteInsertArgs)];
+        if (invitedRoleId) inviteStmts.push(db.prepare('INSERT OR IGNORE INTO mt_tenant_user_roles (user_id, role_id, created_at) SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM mt_tenant_users WHERE id=?)').bind(id, invitedRoleId, ts, id));
+        const inviteResults = await db.batch(inviteStmts);
+        const inviteIns = inviteResults[0];
         if (inviteQuotaLimit !== null && (!inviteIns || !inviteIns.meta || Number(inviteIns.meta.changes) !== 1)) {
           await run(db, 'UPDATE mt_invites SET status=?, accepted_at=NULL WHERE id=? AND status=?', 'pending', inv.id, 'accepted');
           fail(409, 'quota_exceeded', { resource: 'users', limit: inviteQuotaLimit });
@@ -1340,8 +1343,8 @@ async function handlePlatformAdmins(request, env, db, seg, method, url, auth) {
   }
   if (method === 'PATCH') {
     requirePerm(auth, 'platform.admins.edit');
-    const body = await readJson(request); const role = body.roleId ? await first(db, 'SELECT * FROM mt_roles WHERE id=? AND scope=? AND status=?', body.roleId, 'platform', 'active') : null;
-    if (body.roleId && !role) fail(400, 'role_invalid');
+    const body = await readJson(request); const role = body.roleId !== undefined ? await first(db, 'SELECT * FROM mt_roles WHERE id=? AND scope=? AND status=?', str(body.roleId, 80), 'platform', 'active') : null;
+    if (body.roleId !== undefined && !role) fail(400, 'role_invalid');
     const currentRole = await first(db, 'SELECT * FROM mt_roles WHERE id=? AND scope=?', row.role_id, 'platform');
     if (currentRole && currentRole.role_key === 'super_admin' && !auth.isSuper) fail(403, 'super_admin_required');
     if (role && (role.role_key === 'super_admin' || (currentRole && currentRole.role_key === 'super_admin')) && !auth.isSuper) fail(403, 'super_admin_required');
@@ -2008,8 +2011,10 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
     const roles = await all(db, `SELECT DISTINCT r.id, r.name, r.role_key FROM (
       SELECT ur.role_id AS rid FROM mt_tenant_user_roles ur WHERE ur.user_id=?
       UNION
+      SELECT ? AS rid
+      UNION
       SELECT g.role_id AS rid FROM mt_temp_grants g WHERE g.tenant_id=? AND g.user_id=? AND g.revoked_at IS NULL AND g.expires_at>? AND g.role_id<>''
-    ) x JOIN mt_roles r ON r.id=x.rid AND r.scope='tenant' AND r.tenant_id=?`, id, tenantId, id, now(), tenantId);
+    ) x JOIN mt_roles r ON r.id=x.rid AND r.scope='tenant' AND r.tenant_id=?`, id, row.role_id || '', tenantId, id, now(), tenantId);
     const tempGrants = await all(db, `SELECT g.id, g.role_id, g.permission_key, g.reason, g.expires_at, r.name AS role_name
       FROM mt_temp_grants g LEFT JOIN mt_roles r ON r.id=g.role_id AND r.scope='tenant' AND r.tenant_id=?
       WHERE g.tenant_id=? AND g.user_id=? AND g.revoked_at IS NULL AND g.expires_at>? ORDER BY g.created_at DESC`, tenantId, tenantId, id, now());
@@ -2876,6 +2881,33 @@ async function twinSave(db, tenantId, workspace, existingRow, expectedUpdatedAt,
   await audit(db, auth, action === 'save' ? 'twin.workspace.save' : 'twin.workspace.operate', 'twin_workspace', 'twin_' + tenantId, workspace.title, reason, null, { tables: workspace.tables.length, relations: workspace.relations.length, views: workspace.views.length, scenes: workspace.scenes.length }, { ipHash: await ipHash(request, env) });
   return ts;
 }
+function twinCoerceFieldValue(field, raw) {
+  if (field.type === 'checkbox') return raw === true || raw === 1 || raw === '1' || raw === 'true';
+  if (field.type === 'number') {
+    if (raw === '' || raw === null || raw === undefined) fail(400, 'invalid_number', { fields: [field.key], message: '请输入数字' });
+    const n = Number(raw); if (!Number.isFinite(n)) fail(400, 'invalid_number', { fields: [field.key], message: '请输入数字' });
+    return n;
+  }
+  if (field.type === 'select') {
+    const val = str(raw, 200);
+    const opts = (field.options || []).map((o) => (typeof o === 'string' ? o : o.value));
+    if (val !== '' && opts.length && !opts.includes(val)) fail(400, 'invalid_option', { fields: [field.key] });
+    return val;
+  }
+  if (field.type === 'multi_select') {
+    const arr = Array.isArray(raw) ? raw.map((x) => str(x, 200)).filter(Boolean) : String(raw == null ? '' : raw).split(/[,，]/).map((x) => x.trim()).filter(Boolean);
+    const opts = (field.options || []).map((o) => (typeof o === 'string' ? o : o.value));
+    if (opts.length && arr.some((x) => !opts.includes(x))) fail(400, 'invalid_option', { fields: [field.key] });
+    return arr.slice(0, 50);
+  }
+  return twinFieldValue(raw);
+}
+function twinRequiredOk(field, value) {
+  if (!field || !field.required) return true;
+  if (Array.isArray(value)) return value.length > 0;
+  if (field.type === 'checkbox') return value === true;
+  return !(value === '' || value === null || value === undefined);
+}
 function twinTable(ws, tableId) { return (ws.tables || []).filter((t) => t.id === tableId)[0] || null; }
 function twinRow(table, rowId) { return (table.rows || []).filter((r) => r.id === rowId)[0] || null; }
 function twinField(table, fieldKey) { return (table.fields || []).filter((f) => f.key === fieldKey)[0] || null; }
@@ -2954,11 +2986,8 @@ async function handleTwinWorkspace(request, env, db, seg, method, url, auth) {
       const row = twinRow(table, str(body.rowId, 80)); if (!row) fail(404, 'twin_record_not_found');
       const field = twinField(table, str(body.fieldId, 80)) || twinField(table, str(body.fieldId, 60)); if (!field) fail(404, 'twin_field_not_found');
       if (field.key === 'id') fail(400, 'twin_field_immutable', { fields: ['id'], message: '记录ID为主键，不可修改' });
-      const value = twinFieldValue(body.value);
-      if (field.type === 'select' && field.options && field.options.length) {
-        const allowed = field.options.map((o) => (typeof o === 'string' ? o : o.value));
-        if (value !== '' && !allowed.includes(String(value))) fail(400, 'invalid_option', { fields: [field.key] });
-      }
+      const value = twinCoerceFieldValue(field, body.value);
+      if (!twinRequiredOk(field, value)) fail(400, 'twin_required_field', { fields: [field.key], message: '必填字段不能为空' });
       row[field.key] = value;
       changes.push({ tableId: table.id, rowId: row.id, fieldId: field.id, field: field.key, value });
       twinPropagate(ws, table.id, row.id, field.key, value, changes);
@@ -2974,12 +3003,18 @@ async function handleTwinWorkspace(request, env, db, seg, method, url, auth) {
       const allowedKeys = Object.keys(updates).filter((k) => twinField(targetTable, k));
       if (!allowedKeys.length) fail(400, 'twin_field_not_found');
       if (!targets.length) fail(409, 'twin_no_linked_records', { message: '当前记录没有关联记录' });
+      const parsedUpdates = allowedKeys.map((k) => {
+        const f = twinField(targetTable, k);
+        if (k === 'id') fail(400, 'twin_field_immutable', { fields: ['id'], message: '记录ID为主键，不可修改' });
+        const val = twinCoerceFieldValue(f, updates[k]);
+        if (!twinRequiredOk(f, val)) fail(400, 'twin_required_field', { fields: [k], message: '必填字段不能为空' });
+        return { k: k, f: f, value: val };
+      });
       for (const tr of targets) {
-        for (const k of allowedKeys) {
-          const value = twinFieldValue(updates[k]);
-          tr[k] = value;
-          changes.push({ tableId: targetTable.id, rowId: tr.id, fieldId: twinField(targetTable, k).id, field: k, value });
-          twinPropagate(ws, targetTable.id, tr.id, k, value, changes);
+        for (const pu of parsedUpdates) {
+          tr[pu.k] = pu.value;
+          changes.push({ tableId: targetTable.id, rowId: tr.id, fieldId: pu.f.id, field: pu.k, value: pu.value });
+          twinPropagate(ws, targetTable.id, tr.id, pu.k, pu.value, changes);
         }
       }
     } else fail(400, 'twin_action_invalid');

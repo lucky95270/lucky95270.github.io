@@ -2437,6 +2437,12 @@ await test('多维表格工作区：多字段关系同步、联动操作与版�
   assert(ws.views.some((v) => v.type === 'twin3d' && v.sceneId), 'default twin3d view missing');
   const a1 = ws.tables.find((t) => t.id === 'assets').rows.find((r) => r.id === 'a1');
   assert(a1 && a1.siteName === '上海临港智算中心', 'seed asset a1 missing');
+  const reqClear = await call('POST', '/twin/ops', { action: 'updateCell', tableId: 'assets', rowId: 'a1', fieldId: 'name', value: '', reason: '必填字段校验' }, adminTok);
+  assert(reqClear.status === 400 && reqClear.data.error === 'twin_required_field', 'required twin field must not be cleared');
+  const badOptLink = await call('POST', '/twin/ops', { action: 'linkOperation', relationId: 'rel_asset_site', sourceTableId: 'sites', sourceRowId: 's1', changes: { status: 'bogus' }, reason: '联动非法选项测试' }, adminTok);
+  assert(badOptLink.status === 400 && badOptLink.data.error === 'invalid_option', 'linkOperation must validate select options');
+  const badNumLink = await call('POST', '/twin/ops', { action: 'linkOperation', relationId: 'rel_asset_site', sourceTableId: 'sites', sourceRowId: 's1', changes: { temperature: 'abc' }, reason: '联动非法数字测试' }, adminTok);
+  assert(badNumLink.status === 400 && badNumLink.data.error === 'invalid_number', 'linkOperation must validate number fields');
   const sitesTable = ws.tables.find((t) => t.id === 'sites');
   assert(sitesTable && sitesTable.fields.some((f) => f.key === 'lng') && sitesTable.rows.every((r) => isFinite(Number(r.lng)) && isFinite(Number(r.lat))), 'sites must expose lng/lat for Navara GIS');
   const idEdit = await call('POST', '/twin/ops', { action: 'updateCell', tableId: 'assets', rowId: 'a1', fieldId: 'id', value: 'hacked-id', reason: '主键不可修改测试' }, adminTok);
@@ -2474,6 +2480,21 @@ await test('多维表格工作区：多字段关系同步、联动操作与版�
   assert(missingReason.status === 400 && missingReason.data.error === 'reason_required', 'twin PUT must require reason');
   // 恢复默认标题，避免影响后续测试数据外观（可选）
   wsNow.title = '智算基础设施数字孪生'; await call('PUT', '/twin', { workspace: wsNow, expectedUpdatedAt: put.data.updatedAt, reason: '恢复标题' }, adminTok);
+});
+await test('平台管理员空角色拒绝、用户详情主角色兜底', async () => {
+  const badRole = await call('PATCH', '/platform/admins/p_owner', { roleId: '', reason: '空角色校验' }, ownerToken);
+  assert(badRole.status === 400 && badRole.data.error === 'role_invalid', 'platform admin PATCH empty roleId must fail');
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  const adminTok = adminLogin.data.token;
+  const roles = await call('GET', '/roles?scope=tenant', undefined, adminTok);
+  const workerRole = (roles.data.roles || []).find((r) => r.roleKey && !['tenant_reader', 'tenant_admin'].includes(r.roleKey));
+  const stamp = Date.now().toString(36);
+  const created = await call('POST', '/tenant/users', { email: 'primaryfallback' + stamp + '@test.example', nickname: '主角色兜底用户', roleId: workerRole.id, password: 'PrimaryLink#87!' }, adminTok);
+  assert(created.status === 200 && created.data.user, 'create primary fallback user failed');
+  const uid = created.data.user.id;
+  sqlite.prepare('DELETE FROM mt_tenant_user_roles WHERE user_id=?').run(uid);
+  const detail = await call('GET', '/tenant/users/' + uid, undefined, adminTok);
+  assert(detail.status === 200 && (detail.data.roles || []).some((r) => r.id === workerRole.id), 'user detail roles must include primary role_id even without link row');
 });
 await test('平台重置租户管理员密码同时作废其公开密码重置令牌', async () => {
   const adminRow = sqlite.prepare("SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)='admin@test.example' AND deleted_at IS NULL").get(tenantId);
