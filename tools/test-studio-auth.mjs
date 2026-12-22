@@ -898,6 +898,12 @@ await test('前端静态断言：app.js/admin.js 无浏览器 GitHub Token 存�
   assert(moonJs.includes('initThree') && moonJs.includes('initCanvas2D') && moonJs.includes('ACESFilmicToneMapping') && moonJs.includes('getMaxAnisotropy') && moonJs.includes('setPixelRatio'), 'moon scene must support high quality WebGL and Canvas fallback');
   assert(moonJs.includes('hab_core') && moonJs.includes('console_main') && moonJs.includes('astronaut_1') && moonJs.includes('buildSurfaceObject') && moonJs.includes('buildInteriorObject'), 'moon scene must contain surface and interior equipment/crew');
   assert(moonJs.includes('pointerdown') && moonJs.includes('dragPlane') && moonJs.includes('data-moon-param') && moonJs.includes('data-moon-enter') && moonJs.includes('intersectObjects'), 'moon scene must support click, drag, parameter and interior interaction');
+  assert(moonJs.includes('/assets/img/moon/2k_moon.jpg') && moonJs.includes('/assets/img/moon/2k_earth_daymap.jpg') && moonJs.includes('/assets/img/moon/2k_earth_clouds.jpg') && moonJs.includes('/assets/img/moon/8k_stars_milky_way.jpg') && moonJs.includes('Solar System Scope'), 'moon scene must load real high-resolution textures with attribution');
+  assert(moonJs.includes('sun.castShadow = true') && moonJs.includes('shadow.mapSize.set(2048, 2048)') && moonJs.includes('setInteriorZone') && moonJs.includes('data-moon-obj-status') && moonJs.includes('efficiency') && moonJs.includes('backingDpr'), 'moon scene must support shadows, interior zones, object status/efficiency and high-DPI canvas');
+  for (const [name, minSize] of [['2k_moon.jpg', 800000], ['2k_earth_daymap.jpg', 350000], ['2k_earth_clouds.jpg', 700000], ['8k_stars_milky_way.jpg', 1500000]]) {
+    const buf = await readFile(path.join(ROOT, 'assets/img/moon', name));
+    assert(buf.length >= minSize, 'moon texture asset missing or too small: ' + name);
+  }
   assert(twinJs.includes('openEditRelation') && twinJs.includes('data-tw-rel-edit') && twinJs.includes('duplicateRow') && twinJs.includes('data-tw-dup-row'), 'twin relation editing and row duplication UI');
   assert(admin.includes("site: '站点设置'") && admin.includes("integrations: '第三方服务'"), 'settings audit labels must be localized');
   assert(twinJs.includes('tw-cell-readonly') && twinJs.includes('记录ID为主键'), 'twin grid record id cell must be readonly');

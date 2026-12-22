@@ -65,9 +65,14 @@ POST /api/admin/twin/ops
 - **进入内部**：点击月面居住舱/气闸舱或选中后点「进入基地内部」，双指/双击亦可进入；内部可点「返回月面基地」。
 - **交互与移动**：拖拽旋转视角、滚轮缩放、点击对象选中；选中后拖拽或方向键移动、Q/E 旋转、面板滑杆精确调整 X/Z/旋转/缩放；对象变更按 700ms 防抖写入 `scene_dc.scene.moonState`。
 - **参数调节**：月面重力、能源输出、氧浓度、舱温、内部照明、渲染清晰度（pixelRatio 50%–150%）；能源/氧浓度异常会改变基地标记与着陆区状态色；内部照明实时改变舱内灯光。
-- **画质**：真实浏览器使用 Three.js WebGL PBR，ACES 色调映射、PCFSoft 阴影、高各向异性过滤 1024 程序化月面/地球/太阳能板纹理、GPU 像素比自适应；无头/WebGL 不可用时自动回退 Canvas2D（保留同样的导航、选择和参数逻辑）。
+- **画质**：真实浏览器使用 Three.js WebGL PBR，ACES 色调映射、PCFSoft 2048×2048 阴影、高各向异性过滤、真实高清纹理（`assets/img/moon/`：2K 月球、2K 地球昼面、2K 云层、8K 银河天穹，Solar System Scope CC BY 4.0，加载失败保留程序化纹理），渲染清晰度支持 50%–200% pixelRatio；Canvas2D 回退按设备像素比（最高 2×）重采样保持高分屏清晰度。
+- **对象级参数**：每个场景对象除位置/旋转/缩放外，支持调整运行状态（运行中/待机/告警）与运行效率 0–100%；3D 状态灯和 Canvas 状态点实时反映状态/效率，内部舱室按主控舱、生态生命保障舱、乘员生活舱自动聚焦对应对象。
 - **性能与资源**：仅在切换 Moon 模式时按需加载 `assets/js/scene3d-moon.js`；离开视图自动 dispose 渲染器、几何体、纹理与事件监听。
 - **验证边界**：自动测试当前覆盖 Canvas2D 回退下的加载、四级切换、进入内部、参数调节、对象移动与后端持久化；真实 GPU 下的 WebGL 原画质观感需在真机浏览器复核。
+
+## 真实纹理来源与许可
+
+`assets/img/moon/` 素材来自 [Solar System Scope](https://www.solarsystemscope.com/textures/)，采用 CC BY 4.0 许可；HUD 与 [assets/img/moon/README.md](../assets/img/moon/README.md) 保留署名。若无法访问或加载失败，场景自动使用程序化纹理。
 
 ## 可选 Navara GIS 地球模式
 

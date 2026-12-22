@@ -32,6 +32,12 @@
     { id: 'astronaut_cmd', name: '值守航天员', kind: 'human', x: -0.6, z: -1.5, w: 0.8, h: 1.8, color: '#f0f3f8' },
     { id: 'astronaut_sci', name: '科研航天员', kind: 'human', x: 2.1, z: 0.4, w: 0.8, h: 1.8, color: '#f0f3f8' }
   ];
+  var INTERIOR_ZONES = [
+    { id: 'control', name: '主控舱', desc: '飞行控制 / 能源调度 / 值守乘员', x: 0, z: -3.2, color: 0x4fd8ff, objects: ['console_main', 'rack_power', 'astronaut_cmd'] },
+    { id: 'life', name: '生态生命保障舱', desc: '水培农业 / 生命保障机柜', x: -3.6, z: 1.8, color: 0x56dc8c, objects: ['rack_life', 'hydro_bed'] },
+    { id: 'living', name: '乘员生活舱', desc: '餐饮 / 睡眠 / 科研乘员', x: 3.2, z: 2.2, color: 0xffc76b, objects: ['crew_table', 'bed_crew', 'astronaut_sci'] }
+  ];
+  function objectZone(id) { var z = INTERIOR_ZONES.filter(function (zz) { return zz.objects.indexOf(id) >= 0; })[0]; return z ? z.id : 'control'; }
   var DEFAULT_PARAMS = { gravity: 1.62, power: 86, oxygen: 94, habitatTemp: 22, interiorLight: 78, quality: 100 };
   function clone(v) { return JSON.parse(JSON.stringify(v)); }
   function mergeState(raw) {
@@ -40,10 +46,19 @@
     var objects = {};
     [].concat(SURFACE_OBJECTS, INTERIOR_OBJECTS).forEach(function (o) {
       var saved = raw.objects && raw.objects[o.id] ? raw.objects[o.id] : {};
-      objects[o.id] = { x: Number.isFinite(Number(saved.x)) ? Number(saved.x) : o.x, z: Number.isFinite(Number(saved.z)) ? Number(saved.z) : o.z, rot: Number.isFinite(Number(saved.rot)) ? Number(saved.rot) : 0, scale: Number.isFinite(Number(saved.scale)) ? Math.max(0.4, Math.min(2.5, Number(saved.scale))) : 1 };
+      objects[o.id] = {
+        x: Number.isFinite(Number(saved.x)) ? Number(saved.x) : o.x,
+        z: Number.isFinite(Number(saved.z)) ? Number(saved.z) : o.z,
+        rot: Number.isFinite(Number(saved.rot)) ? Number(saved.rot) : 0,
+        scale: Number.isFinite(Number(saved.scale)) ? Math.max(0.4, Math.min(2.5, Number(saved.scale))) : 1,
+        status: ['online', 'standby', 'warning'].indexOf(saved.status) >= 0 ? saved.status : 'online',
+        efficiency: Number.isFinite(Number(saved.efficiency)) ? Math.max(0, Math.min(100, Number(saved.efficiency))) : 88
+      };
     });
-    return { level: ['space', 'moon', 'surface', 'interior'].indexOf(raw.level) >= 0 ? raw.level : 'surface', selectedId: raw.selectedId || '', params: params, objects: objects };
+    return { level: ['space', 'moon', 'surface', 'interior'].indexOf(raw.level) >= 0 ? raw.level : 'surface', zone: INTERIOR_ZONES.some(function (z) { return z.id === raw.zone; }) ? raw.zone : 'control', selectedId: raw.selectedId || '', params: params, objects: objects };
   }
+  function statusLabel(st) { return st === 'warning' ? '告警' : (st === 'standby' ? '待机' : '运行中'); }
+  function statusColor(st) { return st === 'warning' ? '#ff9a45' : (st === 'standby' ? '#62b8ff' : '#45e59a'); }
   function el(tag, cls, html) { var n = document.createElement(tag); if (cls) n.className = cls; if (html != null) n.innerHTML = html; return n; }
   function hex(c) { try { return new THREE.Color(c); } catch (e) { return new THREE.Color(0xffffff); } }
 
@@ -82,6 +97,7 @@
       hud.appendChild(el('div', 'moon-brand', '<span class="moon-brand-dot"></span>MOONBASE ALPHA <em>数字孪生</em>'));
       hud.appendChild(crumb);
       hud.appendChild(levelTitle); hud.appendChild(levelSub); hud.appendChild(levelDesc); hud.appendChild(metrics);
+      hud.appendChild(el('div', 'moon-credits', '纹理：Solar System Scope · CC BY 4.0'));
 
       var side = el('aside', 'moon-panel');
       side.appendChild(el('div', 'moon-panel-title', '场景检视与参数'));
@@ -100,7 +116,7 @@
         ['oxygen', '舱内氧浓度', 0, 100, 1, '%'],
         ['habitatTemp', '舱内温度', -40, 50, 1, '℃'],
         ['interiorLight', '内部照明', 0, 100, 1, '%'],
-        ['quality', '渲染清晰度', 50, 150, 5, '%']
+        ['quality', '渲染清晰度', 50, 200, 5, '%']
       ];
       var paramInputs = {};
       paramDefs.forEach(function (pd) {
@@ -135,10 +151,28 @@
       sideActions.appendChild(resetBtn); sideActions.appendChild(resetAllBtn); sideActions.appendChild(fullBtn);
       side.appendChild(sideActions);
       var hint = el('div', 'moon-hint', '拖动旋转 · 滚轮缩放 · 点击对象选中 · 拖拽选中对象移动 · 方向键微调 · 双击居住舱进入内部');
-      root.appendChild(canvasHost); root.appendChild(hud); root.appendChild(side); root.appendChild(hint);
+      var zoneBar = el('div', 'moon-zones');
+      zoneBar.setAttribute('role', 'tablist'); zoneBar.setAttribute('aria-label', '基地内部舱室分区'); zoneBar.hidden = true;
+      INTERIOR_ZONES.forEach(function (z) {
+        var zb = el('button', 'moon-zone-btn', z.name);
+        zb.type = 'button'; zb.setAttribute('data-moon-zone', z.id); zb.title = z.desc;
+        zb.addEventListener('click', function () { setInteriorZone(z.id); });
+        zoneBar.appendChild(zb);
+      });
+      root.appendChild(canvasHost); root.appendChild(hud); root.appendChild(zoneBar); root.appendChild(side); root.appendChild(hint);
       container.innerHTML = ''; container.appendChild(root);
 
       function levelDef(id) { return LEVELS.filter(function (l) { return l.id === id; })[0] || LEVELS[2]; }
+      function setInteriorZone(id) {
+        if (!INTERIOR_ZONES.some(function (z) { return z.id === id; })) return;
+        state.zone = id;
+        if (state.level !== 'interior') { state.level = 'interior'; state.selectedId = ''; }
+        if (handle) { if (handle.setLevel) handle.setLevel('interior'); if (handle.setInteriorZone) handle.setInteriorZone(id); }
+        refreshHud(); renderControls(); emitState();
+      }
+      function selectedStatusControls(o) {
+        // 在 objControls 内追加运行状态与效率控件（由 renderControls 调用）
+      }
       function currentDefs() { return state.level === 'interior' ? INTERIOR_OBJECTS : (state.level === 'surface' ? SURFACE_OBJECTS : []); }
       function selectedDef() { return [].concat(SURFACE_OBJECTS, INTERIOR_OBJECTS).filter(function (o) { return o.id === state.selectedId; })[0] || null; }
       function isInteriorSelected() { var o = selectedDef(); return !!(o && o.interior); }
@@ -167,9 +201,12 @@
           var out = root.querySelector('[data-moon-out="' + k + '"]'); if (out) out.textContent = Number(p[k]).toFixed(k === 'gravity' ? 2 : 0) + (k === 'gravity' ? ' m/s²' : (k === 'habitatTemp' ? ' ℃' : '%'));
         });
         enterBtn.textContent = state.level === 'interior' ? '← 返回月面基地' : (state.level === 'surface' ? '进入基地内部 →' : '前往月面基地 →');
-        enterBtn.style.display = (state.level === 'space' || state.level === 'moon') ? 'inline-flex' : 'inline-flex';
+        enterBtn.style.display = 'inline-flex';
+        zoneBar.hidden = state.level !== 'interior';
+        Array.prototype.forEach.call(zoneBar.querySelectorAll('[data-moon-zone]'), function (b) { var active = b.getAttribute('data-moon-zone') === state.zone; b.classList.toggle('active', active); b.setAttribute('aria-selected', active ? 'true' : 'false'); });
+        if (state.level === 'interior') { var zdef = INTERIOR_ZONES.filter(function (z) { return z.id === state.zone; })[0]; if (zdef) levelSub.textContent = ld.sub + ' · ' + zdef.name + '（' + zdef.desc + '）'; }
         var sel = selectedDef();
-        objInfo.innerHTML = sel ? '<b>' + sel.name + '</b><span>类型：' + kindName(sel.kind) + (sel.interior ? ' · 可进入内部' : '') + '</span>' : '<span class="moon-muted">未选中对象。可从上方列表选择，或直接点击 3D 场景对象。</span>';
+        objInfo.innerHTML = sel ? '<b>' + sel.name + '</b><span>类型：' + kindName(sel.kind) + (sel.interior ? ' · 可进入内部' : '') + ' · 状态：' + statusLabel(state.objects[sel.id].status) + ' · 效率 ' + Math.round(state.objects[sel.id].efficiency) + '%</span>' : '<span class="moon-muted">未选中对象。可从上方列表选择，或直接点击 3D 场景对象。</span>';
         var showControls = !!sel;
         objControls.style.display = showControls ? 'grid' : 'none';
         if (showControls) {
@@ -198,17 +235,28 @@
           });
           objControls.appendChild(row);
         });
+        var statRow = el('label', 'moon-obj-row moon-obj-status-row');
+        statRow.innerHTML = '<span>运行状态</span><select class="moon-select moon-mini-select" data-moon-obj-status><option value="online">运行中</option><option value="standby">待机</option><option value="warning">告警</option></select>';
+        var statSel = statRow.querySelector('select');
+        statSel.addEventListener('change', function () { var o = selectedDef(); if (!o) return; state.objects[o.id].status = statSel.value; applyObjectTransforms(); refreshHud(); emitState(); });
+        objControls.appendChild(statRow);
+        var effRow = el('label', 'moon-obj-row');
+        effRow.innerHTML = '<span>运行效率</span><input type="range" data-moon-obj="efficiency" min="0" max="100" step="1"><output data-moon-obj-out="efficiency"></output>';
+        var effInp = effRow.querySelector('input');
+        effInp.addEventListener('input', function () { var o = selectedDef(); if (!o) return; state.objects[o.id].efficiency = Number(effInp.value); applyObjectTransforms(); updateObjOut('efficiency'); refreshHud(); emitState(); });
+        objControls.appendChild(effRow);
         refreshHud(); refreshSelection();
       }
       function updateObjOut(k) {
         var sel = selectedDef(); if (!sel) return; var o = state.objects[sel.id]; var out = objControls.querySelector('[data-moon-obj-out="' + k + '"]');
-        if (out) out.textContent = k === 'rot' ? Math.round(o[k]) + '°' : (k === 'scale' ? Number(o[k]).toFixed(2) + '×' : Number(o[k]).toFixed(1));
+        if (out) out.textContent = k === 'rot' ? Math.round(o[k]) + '°' : (k === 'scale' ? Number(o[k]).toFixed(2) + '×' : (k === 'efficiency' ? Math.round(o[k]) + '%' : Number(o[k]).toFixed(1)));
       }
       function refreshSelection() {
         var sel = selectedDef(); if (!sel) return;
         var o = state.objects[sel.id];
         objSelect.value = sel.id;
-        ['x', 'z', 'rot', 'scale'].forEach(function (k) { var inp = objControls.querySelector('[data-moon-obj="' + k + '"]'); if (inp) inp.value = o[k]; updateObjOut(k); });
+        ['x', 'z', 'rot', 'scale', 'efficiency'].forEach(function (k) { var inp = objControls.querySelector('[data-moon-obj="' + k + '"]'); if (inp) inp.value = o[k]; updateObjOut(k); });
+        var stSel = objControls.querySelector('[data-moon-obj-status]'); if (stSel) stSel.value = o.status || 'online';
       }
       function selectObject(id) {
         if (!id) { state.selectedId = ''; }
@@ -227,7 +275,7 @@
       function initThree() {
         if (typeof THREE === 'undefined') throw new Error('Three.js 未加载');
         var renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2) * Math.max(0.5, state.params.quality / 100));
+        renderer.setPixelRatio(Math.min(3, Math.min(window.devicePixelRatio || 1, 2) * Math.max(0.5, state.params.quality / 100)));
         renderer.outputEncoding = THREE.sRGBEncoding;
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
         renderer.toneMappingExposure = 1.12;
@@ -318,12 +366,23 @@
 
         // ---- 光照 ----
         scene.add(new THREE.HemisphereLight(0xa8c4ff, 0x1a1d26, 0.55));
-        var sun = new THREE.DirectionalLight(0xfff5e0, 2.4); sun.position.set(-22, 28, 18); scene.add(sun);
+        var sun = new THREE.DirectionalLight(0xfff5e0, 2.4); sun.position.set(-22, 28, 18); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.camera.left = -24; sun.shadow.camera.right = 24; sun.shadow.camera.top = 24; sun.shadow.camera.bottom = -24; sun.shadow.camera.near = 1; sun.shadow.camera.far = 80; sun.shadow.bias = -0.0005; scene.add(sun);
         var fill = new THREE.DirectionalLight(0x8fb8ff, 0.45); fill.position.set(20, 8, -22); scene.add(fill);
         var point = new THREE.PointLight(0x66ccff, 0.8, 30); point.position.set(0, 8, 6); scene.add(point);
 
         // ---- 太空组 ----
         var spaceGroup = new THREE.Group(); scene.add(spaceGroup);
+        function loadImageTexture(url, onLoad) {
+          try {
+            new THREE.TextureLoader().load(url, function (tex) {
+              tex.encoding = THREE.sRGBEncoding; tex.anisotropy = Math.min(16, texLoaderAniso);
+              try { tex.needsUpdate = true; } catch (e) {}
+              addDisposable(tex); if (onLoad) onLoad(tex);
+            }, undefined, function () { /* 加载失败保留程序化纹理 */ });
+          } catch (e) {}
+        }
+        var skyDome = new THREE.Mesh(new THREE.SphereGeometry(170, 48, 32), new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.BackSide, depthWrite: false })); addDisposable(skyDome.geometry); addDisposable(skyDome.material); scene.add(skyDome);
+        loadImageTexture('/assets/img/moon/8k_stars_milky_way.jpg', function (tex) { skyDome.material.map = tex; skyDome.material.color.setHex(0x8fa4c4); skyDome.material.needsUpdate = true; });
         var earthTex = makeEarthTexture(1024);
         var earthMat = new THREE.MeshStandardMaterial({ map: earthTex, roughness: 0.85, metalness: 0.02 }); addDisposable(earthMat);
         var earthGeo = new THREE.SphereGeometry(3.2, 64, 48); addDisposable(earthGeo);
@@ -362,6 +421,7 @@
         var selectionRing = new THREE.Mesh(new THREE.RingGeometry(0.6, 0.8, 40), new THREE.MeshBasicMaterial({ color: 0x48e2ff, side: THREE.DoubleSide, transparent: true, opacity: 0.9, depthWrite: false })); selectionRing.rotation.x = -Math.PI / 2; selectionRing.position.y = 0.12; selectionRing.visible = false; surfaceGroup.add(selectionRing);
         var interactive = [];
         var objectNodes = {};
+        var statusLights = {};
         var labelSprites = {};
         function mat(color, opts) { opts = opts || {}; var m = new THREE.MeshStandardMaterial({ color: hex(color), roughness: opts.roughness != null ? opts.roughness : 0.52, metalness: opts.metalness != null ? opts.metalness : 0.45, emissive: opts.emissive || 0x000000, emissiveIntensity: opts.emissiveIntensity || 0 }); addDisposable(m); return m; }
         function addPart(group, geo, material, x, y, z, rx, ry, rz) { var m = new THREE.Mesh(geo, material); m.position.set(x || 0, y || 0, z || 0); if (rx) m.rotation.x = rx; if (ry) m.rotation.y = ry; if (rz) m.rotation.z = rz; m.castShadow = true; m.receiveShadow = true; group.add(m); return m; }
@@ -426,7 +486,10 @@
           }
           g.userData = { moonId: o.id, kind: o.kind, label: o.name };
           g.traverse(function (ch) { if (ch.isMesh) { ch.userData.moonId = o.id; interactive.push(ch); } });
-          var label = makeLabelSprite(o.name); label.position.set(0, Math.max(2.2, o.kind === 'comm' ? 7.4 : (o.kind === 'habitat' ? o.w * 0.42 + 1.5 : o.h + 0.7)), 0); g.add(label); labelSprites[o.id] = label;
+          var labelY = Math.max(2.2, o.kind === 'comm' ? 7.4 : (o.kind === 'habitat' ? o.w * 0.42 + 1.5 : o.h + 0.7));
+          var label = makeLabelSprite(o.name); label.position.set(0, labelY, 0); g.add(label); labelSprites[o.id] = label;
+          var slMat = new THREE.MeshBasicMaterial({ color: 0x45e59a }); addDisposable(slMat);
+          var sl = new THREE.Mesh(new THREE.SphereGeometry(0.1, 12, 10), slMat); sl.position.set(1.08, labelY + 0.02, 0); g.add(sl); statusLights[o.id] = sl;
           return g;
         }
         var surfaceIds = SURFACE_OBJECTS.map(function (o) { return o.id; });
@@ -496,19 +559,57 @@
           }
           g.userData = { moonId: o.id, kind: o.kind, label: o.name };
           g.traverse(function (ch) { if (ch.isMesh) { ch.userData.moonId = o.id; interactive.push(ch); } });
-          var label = makeLabelSprite(o.name); label.position.set(0, o.kind === 'rack' ? 3.25 : (o.kind === 'human' ? 2.25 : o.h + 0.65), 0); label.scale.set(1.9, 0.44, 1); g.add(label); labelSprites[o.id] = label;
+          var labelY2 = o.kind === 'rack' ? 3.25 : (o.kind === 'human' ? 2.25 : o.h + 0.65);
+          var label = makeLabelSprite(o.name); label.position.set(0, labelY2, 0); label.scale.set(1.9, 0.44, 1); g.add(label); labelSprites[o.id] = label;
+          var slMat2 = new THREE.MeshBasicMaterial({ color: 0x45e59a }); addDisposable(slMat2);
+          var sl2 = new THREE.Mesh(new THREE.SphereGeometry(0.085, 12, 10), slMat2); sl2.position.set(0.8, labelY2 + 0.02, 0); g.add(sl2); statusLights[o.id] = sl2;
           return g;
         }
         INTERIOR_OBJECTS.forEach(function (o) { var node = buildInteriorObject(o); objectNodes[o.id] = node; interiorGroup.add(node); });
 
+        // 真实高清纹理（Solar System Scope CC BY 4.0）：加载成功后替换程序化占位纹理，失败自动保留占位。
+        var earthCloudsMesh = null;
+        loadImageTexture('/assets/img/moon/2k_earth_daymap.jpg', function (tex) { earthMat.map = tex; earthMat.needsUpdate = true; });
+        loadImageTexture('/assets/img/moon/2k_earth_clouds.jpg', function (tex) {
+          var cloudMat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.62, blending: THREE.AdditiveBlending, depthWrite: false }); addDisposable(cloudMat);
+          var cloudGeo = new THREE.SphereGeometry(3.245, 64, 48); addDisposable(cloudGeo);
+          earthCloudsMesh = new THREE.Mesh(cloudGeo, cloudMat); earthCloudsMesh.position.copy(earthMesh.position); spaceGroup.add(earthCloudsMesh);
+        });
+        loadImageTexture('/assets/img/moon/2k_moon.jpg', function (tex) {
+          moonMat.map = tex; moonMat.bumpMap = tex; moonMat.bumpScale = 0.035; moonMat.needsUpdate = true;
+          var gt = tex.clone(); gt.wrapS = gt.wrapT = THREE.RepeatWrapping; gt.repeat.set(7, 7); gt.encoding = THREE.sRGBEncoding; gt.anisotropy = Math.min(16, texLoaderAniso); gt.needsUpdate = true; addDisposable(gt);
+          groundMat.map = gt; groundMat.bumpMap = gt; groundMat.bumpScale = 0.07; groundMat.color.setHex(0xdfe2e8); groundMat.needsUpdate = true;
+          winMat.map = tex; winMat.color.setHex(0xffffff); winMat.needsUpdate = true;
+        });
+        // 内部舱室分区：半高隔断与地面舱室标记
+        var partitionMat = mat('#414e5f', { roughness: 0.62, metalness: 0.35 });
+        addPart(interiorGroup, new THREE.BoxGeometry(0.16, 2.35, 2.6), partitionMat, -2.45, 1.18, 3.7);
+        addPart(interiorGroup, new THREE.BoxGeometry(0.16, 2.35, 2.6), partitionMat, 2.45, 1.18, 3.7);
+        addPart(interiorGroup, new THREE.BoxGeometry(0.22, 0.1, 2.6), mat('#5ad8ff', { roughness: 0.25, metalness: 0.2, emissive: 0x1c7fa8, emissiveIntensity: 0.7 }), -2.45, 2.37, 3.7);
+        addPart(interiorGroup, new THREE.BoxGeometry(0.22, 0.1, 2.6), mat('#ffc76b', { roughness: 0.25, metalness: 0.2, emissive: 0xa66d18, emissiveIntensity: 0.7 }), 2.45, 2.37, 3.7);
+        INTERIOR_ZONES.forEach(function (z) {
+          var padMat = new THREE.MeshBasicMaterial({ color: z.color, transparent: true, opacity: 0.2, side: THREE.DoubleSide, depthWrite: false }); addDisposable(padMat);
+          var pad = new THREE.Mesh(new THREE.CircleGeometry(1.35, 32), padMat); pad.rotation.x = -Math.PI / 2; pad.position.set(z.x, 0.05, z.z); interiorGroup.add(pad);
+          var zl = makeLabelSprite(z.name); zl.scale.set(1.75, 0.4, 1); zl.position.set(z.x, 0.42, z.z + 0.6); interiorGroup.add(zl);
+        });
         // ---- 相机控制 ----
         var cam = { yaw: 0.55, pitch: 0.34, dist: 24, target: new THREE.Vector3(0, 1.5, 0) };
         var camAnim = null;
+        function zonePreset(zoneId) {
+          if (zoneId === 'life') return { yaw: -0.35, pitch: 0.22, dist: 9.2, target: new THREE.Vector3(-2.2, 1.2, 0.9) };
+          if (zoneId === 'living') return { yaw: 0.42, pitch: 0.24, dist: 9.2, target: new THREE.Vector3(2.3, 1.2, 1.2) };
+          return { yaw: 0, pitch: 0.14, dist: 11.6, target: new THREE.Vector3(0, 1.5, -2.2) };
+        }
         function cameraPreset(id) {
           if (id === 'space') return { yaw: 0.65, pitch: 0.22, dist: 26, target: new THREE.Vector3(0, 0, 0) };
           if (id === 'moon') return { yaw: 0.3, pitch: 0.15, dist: 16, target: new THREE.Vector3(0, 0, 0) };
-          if (id === 'interior') return { yaw: 0, pitch: 0.12, dist: 12.5, target: new THREE.Vector3(0, 1.5, -1.8) };
+          if (id === 'interior') return zonePreset(state.zone);
           return { yaw: 0.55, pitch: 0.32, dist: 25, target: new THREE.Vector3(0, 1.8, 0) };
+        }
+        function setInteriorZone(zoneId) {
+          if (state.level !== 'interior') return;
+          var p = zonePreset(zoneId);
+          camAnim = { t0: performance.now(), dur: 650, from: { yaw: cam.yaw, pitch: cam.pitch, dist: cam.dist, target: cam.target.clone() }, to: p };
         }
         function updateCamera() {
           var t = cam.target; var cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
@@ -517,6 +618,7 @@
         }
         function setLevel(id) {
           spaceGroup.visible = id === 'space'; moonGroup.visible = id === 'moon'; surfaceGroup.visible = id === 'surface'; interiorGroup.visible = id === 'interior';
+          skyDome.visible = id !== 'interior';
           spaceGroupSurfaceEarth.visible = id === 'surface';
           if (id === 'surface') surfaceGroup.add(spaceGroupSurfaceEarth); else scene.add(spaceGroupSurfaceEarth);
           var p = cameraPreset(id); camAnim = { t0: performance.now(), dur: 850, from: { yaw: cam.yaw, pitch: cam.pitch, dist: cam.dist, target: cam.target.clone() }, to: p };
@@ -527,6 +629,8 @@
             var node = objectNodes[o.id]; var saved = state.objects[o.id] || { x: o.x, z: o.z, rot: 0, scale: 1 };
             if (!node) return;
             node.position.x = saved.x; node.position.z = saved.z; node.scale.setScalar(saved.scale || 1); node.rotation.y = (saved.rot || 0) * Math.PI / 180;
+            var sl = statusLights[o.id];
+            if (sl) { sl.material.color.setHex(saved.status === 'warning' ? 0xff9147 : (saved.status === 'standby' ? 0x5bb8ff : 0x45e59a)); sl.scale.setScalar(0.72 + (Number(saved.efficiency) || 0) / 110); }
           });
           updateSelectionRing();
         }
@@ -541,7 +645,7 @@
         // 参数应用
         function applySceneParams() {
           var p = state.params;
-          renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2) * Math.max(0.5, p.quality / 100));
+          renderer.setPixelRatio(Math.min(3, Math.min(window.devicePixelRatio || 1, 2) * Math.max(0.5, p.quality / 100)));
           renderer.setSize(canvasHost.clientWidth || 960, canvasHost.clientHeight || 540, false);
           interiorPoint.intensity = 0.3 + (p.interiorLight / 100) * 2.2;
           interiorAmbient.intensity = 0.15 + (p.interiorLight / 100) * 0.9;
@@ -638,6 +742,7 @@
           }
           updateCamera();
           earthMesh.rotation.y += dt * 0.06; moonLarge.rotation.y += dt * 0.025; spaceMoon.rotation.y += dt * 0.03; spaceGroupSurfaceEarth.rotation.y += dt * 0.04; moonEarth.rotation.y += dt * 0.05;
+          if (earthCloudsMesh) earthCloudsMesh.rotation.y += dt * 0.075; skyDome.rotation.y += dt * 0.004;
           pin.scale.setScalar(1 + Math.sin(now * 0.003) * 0.12); selectionRing.material.opacity = 0.65 + Math.sin(now * 0.005) * 0.25;
           var rover = objectNodes['rover_1']; if (rover && state.level === 'surface' && state.selectedId !== 'rover_1') { var rv = state.objects['rover_1']; rover.position.x = rv.x + Math.sin(now * 0.00055) * 0.35; rover.rotation.y = (rv.rot || 0) * Math.PI / 180 + Math.sin(now * 0.00055) * 0.18; }
           var dish = objectNodes['comm_tower']; if (dish) dish.rotation.y = Math.sin(now * 0.0004) * 0.16;
@@ -653,6 +758,7 @@
         return {
           engine: 'three-webgl', scene: scene, camera: camera, renderer: renderer,
           setLevel: function (id) { setLevel(id); applySceneParams(); },
+          setInteriorZone: setInteriorZone,
           applyParams: applySceneParams,
           applyObjectTransforms: function () { applyObjectTransforms(); },
           refreshSelection: function () { applyObjectTransforms(); },
@@ -666,6 +772,15 @@
         var canvas = document.createElement('canvas'); canvas.className = 'moon-2d-canvas'; canvas.width = 960; canvas.height = 540; canvas.setAttribute('aria-label', '月面基地多尺度数字孪生场景'); canvas.tabIndex = 0;
         canvasHost.appendChild(canvas);
         var ctx = canvas.getContext('2d', { willReadFrequently: true });
+        var backingDpr = Math.min(window.devicePixelRatio || 1, 2);
+        function resizeBacking() {
+          var r = canvas.getBoundingClientRect(); var cw = Math.max(320, r.width || 960), ch = Math.max(180, r.height || 540);
+          var w = Math.round(cw * backingDpr), h = Math.round(ch * backingDpr);
+          if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+        }
+        var backingObs = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(function () { resizeBacking(); }) : null;
+        if (backingObs) backingObs.observe(canvasHost);
+        disposeFns.push(function () { if (backingObs) backingObs.disconnect(); });
         var hitBoxes = []; var raf = 0; var dragId = ''; var dragOffset = { x: 0, z: 0 }; var pointerDown = null; var lastClick = 0;
         function stars() { var arr = []; var s = 4711; function rnd() { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; } for (var i = 0; i < 360; i++) arr.push({ x: rnd() * 960, y: rnd() * 540, r: rnd() * 1.4 + 0.3, a: 0.35 + rnd() * 0.65, tw: rnd() * 6 }); return arr; }
         var starArr = stars();
@@ -752,9 +867,12 @@
           ctx.restore();
           if (selected) { ctx.strokeStyle = '#5be4ff'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.ellipse(baseX, baseY + 4, Math.max(22, w * 0.55), Math.max(8, h * 0.16), 0, 0, Math.PI * 2); ctx.stroke(); }
           drawLabel(o.name, baseX, baseY - h - 4, selected ? '#6fe4ff' : 'rgba(90,170,230,.55)', selected);
+          var sDot = statusColor(saved.status || 'online'); ctx.fillStyle = sDot; ctx.beginPath(); ctx.arc(baseX + Math.max(18, w * 0.45), baseY - h - 14, 4.2 + (Number(saved.efficiency) || 0) / 160, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = 'rgba(0,0,0,.65)'; ctx.lineWidth = 1; ctx.stroke();
           hitBoxes.push({ id: o.id, x: baseX - Math.max(w, 42) / 2, y: baseY - h - 24, w: Math.max(w, 42), h: h + 32 });
         }
         function draw() {
+          resizeBacking();
+          var sx = canvas.width / 960, sy = canvas.height / 540; ctx.setTransform(sx, 0, 0, sy, 0, 0);
           ctx.clearRect(0, 0, 960, 540); hitBoxes = [];
           var t = performance.now(); var p = state.params;
           if (state.level === 'space') {
@@ -796,9 +914,12 @@
             ctx.fillStyle = 'rgba(190,225,255,' + (0.3 + light * 0.7) + ')'; [220, 480, 740].forEach(function (lx) { ctx.fillRect(lx - 45, 82, 90, 9); });
             // 地板网格
             ctx.strokeStyle = 'rgba(130,165,195,.16)'; ctx.lineWidth = 1; for (var fl = 240; fl <= 720; fl += 40) { ctx.beginPath(); ctx.moveTo(fl, 320); ctx.lineTo(480 + (fl - 480) * 1.6, 520); ctx.stroke(); } for (var fy = 330; fy <= 520; fy += 38) { ctx.beginPath(); ctx.moveTo(260 - (fy - 320) * 0.4, fy); ctx.lineTo(700 + (fy - 320) * 0.4, fy); ctx.stroke(); }
-            var ilist = INTERIOR_OBJECTS.map(function (o) { return { o: o, saved: state.objects[o.id] || { x: o.x, z: o.z, rot: 0, scale: 1 } }; }).sort(function (a, b) { return a.saved.z - b.saved.z; });
-            ilist.forEach(function (it) { drawObject2D(it.o, it.saved, 'interior', t); });
+            var zoneDef = INTERIOR_ZONES.filter(function (z) { return z.id === state.zone; })[0] || INTERIOR_ZONES[0];
+            var ilist = INTERIOR_OBJECTS.map(function (o) { return { o: o, saved: state.objects[o.id] || { x: o.x, z: o.z, rot: 0, scale: 1, status: 'online', efficiency: 88 } }; }).sort(function (a, b) { return a.saved.z - b.saved.z; });
+            ilist.forEach(function (it) { var inZone = objectZone(it.o.id) === state.zone; ctx.globalAlpha = inZone ? 1 : 0.36; drawObject2D(it.o, it.saved, 'interior', t); ctx.globalAlpha = 1; });
             ctx.fillStyle = 'rgba(230,245,255,' + (0.32 + light * 0.45) + ')'; ctx.font = '600 13px system-ui,sans-serif'; ctx.textAlign = 'left'; ctx.fillText('O₂ ' + Math.round(p.oxygen) + '%   ·   ' + Math.round(p.habitatTemp) + '℃   ·   照明 ' + Math.round(p.interiorLight) + '%', 138, 102);
+            ctx.textAlign = 'right'; ctx.fillStyle = '#9fe7ff'; ctx.font = '700 13px system-ui,sans-serif'; ctx.fillText('当前舱室 · ' + zoneDef.name, 822, 102);
+            ctx.strokeStyle = 'rgba(91,228,255,.5)'; ctx.strokeRect(128, 86, 704, 24);
           }
           raf = requestAnimationFrame(draw);
         }

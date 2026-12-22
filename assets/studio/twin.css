@@ -303,3 +303,15 @@
   .moon-panel-title, .moon-label, .moon-select, .moon-obj-info, .moon-obj-controls, .moon-btn-accent, .moon-divider, .moon-panel-subtitle, .moon-params, .moon-panel-actions { grid-column: 1 / -1; }
   .moon-hint { display: none; }
 }
+.moon-credits { font-size: 9px; color: rgba(160, 190, 220, .55); letter-spacing: .02em; }
+.moon-zones { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); z-index: 7; display: inline-flex; gap: 4px; padding: 3px; border-radius: 10px; background: rgba(5, 16, 33, .88); border: 1px solid rgba(111, 176, 225, .34); backdrop-filter: blur(10px); }
+.moon-zones[hidden] { display: none; }
+.moon-zone-btn { appearance: none; border: 1px solid transparent; background: transparent; color: #a8c9e4; font-size: 10.5px; padding: 5px 9px; border-radius: 7px; cursor: pointer; white-space: nowrap; transition: .15s; }
+.moon-zone-btn:hover { color: #fff; background: rgba(48, 105, 150, .35); }
+.moon-zone-btn.active { color: #041422; background: linear-gradient(135deg, #5ee3ff, #42b6e8); font-weight: 750; box-shadow: 0 0 12px rgba(80, 215, 255, .35); }
+.moon-obj-controls .moon-mini-select { grid-column: 2 / -1; width: 100%; padding: 4px 6px; font-size: 10.5px; }
+.moon-obj-status-row { grid-template-columns: 58px minmax(0, 1fr); }
+@media (max-width: 860px) {
+  .moon-zones { top: auto; bottom: calc(40% + 16px); left: 10px; right: 10px; transform: none; justify-content: center; flex-wrap: wrap; }
+  .moon-credits { display: none; }
+}
