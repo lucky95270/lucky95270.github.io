@@ -974,13 +974,6 @@ async function handleForgot(request, env, db, runtime) {
   if (!captureResetLink && !emailConfig.enabled) {
     fail(503, 'email_unavailable', { message: '邮件服务暂不可用，暂时无法发送重置密码邮件，请稍后重试。' });
   }
-  const emailLimit = await consumeRateLimit(
-    db,
-    await rateBucket(env, 'forgot:email', email),
-    envInt(env, 'PUBLIC_AUTH_FORGOT_EMAIL_LIMIT', 3, 1, 1000),
-    envInt(env, 'PUBLIC_AUTH_FORGOT_EMAIL_WINDOW_SEC', 3600, 1, 86400 * 30)
-  );
-
   const tenant = await resolveDefaultTenant(db, env);
   if (!tenantUsable(tenant)) {
     return respond(request, env, 'POST', { ok: true, message: FORGOT_MESSAGE }, 200, verificationHeader(verification));
@@ -988,6 +981,12 @@ async function handleForgot(request, env, db, runtime) {
   if (await blacklistMatch(db, tenant.id, '', clientIp(request))) {
     return respond(request, env, 'POST', { ok: true, message: FORGOT_MESSAGE }, 200, verificationHeader(verification));
   }
+  const emailLimit = await consumeRateLimit(
+    db,
+    await rateBucket(env, 'forgot:email', email),
+    envInt(env, 'PUBLIC_AUTH_FORGOT_EMAIL_LIMIT', 3, 1, 1000),
+    envInt(env, 'PUBLIC_AUTH_FORGOT_EMAIL_WINDOW_SEC', 3600, 1, 86400 * 30)
+  );
   const user = await first(db, "SELECT * FROM mt_tenant_users WHERE tenant_id=? AND lower(email)=? AND deleted_at IS NULL AND status='active'", tenant.id, email);
   const rawToken = randomToken(32);
   const tokenHash = await hashResetToken(rawToken);

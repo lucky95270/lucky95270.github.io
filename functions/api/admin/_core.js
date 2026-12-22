@@ -554,6 +554,14 @@ async function loginLimitReserve(db, key) {
   }
 }
 async function loginLimitClear(db, key) { try { await run(db, 'DELETE FROM mt_login_attempts WHERE bucket=?', key); } catch (e) {} }
+async function loginLimitReservePair(db, key1, key2) {
+  await loginLimitReserve(db, key1);
+  try { await loginLimitReserve(db, key2); }
+  catch (e) {
+    try { await run(db, "UPDATE mt_login_attempts SET failures=CASE WHEN failures>0 THEN failures-1 ELSE 0 END, locked_until=CASE WHEN failures<=5 THEN NULL ELSE locked_until END WHERE bucket=?", key1); } catch (ignore) {}
+    throw e;
+  }
+}
 
 /* ============================================================
    Handler: auth
@@ -566,8 +574,7 @@ async function handleAuth(request, env, db, seg, method) {
     if (!email || !password) fail(400, 'email_password_required');
     const limiterKey = await sha256Hex('login:' + (await ipHash(request, env)) + ':' + email);
     const emailLimiterKey = await sha256Hex('login-email:' + email);
-    await loginLimitReserve(db, limiterKey);
-    await loginLimitReserve(db, emailLimiterKey);
+    await loginLimitReservePair(db, limiterKey, emailLimiterKey);
     const p = await first(db, 'SELECT * FROM mt_platform_users WHERE lower(email)=?', email);
     if (p) {
       if (!(await verifyPassword(password, p.password_hash))) fail(401, 'invalid_credentials');
@@ -697,8 +704,7 @@ async function handleAuth(request, env, db, seg, method) {
     if (!email) fail(400, 'email_required');
     const forgotKey = await sha256Hex('forgot:' + (await ipHash(request, env)) + ':' + email);
     const forgotEmailKey = await sha256Hex('forgot-email:' + email);
-    await loginLimitReserve(db, forgotKey);
-    await loginLimitReserve(db, forgotEmailKey);
+    await loginLimitReservePair(db, forgotKey, forgotEmailKey);
     const p = await first(db, 'SELECT * FROM mt_platform_users WHERE lower(email)=?', email);
     const u = p ? null : await first(db, 'SELECT * FROM mt_tenant_users WHERE lower(email)=? AND deleted_at IS NULL', email);
     const userType = p ? 'platform' : 'tenant'; const userId = p ? p.id : u && u.id;
@@ -1043,11 +1049,11 @@ async function handlePlatformTenants(request, env, db, seg, method, url) {
         if (!statusUpd || !statusUpd.meta || Number(statusUpd.meta.changes) !== 1) fail(409, 'tenant_state_changed');
       }
       if (next === 'suspended') {
-        await run(db, 'UPDATE mt_sessions SET revoked_at=? WHERE user_type=? AND user_id IN (SELECT id FROM mt_tenant_users WHERE tenant_id=?) AND revoked_at IS NULL', now(), 'tenant', id);
-        await run(db, "UPDATE mt_sessions SET revoked_at=? WHERE user_type='platform' AND support_mode=1 AND support_tenant_id=? AND revoked_at IS NULL", now(), id);
-        await run(db, 'UPDATE public_sessions SET revoked_at=? WHERE tenant_id=? AND revoked_at IS NULL', now(), id);
-        await run(db, 'UPDATE public_password_resets SET used_at=? WHERE tenant_id=? AND used_at IS NULL', now(), id);
-        await run(db, "UPDATE mt_password_resets SET used_at=? WHERE scope='tenant' AND used_at IS NULL AND user_id IN (SELECT id FROM mt_tenant_users WHERE tenant_id=?)", now(), id);
+        await run(db, 'UPDATE mt_sessions SET revoked_at=? WHERE user_type=? AND user_id IN (SELECT id FROM mt_tenant_users WHERE tenant_id=?) AND revoked_at IS NULL', tenantActionTs, 'tenant', id);
+        await run(db, "UPDATE mt_sessions SET revoked_at=? WHERE user_type='platform' AND support_mode=1 AND support_tenant_id=? AND revoked_at IS NULL", tenantActionTs, id);
+        await run(db, 'UPDATE public_sessions SET revoked_at=? WHERE tenant_id=? AND revoked_at IS NULL', tenantActionTs, id);
+        await run(db, 'UPDATE public_password_resets SET used_at=? WHERE tenant_id=? AND used_at IS NULL', tenantActionTs, id);
+        await run(db, "UPDATE mt_password_resets SET used_at=? WHERE scope='tenant' AND used_at IS NULL AND user_id IN (SELECT id FROM mt_tenant_users WHERE tenant_id=?)", tenantActionTs, id);
       }
       await audit(db, auth, 'tenant.' + action, 'tenant', id, tenant.name, reason, { status: tenant.status }, { status: next }, { ipHash: ip });
       await queueNotification(db, { scope: 'platform', tenantId: id, type: 'tenant_status', title: '租户状态变更', body: tenant.name + '：' + (action === 'suspend' ? '已停用' : '已启用') + '，原因：' + reason });
@@ -1063,11 +1069,11 @@ async function handlePlatformTenants(request, env, db, seg, method, url) {
       const trashTs = tenantActionTs;
       const trashUpd = await run(db, 'UPDATE mt_tenants SET status=?, deleted_at=?, settings_json=?, updated_at=? WHERE id=? AND status=?', 'trashed', trashTs, JSON.stringify(trashSettings), trashTs, id, tenant.status);
       if (!trashUpd || !trashUpd.meta || Number(trashUpd.meta.changes) !== 1) fail(409, 'tenant_state_changed');
-      await run(db, 'UPDATE mt_sessions SET revoked_at=? WHERE user_type=? AND user_id IN (SELECT id FROM mt_tenant_users WHERE tenant_id=?) AND revoked_at IS NULL', now(), 'tenant', id);
-      await run(db, "UPDATE mt_sessions SET revoked_at=? WHERE user_type='platform' AND support_mode=1 AND support_tenant_id=? AND revoked_at IS NULL", now(), id);
-      await run(db, 'UPDATE public_sessions SET revoked_at=? WHERE tenant_id=? AND revoked_at IS NULL', now(), id);
-      await run(db, 'UPDATE public_password_resets SET used_at=? WHERE tenant_id=? AND used_at IS NULL', now(), id);
-      await run(db, "UPDATE mt_password_resets SET used_at=? WHERE scope='tenant' AND used_at IS NULL AND user_id IN (SELECT id FROM mt_tenant_users WHERE tenant_id=?)", now(), id);
+      await run(db, 'UPDATE mt_sessions SET revoked_at=? WHERE user_type=? AND user_id IN (SELECT id FROM mt_tenant_users WHERE tenant_id=?) AND revoked_at IS NULL', tenantActionTs, 'tenant', id);
+      await run(db, "UPDATE mt_sessions SET revoked_at=? WHERE user_type='platform' AND support_mode=1 AND support_tenant_id=? AND revoked_at IS NULL", tenantActionTs, id);
+      await run(db, 'UPDATE public_sessions SET revoked_at=? WHERE tenant_id=? AND revoked_at IS NULL', tenantActionTs, id);
+      await run(db, 'UPDATE public_password_resets SET used_at=? WHERE tenant_id=? AND used_at IS NULL', tenantActionTs, id);
+      await run(db, "UPDATE mt_password_resets SET used_at=? WHERE scope='tenant' AND used_at IS NULL AND user_id IN (SELECT id FROM mt_tenant_users WHERE tenant_id=?)", tenantActionTs, id);
       await audit(db, auth, 'tenant.trash', 'tenant', id, tenant.name, reason, { status: tenant.status }, { status: 'trashed' }, { ipHash: ip });
       return respond(request, 'POST', { ok: true, status: 'trashed', retainUntil: now() + 30 * 86400000 });
     }
@@ -1968,7 +1974,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
     if (!['disable', 'enable', 'mute', 'assign_role', 'tag'].includes(action)) fail(400, 'unknown_action');
     if (action === 'assign_role') { const batchRole = await tenantRoleById(db, tenantId, str(body.roleId, 80)); if (!batchRole) fail(400, 'role_invalid'); }
     const batchMuteDays = action === 'mute' ? parseMuteDurationDays(body.durationDays) : null;
-    if (action === 'tag' && Array.isArray(body.tags) && body.tags.length > 100) fail(400, 'too_many_items', { field: 'tags', limit: 100 });
+    if (action === 'tag' && (Array.isArray(body.tags) ? body.tags.length : String(body.tags == null ? '' : body.tags).split(',').length) > 100) fail(400, 'too_many_items', { field: 'tags', limit: 100 });
     if (action === 'tag' && !normalizeTags(body.tags).length) fail(400, 'tags_required', { message: '批量打标签至少需要一个标签' });
     for (const id of ids) {
       const u = await first(db, 'SELECT * FROM mt_tenant_users WHERE id=? AND tenant_id=? AND deleted_at IS NULL', id, tenantId); if (!u) { errors.push({ id, error: 'not_found' }); continue; }
@@ -2068,7 +2074,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
       if (loginName && !/^[A-Za-z0-9_.-]{3,32}$/.test(loginName)) fail(400, 'login_name_invalid', { message: '登录账号需为 3-32 位字母、数字、点、下划线或连字符' });
       const pwd = str(body.password, 200) || strongPassword(); const id = uuid(); const ts = now();
       if (body.password) assertPasswordPolicy(pwd, { email, nickname, username: loginName });
-      if (Array.isArray(body.tags) && body.tags.length > 100) fail(400, 'too_many_items', { field: 'tags', limit: 100 });
+      if ((Array.isArray(body.tags) ? body.tags.length : String(body.tags == null ? '' : body.tags).split(',').length) > 100) fail(400, 'too_many_items', { field: 'tags', limit: 100 });
       const tags = normalizeTags(body.tags);
       const phone = str(body.phone, 40);
       if (loginName && await first(db, 'SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(COALESCE(login_name,\'\'))=lower(?) AND deleted_at IS NULL', tenantId, loginName)) fail(409, 'login_name_exists');
@@ -2241,7 +2247,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
       }
       roleId = role.id;
     }
-    if (body.tags !== undefined && Array.isArray(body.tags) && body.tags.length > 100) fail(400, 'too_many_items', { field: 'tags', limit: 100 });
+    if (body.tags !== undefined && (Array.isArray(body.tags) ? body.tags.length : String(body.tags == null ? '' : body.tags).split(',').length) > 100) fail(400, 'too_many_items', { field: 'tags', limit: 100 });
     const tags = body.tags !== undefined ? normalizeTags(body.tags) : safeJson(row.tags_json, []);
     const roleChanged = body.roleId !== undefined && roleId !== row.role_id;
     let nextUserType = body.userType !== undefined ? normalizeUserType(body.userType, row.user_type || 'reader') : (row.user_type || 'reader');
