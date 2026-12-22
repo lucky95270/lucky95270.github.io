@@ -979,8 +979,10 @@ async function handlePlatformTenants(request, env, db, seg, method, url) {
       )`, id, id, id, id, now(), id);
     const logs = await all(db, "SELECT id, actor_name, action, object_label, reason, created_at FROM mt_audit_logs WHERE tenant_id=? ORDER BY created_at DESC LIMIT 20", id);
     const settings = await all(db, 'SELECT key, value_json, updated_at FROM mt_settings WHERE scope=? AND tenant_id=?', 'tenant', id);
+    const sensitiveSettingKeys = new Set(['integrations', 'service', 'security']);
+    const visibleSettings = auth.isSuper ? settings : settings.filter((s) => !sensitiveSettingKeys.has(String(s.key || '')));
     const plan = tenant.plan_id ? await first(db, 'SELECT * FROM mt_plans WHERE id=?', tenant.plan_id) : null;
-    return respond(request, 'GET', { ok: true, tenant: serializeTenant(tenant), plan: plan ? serializePlan(plan) : null, admins: admins.map((a) => ({ id: a.id, nickname: a.nickname, email: a.email, status: a.status, roleName: a.role_name, lastLoginAt: a.last_login_at })), logs, settings: settings.map((s) => ({ key: s.key, value: safeJson(s.value_json, {}), updatedAt: s.updated_at })) });
+    return respond(request, 'GET', { ok: true, tenant: serializeTenant(tenant), plan: plan ? serializePlan(plan) : null, admins: admins.map((a) => ({ id: a.id, nickname: a.nickname, email: a.email, status: a.status, roleName: a.role_name, lastLoginAt: a.last_login_at })), logs, settings: visibleSettings.map((s) => ({ key: s.key, value: safeJson(s.value_json, {}), updatedAt: s.updated_at })), settingsFiltered: !auth.isSuper });
   }
   if (!seg[3] && method === 'PATCH') {
     requirePerm(auth, 'platform.tenants.edit');
@@ -1911,7 +1913,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
     return textResponse(request, 'GET', '\ufeff' + csv(rows, ['用户ID', '昵称', '邮箱', '手机号', '登录账号', '角色', '等级', '类型', '状态', '标签', '成长值', '禁言至', '禁言原因', '封禁原因', '最近登录', '最近活跃', '备注', '注册时间']), 'text/csv; charset=utf-8', 'tenant-users.csv');
   }
   if (seg[0] === 'batch' && method === 'POST') {
-    requirePerm(auth, 'tenant.users.batch'); const body = await readJson(request); const ids = Array.isArray(body.ids) ? body.ids.map((x) => str(x, 80)).slice(0, 500) : []; if (!ids.length) fail(400, 'ids_required');
+    requirePerm(auth, 'tenant.users.batch'); const body = await readJson(request); const ids = Array.isArray(body.ids) ? Array.from(new Set(body.ids.map((x) => str(x, 80)).filter(Boolean))).slice(0, 500) : []; if (!ids.length) fail(400, 'ids_required');
     const action = str(body.action, 30); const reason = requireReason(body); const ts = now(); let changed = 0; const errors = [];
     for (const id of ids) {
       const u = await first(db, 'SELECT * FROM mt_tenant_users WHERE id=? AND tenant_id=? AND deleted_at IS NULL', id, tenantId); if (!u) { errors.push({ id, error: 'not_found' }); continue; }
@@ -2363,7 +2365,7 @@ async function handleTenantTags(request, env, db, seg, method, url, auth) {
     return respond(request, 'GET', { ok: true, tags: tags.map((t) => ({ id: t.id, name: t.name, kind: t.kind, rule: safeJson(t.rule_json, {}), status: t.status, createdAt: t.created_at })), levels: levels.map((l) => ({ id: l.id, name: l.name, minGrowth: l.min_growth, privileges: safeJson(l.privileges_json, []), createdAt: l.created_at })) });
   }
   if (method === 'POST') {
-    requirePerm(auth, 'tenant.user_tags.manage'); const body = await readJson(request); const type = str(body.type, 20) || 'tag'; const name = str(body.name, 60); if (!name) fail(400, 'name_required'); const id = uuid(); const ts = now();
+    requirePerm(auth, 'tenant.user_tags.manage'); const body = await readJson(request); const type = body.type === undefined ? 'tag' : str(body.type, 20); if (!['tag', 'level'].includes(type)) fail(400, 'invalid_option', { fields: ['type'] }); const name = str(body.name, 60); if (!name) fail(400, 'name_required'); const id = uuid(); const ts = now();
     if (type === 'level') {
       if (await first(db, 'SELECT id FROM mt_levels WHERE tenant_id=? AND name=?', tenantId, name)) fail(409, 'level_exists');
       const levelPrivileges = Array.isArray(body.privileges) ? body.privileges.map((x) => str(x, 120)).filter(Boolean).slice(0, 50) : [];
@@ -2635,7 +2637,7 @@ async function handleTenantTempGrants(request, env, db, seg, method, url, auth) 
     return respond(request, 'GET', { ok: true, grants: rows.map((g) => ({ id: g.id, userId: g.user_id, user: g.nickname || '', email: g.email || '', roleId: g.role_id, roleName: g.role_name || '', permissionKey: g.permission_key, reason: g.reason, expiresAt: g.expires_at, revokedAt: g.revoked_at, createdAt: g.created_at })), total, page, pageSize, pages: Math.max(1, Math.ceil(total / pageSize)) });
   }
   if (method === 'POST') {
-    requirePerm(auth, 'tenant.temp_grants.manage'); const body = await readJson(request); const userEmail = str(body.userEmail !== undefined ? body.userEmail : body.email, 200).toLowerCase(); let userId = str(body.userId, 80); let u; if (userEmail) u = await first(db, 'SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)=? AND deleted_at IS NULL AND status=?', tenantId, userEmail, 'active'); else u = await first(db, 'SELECT id FROM mt_tenant_users WHERE id=? AND tenant_id=? AND deleted_at IS NULL AND status=?', userId, tenantId, 'active'); if (!u) fail(400, 'user_invalid'); userId = u.id; const reason = requireReason(body); const days = Math.max(1, Math.min(365, int(body.days, 7))); const maxExpires = now() + days * 86400000; const requestedExpires = int(body.expiresAt, 0); const expiresAt = requestedExpires > 0 ? Math.min(requestedExpires, maxExpires) : maxExpires; if (expiresAt <= now()) fail(400, 'expires_invalid');
+    requirePerm(auth, 'tenant.temp_grants.manage'); const body = await readJson(request); const userEmail = str(body.userEmail !== undefined ? body.userEmail : body.email, 200).toLowerCase(); let userId = str(body.userId, 80); let u; if (userEmail) u = await first(db, 'SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)=? AND deleted_at IS NULL AND status=?', tenantId, userEmail, 'active'); else u = await first(db, 'SELECT id FROM mt_tenant_users WHERE id=? AND tenant_id=? AND deleted_at IS NULL AND status=?', userId, tenantId, 'active'); if (!u) fail(400, 'user_invalid'); userId = u.id; const reason = requireReason(body); const days = Math.max(1, Math.min(365, int(body.days, 7))); const grantNow = now(); const maxExpires = grantNow + 365 * 86400000; const requestedExpires = int(body.expiresAt, 0); const expiresAt = requestedExpires > 0 ? Math.min(requestedExpires, maxExpires) : grantNow + days * 86400000; if (expiresAt <= grantNow) fail(400, 'expires_invalid');
     let roleId = ''; let permissionKey = '';
     if (body.roleId) { const role = await tenantRoleById(db, tenantId, body.roleId); if (!role) fail(400, 'role_invalid'); await assertCanGrantRole(db, auth, role); roleId = role.id; }
     if (body.permissionKey) {
@@ -2645,7 +2647,7 @@ async function handleTenantTempGrants(request, env, db, seg, method, url, auth) 
       permissionKey = p.permission_key;
     }
     if (!roleId && !permissionKey) fail(400, 'role_or_permission_required');
-    const id = uuid(); const grantNow = now();
+    const id = uuid();
     // 条件 INSERT 在同一条 SQL 中完成“无有效同授权才插入”，并发重复授权只会有一个成功，避免叠加多条有效授权。
     const grantIns = await run(db, "INSERT INTO mt_temp_grants (id, tenant_id, user_id, role_id, permission_key, reason, granted_by, expires_at, created_at) SELECT ?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM mt_temp_grants WHERE tenant_id=? AND user_id=? AND COALESCE(role_id,'')=? AND COALESCE(permission_key,'')=? AND revoked_at IS NULL AND expires_at>?)", id, tenantId, userId, roleId, permissionKey, reason, auth.userId, expiresAt, grantNow, tenantId, userId, roleId, permissionKey, grantNow);
     if (!grantIns || !grantIns.meta || Number(grantIns.meta.changes) !== 1) fail(409, 'grant_exists');
@@ -2728,6 +2730,35 @@ function normalTwinField(raw, idx) {
   if (f.width !== undefined) out.width = Math.max(60, Math.min(480, int(f.width, 160)));
   return out;
 }
+function twinClampNumber(v, min, max, def) { const n = Number(v); return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : def; }
+function sanitizeMcMoonState(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const level = ['space', 'moon', 'surface', 'interior'].includes(raw.level) ? raw.level : 'surface';
+  const zone = ['control', 'life', 'living'].includes(raw.zone) ? raw.zone : 'control';
+  const p = raw.params && typeof raw.params === 'object' ? raw.params : {};
+  const params = {
+    gravity: Math.round(twinClampNumber(p.gravity, 0.5, 5, 1.62) * 100) / 100,
+    power: Math.round(twinClampNumber(p.power, 0, 100, 86)),
+    oxygen: Math.round(twinClampNumber(p.oxygen, 0, 100, 94)),
+    habitatTemp: Math.round(twinClampNumber(p.habitatTemp, -40, 50, 22)),
+    interiorLight: Math.round(twinClampNumber(p.interiorLight, 0, 100, 78)),
+    quality: Math.round(twinClampNumber(p.quality, 50, 200, 100))
+  };
+  const objects = {}; const src = raw.objects && typeof raw.objects === 'object' && !Array.isArray(raw.objects) ? raw.objects : {};
+  Object.keys(src).slice(0, 100).forEach((id) => {
+    if (!/^[A-Za-z0-9_-]{1,40}$/.test(id)) return;
+    const o = src[id] && typeof src[id] === 'object' && !Array.isArray(src[id]) ? src[id] : {};
+    objects[id] = {
+      x: Math.round(twinClampNumber(o.x, -50, 50, 0) * 10) / 10,
+      z: Math.round(twinClampNumber(o.z, -50, 50, 0) * 10) / 10,
+      rot: Math.round(twinClampNumber(o.rot, -360, 360, 0)),
+      scale: twinClampNumber(o.scale, 0.4, 2.5, 1),
+      status: ['online', 'standby', 'warning'].includes(o.status) ? o.status : 'online',
+      efficiency: Math.round(twinClampNumber(o.efficiency, 0, 100, 88))
+    };
+  });
+  return { level, zone, selectedId: str(raw.selectedId, 80), params, objects };
+}
 function normalizeTwinWorkspace(raw, strict = false) {
   const src = raw && typeof raw === 'object' ? raw : {};
   const out = { version: 2, title: str(src.title, 120) || '多维表格 · 3D 数字孪生工作区', description: str(src.description, 400) || '', tables: [], relations: [], views: [], scenes: [] };
@@ -2800,7 +2831,13 @@ function normalizeTwinWorkspace(raw, strict = false) {
       }
       bindings.push({ objectId: str(b.objectId, 80), tableId: tb.id, rowId, labelField, statusField, metricFields, colorByStatus: b.colorByStatus !== false });
     });
-    out.scenes.push({ id, name: str(s.name, 100) || ('3D 场景 ' + (si + 1)), title: str(s.title, 120) || (str(s.name, 100) || '3D 数字孪生场景'), scene: s.scene && typeof s.scene === 'object' ? s.scene : {}, bindings });
+    let sceneData = s.scene && typeof s.scene === 'object' && !Array.isArray(s.scene) ? s.scene : {};
+    if (Object.prototype.hasOwnProperty.call(sceneData, 'moonState')) {
+      const safeMoonState = sanitizeMcMoonState(sceneData.moonState);
+      sceneData = Object.assign({}, sceneData);
+      if (safeMoonState) sceneData.moonState = safeMoonState; else delete sceneData.moonState;
+    }
+    out.scenes.push({ id, name: str(s.name, 100) || ('3D 场景 ' + (si + 1)), title: str(s.title, 120) || (str(s.name, 100) || '3D 数字孪生场景'), scene: sceneData, bindings });
   });
   if (strict) {
     for (const table of out.tables) {

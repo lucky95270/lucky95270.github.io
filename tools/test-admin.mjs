@@ -2492,9 +2492,9 @@ await test('多维表格工作区：多字段关系同步、联动操作与版�
   // 恢复默认标题，避免影响后续测试数据外观（可选）
   wsNow.title = '智算基础设施数字孪生';
   wsNow.scenes[0].scene = wsNow.scenes[0].scene || {};
-  wsNow.scenes[0].scene.moonState = { level: 'interior', zone: 'life', params: { gravity: 1.62, power: 77, oxygen: 95, habitatTemp: 23, interiorLight: 81, quality: 110 }, objects: { hab_core: { x: 1.2, z: -2, rot: 15, scale: 1.1, status: 'warning', efficiency: 73 }, console_main: { x: 0.2, z: -3.4, rot: 0, scale: 1, status: 'standby', efficiency: 64 } } };
+  wsNow.scenes[0].scene.moonState = { level: 'interior', zone: 'life', params: { gravity: 1.62, power: 77, oxygen: 95, habitatTemp: 23, interiorLight: 81, quality: 9999 }, objects: { hab_core: { x: 1.2, z: -2, rot: 15, scale: 1.1, status: 'warning', efficiency: 73 }, console_main: { x: 0.2, z: -3.4, rot: 0, scale: 1, status: 'standby', efficiency: 64 }, 'bad id!': { x: 999, z: -999, rot: 999, efficiency: 999, status: 'weird' } }, extra: 'drop-me' };
   const restored = await call('PUT', '/twin', { workspace: wsNow, expectedUpdatedAt: put.data.updatedAt, reason: '恢复标题并保存月面基地状态' }, adminTok);
-  assert(restored.status === 200 && restored.data.workspace.scenes[0].scene.moonState && restored.data.workspace.scenes[0].scene.moonState.params.power === 77 && restored.data.workspace.scenes[0].scene.moonState.objects.hab_core.x === 1.2 && restored.data.workspace.scenes[0].scene.moonState.zone === 'life' && restored.data.workspace.scenes[0].scene.moonState.objects.hab_core.status === 'warning' && restored.data.workspace.scenes[0].scene.moonState.objects.hab_core.efficiency === 73, 'twin workspace must preserve scene moonState params, zones and object status');
+  assert(restored.status === 200 && restored.data.workspace.scenes[0].scene.moonState && restored.data.workspace.scenes[0].scene.moonState.params.power === 77 && restored.data.workspace.scenes[0].scene.moonState.objects.hab_core.x === 1.2 && restored.data.workspace.scenes[0].scene.moonState.zone === 'life' && restored.data.workspace.scenes[0].scene.moonState.objects.hab_core.status === 'warning' && restored.data.workspace.scenes[0].scene.moonState.objects.hab_core.efficiency === 73 && restored.data.workspace.scenes[0].scene.moonState.params.quality === 200 && !('bad id!' in restored.data.workspace.scenes[0].scene.moonState.objects) && restored.data.workspace.scenes[0].scene.moonState.extra === undefined, 'twin workspace must preserve and sanitize scene moonState');
   const formulaWs = JSON.parse(JSON.stringify(wsNow));
   formulaWs.tables.find((t) => t.id === 'assets').fields.push({ id: 'f_taskcount', key: 'taskCount', label: '关联任务数', type: 'formula', formula: { type: 'count', relationId: 'rel_asset_task', fieldId: 'id', aggregate: 'count' } });
   const formulaPut = await call('PUT', '/twin', { workspace: formulaWs, expectedUpdatedAt: restored.data.updatedAt, reason: '添加公式汇总字段测试' }, adminTok);
@@ -2586,7 +2586,7 @@ await test('批量标签原子同步与用户删除清理通知已读标记', as
   const uid = created.data.user.id;
   await call('GET', '/notifications', undefined, adminTok);
   sqlite.prepare('INSERT OR REPLACE INTO mt_notification_reads (scope, tenant_id, user_id, notification_id, read_at) VALUES (?,?,?,?,?)').run('tenant', tenantId, uid, 'delete-marker-notif', Date.now());
-  const batched = await call('POST', '/tenant/users/batch', { action: 'tag', ids: [uid], tags: ['批量原子标签A' + stamp, '批量原子标签B' + stamp], reason: '批量追加标签原子测试' }, adminTok);
+  const batched = await call('POST', '/tenant/users/batch', { action: 'tag', ids: [uid, uid], tags: ['批量原子标签A' + stamp, '批量原子标签B' + stamp], reason: '批量追加标签原子测试' }, adminTok);
   assert(batched.status === 200 && batched.data.changed === 1 && batched.data.errors.length === 0, 'batch tag action failed ' + JSON.stringify(batched.data));
   const links = sqlite.prepare('SELECT t.name FROM mt_user_tag_links l JOIN mt_user_tags t ON t.id=l.tag_id WHERE l.user_id=?').all(uid).map((x) => x.name);
   assert(links.length === 2 && links.some((n) => n.includes('批量原子标签A')) && links.some((n) => n.includes('批量原子标签B')), 'batch tag action must synchronize tag links');
@@ -2672,6 +2672,34 @@ await test('禁止重置本人密码、搜索通配符转义与 CORS 本机来�
   assert(!corsProd2.headers.get('access-control-allow-origin'), 'production must not allow 127.0.0.1 CORS origin');
   const corsAllowed = await call('POST', '/auth/login', {}, undefined, { Origin: 'https://lucky95270.github.io' });
   assert(corsAllowed.headers.get('access-control-allow-origin') === 'https://lucky95270.github.io', 'configured production origin must remain allowed');
+});
+await test('租户详情敏感设置过滤、标签类型校验与临时授权自定义到期日', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  const adminTok = adminLogin.data.token;
+  const putInt = await call('PUT', '/settings', { scope: 'tenant', key: 'integrations', value: { apiKey: 'secret-integration-key' }, reason: '集成密钥写入测试' }, adminTok);
+  assert(putInt.status === 200, 'write tenant integrations failed ' + JSON.stringify(putInt.data));
+  const stamp = Date.now().toString(36);
+  const role = await call('POST', '/roles', { scope: 'platform', name: '租户只读查看' + stamp, permissions: [{ key: 'platform.tenants.view' }] }, ownerToken);
+  assert(role.status === 200 && role.data.role, 'create platform tenant viewer role failed ' + JSON.stringify(role.data));
+  const email = 'tenantviewer' + stamp + '@test.example';
+  const admin = await call('POST', '/platform/admins', { name: '租户只读查看员', email, password: 'TenantView#96!', roleId: role.data.role.id, reason: '创建租户只读查看测试' }, ownerToken);
+  assert(admin.status === 200 && admin.data.admin, 'create platform tenant viewer failed ' + JSON.stringify(admin.data));
+  const vLogin = await call('POST', '/auth/login', { email, password: 'TenantView#96!' });
+  assert(vLogin.status === 200 && vLogin.data.token, 'platform tenant viewer login failed');
+  const vPwd = await call('POST', '/auth/change-password', { oldPassword: 'TenantView#96!', newPassword: 'TenantView#97!' }, vLogin.data.token);
+  assert(vPwd.status === 200, 'platform tenant viewer password change failed ' + JSON.stringify(vPwd.data));
+  const detail = await call('GET', '/platform/tenants/' + tenantId, undefined, vLogin.data.token);
+  assert(detail.status === 200 && detail.data.settingsFiltered === true, 'viewer detail must mark filtered settings');
+  assert(!(detail.data.settings || []).some((s) => ['integrations', 'security', 'service'].includes(s.key)), 'tenant detail must hide sensitive settings from non-super platform viewer');
+  const ownerDetail = await call('GET', '/platform/tenants/' + tenantId, undefined, ownerToken);
+  assert(ownerDetail.status === 200 && ownerDetail.data.settingsFiltered === false && (ownerDetail.data.settings || []).some((s) => s.key === 'integrations'), 'super platform admin must still see tenant integrations');
+  const delViewer = await call('DELETE', '/platform/admins/' + admin.data.admin.id, { reason: '清理租户只读查看测试账号' }, ownerToken);
+  assert(delViewer.status === 200, 'cleanup platform tenant viewer failed');
+  const badTag = await call('POST', '/tenant/tags', { type: 'bogus', name: '非法类型标签' + stamp, reason: '非法标签类型测试' }, adminTok);
+  assert(badTag.status === 400 && badTag.data.error === 'invalid_option', 'invalid tag type must fail');
+  const expAt = Date.now() + 30 * 86400000;
+  const grant = await call('POST', '/tenant/temp-grants', { userId: tenantUserId, permissionKey: 'tenant.temp_grants.view', expiresAt: expAt, reason: '测试自定义临时授权到期日' }, adminTok);
+  assert(grant.status === 200 && Number(grant.data.expiresAt) >= expAt - 5000 && Number(grant.data.expiresAt) <= expAt, 'custom expiresAt must not be capped by default 7 days: ' + JSON.stringify(grant.data));
 });
 await test('平台重置租户管理员密码同时作废其公开密码重置令牌', async () => {
   const adminRow = sqlite.prepare("SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)='admin@test.example' AND deleted_at IS NULL").get(tenantId);
