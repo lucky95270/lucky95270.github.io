@@ -143,7 +143,10 @@ async function verifyPassword(password, stored) {
   const salt = new Uint8Array(atob(parts[2].replace(/-/g, '+').replace(/_/g, '/')).split('').map((c) => c.charCodeAt(0)));
   const key = await crypto.subtle.importKey('raw', encoder.encode(String(password)), 'PBKDF2', false, ['deriveBits']);
   const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: iter }, key, 256);
-  return b64url(new Uint8Array(bits)) === parts[3];
+  const expected = b64url(new Uint8Array(bits)); const actual = String(parts[3] || '');
+  if (actual.length !== expected.length) return false;
+  let diff = 0; for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ actual.charCodeAt(i);
+  return diff === 0;
 }
 async function dummyPasswordWork(password) {
   try { await hashPassword(password); } catch (e) {}
@@ -2063,7 +2066,9 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
       return respond(request, 'GET', { ok: true, users: rows.map(serializeTenantUser), total, page, pageSize, pages: Math.max(1, Math.ceil(total / pageSize)) });
     }
     if (method === 'POST') {
-      requirePerm(auth, 'tenant.users.create'); const body = await readJson(request); const email = str(body.email, 200).toLowerCase(); const nickname = str(body.nickname, 80); if (!email || !nickname) fail(400, 'email_nickname_required');
+      requirePerm(auth, 'tenant.users.create'); const body = await readJson(request);
+      if (typeof body.email !== 'string' || typeof body.nickname !== 'string') fail(400, 'email_nickname_required');
+      const email = str(body.email, 200).toLowerCase(); const nickname = str(body.nickname, 80); if (!email || !nickname) fail(400, 'email_nickname_required');
       if (!validAdminEmail(email)) fail(400, 'invalid_email');
       if (await first(db, 'SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)=?', tenantId, email)) fail(409, 'email_exists');
       let role = body.roleId ? await tenantRoleById(db, tenantId, body.roleId) : await defaultReaderRole(db, tenantId); if (!role) fail(400, 'role_required');
@@ -2257,7 +2262,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
     else if (roleKeyNow === 'tenant_reader') nextUserType = 'reader';
     else if (!body.userType || nextUserType === 'reader' || (roleChanged && nextUserType === 'author')) nextUserType = userTypeForRoleKey(roleKeyNow);
     const nextLevelId = body.levelId !== undefined ? await assertTenantLevel(db, tenantId, str(body.levelId, 80)) : row.level_id;
-    if (body.nickname !== undefined && !str(body.nickname, 80)) fail(400, 'nickname_required');
+    if (body.nickname !== undefined && (typeof body.nickname !== 'string' || !str(body.nickname, 80))) fail(400, 'nickname_required');
     const nextLoginName = body.loginName !== undefined || body.login !== undefined ? str(body.loginName !== undefined ? body.loginName : body.login, 80) : (row.login_name || '');
     if ((body.loginName !== undefined || body.login !== undefined) && nextLoginName && nextLoginName !== (row.login_name || '') && !/^[A-Za-z0-9_.-]{3,32}$/.test(nextLoginName)) fail(400, 'login_name_invalid', { message: '登录账号需为 3-32 位字母、数字、点、下划线或连字符' });
     if (body.password) {
@@ -2436,7 +2441,7 @@ async function handleTenantTags(request, env, db, seg, method, url, auth) {
     return respond(request, 'GET', { ok: true, tags: tags.map((t) => ({ id: t.id, name: t.name, kind: t.kind, rule: safeJson(t.rule_json, {}), status: t.status, createdAt: t.created_at })), levels: levels.map((l) => ({ id: l.id, name: l.name, minGrowth: l.min_growth, privileges: safeJson(l.privileges_json, []), createdAt: l.created_at })) });
   }
   if (method === 'POST') {
-    requirePerm(auth, 'tenant.user_tags.manage'); const body = await readJson(request); const type = body.type === undefined ? 'tag' : str(body.type, 20); if (!['tag', 'level'].includes(type)) fail(400, 'invalid_option', { fields: ['type'] }); const name = str(body.name, 60); if (!name) fail(400, 'name_required'); const id = uuid(); const ts = now();
+    requirePerm(auth, 'tenant.user_tags.manage'); const body = await readJson(request); const type = body.type === undefined ? 'tag' : str(body.type, 20); if (!['tag', 'level'].includes(type)) fail(400, 'invalid_option', { fields: ['type'] }); if (typeof body.name !== 'string') fail(400, 'name_required'); const name = str(body.name, 60); if (!name) fail(400, 'name_required'); const id = uuid(); const ts = now();
     if (type === 'level') {
       if (await first(db, 'SELECT id FROM mt_levels WHERE tenant_id=? AND name=?', tenantId, name)) fail(409, 'level_exists');
       const levelPrivileges = Array.isArray(body.privileges) ? body.privileges.map((x) => str(x, 120)).filter(Boolean).slice(0, 50) : [];
@@ -2513,6 +2518,7 @@ async function handleTenantTags(request, env, db, seg, method, url, auth) {
     requirePerm(auth, 'tenant.user_tags.manage'); const body = await readJson(request); const id = seg[0];
     const tag = await first(db, 'SELECT * FROM mt_user_tags WHERE id=? AND tenant_id=?', id, tenantId);
     if (tag) {
+      if (body.name !== undefined && typeof body.name !== 'string') fail(400, 'name_required');
       const nextName = body.name !== undefined ? str(body.name, 60) : tag.name; if (!nextName) fail(400, 'name_required');
       if (nextName !== tag.name && await first(db, 'SELECT id FROM mt_user_tags WHERE tenant_id=? AND name=? AND id<>?', tenantId, nextName, id)) fail(409, 'tag_exists');
       let nextKind = tag.kind;
@@ -2566,6 +2572,7 @@ async function handleTenantTags(request, env, db, seg, method, url, auth) {
       await audit(db, auth, 'tag.edit', 'tag', id, tag.name, str(body.reason, 300), { name: tag.name }, { name: nextName }, { ipHash: await ipHash(request, env) }); return respond(request, 'PATCH', { ok: true });
     }
     const level = await first(db, 'SELECT * FROM mt_levels WHERE id=? AND tenant_id=?', id, tenantId); if (!level) fail(404, 'tag_not_found');
+    if (body.name !== undefined && typeof body.name !== 'string') fail(400, 'name_required');
     const levelName = body.name !== undefined ? str(body.name, 60) : level.name; if (!levelName) fail(400, 'name_required');
     if (levelName !== level.name && await first(db, 'SELECT id FROM mt_levels WHERE tenant_id=? AND name=? AND id<>?', tenantId, levelName, id)) fail(409, 'level_exists');
     let levelPrivileges = level.privileges_json;
