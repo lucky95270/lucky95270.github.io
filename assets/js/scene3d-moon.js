@@ -525,18 +525,22 @@
 
       function initThree() {
         if (typeof THREE === 'undefined') throw new Error('Three.js 未加载');
+        var renderCanvas = null, renderGl = null;
         try {
-          var probeCanvas = document.createElement('canvas');
-          var probeGl = probeCanvas.getContext('webgl2') || probeCanvas.getContext('webgl');
-          if (!probeGl) throw new Error('WebGL 上下文不可用');
-          var loseExt = probeGl.getExtension('WEBGL_lose_context'); if (loseExt) loseExt.loseContext();
+          renderCanvas = document.createElement('canvas');
+          var glAttrs = { antialias: true, alpha: false, powerPreference: 'high-performance' };
+          renderGl = renderCanvas.getContext('webgl2', glAttrs) || renderCanvas.getContext('webgl', glAttrs);
+          if (!renderGl) throw new Error('WebGL 上下文不可用');
         } catch (probeErr) { throw new Error('WebGL 上下文不可用'); }
-        var renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
+        var renderer = new THREE.WebGLRenderer({ canvas: renderCanvas, context: renderGl, antialias: true, alpha: false, powerPreference: 'high-performance' });
         renderer.setPixelRatio(Math.min(3, Math.min(window.devicePixelRatio || 1, 2) * Math.max(0.5, state.params.quality / 100)));
         renderer.outputEncoding = THREE.sRGBEncoding;
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
         renderer.toneMappingExposure = 1.12;
-        renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        var glInfoExt = renderer.getContext().getExtension('WEBGL_debug_renderer_info');
+        var gpuRenderer = glInfoExt ? String(renderer.getContext().getParameter(glInfoExt.UNMASKED_RENDERER_WEBGL) || '') : '';
+        var softwareGpu = /swiftshader|llvmpipe|software/i.test(gpuRenderer);
+        renderer.shadowMap.enabled = !softwareGpu; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
         renderer.domElement.className = 'moon-webgl-canvas';
         renderer.domElement.setAttribute('aria-label', '月面基地多尺度三维数字孪生场景');
         canvasHost.appendChild(renderer.domElement);
@@ -623,7 +627,7 @@
 
         // ---- 光照 ----
         scene.add(new THREE.HemisphereLight(0xa8c4ff, 0x1a1d26, 0.55));
-        var sun = new THREE.DirectionalLight(0xfff5e0, 2.4); sun.position.set(-22, 28, 18); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.camera.left = -24; sun.shadow.camera.right = 24; sun.shadow.camera.top = 24; sun.shadow.camera.bottom = -24; sun.shadow.camera.near = 1; sun.shadow.camera.far = 80; sun.shadow.bias = -0.0005; scene.add(sun);
+        var sun = new THREE.DirectionalLight(0xfff5e0, 2.4); sun.position.set(-22, 28, 18); sun.castShadow = !softwareGpu; if (!softwareGpu) sun.shadow.mapSize.set(2048, 2048); sun.shadow.camera.left = -24; sun.shadow.camera.right = 24; sun.shadow.camera.top = 24; sun.shadow.camera.bottom = -24; sun.shadow.camera.near = 1; sun.shadow.camera.far = 80; sun.shadow.bias = -0.0005; scene.add(sun);
         var fill = new THREE.DirectionalLight(0x8fb8ff, 0.45); fill.position.set(20, 8, -22); scene.add(fill);
         var point = new THREE.PointLight(0x66ccff, 0.8, 30); point.position.set(0, 8, 6); scene.add(point);
 
@@ -639,7 +643,7 @@
           } catch (e) {}
         }
         var skyDome = new THREE.Mesh(new THREE.SphereGeometry(170, 48, 32), new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.BackSide, depthWrite: false })); addDisposable(skyDome.geometry); addDisposable(skyDome.material); scene.add(skyDome);
-        loadImageTexture('/assets/img/moon/8k_stars_milky_way.jpg', function (tex) { skyDome.material.map = tex; skyDome.material.color.setHex(0x8fa4c4); skyDome.material.needsUpdate = true; });
+        // 8K 星河纹理随高质量档位按需加载，避免默认档位占用大额显存/解码内存
         var earthTex = makeEarthTexture(1024);
         var earthMat = new THREE.MeshStandardMaterial({ map: earthTex, roughness: 0.85, metalness: 0.02 }); addDisposable(earthMat);
         var earthGeo = new THREE.SphereGeometry(3.2, 64, 48); addDisposable(earthGeo);
@@ -908,6 +912,7 @@
         function ensureHighResTextures() {
           if (highResLoaded || highResLoading) return;
           highResLoading = true;
+          loadImageTexture('/assets/img/moon/8k_stars_milky_way.jpg', function (tex) { skyDome.material.map = tex; skyDome.material.color.setHex(0x8fa4c4); skyDome.material.needsUpdate = true; });
           loadImageTexture('/assets/img/moon/8k_moon.jpg', function (tex) {
             moonMat.map = tex; moonMat.bumpMap = tex; moonMat.bumpScale = 0.03; moonMat.needsUpdate = true;
             var gt = tex.clone(); gt.wrapS = gt.wrapT = THREE.RepeatWrapping; gt.repeat.set(7, 7); gt.encoding = THREE.sRGBEncoding; gt.anisotropy = Math.min(16, texLoaderAniso); gt.needsUpdate = true; addDisposable(gt);
@@ -1158,7 +1163,7 @@
         disposeFns.push(function () { window.removeEventListener('keydown', walkKeyDown); window.removeEventListener('keyup', walkKeyUp); window.removeEventListener('blur', walkBlur); });
         var ro = 0; var lastT = performance.now(); var fpsFrames = 0, fpsT0 = performance.now();
         var anim = function (now) { ro = requestAnimationFrame(anim); if (!renderer.domElement.isConnected) return; var dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
-          fpsFrames++; if (now - fpsT0 >= 600) { var fps = Math.round(fpsFrames * 1000 / (now - fpsT0)); perfBadge.textContent = 'WebGL · ' + fps + ' FPS · 8K ' + (highResLoaded ? '就绪' : (highResLoading ? '加载中' : '按需')); fpsFrames = 0; fpsT0 = now; }
+          fpsFrames++; if (now - fpsT0 >= 600) { var fps = Math.round(fpsFrames * 1000 / (now - fpsT0)); perfBadge.textContent = 'WebGL' + (softwareGpu ? ' 兼容' : '') + ' · ' + fps + ' FPS · 8K ' + (highResLoaded ? '就绪' : (highResLoading ? '加载中' : '按需')); fpsFrames = 0; fpsT0 = now; }
           if (camAnim) {
             var k = Math.min(1, (now - camAnim.t0) / camAnim.dur); var e = 1 - Math.pow(1 - k, 3);
             cam.yaw = camAnim.from.yaw + (camAnim.to.yaw - camAnim.from.yaw) * e; cam.pitch = camAnim.from.pitch + (camAnim.to.pitch - camAnim.from.pitch) * e; cam.dist = camAnim.from.dist + (camAnim.to.dist - camAnim.from.dist) * e; cam.target.lerpVectors(camAnim.from.target, camAnim.to.target, e);
@@ -1193,7 +1198,7 @@
         if (state.selectedId && currentDefs().some(function (o) { return o.id === state.selectedId; })) applyObjectTransforms();
         anim(performance.now());
         var ctxLost = false;
-        renderer.domElement.addEventListener('webglcontextlost', function (ev) { ev.preventDefault(); if (ctxLost) return; ctxLost = true; try { throw new Error('WebGL 上下文丢失'); } catch (e) { showFatal(e); } });
+        renderer.domElement.addEventListener('webglcontextlost', function (ev) { ev.preventDefault(); if (ctxLost) return; ctxLost = true; try { root.setAttribute('data-moon-webgl-lost', String((ev && ev.statusMessage) || 'context_lost')); } catch (e) {} try { throw new Error('WebGL 上下文丢失'); } catch (e) { showFatal(e); } });
         function showFatal(err) { try { root.classList.add('moon-fatal'); } catch (e) {} try { handle && handle.fallback && handle.fallback(err); } catch (e) {} }
         return {
           engine: 'three-webgl', scene: scene, camera: camera, renderer: renderer,
@@ -1222,7 +1227,7 @@
           refreshSelection: function () { applyObjectTransforms(); },
           getCamera: function () { return cam; },
           dispose: function () { cancelAnimationFrame(ro); disposeFns.forEach(function (f) { try { f(); } catch (e) {} }); disposables.forEach(function (d) { try { d.dispose && d.dispose(); } catch (e) {} }); try { renderer.dispose(); } catch (e) {} if (renderer.domElement.parentNode) renderer.domElement.parentNode.removeChild(renderer.domElement); },
-          getDebug: function () { return { engine: 'three-webgl', level: state.level, selectedId: state.selectedId, objects: interactive.length, contextLost: ctxLost }; }
+          getDebug: function () { return { engine: 'three-webgl', level: state.level, selectedId: state.selectedId, objects: interactive.length, contextLost: ctxLost, softwareGpu: softwareGpu, gpuRenderer: gpuRenderer, shadowMaps: !softwareGpu, highResLoaded: highResLoaded }; }
         };
       }
 
