@@ -1240,15 +1240,49 @@
         if (backingObs) backingObs.observe(canvasHost);
         disposeFns.push(function () { if (backingObs) backingObs.disconnect(); });
         var hitBoxes = []; var raf = 0; var dragId = ''; var dragOffset = { x: 0, z: 0 }; var pointerDown = null; var lastClick = 0;
+        var canvasTextures = { moon: null, earth: null, clouds: null, stars: null }; var canvasHighResStarted = false;
         function stars() { var arr = []; var s = 4711; function rnd() { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; } for (var i = 0; i < 360; i++) arr.push({ x: rnd() * 960, y: rnd() * 540, r: rnd() * 1.4 + 0.3, a: 0.35 + rnd() * 0.65, tw: rnd() * 6 }); return arr; }
         var starArr = stars();
         var starCache = document.createElement('canvas'); starCache.width = 960; starCache.height = 540;
-        (function buildStarCache() {
-          var sc = starCache.getContext('2d');
-          starArr.forEach(function (s, i) { sc.globalAlpha = Math.max(0.2, s.a); sc.fillStyle = i % 9 === 0 ? '#9bd6ff' : '#f1f6ff'; sc.beginPath(); sc.arc(s.x, s.y, s.r, 0, Math.PI * 2); sc.fill(); });
-        })();
+        function renderStarCache() {
+          var sc = starCache.getContext('2d'); sc.globalAlpha = 1; sc.fillStyle = '#02040b'; sc.fillRect(0, 0, 960, 540);
+          if (canvasTextures.stars) sc.drawImage(canvasTextures.stars, 0, 0, 960, 540);
+          else starArr.forEach(function (s, i) { sc.globalAlpha = Math.max(0.2, s.a); sc.fillStyle = i % 9 === 0 ? '#9bd6ff' : '#f1f6ff'; sc.beginPath(); sc.arc(s.x, s.y, s.r, 0, Math.PI * 2); sc.fill(); });
+          sc.globalAlpha = 1;
+        }
+        function loadCanvasTexture(key, src) {
+          var img = new Image(); img.decoding = 'async';
+          img.onload = function () { canvasTextures[key] = img; if (key === 'stars') renderStarCache(); };
+          img.src = src;
+        }
+        renderStarCache();
+        loadCanvasTexture('moon', '/assets/img/moon/2k_moon.jpg');
+        loadCanvasTexture('earth', '/assets/img/moon/2k_earth_daymap.jpg');
+        loadCanvasTexture('clouds', '/assets/img/moon/2k_earth_clouds.jpg');
+        loadCanvasTexture('stars', '/assets/img/moon/8k_stars_milky_way.jpg');
+        function ensureCanvasHighResTextures() {
+          if (canvasHighResStarted || Number(state.params.quality) < 150) return; canvasHighResStarted = true;
+          loadCanvasTexture('moon', '/assets/img/moon/8k_moon.jpg');
+          loadCanvasTexture('earth', '/assets/img/moon/8k_earth_daymap.jpg');
+        }
         function drawStars(t) { ctx.drawImage(starCache, 0, 0); }
         function drawEarth(cx, cy, r, t) {
+          if (canvasTextures.earth) {
+            var eimg = canvasTextures.earth; var ecrop = Math.min(eimg.width, eimg.height);
+            var esx = Math.max(0, (eimg.width - ecrop) * 0.72 + Math.sin(t * 0.00004) * ecrop * 0.04);
+            ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.clip();
+            ctx.drawImage(eimg, esx, (eimg.height - ecrop) / 2, ecrop, ecrop, cx - r, cy - r, r * 2, r * 2);
+            if (canvasTextures.clouds) {
+              var cimg = canvasTextures.clouds; var ccrop = Math.min(cimg.width, cimg.height);
+              var csx = Math.max(0, (cimg.width - ccrop) * 0.68 + Math.sin(t * 0.00006) * ccrop * 0.045);
+              ctx.globalAlpha = 0.5; ctx.drawImage(cimg, csx, (cimg.height - ccrop) / 2, ccrop, ccrop, cx - r, cy - r, r * 2, r * 2); ctx.globalAlpha = 1;
+            }
+            var es = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.35, r * 0.1, cx, cy, r * 1.05);
+            es.addColorStop(0, 'rgba(255,255,255,.16)'); es.addColorStop(0.58, 'rgba(255,255,255,0)'); es.addColorStop(1, 'rgba(2,8,28,.82)');
+            ctx.fillStyle = es; ctx.fillRect(cx - r, cy - r, r * 2, r * 2); ctx.restore();
+            ctx.strokeStyle = 'rgba(110,190,255,.55)'; ctx.lineWidth = Math.max(2, r * 0.06); ctx.beginPath(); ctx.arc(cx, cy, r * 1.03, 0, Math.PI * 2); ctx.stroke();
+            return;
+          }
           var g = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.35, r * 0.1, cx, cy, r); g.addColorStop(0, '#4aa8ff'); g.addColorStop(0.55, '#1359b5'); g.addColorStop(1, '#061a48');
           ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.clip(); ctx.fillStyle = g; ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
           ctx.fillStyle = 'rgba(70,155,92,.78)';
@@ -1258,6 +1292,17 @@
           ctx.strokeStyle = 'rgba(110,190,255,.55)'; ctx.lineWidth = Math.max(2, r * 0.06); ctx.beginPath(); ctx.arc(cx, cy, r * 1.03, 0, Math.PI * 2); ctx.stroke();
         }
         function drawMoonCircle(cx, cy, r) {
+          if (canvasTextures.moon) {
+            var mimg = canvasTextures.moon; var mcrop = Math.min(mimg.width, mimg.height);
+            var msx = Math.max(0, (mimg.width - mcrop) * 0.5), msy = Math.max(0, (mimg.height - mcrop) * 0.5);
+            ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.clip();
+            ctx.drawImage(mimg, msx, msy, mcrop, mcrop, cx - r, cy - r, r * 2, r * 2);
+            var mshade = ctx.createRadialGradient(cx - r * 0.34, cy - r * 0.36, r * 0.12, cx, cy, r * 1.04);
+            mshade.addColorStop(0, 'rgba(255,255,255,.14)'); mshade.addColorStop(0.58, 'rgba(0,0,0,0)'); mshade.addColorStop(1, 'rgba(2,5,12,.84)');
+            ctx.fillStyle = mshade; ctx.fillRect(cx - r, cy - r, r * 2, r * 2); ctx.restore();
+            ctx.strokeStyle = 'rgba(150,180,220,.32)'; ctx.lineWidth = Math.max(1.5, r * 0.02); ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
+            return;
+          }
           var g = ctx.createRadialGradient(cx - r * 0.38, cy - r * 0.35, r * 0.05, cx, cy, r * 1.05); g.addColorStop(0, '#d2d5dc'); g.addColorStop(0.55, '#8b909a'); g.addColorStop(1, '#333843');
           ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
           ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.clip();
@@ -1337,7 +1382,7 @@
         }
         var canvasFpsFrames = 0, canvasFpsT0 = performance.now();
         function draw() {
-          resizeBacking(); var fpsNow = performance.now(); canvasFpsFrames++; if (fpsNow - canvasFpsT0 >= 600) { perfBadge.textContent = 'Canvas 2D · ' + Math.round(canvasFpsFrames * 1000 / (fpsNow - canvasFpsT0)) + ' FPS'; canvasFpsFrames = 0; canvasFpsT0 = fpsNow; }
+          resizeBacking(); ensureCanvasHighResTextures(); var fpsNow = performance.now(); canvasFpsFrames++; if (fpsNow - canvasFpsT0 >= 600) { perfBadge.textContent = 'Canvas 2D · ' + Math.round(canvasFpsFrames * 1000 / (fpsNow - canvasFpsT0)) + ' FPS'; canvasFpsFrames = 0; canvasFpsT0 = fpsNow; }
           var sx = canvas.width / 960, sy = canvas.height / 540; ctx.setTransform(sx, 0, 0, sy, 0, 0);
           ctx.clearRect(0, 0, 960, 540); hitBoxes = [];
           var t = performance.now(); var p = state.params;
@@ -1447,7 +1492,7 @@
           setWalkMode: function () {}, setAutoRotate: function () {}, setLabelsVisible: function () {}, setWalkKey: function () {}, setCamera: function () {}, setGridVisible: function () {},
           screenshot: function () { try { var a2 = document.createElement('a'); a2.href = canvas.toDataURL('image/png'); a2.download = 'moonbase-' + state.level + '-' + Date.now() + '.png'; document.body.appendChild(a2); a2.click(); setTimeout(function () { try { a2.remove(); } catch (e) {} }, 900); } catch (e) {} },
           dispose: function () { cancelAnimationFrame(raf); disposeFns.forEach(function (f) { try { f(); } catch (e) {} }); if (canvas.parentNode) canvas.parentNode.removeChild(canvas); },
-          getDebug: function () { return { engine: 'canvas2d', level: state.level, selectedId: state.selectedId, objects: currentDefs().length }; }
+          getDebug: function () { return { engine: 'canvas2d', level: state.level, selectedId: state.selectedId, objects: currentDefs().length, textures: { moon: !!canvasTextures.moon, earth: !!canvasTextures.earth, clouds: !!canvasTextures.clouds, stars: !!canvasTextures.stars }, highResStarted: canvasHighResStarted }; }
         };
       }
 
