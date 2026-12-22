@@ -2122,7 +2122,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
       return respond(request, 'GET', { ok: true, users: rows.map(serializeTenantUser), total, page, pageSize, pages: Math.max(1, Math.ceil(total / pageSize)) });
     }
     if (method === 'POST') {
-      requirePerm(auth, 'tenant.users.create'); const body = await readJson(request);
+      requirePerm(auth, 'tenant.users.create'); const body = await readJson(request); ensureStringFields(body, ['reason']);
       if (typeof body.email !== 'string' || typeof body.nickname !== 'string') fail(400, 'email_nickname_required');
       const email = str(body.email, 200).toLowerCase(); const nickname = str(body.nickname, 80); if (!email || !nickname) fail(400, 'email_nickname_required');
       if (!validAdminEmail(email)) fail(400, 'invalid_email');
@@ -2290,7 +2290,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
     fail(400, 'unknown_action');
   }
   if (!seg[1] && method === 'PATCH') {
-    requirePerm(auth, 'tenant.users.edit'); const body = await readJson(request);
+    requirePerm(auth, 'tenant.users.edit'); const body = await readJson(request); ensureStringFields(body, ['reason']);
     await assertCanGrantUserRoles(db, auth, tenantId, id, row.role_id);
     const email = body.email !== undefined ? str(body.email, 200).toLowerCase() : row.email;
     if (body.email !== undefined && !validAdminEmail(email)) fail(400, 'invalid_email');
@@ -3519,7 +3519,7 @@ async function handleRecords(request, env, db, seg, method, url, auth, resource)
     }
     if (method === 'POST') {
       requirePerm(auth, resource === 'articles' ? 'tenant.articles.create' : cfg.permManage);
-      const body = await readJson(request); let data; try { data = validateRecordFields(cfg, body); } catch (e) { fail(400, e.code || e.message, { fields: e.fields }); }
+      const body = await readJson(request); ensureStringFields(body, ['reason']); let data; try { data = validateRecordFields(cfg, body); } catch (e) { fail(400, e.code || e.message, { fields: e.fields }); }
       let status = body.status || data.status || (resource === 'articles' ? 'draft' : 'active');
       if (resource === 'articles') { if (!['draft', 'pending_review'].includes(status)) status = 'draft'; }
       if (cfg.fields.some((f) => f.key === 'status')) data.status = status;
@@ -3540,7 +3540,7 @@ async function handleRecords(request, env, db, seg, method, url, auth, resource)
   const id = seg[0]; const row = await first(db, 'SELECT * FROM mt_records WHERE id=? AND scope=? AND tenant_id=? AND resource=? AND deleted_at IS NULL', id, cfg.scope, tenantId, resource); if (!row) fail(404, 'record_not_found');
   if (seg[1] === 'actions' && method === 'POST') {
     if (resource !== 'articles') fail(404, 'action_not_supported');
-    const body = await readJson(request); const action = str(body.action, 30); const data = safeJson(row.data_json, {}); let status = row.status; let perm = 'tenant.articles.edit'; let reason = str(body.reason, 300); let requireR = false;
+    const body = await readJson(request); ensureStringFields(body, ['reason']); const action = str(body.action, 30); const data = safeJson(row.data_json, {}); let status = row.status; let perm = 'tenant.articles.edit'; let reason = str(body.reason, 300); let requireR = false;
     const map = { submit: 'tenant.articles.edit', approve: 'tenant.articles.review', reject: 'tenant.articles.review', offline: 'tenant.articles.offline', trash: 'tenant.articles.trash', restore: 'tenant.articles.trash', delete: 'tenant.articles.delete', pin: 'tenant.articles.pin', recommend: 'tenant.articles.recommend', schedule: 'tenant.articles.edit' };
     if (!map[action]) fail(400, 'unknown_action'); perm = map[action]; requirePerm(auth, perm);
     if (['reject', 'offline', 'trash', 'delete'].includes(action)) { requireR = true; reason = requireReason(body); }
@@ -3573,7 +3573,7 @@ async function handleRecords(request, env, db, seg, method, url, auth, resource)
   }
   if (method === 'PATCH') {
     requirePerm(auth, cfg.permEdit || cfg.permManage);
-    const body = await readJson(request); const oldData = safeJson(row.data_json, {}); let data; try { data = validateRecordFields(cfg, Object.assign({}, oldData, body)); } catch (e) { fail(400, e.code || e.message, { fields: e.fields }); }
+    const body = await readJson(request); ensureStringFields(body, ['reason']); const oldData = safeJson(row.data_json, {}); let data; try { data = validateRecordFields(cfg, Object.assign({}, oldData, body)); } catch (e) { fail(400, e.code || e.message, { fields: e.fields }); }
     if (resource === 'articles') { data.status = row.status; }
     let status = resource === 'articles' ? row.status : (body.status || data.status || row.status);
     if (cfg.fields.some((f) => f.key === 'status')) data.status = status;
