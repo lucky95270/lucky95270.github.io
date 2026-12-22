@@ -883,8 +883,10 @@ await test('前端静态断言：app.js/admin.js 无浏览器 GitHub Token 存�
   const studioHtml = await readFile(path.join(ROOT, 'studio/index.html'), 'utf8');
   const twinJs = await readFile(path.join(ROOT, 'assets/studio/twin.js'), 'utf8');
   const twinCss = await readFile(path.join(ROOT, 'assets/studio/twin.css'), 'utf8');
+  const scenePython = null;
   const sceneThree = await readFile(path.join(ROOT, 'assets/js/scene3d-three.js'), 'utf8');
   const sceneViewer = await readFile(path.join(ROOT, 'assets/js/scene3d-viewer.js'), 'utf8');
+  const sceneCore = await readFile(path.join(ROOT, 'assets/js/scene3d.js'), 'utf8');
   const postLayout = await readFile(path.join(ROOT, '_layouts/post.html'), 'utf8');
   assert(studioHtml.includes('assets/js/vendor/three.min.js') && studioHtml.includes('assets/studio/twin.js') && studioHtml.includes('assets/js/scene3d-three.js'), 'Studio must load Three renderer and twin workspace');
   assert(studioHtml.includes('data-admin-route="/tenant/twin"'), 'Studio sidebar must expose twin workspace entry');
@@ -896,6 +898,7 @@ await test('前端静态断言：app.js/admin.js 无浏览器 GitHub Token 存�
   assert(navaraJs.includes('@navaramap/three') && navaraJs.includes('ThreeView') && navaraJs.includes('geojson') && navaraJs.includes('flyTo'), 'Navara GIS adapter must load ThreeView and render site GeoJSON');
   assert(sceneThree.includes('THREE.WebGLRenderer') && sceneThree.includes('PCFSoftShadowMap') && sceneThree.includes('Raycaster') && sceneThree.includes('labelTexture'), '3D engine must use Three WebGL PBR renderer');
   assert(sceneThree.includes('MODEL_BUILDERS') && sceneThree.includes('buildHabitat') && sceneThree.includes('buildRack') && sceneThree.includes('buildTank') && sceneThree.includes('buildRobotArm') && sceneThree.includes('buildDrone') && sceneThree.includes('buildHuman') && sceneThree.includes('buildSolar') && sceneThree.includes('buildAntenna') && sceneThree.includes('buildRover') && sceneThree.includes('buildVehicle') && sceneThree.includes('node.anim.rotors') && app.includes('scene3dFitCanvas') && app.includes("field === 'model'") && studioHtml.includes('box:habitat') && studioHtml.includes('box:vehicle') && sceneViewer.includes('fitCanvas') && sceneThree.includes('ctx.scale(scale, scale)') && sceneThree.includes('c.width = 768; c.height = 208') && sceneThree.includes('dir.shadow.mapSize.set(2048, 2048)'), '3D digital twin must provide realistic device models, model editor, animations and high-DPI rendering');
+  assert(sceneViewer.includes('设备导航') && sceneViewer.includes('视角预设') && sceneViewer.includes('自动旋转') && sceneViewer.includes('focusObject') && sceneViewer.includes('pointers.size >= 2') && sceneViewer.includes('Math.max(1600') && sceneThree.includes('labelCandidates') && sceneThree.includes('cameraState.target') && sceneThree.includes('node.anim.flow') && sceneCore.includes('setTransform(rawW / W') && sceneCore.includes('flowSpeed') && sceneCore.includes("model: 'habitat'") && sceneCore.includes("model: 'rack'") && app.includes('flowSpeed'), '3D twin must support high-res supersampling, device navigation/focus, view presets, auto rotate, pinch zoom, label declutter, camera target and animated flow paths');
   assert(sceneThree.includes('webglcontextlost') && sceneThree.includes('oldRender(canvas') && sceneThree.includes('navigator.webdriver'), '3D engine must fall back to Canvas2D when WebGL is unavailable/lost');
   assert(sceneViewer.includes('showLabels: showLabels'), '3D viewer must pass showLabels toggle');
   assert(twinCss.includes('.tw-twin-layout') && twinCss.includes('@media (max-width: 860px)'), 'twin workspace responsive styles');

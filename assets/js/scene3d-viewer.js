@@ -81,28 +81,36 @@
 
     var controls = el('div', 'scene3d-controls');
     var zoomOut = el('button', 'scene3d-mini-btn', '−'); zoomOut.type = 'button'; zoomOut.setAttribute('aria-label', '缩小场景');
-    var zoomRange = document.createElement('input'); zoomRange.type = 'range'; zoomRange.min = '0.5'; zoomRange.max = '2.4'; zoomRange.step = '0.05'; zoomRange.value = '1'; zoomRange.setAttribute('aria-label', '场景缩放');
+    var zoomRange = document.createElement('input'); zoomRange.type = 'range'; zoomRange.min = '0.5'; zoomRange.max = '6'; zoomRange.step = '0.05'; zoomRange.value = '1'; zoomRange.setAttribute('aria-label', '场景缩放');
     var zoomLabel = el('output', 'scene3d-zoom-label', '100%');
     var zoomIn = el('button', 'scene3d-mini-btn', '＋'); zoomIn.type = 'button'; zoomIn.setAttribute('aria-label', '放大场景');
     var resetBtn = el('button', 'scene3d-mini-btn', '重置视角'); resetBtn.type = 'button';
+    var viewSel = document.createElement('select'); viewSel.className = 'scene3d-mini-select'; viewSel.setAttribute('aria-label', '视角预设');
+    [['default', '默认视角'], ['iso', '等距视角'], ['front', '正面'], ['top', '俯视'], ['side', '侧面'], ['back', '背面']].forEach(function (v) { var op = document.createElement('option'); op.value = v[0]; op.textContent = v[1]; viewSel.appendChild(op); });
+    var deviceNav = document.createElement('select'); deviceNav.className = 'scene3d-mini-select scene3d-device-nav'; deviceNav.setAttribute('aria-label', '设备导航');
+    var ph = document.createElement('option'); ph.value = ''; ph.textContent = '设备导航…'; deviceNav.appendChild(ph);
+    (scene.objects || []).forEach(function (o) { if (o.type === 'path') return; var op = document.createElement('option'); op.value = o.id; op.textContent = o.name; deviceNav.appendChild(op); });
+    var autoBtn = el('button', 'scene3d-mini-btn', '自动旋转'); autoBtn.type = 'button'; autoBtn.setAttribute('aria-pressed', 'false');
     var labelBtn = el('button', 'scene3d-mini-btn', '隐藏标注'); labelBtn.type = 'button'; labelBtn.setAttribute('aria-pressed', 'true');
     controls.appendChild(zoomOut); controls.appendChild(zoomRange); controls.appendChild(zoomLabel); controls.appendChild(zoomIn);
-    controls.appendChild(resetBtn); controls.appendChild(labelBtn);
-    var hint = el('span', 'scene3d-hint', '拖动旋转 · 滚轮缩放 · 点击对象查看数据');
+    controls.appendChild(resetBtn); controls.appendChild(viewSel); controls.appendChild(deviceNav); controls.appendChild(autoBtn); controls.appendChild(labelBtn);
+    var hint = el('span', 'scene3d-hint', '拖动旋转 · 双指缩放 · 点击设备查看数据 / 双击聚焦');
     controls.appendChild(hint);
     shell.appendChild(controls);
     box.appendChild(shell);
 
     var camera = window.MGScene3D.defaultCamera(scene);
     var selectedId = '';
-    var showLabels = true;
+    var showLabels = true, autoRotate = false, paused = false;
     var dragging = false, dragX = 0, dragY = 0, dragMoved = false;
+    var pointers = new Map(), pinch = null;
     var startedAt = performance.now();
     function fitCanvas() {
       var dpr = Math.min(window.devicePixelRatio || 1, 2);
       var rect = canvas.getBoundingClientRect();
       var cssW = rect.width || 960;
-      var tw = Math.min(2560, Math.max(960, Math.round(cssW * dpr)));
+      // 至少 1600×900 超采样，桌面 1x 屏也清晰，最高 2560×1440
+      var tw = Math.min(2560, Math.max(1600, Math.round(cssW * dpr * 1.5)));
       var th = Math.round(tw * 9 / 16);
       if (canvas.width !== tw || canvas.height !== th) { canvas.width = tw; canvas.height = th; }
     }
@@ -111,9 +119,18 @@
       window.MGScene3D.render(canvas, scene, camera, time, { selectedId: selectedId, showLabels: showLabels });
     }
     function setZoom(z) {
-      camera.zoom = Math.max(0.5, Math.min(2.4, Number(z) || 1));
+      camera.zoom = Math.max(0.5, Math.min(6, Number(z) || 1));
       zoomRange.value = String(camera.zoom);
       zoomLabel.textContent = Math.round(camera.zoom * 100) + '%';
+    }
+    function focusObject(o) {
+      if (!o) return;
+      selectedId = o.id; deviceNav.value = o.id;
+      camera.target = [Number(o.x) || 0, Number(o.y) || 0, Number(o.z) || 0];
+      var size = Math.max(Number(o.w) || 0, Number(o.h) || 0, Number(o.d) || 0, (Number(o.radius) || 0) * 2, 1.6);
+      var desired = Math.max(4.5, size * 3.4);
+      var z = Math.max(1.15, Math.min(6, (Number(scene.distance) || 32) / desired));
+      setZoom(z); showInfo(o); draw(performance.now());
     }
     function showInfo(o) {
       info.innerHTML = '';
@@ -124,7 +141,9 @@
       var status = el('span', 'scene3d-info-status', window.MGScene3D.STATUS_LABELS[o.status] || (o.status || ''));
       if (o.status) status.style.color = window.MGScene3D.STATUS_COLORS[o.status] || '';
       head.appendChild(status);
-      var close = el('button', 'scene3d-info-close', '×'); close.type = 'button'; close.setAttribute('aria-label', '关闭对象信息'); close.addEventListener('click', function () { selectedId = ''; info.hidden = true; draw(performance.now()); });
+      var focus = el('button', 'scene3d-info-focus', '聚焦'); focus.type = 'button'; focus.setAttribute('aria-label', '聚焦该设备'); focus.addEventListener('click', function () { focusObject(o); });
+      head.appendChild(focus);
+      var close = el('button', 'scene3d-info-close', '×'); close.type = 'button'; close.setAttribute('aria-label', '关闭对象信息'); close.addEventListener('click', function () { selectedId = ''; deviceNav.value = ''; info.hidden = true; draw(performance.now()); });
       head.appendChild(close);
       info.appendChild(head);
       if (o.description) info.appendChild(el('p', 'scene3d-info-desc', o.description));
@@ -137,21 +156,43 @@
       var extra = el('small', 'scene3d-info-type', (o.model && window.MGScene3D.MODEL_LABELS && window.MGScene3D.MODEL_LABELS[o.model]) || window.MGScene3D.TYPE_LABELS[o.type] || o.type);
       info.appendChild(extra);
     }
-    function pickAt(ev) {
-      var rect = canvas.getBoundingClientRect();
-      var x = (ev.clientX - rect.left) / rect.width * canvas.width;
-      var y = (ev.clientY - rect.top) / rect.height * canvas.height;
-      var obj = window.MGScene3D.pick(scene, camera, canvas, x, y, performance.now() - startedAt, showLabels);
-      selectedId = obj ? obj.id : '';
+    function canvasPoint(ev) {
+      var r = canvas.getBoundingClientRect();
+      var scale = Math.min(r.width / canvas.width, r.height / canvas.height) || 1;
+      var dw = canvas.width * scale, dh = canvas.height * scale;
+      var left = r.left + (r.width - dw) / 2, top = r.top + (r.height - dh) / 2;
+      return { x: (ev.clientX - left) / scale, y: (ev.clientY - top) / scale };
+    }
+    function pickAt(ev, focus) {
+      var pt = canvasPoint(ev);
+      var obj = window.MGScene3D.pick(scene, camera, canvas, pt.x, pt.y, performance.now() - startedAt, showLabels);
+      selectedId = obj ? obj.id : ''; deviceNav.value = obj ? obj.id : '';
       showInfo(obj || null);
+      if (focus && obj) { focusObject(obj); return; }
       draw(performance.now());
     }
     canvas.addEventListener('pointerdown', function (ev) {
       if (ev.pointerType === 'mouse' && ev.button !== 0) return;
-      dragging = true; dragMoved = false; dragX = ev.clientX; dragY = ev.clientY;
+      pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
       try { canvas.setPointerCapture(ev.pointerId); } catch (e) {}
+      if (pointers.size === 2) {
+        var arr = Array.from(pointers.values());
+        pinch = { dist: Math.max(10, Math.hypot(arr[0].x - arr[1].x, arr[0].y - arr[1].y)), cx: (arr[0].x + arr[1].x) / 2, cy: (arr[0].y + arr[1].y) / 2, zoom: camera.zoom, panX: camera.panX || 0, panY: camera.panY || 0 };
+        dragging = false; dragMoved = true; return;
+      }
+      if (pointers.size === 1) { dragging = true; dragMoved = false; dragX = ev.clientX; dragY = ev.clientY; }
     });
     canvas.addEventListener('pointermove', function (ev) {
+      if (pointers.has(ev.pointerId)) pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      if (pointers.size >= 2 && pinch) {
+        var arr = Array.from(pointers.values()).slice(0, 2);
+        var nd = Math.max(10, Math.hypot(arr[0].x - arr[1].x, arr[0].y - arr[1].y));
+        var ncx = (arr[0].x + arr[1].x) / 2, ncy = (arr[0].y + arr[1].y) / 2;
+        camera.zoom = Math.max(0.5, Math.min(6, pinch.zoom * nd / pinch.dist));
+        zoomRange.value = String(camera.zoom); zoomLabel.textContent = Math.round(camera.zoom * 100) + '%';
+        camera.panX = pinch.panX - (ncx - pinch.cx) * 1.6; camera.panY = pinch.panY + (ncy - pinch.cy) * 1.6;
+        draw(performance.now()); return;
+      }
       if (!dragging) return;
       var dx = ev.clientX - dragX, dy = ev.clientY - dragY;
       if (Math.abs(dx) + Math.abs(dy) > 3) dragMoved = true;
@@ -160,13 +201,21 @@
       camera.rotX = Math.max(0.08, Math.min(1.35, camera.rotX + dy * 0.006));
       draw(performance.now());
     });
-    function endDrag(ev) {
-      if (!dragging) return;
-      dragging = false;
+    function endDrag(ev, allowClick) {
+      pointers.delete(ev.pointerId);
+      if (pointers.size < 2) pinch = null;
       try { if (ev && canvas.hasPointerCapture(ev.pointerId)) canvas.releasePointerCapture(ev.pointerId); } catch (e) {}
+      if (pointers.size === 0) {
+        var wasClick = allowClick && dragging && !dragMoved;
+        dragging = false;
+        if (wasClick) pickAt(ev, false);
+      } else if (pointers.size === 1) {
+        var rest = pointers.values().next().value; dragging = true; dragMoved = true; dragX = rest.x; dragY = rest.y;
+      }
     }
-    canvas.addEventListener('pointerup', function (ev) { var moved = dragMoved; endDrag(ev); if (!moved) pickAt(ev); });
-    canvas.addEventListener('pointercancel', endDrag);
+    canvas.addEventListener('pointerup', function (ev) { endDrag(ev, true); });
+    canvas.addEventListener('pointercancel', function (ev) { endDrag(ev, false); });
+    canvas.addEventListener('dblclick', function (ev) { ev.preventDefault(); pickAt(ev, true); });
     canvas.addEventListener('wheel', function (ev) { ev.preventDefault(); setZoom(camera.zoom * (ev.deltaY < 0 ? 1.08 : 0.92)); draw(performance.now()); }, { passive: false });
     canvas.addEventListener('keydown', function (ev) {
       if (ev.key === 'ArrowLeft') { ev.preventDefault(); camera.rotY -= 0.08; draw(performance.now()); }
@@ -177,10 +226,24 @@
       else if (ev.key === '-' || ev.key === '_') { ev.preventDefault(); setZoom(camera.zoom * 0.9); draw(performance.now()); }
       else if (ev.key === 'Escape' && shell.classList.contains('is-fullscreen')) { toggleFullscreen(false); }
     });
-    zoomOut.addEventListener('click', function () { setZoom(camera.zoom - 0.12); draw(performance.now()); });
-    zoomIn.addEventListener('click', function () { setZoom(camera.zoom + 0.12); draw(performance.now()); });
+    zoomOut.addEventListener('click', function () { setZoom(camera.zoom - 0.15); draw(performance.now()); });
+    zoomIn.addEventListener('click', function () { setZoom(camera.zoom + 0.15); draw(performance.now()); });
     zoomRange.addEventListener('input', function () { setZoom(zoomRange.value); draw(performance.now()); });
-    resetBtn.addEventListener('click', function () { camera.rotX = scene.camera.rotX; camera.rotY = scene.camera.rotY; camera.panX = 0; camera.panY = 0; camera.zoom = 1; setZoom(1); selectedId = ''; info.hidden = true; draw(performance.now()); });
+    resetBtn.addEventListener('click', function () { camera.rotX = scene.camera.rotX; camera.rotY = scene.camera.rotY; camera.panX = 0; camera.panY = 0; camera.zoom = 1; camera.target = null; setZoom(1); selectedId = ''; deviceNav.value = ''; viewSel.value = 'default'; info.hidden = true; draw(performance.now()); });
+    var viewPresets = { default: null, iso: { rotX: 0.55, rotY: -0.62 }, front: { rotX: 0.14, rotY: 0 }, top: { rotX: 1.35, rotY: -0.62 }, side: { rotX: 0.35, rotY: Math.PI / 2 }, back: { rotX: 0.42, rotY: 2.42 } };
+    viewSel.addEventListener('change', function () {
+      var pv = viewPresets[viewSel.value];
+      if (!pv) { pv = { rotX: scene.camera.rotX, rotY: scene.camera.rotY }; }
+      camera.rotX = pv.rotX; camera.rotY = pv.rotY; camera.panX = 0; camera.panY = 0; camera.target = null; draw(performance.now());
+    });
+    deviceNav.addEventListener('change', function () {
+      var id = deviceNav.value; var obj = (scene.objects || []).filter(function (o) { return o.id === id; })[0];
+      if (obj) focusObject(obj); else { selectedId = ''; camera.target = null; showInfo(null); draw(performance.now()); }
+    });
+    autoBtn.addEventListener('click', function () {
+      autoRotate = !autoRotate; autoBtn.setAttribute('aria-pressed', String(autoRotate)); autoBtn.textContent = autoRotate ? '停止旋转' : '自动旋转';
+      ensureLoop(); draw(performance.now());
+    });
     labelBtn.addEventListener('click', function () { showLabels = !showLabels; labelBtn.setAttribute('aria-pressed', String(showLabels)); labelBtn.textContent = showLabels ? '隐藏标注' : '显示标注'; draw(performance.now()); });
     function toggleFullscreen(on) {
       var isOn = on === undefined ? !shell.classList.contains('is-fullscreen') : !!on;
@@ -189,27 +252,35 @@
       fsBtn.textContent = isOn ? '退出全屏' : '全屏查看';
       document.body.classList.toggle('scene3d-fullscreen-open', isOn);
       if (isOn) canvas.focus(); else fsBtn.focus();
+      setTimeout(function () { draw(performance.now()); }, 60);
     }
     fsBtn.addEventListener('click', function () { toggleFullscreen(); });
     function onKey(ev) { if (ev.key === 'Escape' && shell.classList.contains('is-fullscreen')) { ev.preventDefault(); toggleFullscreen(false); } }
     document.addEventListener('keydown', onKey);
-    // 动态渲染：低帧率合并，尊重减少动态偏好与页面可见性。
-    var last = 0, raf = 0;
+    window.addEventListener('resize', function () { draw(performance.now()); });
+    if (window.ResizeObserver) { try { new ResizeObserver(function () { draw(performance.now()); }).observe(viewport); } catch (e) {} }
+    // 动态渲染：低帧率合并，尊重减少动态偏好与页面可见性；支持自动旋转。
+    var last = 0, raf = 0, inView = true;
+    function activeAnim() { return !paused && inView && !document.hidden && ((scene.animated && !(reduceMq && reduceMq.matches)) || autoRotate); }
     function tick(ts) {
       raf = 0;
-      if (document.hidden || !scene.animated || (reduceMq && reduceMq.matches)) return;
-      if (ts - last >= 100) { last = ts; draw(startedAt + (ts - startedAt)); }
+      if (!activeAnim()) return;
+      if (!last) last = ts;
+      var dt = ts - last;
+      if (dt >= 90) {
+        if (autoRotate) camera.rotY += Math.min(0.06, dt / 1000 * 0.32);
+        last = ts;
+        draw(startedAt + (ts - startedAt));
+      }
       raf = requestAnimationFrame(tick);
     }
-    draw(startedAt);
-    if (scene.animated && !(reduceMq && reduceMq.matches)) raf = requestAnimationFrame(tick);
-    document.addEventListener('visibilitychange', function () {
-      if (!document.hidden && scene.animated && !(reduceMq && reduceMq.matches) && !raf) { last = 0; raf = requestAnimationFrame(tick); }
-    });
+    function ensureLoop() { if (!raf && activeAnim()) { last = 0; raf = requestAnimationFrame(tick); } }
+    draw(startedAt); ensureLoop();
+    document.addEventListener('visibilitychange', ensureLoop);
     if (window.IntersectionObserver) {
       try {
         var io = new IntersectionObserver(function (entries) {
-          entries.forEach(function (en) { if (!en.isIntersecting) { if (raf) { cancelAnimationFrame(raf); raf = 0; } } else if (!raf && scene.animated && !(reduceMq && reduceMq.matches) && !document.hidden) { last = 0; raf = requestAnimationFrame(tick); } });
+          entries.forEach(function (en) { inView = en.isIntersecting; if (!inView) { if (raf) { cancelAnimationFrame(raf); raf = 0; } } else { last = 0; ensureLoop(); } });
         }, { threshold: 0 });
         io.observe(box);
       } catch (e) {}

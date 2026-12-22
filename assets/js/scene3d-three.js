@@ -253,7 +253,18 @@
       material = track(st, new THREE.MeshStandardMaterial({ color: parseColor(o.color), roughness: 0.8, metalness: 0.18, transparent: o.opacity < 1, opacity: o.opacity, side: THREE.DoubleSide }));
       var ribbon = new THREE.Mesh(geo, material); ribbon.receiveShadow = true; ribbon.userData.objectId = o.id; group.add(ribbon);
     }
-    return { mesh: group, material: material, main: group };
+    var localPts = pts.map(function (p) { return [num(p[0], 0) - num(o.x, 0), num(p[1], 0) - num(o.z, 0)]; });
+    var flow = null;
+    if (o.flow && localPts.length >= 2) {
+      var dotMat = track(st, new THREE.MeshBasicMaterial({ color: parseColor(o.color || '#38bdf8'), transparent: true, opacity: 0.95 }));
+      var dots = [];
+      for (var fi = 0; fi < 4; fi++) {
+        var dot = part(st, group, new THREE.SphereGeometry(Math.max(0.07, Math.min(0.16, num(o.width, 1) * 0.26)), 10, 8), dotMat, 0, 0.14, 0);
+        dot.castShadow = false; dot.receiveShadow = false; dots.push(dot);
+      }
+      flow = { pts: localPts, dots: dots, speed: clamp(num(o.flowSpeed, 1), 0.1, 10) };
+    }
+    return { mesh: group, material: material, main: group, flow: flow };
   }
 
   // ---------------- 真实设备模型库（程序化组合几何，替代单一立方体/圆柱） ----------------
@@ -720,7 +731,7 @@
     else if (o.type === 'cylinder') { var c = addCylinder(st, o); group.add(c.mesh); node.material = c.material; node.main = c.main; node.baseY = o.height / 2; }
     else if (o.type === 'sphere') { var s = addSphere(st, o); group.add(s.mesh); node.material = s.material; node.main = s.main; node.baseY = o.radius; }
     else if (o.type === 'ring') { var r = addRing(st, o); group.add(r.mesh); node.material = r.material; node.main = r.main; node.baseY = 0; }
-    else if (o.type === 'path') { var p = addPath(st, o); if (p) { group.add(p.mesh); node.material = p.material; node.main = p.main; } node.baseY = 0; }
+    else if (o.type === 'path') { var p = addPath(st, o); if (p) { group.add(p.mesh); node.material = p.material; node.main = p.main; if (p.flow) node.anim = { flow: p.flow }; } node.baseY = 0; }
     else if (o.type === 'label') { var beacon = new THREE.Mesh(track(st, new THREE.SphereGeometry(0.16, 12, 8)), track(st, new THREE.MeshBasicMaterial({ color: parseColor(o.color, '#38bdf8') }))); group.add(beacon); node.main = beacon; node.baseY = 0; }
     // 可拾取代理（透明的包围几何体）
     if (o.type === 'label' || o.type === 'ring' || o.type === 'path') {
@@ -774,7 +785,7 @@
   function updateCamera(st, scene, cameraState) {
     var cam = eng.defaultCamera(scene);
     if (cameraState) { cam.rotX = num(cameraState.rotX, cam.rotX); cam.rotY = num(cameraState.rotY, cam.rotY); cam.zoom = clamp(num(cameraState.zoom, 1), 0.2, 8); cam.panX = num(cameraState.panX, 0); cam.panY = num(cameraState.panY, 0); }
-    var center = scene.center || [0, 0, 0];
+    var center = (cameraState && Array.isArray(cameraState.target) && cameraState.target.length === 3) ? cameraState.target : (scene.center || [0, 0, 0]);
     var radius = clamp(num(scene.distance, 32) / cam.zoom, 4, 900);
     var rx = cam.rotX, ry = cam.rotY;
     var target = new THREE.Vector3(num(center[0], 0), num(center[1], 0), num(center[2], 0));
@@ -835,13 +846,14 @@
       var time = num(timeMs, 0), tsec = time / 1000;
       var selectedId = opts && opts.selectedId ? opts.selectedId : '';
       var showLabels = !opts || opts.showLabels !== false;
+      var labelCandidates = [];
       st.nodes.forEach(function (node) {
         var o = node.o; var eff = eng.effectiveObject(o, time);
         node.group.position.set(num(eff.x, 0), num(eff.y, 0), num(eff.z, 0));
         node.group.rotation.y = num(eff.rot, 0) * Math.PI / 180;
         var pulse = o.pulse ? 1 + 0.045 * Math.sin(tsec * 3.2 + num(o.x, 0)) : 1;
         node.group.scale.setScalar(pulse);
-        if (node.label) { node.label.visible = showLabels; node.label.scale.set(labelW, labelH, 1); node.label.material.opacity = o.id === selectedId ? 1 : 0.94; }
+        if (node.label) { node.label.visible = showLabels; node.label.scale.set(labelW, labelH, 1); node.label.material.opacity = o.id === selectedId ? 1 : 0.94; if (showLabels) labelCandidates.push(node); }
         var nMatList = node.mats && node.mats.length ? node.mats : (node.material ? [node.material] : []);
         nMatList.forEach(function (nm) {
           if (!nm) return;
@@ -854,9 +866,48 @@
           if (node.anim.rollers) node.anim.rollers.forEach(function (rl) { rl.rotation.y = tsec * 3.2; });
           if (node.anim.dish) node.anim.dish.rotation.y = Math.sin(tsec * 0.35) * 0.28;
           if (node.anim.arm) node.anim.arm.rotation.y = Math.sin(tsec * 0.5) * 0.22;
+          if (node.anim.flow) {
+            var fl = node.anim.flow, fp = fl.pts, segLen = [], total = 0;
+            for (var fi2 = 1; fi2 < fp.length; fi2++) { var dl = Math.hypot(fp[fi2][0] - fp[fi2 - 1][0], fp[fi2][1] - fp[fi2 - 1][1]); segLen.push(dl); total += dl; }
+            if (total > 0.01) fl.dots.forEach(function (dot, di) {
+              var tt = ((tsec * 0.16 * fl.speed) + di / fl.dots.length) % 1; var target = tt * total, acc = 0;
+              for (var si = 0; si < segLen.length; si++) {
+                if (target <= acc + segLen[si] || si === segLen.length - 1) {
+                  var lt = segLen[si] > 0 ? (target - acc) / segLen[si] : 0; lt = Math.max(0, Math.min(1, lt));
+                  dot.position.set(fp[si][0] + (fp[si + 1][0] - fp[si][0]) * lt, 0.14, fp[si][1] + (fp[si + 1][1] - fp[si][1]) * lt); break;
+                }
+                acc += segLen[si];
+              }
+              dot.visible = true;
+            });
+          }
         }
         if (node.halo) { node.halo.rotation.z = tsec * 0.35; node.halo.material.opacity = 0.42 + 0.18 * Math.sin(tsec * 2.5); }
       });
+      // 标签去重叠：选中/告警优先，其余按距离由近到远占位，避免设备密集时文字糊成一片
+      if (showLabels && labelCandidates.length) {
+        labelCandidates.forEach(function (node) {
+          var o = node.o, gp = node.group.position, sy = node.group.scale.y || 1;
+          var wy = gp.y + (node.label.position.y || 0) * sy;
+          var proj3 = new THREE.Vector3(gp.x, wy, gp.z).project(cam);
+          var sx = (proj3.x * 0.5 + 0.5) * st.W, syPx = (-proj3.y * 0.5 + 0.5) * st.H;
+          var dist = Math.max(1, cam.position.distanceTo(new THREE.Vector3(gp.x, wy, gp.z)));
+          var pxPerWorld = st.H / (2 * Math.tan(cam.fov * Math.PI / 360) * dist);
+          var wpx = labelW * pxPerWorld, hpx = labelH * pxPerWorld;
+          var priority = o.id === selectedId ? 0 : (o.type === 'label' ? 1 : ((o.status === 'warning' || o.status === 'alert') ? 2 : 3));
+          node.__lbl = { node: node, x: sx, y: syPx, w: Math.max(26, wpx), h: Math.max(14, hpx), dist: dist, priority: priority, visible: !(sx < -wpx || sx > st.W + wpx || syPx < -hpx || syPx > st.H + hpx) };
+        });
+        labelCandidates.sort(function (a, b) { var A = a.__lbl, B = b.__lbl; return A.priority !== B.priority ? A.priority - B.priority : A.dist - B.dist; });
+        var occ = [];
+        labelCandidates.forEach(function (node) {
+          var L = node.__lbl; if (!L || !L.visible) { node.label.visible = false; return; }
+          var rect = { x: L.x - L.w / 2 - 3, y: L.y - L.h / 2 - 3, w: L.w + 6, h: L.h + 6 };
+          if (L.priority > 0) {
+            for (var oi = 0; oi < occ.length; oi++) { var R = occ[oi]; if (rect.x < R.x + R.w && rect.x + rect.w > R.x && rect.y < R.y + R.h && rect.y + rect.h > R.y) { node.label.visible = false; return; } }
+          }
+          occ.push(rect); node.label.visible = true;
+        });
+      }
       if (st.selection) {
         var sel = selectedId ? st.nodes.filter(function (n) { return n.o.id === selectedId; })[0] : null;
         if (sel) {

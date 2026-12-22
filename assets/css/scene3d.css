@@ -169,3 +169,9 @@ body.scene3d-fullscreen-open { overflow: hidden; }
   .scene3d-inspector { grid-column: auto; max-height: none; }
   .dlg.scene3d-dlg { width: 98vw; max-height: 96vh; }
 }
+
+.scene3d-mini-select { min-height: 30px; max-width: 150px; padding: 4px 8px; border: 1px solid rgba(148,163,184,.38); border-radius: 8px; background: rgba(10,20,38,.82); color: #e2ecfb; font: inherit; font-size: 12px; cursor: pointer; }
+.scene3d-mini-select:hover, .scene3d-mini-select:focus-visible { border-color: #38bdf8; outline: none; }
+.scene3d-info-focus { padding: 2px 8px; min-height: 24px; border: 1px solid rgba(56,189,248,.45); border-radius: 6px; background: rgba(14,116,144,.35); color: #e6f6ff; font: inherit; font-size: 11px; cursor: pointer; }
+.scene3d-info-focus:hover { background: rgba(14,116,144,.6); }
+@media (max-width: 680px) { .scene3d-mini-select { font-size: 11px; min-height: 32px; max-width: 128px; } .scene3d-info-focus { min-height: 28px; padding: 3px 8px; } }

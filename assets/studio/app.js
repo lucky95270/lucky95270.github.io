@@ -7075,7 +7075,7 @@
     if (!c) return;
     var dpr = Math.min(window.devicePixelRatio || 1, 2);
     var cssW = c.clientWidth || 960;
-    var targetW = Math.min(2560, Math.max(960, Math.round(cssW * dpr)));
+    var targetW = Math.min(2560, Math.max(1600, Math.round(cssW * dpr * 1.5)));
     var targetH = Math.round(targetW * 9 / 16);
     if (c.width !== targetW || c.height !== targetH) { c.width = targetW; c.height = targetH; }
   }
@@ -7206,7 +7206,7 @@
     if (o.type === 'cylinder') html2 += '<div class="scene3d-inspector-grid">' + scene3dFieldRow('半径', scene3dInput('radius', o.radius, { type: 'number', min: 0.05, step: 0.1 })) + scene3dFieldRow('高度', scene3dInput('height', o.height, { type: 'number', min: 0.05, step: 0.1 })) + '</div>';
     if (o.type === 'sphere') html2 += scene3dFieldRow('半径', scene3dInput('radius', o.radius, { type: 'number', min: 0.05, step: 0.1 }));
     if (o.type === 'ring') html2 += '<div class="scene3d-inspector-grid">' + scene3dFieldRow('半径', scene3dInput('radius', o.radius, { type: 'number', min: 0.1, step: 0.5 })) + scene3dFieldRow('内径比例', scene3dInput('inner', o.inner, { type: 'number', min: 0.05, max: 0.95, step: 0.05 })) + scene3dFieldRow('环宽', scene3dInput('ringWidth', o.ringWidth, { type: 'number', min: 0.2, step: 0.2 })) + scene3dFieldRow('竖直环形', '<input type="checkbox" data-scene3d-field="vertical"' + (o.vertical ? ' checked' : '') + '>') + '</div>';
-    if (o.type === 'path') html2 += '<div class="scene3d-inspector-grid">' + scene3dFieldRow('路宽', scene3dInput('width', o.width, { type: 'number', min: 0.2, step: 0.2 })) + scene3dFieldRow('虚线', '<input type="checkbox" data-scene3d-field="dashed"' + (o.dashed ? ' checked' : '') + '>') + scene3dFieldRow('闭合路径', '<input type="checkbox" data-scene3d-field="closed"' + (o.closed ? ' checked' : '') + '>') + scene3dFieldRow('流动动画', '<input type="checkbox" data-scene3d-field="flow"' + (o.flow ? ' checked' : '') + '>') + '</div>' + scene3dFieldRow('路径点（x,z; x,z）', '<textarea data-scene3d-field="points" rows="3">' + esc(scene3dRouteText(o.points)) + '</textarea>');
+    if (o.type === 'path') html2 += '<div class="scene3d-inspector-grid">' + scene3dFieldRow('路宽', scene3dInput('width', o.width, { type: 'number', min: 0.2, step: 0.2 })) + scene3dFieldRow('流动速度', scene3dInput('flowSpeed', o.flowSpeed, { type: 'number', min: 0.1, max: 10, step: 0.1 })) + scene3dFieldRow('虚线', '<input type="checkbox" data-scene3d-field="dashed"' + (o.dashed ? ' checked' : '') + '>') + scene3dFieldRow('闭合路径', '<input type="checkbox" data-scene3d-field="closed"' + (o.closed ? ' checked' : '') + '>') + scene3dFieldRow('流动动画', '<input type="checkbox" data-scene3d-field="flow"' + (o.flow ? ' checked' : '') + '>') + '</div>' + scene3dFieldRow('路径点（x,z; x,z）', '<textarea data-scene3d-field="points" rows="3">' + esc(scene3dRouteText(o.points)) + '</textarea>');
     if (o.type === 'label') html2 += scene3dFieldRow('显示文本', scene3dInput('text', o.text));
     html2 += '<div class="scene3d-inspector-grid">' + scene3dFieldRow('旋转角度', scene3dInput('rot', o.rot, { type: 'number', step: 5 })) + scene3dFieldRow('自转速度', scene3dInput('spin', o.spin, { type: 'number', step: 1 })) + scene3dFieldRow('透明度', scene3dInput('opacity', o.opacity, { type: 'number', min: 0.05, max: 1, step: 0.05 })) + scene3dFieldRow('发光', scene3dInput('glow', o.glow, { type: 'number', min: 0, max: 1, step: 0.1 })) + '</div>';
     html2 += '<div class="scene3d-inspector-grid">' + scene3dFieldRow('脉冲', '<input type="checkbox" data-scene3d-field="pulse"' + (o.pulse ? ' checked' : '') + '>') + scene3dFieldRow('闪烁', '<input type="checkbox" data-scene3d-field="blink"' + (o.blink ? ' checked' : '') + '>') + scene3dFieldRow('显示标注', '<input type="checkbox" data-scene3d-field="showLabel"' + (o.showLabel ? ' checked' : '') + '>') + scene3dFieldRow('名称标签', '<input type="checkbox" data-scene3d-field="label"' + (o.label ? ' checked' : '') + '>') + '</div>';
@@ -7267,7 +7267,7 @@
     else if (field === 'model') o.model = (eng.MODEL_LABELS && eng.MODEL_LABELS[value]) ? value : '';
     else if (field === 'type') { /* type immutable */ }
     else if (['pulse', 'blink', 'label', 'showLabel', 'vertical', 'dashed', 'closed', 'flow'].indexOf(field) >= 0) o[field] = !!checked;
-    else if (field === 'rot' || field === 'spin' || field === 'routeSpeed' || field === 'routePhase' || field === 'opacity' || field === 'glow' || field === 'w' || field === 'h' || field === 'd' || field === 'radius' || field === 'height' || field === 'width' || field === 'inner' || field === 'ringWidth' || field === 'x' || field === 'y' || field === 'z') o[field] = Number(value);
+    else if (field === 'rot' || field === 'spin' || field === 'routeSpeed' || field === 'routePhase' || field === 'opacity' || field === 'glow' || field === 'w' || field === 'h' || field === 'd' || field === 'radius' || field === 'height' || field === 'width' || field === 'inner' || field === 'ringWidth' || field === 'flowSpeed' || field === 'x' || field === 'y' || field === 'z') o[field] = Number(value);
     else if (raw === 'radius' || raw === 'speed' || raw === 'phase' || raw === 'y') { if (o.orbit) o.orbit[raw] = Number(value); }
     if (field === 'name' || field === 'color' || field === 'status' || field === 'type' || field === 'model') scene3dRenderObjectList();
     if (field === 'orbitOn' || field === 'model') scene3dRenderInspector();
