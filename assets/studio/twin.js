@@ -331,7 +331,7 @@
     var canManage = C.can ? C.can('tenant.twin.manage') : true;
     var body = '<div class="tw-shell"><div class="tw-top">' +
       '<div class="tw-top-left"><h1 class="tw-title">' + esc(ws.title || '数据孪生工作台') + ' <span class="tw-engine-badge">' + (window.MGScene3D && window.MGScene3D.ENGINE === 'three-webgl' ? 'WebGL 2 · PBR' : 'Canvas 3D') + '</span></h1><p class="tw-desc">' + esc(ws.description || '多维表格 / 多字段关系联动 / 多维视图 / 3D 数字孪生一体化工作台') + '</p></div>' +
-      '<div class="tw-top-actions">' + (canManage ? '<button class="a-btn" type="button" data-tw-op="link">⇄ 关系联动</button><button class="a-btn" type="button" data-tw-op="reload">刷新</button><button class="a-btn" type="button" data-tw-op="save">保存工作区</button>' : '') + '</div></div>' +
+      '<div class="tw-top-actions">' + (canManage ? '<button class="a-btn" type="button" data-tw-op="link">⇄ 关系联动</button><button class="a-btn" type="button" data-tw-op="export">导出 JSON</button><button class="a-btn" type="button" data-tw-op="import">导入 JSON</button><input type="file" id="tw-import-file" accept=".json,application/json" hidden><button class="a-btn" type="button" data-tw-op="reload">刷新</button><button class="a-btn" type="button" data-tw-op="save">保存工作区</button>' : '') + '</div></div>' +
       '<div class="tw-workspace"><aside class="tw-side">' + renderSideNav(canManage) + '</aside><section class="tw-main">' + renderMain(canManage, view) + '</section></div></div>';
     ROOT.innerHTML = body;
     bindShellEvents(canManage);
@@ -350,13 +350,13 @@
     (ws.views || []).forEach(function (v) {
       var active = S.activeViewId === v.id;
       var icon = ({ grid: '▦', board: '▤', gallery: '▧', relation: '⇄', calendar: '◫', twin3d: '◆' }[v.type] || '▦');
-      html += '<button type="button" class="tw-list-item' + (active ? ' active' : '') + '" data-tw-view="' + esc(v.id) + '"><span class="tw-li-icon">' + icon + '</span><span class="tw-li-main"><b>' + esc(v.name) + '</b><small>' + esc(VIEW_LABEL[v.type] || v.type) + ' · ' + esc((tableOf(v.tableId) || {}).name || '') + '</small></span></button>';
+      html += '<div class="tw-list-item' + (active ? ' active' : '') + '" role="button" tabindex="0" data-tw-view="' + esc(v.id) + '"><span class="tw-li-icon">' + icon + '</span><span class="tw-li-main"><b>' + esc(v.name) + '</b><small>' + esc(VIEW_LABEL[v.type] || v.type) + ' · ' + esc((tableOf(v.tableId) || {}).name || '') + '</small></span>' + (canManage && (ws.views || []).length > 1 ? '<span class="tw-li-del" role="button" tabindex="0" data-tw-view-del="' + esc(v.id) + '" title="删除视图" aria-label="删除视图">×</span>' : '') + '</div>';
     });
     html += '</div></div>';
     html += '<div class="tw-side-section"><div class="tw-side-title"><span>表关系</span>' + (canManage ? '<button type="button" class="tw-mini-btn" data-tw-create="relation" title="新建表关系">＋</button>' : '') + '</div>';
     (ws.relations || []).forEach(function (r) {
       var lt = tableOf(r.leftTableId), rt = tableOf(r.rightTableId);
-      html += '<button type="button" class="tw-rel-item" data-tw-rel="' + esc(r.id) + '"><b>⇄ ' + esc(r.name) + '</b><small>' + esc(lt ? lt.name : '?') + ' ↔ ' + esc(rt ? rt.name : '?') + ' · ' + (r.mappings || []).length + ' 字段键' + ((r.sync || []).length ? ' · ' + r.sync.length + ' 同步' : '') + '</small></button>';
+      html += '<div class="tw-rel-item" role="button" tabindex="0" data-tw-rel="' + esc(r.id) + '"><b>⇄ ' + esc(r.name) + '</b><small>' + esc(lt ? lt.name : '?') + ' ↔ ' + esc(rt ? rt.name : '?') + ' · ' + (r.mappings || []).length + ' 字段键' + ((r.sync || []).length ? ' · ' + r.sync.length + ' 同步' : '') + '</small>' + (canManage ? '<span class="tw-del-x" role="button" tabindex="0" data-tw-rel-del="' + esc(r.id) + '" title="删除关系" aria-label="删除关系">×</span>' : '') + '</div>';
     });
     if (!(ws.relations || []).length) html += '<div class="tw-empty-mini">暂无表关系</div>';
     html += '</div>';
@@ -519,7 +519,7 @@
       html += '<button type="button" class="tw-twin-row' + (S.selectedRowId === row.id ? ' is-selected' : '') + '" data-tw-select-row="' + esc(row.id) + '"><span class="tw-twin-dot' + (st ? ' status-' + st : '') + '"></span><span class="tw-twin-row-main"><b>' + esc(row.name || row.title || row.id) + '</b><small>' + esc(fields.slice(0, 3).map(function (f) { return formatCell(f, row[f.key]); }).join(' · ')) + '</small></span>' + (binding ? '<span class="tw-bound-dot" title="已绑定 3D 对象">◆</span>' : '') + '</button>';
     });
     if (!rows.length) html += '<div class="tw-empty-mini">暂无记录</div>';
-    html += '</div>' + (canManage ? '<div class="tw-binding-list"><div class="tw-binding-title">3D 绑定 <button type="button" class="tw-mini-btn" data-tw-op="bind-object">＋</button></div>' + ((sceneDef.bindings || []).length ? sceneDef.bindings.slice(0, 30).map(function (b) { var tb = tableOf(b.tableId), r = tb ? rowOf(tb, b.rowId) : null; return '<div class="tw-binding-row' + (S.selectedObjectId === b.objectId ? ' is-selected' : '') + '"><button type="button" data-tw-bind-pick="' + esc(b.objectId) + '">◆ ' + esc(b.objectId) + '</button><small>' + esc((tb ? tb.name : '?') + ' · ' + (r ? (r.name || r.title || r.id) : '—')) + '</small></div>'; }).join('') : '<div class="tw-empty-mini">尚未绑定</div>') + '</div>' : '') + '</div>';
+    html += '</div>' + (canManage ? '<div class="tw-binding-list"><div class="tw-binding-title">3D 绑定 <button type="button" class="tw-mini-btn" data-tw-op="bind-object">＋</button></div>' + ((sceneDef.bindings || []).length ? sceneDef.bindings.slice(0, 30).map(function (b) { var tb = tableOf(b.tableId), r = tb ? rowOf(tb, b.rowId) : null; return '<div class="tw-binding-row' + (S.selectedObjectId === b.objectId ? ' is-selected' : '') + '"><button type="button" data-tw-bind-pick="' + esc(b.objectId) + '">◆ ' + esc(b.objectId) + '</button>' + (canManage ? '<span class="tw-bind-del" role="button" tabindex="0" data-tw-bind-del="' + esc(b.objectId) + '" title="解除绑定" aria-label="解除绑定">×</span>' : '') + '<small>' + esc((tb ? tb.name : '?') + ' · ' + (r ? (r.name || r.title || r.id) : '—')) + '</small></div>'; }).join('') : '<div class="tw-empty-mini">尚未绑定</div>') + '</div>' : '') + '</div>';
     var engineLabel = S.gisMode === 'navara' ? 'MapLibre Navara · 真实地形 / 卫星影像 / GeoJSON 站点' : (window.MGScene3D && window.MGScene3D.ENGINE === 'three-webgl' ? 'Three.js WebGL 2 · PBR 光照 / 阴影 / 标注 / 拾取' : 'Canvas 3D 渲染');
     var stageInner = S.gisMode === 'navara'
       ? '<div class="tw-canvas-wrap tw-navara-wrap"><div id="tw-navara-container" class="tw-navara-container"></div><div id="tw-navara-msg" class="tw-navara-msg">正在按需加载 MapLibre Navara 3D 地球引擎（首次约数十 MB，失败会自动回退本地 3D 孪生）…</div></div>'
@@ -664,10 +664,74 @@
     canvas.addEventListener('wheel', function (ev) { ev.preventDefault(); sc.zoom = Math.max(0.35, Math.min(4, sc.zoom * (ev.deltaY < 0 ? 1.1 : 0.9))); draw(); }, { passive: false });
   }
 
+  function exportWorkspace() {
+    try {
+      var blob = new Blob([JSON.stringify(S.ws, null, 2)], { type: 'application/json' });
+      var url = URL.createObjectURL(blob); var a = document.createElement('a'); a.href = url; a.download = 'twin-workspace-' + new Date().toISOString().slice(0, 10) + '.json'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      toast('工作区 JSON 已导出');
+    } catch (e) { toast('导出失败：' + ((e && e.message) || '未知错误'), 'fail'); }
+  }
+  function importWorkspace(file) {
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      var parsed; try { parsed = JSON.parse(String(reader.result || '')); } catch (e) { toast('JSON 解析失败，请检查文件格式', 'fail'); return; }
+      if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.tables)) { toast('工作区 JSON 缺少 tables 数组', 'fail'); return; }
+      C.api('/twin', { method: 'PUT', body: { workspace: parsed, expectedUpdatedAt: S.updatedAt, reason: '导入数据孪生工作区' } }).then(function (r) {
+        initState(r.workspace, r.updatedAt); renderAll(); toast('工作区已导入');
+      }).catch(function (e) { toast(errMsg(e), 'fail'); });
+    };
+    reader.onerror = function () { toast('读取文件失败', 'fail'); };
+    reader.readAsText(file);
+  }
+  function deleteTwinView(viewId) {
+    if ((S.ws.views || []).length <= 1) { toast('至少保留一个视图', 'fail'); return; }
+    var v = viewOf(viewId); if (!v) return;
+    var run = function (reason) {
+      S.ws.views = S.ws.views.filter(function (x) { return x.id !== viewId; });
+      if (S.activeViewId === viewId) { var nv = S.ws.views[0]; if (nv) { S.activeViewId = nv.id; S.activeTableId = nv.tableId; if (nv.sceneId) S.sceneId = nv.sceneId; } }
+      S.selectedRowId = ''; S.selectedObjectId = '';
+      return saveWorkspace(reason || '删除视图', false);
+    };
+    if (C.promptAction) C.promptAction('删除视图 · ' + v.name, '仅删除视图配置，不会删除数据表记录；是否继续？', { danger: true, submitLabel: '删除', onConfirm: function (x) { return run(x.reason); } }).then(function (r) { if (r) { toast('视图已删除'); renderAll(); } }).catch(function (e) { toast(errMsg(e), 'fail'); });
+    else if (window.confirm('删除视图 ' + v.name + '？')) run('删除视图');
+  }
+  function deleteTwinRelation(relId) {
+    var rel = relationOf(relId); if (!rel) return;
+    var run = function (reason) {
+      S.ws.relations = S.ws.relations.filter(function (x) { return x.id !== relId; });
+      var removedActive = false;
+      S.ws.views = (S.ws.views || []).filter(function (v) {
+        if (v.type === 'relation' && v.relationId === relId) { if (v.id === S.activeViewId) removedActive = true; return false; }
+        if (v.relationId === relId) v.relationId = '';
+        return true;
+      });
+      if (!S.ws.views.length) { var nv = { id: uid('view'), name: '数据视图', tableId: S.activeTableId || (S.ws.tables[0] && S.ws.tables[0].id), type: 'grid' }; S.ws.views.push(nv); }
+      if (removedActive) { var v = S.ws.views[0]; S.activeViewId = v.id; S.activeTableId = v.tableId; }
+      return saveWorkspace(reason || '删除表关系', false);
+    };
+    if (C.promptAction) C.promptAction('删除表关系 · ' + rel.name, '删除关系会同时移除引用它的关系联动视图，3D 视图将保留但解除该关系引用；是否继续？', { danger: true, submitLabel: '删除', onConfirm: function (x) { return run(x.reason); } }).then(function (r) { if (r) { toast('表关系已删除'); renderAll(); } }).catch(function (e) { toast(errMsg(e), 'fail'); });
+    else if (window.confirm('删除表关系 ' + rel.name + '？')) run('删除表关系');
+  }
+  function deleteTwinBinding(sceneDef, objectId) {
+    if (!sceneDef || !objectId) return;
+    var run = function (reason) {
+      sceneDef.bindings = (sceneDef.bindings || []).filter(function (b) { return b.objectId !== objectId; });
+      if (S.selectedObjectId === objectId) S.selectedObjectId = '';
+      return saveWorkspace(reason || '解除 3D 对象绑定', false);
+    };
+    if (C.promptAction) C.promptAction('解除 3D 绑定', '解除后该 3D 对象不再随数据表记录变化，是否继续？', { danger: true, submitLabel: '解除绑定', onConfirm: function (x) { return run(x.reason); } }).then(function (r) { if (r) { toast('绑定已解除'); renderAll(); } }).catch(function (e) { toast(errMsg(e), 'fail'); });
+    else if (window.confirm('解除绑定 ' + objectId + '？')) run('解除 3D 对象绑定');
+  }
+
   /* ---------------- event binding ---------------- */
   function bindShellEvents(canManage) {
     var root = ROOT;
-    root.querySelectorAll('[data-tw-view]').forEach(function (b) { b.addEventListener('click', function () { var v = viewOf(b.getAttribute('data-tw-view')); if (!v) return; S.activeViewId = v.id; S.activeTableId = v.tableId; S.selectedRowId = ''; S.selectedObjectId = ''; if (v.sceneId) S.sceneId = v.sceneId; S.search = ''; renderAll(); }); });
+    root.querySelectorAll('[data-tw-view]').forEach(function (b) { b.addEventListener('click', function (ev) { if (ev.target.closest('[data-tw-view-del]')) return; var v = viewOf(b.getAttribute('data-tw-view')); if (!v) return; S.activeViewId = v.id; S.activeTableId = v.tableId; S.selectedRowId = ''; S.selectedObjectId = ''; if (v.sceneId) S.sceneId = v.sceneId; S.search = ''; renderAll(); }); b.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); b.click(); } }); });
+    root.querySelectorAll('[data-tw-view-del]').forEach(function (el) { el.addEventListener('click', function (ev) { ev.stopPropagation(); deleteTwinView(el.getAttribute('data-tw-view-del')); }); el.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); ev.stopPropagation(); deleteTwinView(el.getAttribute('data-tw-view-del')); } }); });
+    root.querySelectorAll('[data-tw-rel-del]').forEach(function (el) { el.addEventListener('click', function (ev) { ev.stopPropagation(); deleteTwinRelation(el.getAttribute('data-tw-rel-del')); }); el.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); ev.stopPropagation(); deleteTwinRelation(el.getAttribute('data-tw-rel-del')); } }); });
+    root.querySelectorAll('[data-tw-bind-del]').forEach(function (el) { el.addEventListener('click', function (ev) { ev.stopPropagation(); deleteTwinBinding(sceneOf(S.sceneId), el.getAttribute('data-tw-bind-del')); }); el.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); ev.stopPropagation(); deleteTwinBinding(sceneOf(S.sceneId), el.getAttribute('data-tw-bind-del')); } }); });
+    var importFile = root.querySelector('#tw-import-file'); if (importFile) importFile.addEventListener('change', function () { if (this.files && this.files[0]) importWorkspace(this.files[0]); this.value = ''; });
     root.querySelectorAll('[data-tw-table]').forEach(function (b) {
       b.addEventListener('click', function (ev) {
         if (ev.target.closest('[data-tw-add-field]')) { ev.stopPropagation(); openAddField(ev.target.closest('[data-tw-add-field]').getAttribute('data-tw-add-field')); return; }
@@ -676,7 +740,7 @@
         S.selectedRowId = ''; S.search = ''; renderAll();
       });
     });
-    root.querySelectorAll('[data-tw-rel]').forEach(function (b) { b.addEventListener('click', function () { var rel = relationOf(b.getAttribute('data-tw-rel')); if (!rel) return; var v = (S.ws.views || []).filter(function (vv) { return vv.type === 'relation' && vv.relationId === rel.id; })[0]; if (!v) { v = { id: uid('view'), name: rel.name + '联动视图', tableId: rel.leftTableId, type: 'relation', relationId: rel.id, filters: [], hiddenFields: [] }; S.ws.views.push(v); } S.activeViewId = v.id; S.activeTableId = v.tableId; S.selectedRowId = ''; renderAll(); }); });
+    root.querySelectorAll('[data-tw-rel]').forEach(function (b) { b.addEventListener('click', function (ev) { if (ev.target.closest('[data-tw-rel-del]')) return; var rel = relationOf(b.getAttribute('data-tw-rel')); if (!rel) return; var v = (S.ws.views || []).filter(function (vv) { return vv.type === 'relation' && vv.relationId === rel.id; })[0]; if (!v) { v = { id: uid('view'), name: rel.name + '联动视图', tableId: rel.leftTableId, type: 'relation', relationId: rel.id, filters: [], hiddenFields: [] }; S.ws.views.push(v); } S.activeViewId = v.id; S.activeTableId = v.tableId; S.selectedRowId = ''; renderAll(); }); b.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); b.click(); } }); });
     root.querySelectorAll('[data-tw-scene]').forEach(function (b) { b.addEventListener('click', function () { var sid = b.getAttribute('data-tw-scene'); S.sceneId = sid; var v = (S.ws.views || []).filter(function (vv) { return vv.type === 'twin3d' && vv.sceneId === sid; })[0]; if (!v) { v = { id: uid('view'), name: (sceneOf(sid) || {}).name || '3D 孪生联动', tableId: S.activeTableId || (S.ws.tables[0] && S.ws.tables[0].id), type: 'twin3d', sceneId: sid, filters: [], hiddenFields: [] }; S.ws.views.push(v); } S.activeViewId = v.id; S.activeTableId = v.tableId; S.selectedObjectId = ''; renderAll(); }); });
     root.querySelectorAll('[data-tw-create]').forEach(function (b) { b.addEventListener('click', function () { var t = b.getAttribute('data-tw-create'); if (t === 'table') openAddTable(); else if (t === 'relation') openAddRelation(); else if (t === 'view') openAddView(); }); });
     root.querySelectorAll('[data-tw-op]').forEach(function (b) {
@@ -684,6 +748,8 @@
         var op = b.getAttribute('data-tw-op');
         if (op === 'link') { var v = viewOf(S.activeViewId); openLinkOperation({ relationId: v && v.relationId, sourceRowId: S.selectedRowId }); }
         else if (op === 'reload') reloadWorkspace('已刷新工作区');
+        else if (op === 'export') exportWorkspace();
+        else if (op === 'import') { var fi = root.querySelector('#tw-import-file'); if (fi) fi.click(); }
         else if (op === 'save') saveWorkspace('手动保存数据孪生工作区').then(function () { toast('工作区已保存'); }).catch(function (e) { toast(errMsg(e), 'fail'); });
         else if (op === 'add-row') addRow(S.activeTableId);
         else if (op === 'mode-three') { if (S.gisMode !== 'three') { S.gisMode = 'three'; renderAll(); } }

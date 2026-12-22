@@ -16,6 +16,14 @@
 .tw-list-item { display: flex; align-items: center; gap: 8px; width: 100%; border: 1px solid transparent; background: transparent; color: var(--a-text); border-radius: 10px; padding: 7px 7px; text-align: left; cursor: pointer; min-width: 0; }
 .tw-list-item:hover { background: var(--a-panel-2); }
 .tw-list-item.active { background: color-mix(in srgb, var(--a-accent) 12%, transparent); border-color: color-mix(in srgb, var(--a-accent) 26%, transparent); }
+.tw-list-item { cursor: pointer; }
+.tw-list-item:focus-visible, .tw-rel-item:focus-visible { outline: 2px solid var(--a-accent); outline-offset: -2px; }
+.tw-li-del { flex: none; width: 20px; height: 20px; display: inline-grid; place-items: center; border-radius: 6px; color: var(--a-faint); font-size: 13px; line-height: 1; cursor: pointer; }
+.tw-li-del:hover, .tw-del-x:hover, .tw-bind-del:hover { color: var(--a-danger); background: color-mix(in srgb, var(--a-danger) 12%, transparent); }
+.tw-del-x { position: absolute; right: 4px; top: 4px; width: 20px; height: 20px; display: inline-grid; place-items: center; border-radius: 6px; color: var(--a-faint); font-size: 13px; cursor: pointer; }
+.tw-bind-del { position: absolute; right: 0; top: 0; width: 20px; height: 20px; display: inline-grid; place-items: center; border-radius: 6px; color: var(--a-faint); font-size: 13px; cursor: pointer; }
+.tw-binding-row { position: relative; padding-right: 22px; }
+.tw-rel-item { position: relative; padding-right: 24px; }
 .tw-li-icon { width: 26px; height: 26px; display: grid; place-items: center; flex: none; border-radius: 8px; background: var(--a-panel-2); color: var(--a-accent); font-size: 13px; }
 .tw-list-item.active .tw-li-icon { background: var(--a-accent); color: var(--accent-ink, #fff); }
 .tw-li-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
@@ -135,7 +143,7 @@
 .tw-bound-dot { color: var(--a-accent); font-size: 10px; flex: none; }
 .tw-binding-list { border-top: 1px solid var(--a-border); padding-top: 8px; display: flex; flex-direction: column; gap: 4px; }
 .tw-binding-title { display: flex; align-items: center; justify-content: space-between; font-size: 10px; font-weight: 700; color: var(--a-faint); letter-spacing: .06em; }
-.tw-binding-row { display: flex; flex-direction: column; gap: 1px; }
+.tw-binding-row { display: flex; flex-direction: column; gap: 1px; position: relative; padding-right: 22px; }
 .tw-binding-row button { border: 0; background: transparent; color: var(--a-accent); text-align: left; padding: 2px 0; font: inherit; font-size: 10.5px; cursor: pointer; }
 .tw-binding-row small { font-size: 10px; color: var(--a-faint); padding-left: 10px; }
 .tw-twin-stage { border: 1px solid var(--a-border); border-radius: var(--a-radius); overflow: hidden; background: #050914; display: flex; flex-direction: column; min-width: 0; }

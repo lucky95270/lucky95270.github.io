@@ -2146,8 +2146,9 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
     const nextPasswordHash = body.password ? await hashPassword(str(body.password, 200)) : null;
     const nextPhone = body.phone !== undefined ? str(body.phone, 40) : (row.phone || '');
     if (nextLoginName && await first(db, 'SELECT id FROM mt_tenant_users WHERE tenant_id=? AND id<>? AND lower(COALESCE(login_name,\'\'))=lower(?) AND deleted_at IS NULL', tenantId, id, nextLoginName)) fail(409, 'login_name_exists');
+    const patchTs = Math.max(now(), Number(row.updated_at || 0) + 1);
     let patchSql = 'UPDATE mt_tenant_users SET nickname=?, email=?, phone=?, login_name=?, role_id=?, user_type=?, level_id=?, growth_value=?, remark=?, tags_json=?, updated_at=?' + (nextPasswordHash ? ', password_hash=?, must_change_password=1' : '') + ' WHERE id=? AND COALESCE(role_id,\'\')=? AND status=? AND tenant_id=? AND deleted_at IS NULL AND updated_at=?';
-    const patchArgs = [body.nickname !== undefined ? str(body.nickname, 80) : row.nickname, email, nextPhone, nextLoginName, roleId, nextUserType, nextLevelId, body.growthValue !== undefined ? Math.max(0, int(body.growthValue, row.growth_value)) : row.growth_value, body.remark !== undefined ? str(body.remark, 500) : row.remark, JSON.stringify(tags), now()];
+    const patchArgs = [body.nickname !== undefined ? str(body.nickname, 80) : row.nickname, email, nextPhone, nextLoginName, roleId, nextUserType, nextLevelId, body.growthValue !== undefined ? Math.max(0, int(body.growthValue, row.growth_value)) : row.growth_value, body.remark !== undefined ? str(body.remark, 500) : row.remark, JSON.stringify(tags), patchTs];
     if (nextPasswordHash) patchArgs.push(nextPasswordHash);
     patchArgs.push(id, row.role_id || '', row.status, tenantId, row.updated_at);
     if (demoteLastGuard) {
@@ -2159,16 +2160,29 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
       patchArgs.push(tenantId, id, nextLoginName);
     }
     const roleLinkChanged = body.roleId !== undefined && roleId !== row.role_id;
+    const tagsChanged = body.tags !== undefined;
     let patchUpd;
+    const patchBatch = [];
     try {
-      if (roleLinkChanged) {
-        const linkBatch = [
-          db.prepare(patchSql).bind(...patchArgs),
-          db.prepare('DELETE FROM mt_tenant_user_roles WHERE user_id=? AND role_id=? AND EXISTS (SELECT 1 FROM mt_tenant_users WHERE id=? AND tenant_id=? AND role_id=?)').bind(id, row.role_id, id, tenantId, roleId),
-          db.prepare('INSERT OR IGNORE INTO mt_tenant_user_roles (user_id, role_id, created_at) SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM mt_tenant_users WHERE id=? AND tenant_id=? AND role_id=?)').bind(id, roleId, now(), id, tenantId, roleId)
-        ];
-        const linkResults = await db.batch(linkBatch);
-        patchUpd = linkResults[0];
+      if (roleLinkChanged || tagsChanged) {
+        patchBatch.push(db.prepare(patchSql).bind(...patchArgs));
+        if (tagsChanged) {
+          const tagIds = [];
+          for (const name of Array.from(new Set(tags)).slice(0, 100)) {
+            const existingTag = await first(db, 'SELECT id FROM mt_user_tags WHERE tenant_id=? AND name=?', tenantId, name);
+            const tid = existingTag ? existingTag.id : ('tag_' + (await sha256Hex(tenantId + ':tag:' + name)).slice(0, 24));
+            tagIds.push(tid);
+            patchBatch.push(db.prepare('INSERT OR IGNORE INTO mt_user_tags (id, tenant_id, name, kind, rule_json, status, created_at, updated_at) SELECT ?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM mt_tenant_users WHERE id=? AND tenant_id=? AND updated_at=?)').bind(tid, tenantId, name, 'manual', '{}', 'active', patchTs, patchTs, id, tenantId, patchTs));
+          }
+          patchBatch.push(db.prepare('DELETE FROM mt_user_tag_links WHERE tenant_id=? AND user_id=? AND EXISTS (SELECT 1 FROM mt_tenant_users WHERE id=? AND tenant_id=? AND updated_at=?)').bind(tenantId, id, id, tenantId, patchTs));
+          for (const tid of tagIds) patchBatch.push(db.prepare('INSERT OR IGNORE INTO mt_user_tag_links (tenant_id, user_id, tag_id, created_at) SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM mt_tenant_users WHERE id=? AND tenant_id=? AND updated_at=?)').bind(tenantId, id, tid, patchTs, id, tenantId, patchTs));
+        }
+        if (roleLinkChanged) {
+          patchBatch.push(db.prepare('DELETE FROM mt_tenant_user_roles WHERE user_id=? AND role_id=? AND EXISTS (SELECT 1 FROM mt_tenant_users WHERE id=? AND tenant_id=? AND role_id=?)').bind(id, row.role_id, id, tenantId, roleId));
+          patchBatch.push(db.prepare('INSERT OR IGNORE INTO mt_tenant_user_roles (user_id, role_id, created_at) SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM mt_tenant_users WHERE id=? AND tenant_id=? AND role_id=?)').bind(id, roleId, patchTs, id, tenantId, roleId));
+        }
+        const patchResults = await db.batch(patchBatch);
+        patchUpd = patchResults[0];
       } else {
         patchUpd = await run(db, patchSql, ...patchArgs);
       }
@@ -2181,7 +2195,6 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
       if (nextLoginName && await first(db, 'SELECT id FROM mt_tenant_users WHERE tenant_id=? AND id<>? AND lower(COALESCE(login_name,\'\'))=lower(?) AND deleted_at IS NULL', tenantId, id, nextLoginName)) fail(409, 'login_name_exists');
       fail(409, demoteLastGuard ? 'cannot_demote_last_admin' : 'user_state_changed');
     }
-    if (body.tags !== undefined) await syncUserTags(db, tenantId, id, tags);
     if (roleId !== row.role_id || nextUserType !== row.user_type || nextPasswordHash || (body.email !== undefined && email !== row.email)) await revokeSessions(db, 'tenant', id);
     if (nextPasswordHash || (body.email !== undefined && email !== row.email)) await invalidatePublicPasswordResets(db, tenantId, id);
     await audit(db, auth, 'user.edit', 'tenant_user', id, body.nickname !== undefined ? str(body.nickname, 80) : row.nickname, str(body.reason, 300), { nickname: row.nickname, email: row.email, roleId: row.role_id, tags: safeJson(row.tags_json, []) }, { email, roleId, tags }, { ipHash: await ipHash(request, env) });

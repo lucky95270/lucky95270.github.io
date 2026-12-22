@@ -2496,6 +2496,26 @@ await test('平台管理员空角色拒绝、用户详情主角色兜底', async
   const detail = await call('GET', '/tenant/users/' + uid, undefined, adminTok);
   assert(detail.status === 200 && (detail.data.roles || []).some((r) => r.id === workerRole.id), 'user detail roles must include primary role_id even without link row');
 });
+await test('用户编辑角色与标签同批原子同步', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  assert(adminLogin.status === 200 && adminLogin.data.token, 'tenant admin login failed');
+  const adminTok = adminLogin.data.token;
+  const stamp = Date.now().toString(36);
+  const r1 = await call('POST', '/roles', { scope: 'tenant', name: '标签原子角色甲' + stamp, permissions: [], reason: '创建角色甲' }, adminTok);
+  const r2 = await call('POST', '/roles', { scope: 'tenant', name: '标签原子角色乙' + stamp, permissions: [], reason: '创建角色乙' }, adminTok);
+  assert(r1.status === 200 && r2.status === 200, 'create atomic roles failed');
+  const user = await call('POST', '/tenant/users', { email: 'atomictags' + stamp + '@test.example', nickname: '标签原子用户', roleId: r1.data.role.id, password: 'AtomicTag#86!', tags: ['旧标签' + stamp] }, adminTok);
+  assert(user.status === 200 && user.data.user, 'create atomic tag user failed');
+  const uid = user.data.user.id;
+  const patched = await call('PATCH', '/tenant/users/' + uid, { roleId: r2.data.role.id, tags: ['原子标签A' + stamp, '原子标签B' + stamp], reason: '原子更新角色与标签' }, adminTok);
+  assert(patched.status === 200, 'atomic patch roles/tags failed ' + JSON.stringify(patched.data));
+  const links = sqlite.prepare('SELECT role_id FROM mt_tenant_user_roles WHERE user_id=?').all(uid).map((x) => x.role_id);
+  assert(links.includes(r2.data.role.id) && !links.includes(r1.data.role.id), 'role link must switch atomically');
+  const tagLinks = sqlite.prepare('SELECT t.name FROM mt_user_tag_links l JOIN mt_user_tags t ON t.id=l.tag_id WHERE l.user_id=? ORDER BY t.name').all(uid).map((x) => x.name);
+  assert(tagLinks.length === 2 && tagLinks.some((n) => n.indexOf('原子标签A') >= 0) && tagLinks.some((n) => n.indexOf('原子标签B') >= 0), 'tag links must replace atomically');
+  const storedTags = JSON.parse(sqlite.prepare('SELECT tags_json FROM mt_tenant_users WHERE id=?').get(uid).tags_json || '[]');
+  assert(storedTags.length === 2 && !storedTags.some((n) => n.indexOf('旧标签') >= 0), 'tags_json must match atomic links');
+});
 await test('平台重置租户管理员密码同时作废其公开密码重置令牌', async () => {
   const adminRow = sqlite.prepare("SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)='admin@test.example' AND deleted_at IS NULL").get(tenantId);
   assert(adminRow && adminRow.id, 'tenant admin row missing');
