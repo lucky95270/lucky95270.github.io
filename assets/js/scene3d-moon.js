@@ -1284,7 +1284,7 @@
         if (backingObs) backingObs.observe(canvasHost);
         disposeFns.push(function () { if (backingObs) backingObs.disconnect(); });
         var hitBoxes = []; var raf = 0; var dragId = ''; var dragOffset = { x: 0, z: 0 }; var pointerDown = null; var lastClick = 0; var focusPulseId = ''; var focusPulseUntil = 0;
-        var canvasTextures = { moon: null, earth: null, clouds: null, stars: null }; var canvasHighResStarted = false; var canvasContain = false;
+        var canvasTextures = { moon: null, earth: null, clouds: null, stars: null }; var canvasTextureMode = { moon: '', earth: '', clouds: '', stars: '' }; var canvasTextureSeq = { moon: 0, earth: 0, clouds: 0, stars: 0 }; var canvasHighResStarted = false; var canvasContain = false;
         function stars() { var arr = []; var s = 4711; function rnd() { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; } for (var i = 0; i < 360; i++) arr.push({ x: rnd() * 960, y: rnd() * 540, r: rnd() * 1.4 + 0.3, a: 0.35 + rnd() * 0.65, tw: rnd() * 6 }); return arr; }
         var starArr = stars();
         var starCache = document.createElement('canvas'); starCache.width = 960; starCache.height = 540;
@@ -1295,9 +1295,26 @@
           sc.globalAlpha = 1;
         }
         function loadCanvasTexture(key, src) {
-          var img = new Image(); img.decoding = 'async';
-          img.onload = function () { canvasTextures[key] = img; if (key === 'stars') renderStarCache(); };
-          img.src = src;
+          var seq = (canvasTextureSeq[key] || 0) + 1; canvasTextureSeq[key] = seq;
+          function applyTex(tex, mode) {
+            if (canvasTextureSeq[key] !== seq) { try { if (tex && tex.close) tex.close(); } catch (e) {} return; }
+            canvasTextures[key] = tex; canvasTextureMode[key] = mode; if (key === 'stars') renderStarCache();
+          }
+          function loadImgFallback() {
+            var img = new Image(); img.decoding = 'async';
+            img.onload = function () { applyTex(img, 'img'); };
+            img.src = src;
+          }
+          var maxW = key === 'stars' ? 2048 : (src.indexOf('8k_') >= 0 ? 4096 : 0);
+          if (maxW && window.createImageBitmap && window.fetch) {
+            fetch(src, { credentials: 'same-origin' }).then(function (r) {
+              if (!r.ok) throw new Error('http_' + r.status);
+              return r.blob();
+            }).then(function (blob) {
+              var opts = { resizeWidth: maxW, resizeHeight: Math.round(maxW / 2), resizeQuality: 'high' };
+              return createImageBitmap(blob, opts);
+            }).then(function (bmp) { applyTex(bmp, 'bitmap'); }).catch(function () { loadImgFallback(); });
+          } else loadImgFallback();
         }
         renderStarCache();
         loadCanvasTexture('moon', '/assets/img/moon/2k_moon.jpg');
@@ -1615,8 +1632,8 @@
           resetView: function () {},
           setWalkMode: function () {}, setAutoRotate: function () {}, setLabelsVisible: function () {}, setWalkKey: function () {}, setCamera: function () {}, setGridVisible: function () {}, setFitMode: function (on) { canvasContain = !!on; },
           screenshot: function () { try { var a2 = document.createElement('a'); a2.href = canvas.toDataURL('image/png'); a2.download = 'moonbase-' + state.level + '-' + Date.now() + '.png'; document.body.appendChild(a2); a2.click(); setTimeout(function () { try { a2.remove(); } catch (e) {} }, 900); } catch (e) {} },
-          dispose: function () { cancelAnimationFrame(raf); disposeFns.forEach(function (f) { try { f(); } catch (e) {} }); if (canvas.parentNode) canvas.parentNode.removeChild(canvas); },
-          getDebug: function () { return { engine: 'canvas2d', level: state.level, selectedId: state.selectedId, objects: currentDefs().length, textures: { moon: !!canvasTextures.moon, earth: !!canvasTextures.earth, clouds: !!canvasTextures.clouds, stars: !!canvasTextures.stars }, highResStarted: canvasHighResStarted }; }
+          dispose: function () { cancelAnimationFrame(raf); disposeFns.forEach(function (f) { try { f(); } catch (e) {} }); Object.keys(canvasTextures).forEach(function (k) { var tx = canvasTextures[k]; if (tx && tx.close) { try { tx.close(); } catch (e) {} } canvasTextures[k] = null; }); if (canvas.parentNode) canvas.parentNode.removeChild(canvas); },
+          getDebug: function () { return { engine: 'canvas2d', level: state.level, selectedId: state.selectedId, objects: currentDefs().length, textures: { moon: !!canvasTextures.moon, earth: !!canvasTextures.earth, clouds: !!canvasTextures.clouds, stars: !!canvasTextures.stars }, textureMode: { moon: canvasTextureMode.moon, earth: canvasTextureMode.earth, clouds: canvasTextureMode.clouds, stars: canvasTextureMode.stars }, highResStarted: canvasHighResStarted }; }
         };
       }
 
