@@ -2478,6 +2478,9 @@ await test('多维表格工作区：多字段关系同步、联动操作与版�
   assert(stale.status === 409 && stale.data.error === 'twin_workspace_changed', 'stale twin save must conflict');
   const missingReason = await call('PUT', '/twin', { workspace: wsNow, expectedUpdatedAt: put.data.updatedAt }, adminTok);
   assert(missingReason.status === 400 && missingReason.data.error === 'reason_required', 'twin PUT must require reason');
+  const badRelationWs = JSON.parse(JSON.stringify(wsNow)); badRelationWs.relations[0].leftTableId = 'missing-table';
+  const badRelation = await call('PUT', '/twin', { workspace: badRelationWs, expectedUpdatedAt: put.data.updatedAt, reason: '非法关系导入校验' }, adminTok);
+  assert(badRelation.status === 400 && badRelation.data.error === 'twin_relation_invalid', 'strict twin PUT must reject relation pointing to missing table');
   // 恢复默认标题，避免影响后续测试数据外观（可选）
   wsNow.title = '智算基础设施数字孪生'; await call('PUT', '/twin', { workspace: wsNow, expectedUpdatedAt: put.data.updatedAt, reason: '恢复标题' }, adminTok);
 });

@@ -24,6 +24,8 @@
 .tw-code { font-family: ui-monospace,monospace; font-size: 11px; padding: 7px 9px; border-radius: 8px; background: var(--a-panel-2); border: 1px solid var(--a-border); color: var(--a-muted); }
 .tw-li-del { flex: none; width: 20px; height: 20px; display: inline-grid; place-items: center; border-radius: 6px; color: var(--a-faint); font-size: 13px; line-height: 1; cursor: pointer; }
 .tw-li-del:hover, .tw-del-x:hover, .tw-bind-del:hover { color: var(--a-danger); background: color-mix(in srgb, var(--a-danger) 12%, transparent); }
+.tw-rel-edit { position: absolute; right: 24px; top: 4px; width: 20px; height: 20px; display: inline-grid; place-items: center; border-radius: 6px; color: var(--a-faint); font-size: 11px; cursor: pointer; }
+.tw-rel-edit:hover { color: var(--a-accent); background: color-mix(in srgb, var(--a-accent) 12%, transparent); }
 .tw-del-x { position: absolute; right: 4px; top: 4px; width: 20px; height: 20px; display: inline-grid; place-items: center; border-radius: 6px; color: var(--a-faint); font-size: 13px; cursor: pointer; }
 .tw-bind-del { position: absolute; right: 0; top: 0; width: 20px; height: 20px; display: inline-grid; place-items: center; border-radius: 6px; color: var(--a-faint); font-size: 13px; cursor: pointer; }
 .tw-binding-row { position: relative; padding-right: 22px; }
@@ -63,7 +65,8 @@
 .tw-grid tbody tr:hover { background: color-mix(in srgb, var(--a-accent) 4%, transparent); }
 .tw-grid tbody tr.is-selected { background: color-mix(in srgb, var(--a-accent) 9%, transparent); box-shadow: inset 3px 0 0 var(--a-accent); }
 .tw-td-idx { color: var(--a-faint); text-align: center; }
-.tw-td-ops { text-align: center; }
+.tw-td-ops { text-align: center; white-space: nowrap; }
+.tw-td-ops .tw-mini-btn { margin: 0 1px; }
 .tw-row-handle { border: 0; background: transparent; color: var(--a-faint); cursor: pointer; font-size: 10px; font-variant-numeric: tabular-nums; padding: 3px 4px; border-radius: 5px; }
 .tw-row-handle:hover { color: var(--a-accent); background: var(--a-panel-2); }
 .tw-cell-input, .tw-cell-select { width: 100%; min-width: 88px; height: 30px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--a-text); padding: 4px 7px; font: inherit; font-size: 12px; outline: none; }

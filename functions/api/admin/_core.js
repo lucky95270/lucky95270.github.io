@@ -2682,7 +2682,7 @@ function normalTwinField(raw, idx) {
   if (f.width !== undefined) out.width = Math.max(60, Math.min(480, int(f.width, 160)));
   return out;
 }
-function normalizeTwinWorkspace(raw) {
+function normalizeTwinWorkspace(raw, strict = false) {
   const src = raw && typeof raw === 'object' ? raw : {};
   const out = { version: 2, title: str(src.title, 120) || '多维表格 · 3D 数字孪生工作区', description: str(src.description, 400) || '', tables: [], relations: [], views: [], scenes: [] };
   const tableById = {};
@@ -2718,10 +2718,10 @@ function normalizeTwinWorkspace(raw) {
   (Array.isArray(src.relations) ? src.relations.slice(0, 40) : []).forEach((rRaw, ri) => {
     const r = rRaw && typeof rRaw === 'object' ? rRaw : {};
     const left = tableById[str(r.leftTableId, 80)], right = tableById[str(r.rightTableId, 80)];
-    if (!left || !right) return;
+    if (!left || !right) { if (strict) fail(400, 'twin_relation_invalid', { relationId: str(r.id, 80), message: '表关系引用了不存在的数据表' }); return; }
     const leftKeys = new Set(left.fields.map((f) => f.key)), rightKeys = new Set(right.fields.map((f) => f.key));
     const mappings = (Array.isArray(r.mappings) ? r.mappings : []).slice(0, 10).map((m) => ({ leftField: str(m && m.leftField, 60), rightField: str(m && m.rightField, 60) })).filter((m) => leftKeys.has(m.leftField) && rightKeys.has(m.rightField));
-    if (!mappings.length) return;
+    if (!mappings.length) { if (strict) fail(400, 'twin_relation_invalid', { relationId: str(r.id, 80), message: '表关系至少需要一个有效字段映射' }); return; }
     const sync = (Array.isArray(r.sync) ? r.sync : []).slice(0, 10).map((m) => ({ leftField: str(m && m.leftField, 60), rightField: str(m && m.rightField, 60) })).filter((m) => leftKeys.has(m.leftField) && rightKeys.has(m.rightField));
     let id = str(r.id, 80) || ('rel-' + (ri + 1));
     while (relationIds.has(id)) id = id + '-' + (ri + 1);
@@ -2749,7 +2749,7 @@ function normalizeTwinWorkspace(raw) {
   (Array.isArray(src.views) ? src.views.slice(0, 60) : []).forEach((vRaw, vi) => {
     const v = vRaw && typeof vRaw === 'object' ? vRaw : {};
     const table = tableById[str(v.tableId, 80)];
-    if (!table) return;
+    if (!table) { if (strict) fail(400, 'twin_view_invalid', { viewId: str(v.id, 80), message: '视图引用了不存在的数据表' }); return; }
     const type = ['grid', 'board', 'gallery', 'relation', 'calendar', 'twin3d'].includes(v.type) ? v.type : 'grid';
     const view = { id: str(v.id, 80) || ('view-' + (vi + 1)), name: str(v.name, 100) || (table.name + '视图'), tableId: table.id, type: type };
     if (type === 'board' || type === 'calendar' || type === 'gallery') view.groupField = str(v.groupField, 60) || '';
@@ -2989,7 +2989,7 @@ async function handleTwinWorkspace(request, env, db, seg, method, url, auth) {
     const reason = requireReason(body);
     const rawWs = body.workspace && typeof body.workspace === 'object' ? body.workspace : null;
     if (!rawWs) fail(400, 'twin_workspace_invalid', { message: 'workspace 必须为对象' });
-    const workspace = normalizeTwinWorkspace(rawWs);
+    const workspace = normalizeTwinWorkspace(rawWs, true);
     const existing = await first(db, "SELECT * FROM mt_records WHERE scope='tenant' AND tenant_id=? AND resource='twin_workspace' AND deleted_at IS NULL LIMIT 1", tenantId);
     const updatedAt = await twinSave(db, tenantId, workspace, existing, body.expectedUpdatedAt, auth, request, env, reason, 'save');
     return respond(request, 'PUT', { ok: true, workspace, updatedAt });
