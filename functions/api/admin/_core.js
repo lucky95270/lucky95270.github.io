@@ -788,8 +788,16 @@ async function handleAuth(request, env, db, seg, method) {
       }
       u = await first(db, 'SELECT * FROM mt_tenant_users WHERE id=?', id);
     } else {
-      if (invitedRoleId && invitedRoleId !== u.role_id) await run(db, 'DELETE FROM mt_tenant_user_roles WHERE user_id=? AND role_id=?', u.id, u.role_id);
-      const inviteUserUpd = await run(db, 'UPDATE mt_tenant_users SET nickname=?, password_hash=?, role_id=?, user_type=?, status=?, must_change_password=0, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL', nickname || u.nickname, ph, invitedRoleId || u.role_id, invitedRoleId ? invitedUserType : (u.user_type || 'reader'), 'active', ts, u.id, inv.tenant_id);
+      const nextInviteRoleId = invitedRoleId || u.role_id;
+      const inviteStmts = [
+        db.prepare('UPDATE mt_tenant_users SET nickname=?, password_hash=?, role_id=?, user_type=?, status=?, must_change_password=0, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL').bind(nickname || u.nickname, ph, nextInviteRoleId, invitedRoleId ? invitedUserType : (u.user_type || 'reader'), 'active', ts, u.id, inv.tenant_id)
+      ];
+      if (invitedRoleId && invitedRoleId !== u.role_id) {
+        inviteStmts.push(db.prepare('DELETE FROM mt_tenant_user_roles WHERE user_id=? AND role_id=? AND EXISTS (SELECT 1 FROM mt_tenant_users WHERE id=? AND tenant_id=? AND role_id=?)').bind(u.id, u.role_id, u.id, inv.tenant_id, invitedRoleId));
+        inviteStmts.push(db.prepare('INSERT OR IGNORE INTO mt_tenant_user_roles (user_id, role_id, created_at) SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM mt_tenant_users WHERE id=? AND tenant_id=? AND role_id=?)').bind(u.id, invitedRoleId, ts, u.id, inv.tenant_id, invitedRoleId));
+      }
+      const inviteResults = await db.batch(inviteStmts);
+      const inviteUserUpd = inviteResults[0];
       if (!inviteUserUpd || !inviteUserUpd.meta || Number(inviteUserUpd.meta.changes) !== 1) {
         await run(db, 'UPDATE mt_invites SET status=?, accepted_at=NULL WHERE id=? AND status=?', 'pending', inv.id, 'accepted').catch(() => {});
         fail(409, 'user_state_changed');
@@ -1915,16 +1923,17 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
           if (role.role_key === 'tenant_admin') nextType = 'admin';
           else if (role.role_key === 'tenant_reader') nextType = 'reader';
           else if (!u.user_type || nextType === 'reader' || nextType === 'author') nextType = userTypeForRoleKey(role.role_key);
-          let roleUpd;
-          if (demoting) {
-            roleUpd = await run(db, "UPDATE mt_tenant_users SET role_id=?, user_type=?, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL AND role_id=? AND status=? AND (SELECT COUNT(*) FROM mt_tenant_users u JOIN mt_roles r ON r.id=u.role_id WHERE u.tenant_id=? AND u.status='active' AND u.deleted_at IS NULL AND r.scope='tenant' AND r.tenant_id=? AND r.role_key='tenant_admin') > 1", role.id, nextType, ts, id, tenantId, u.role_id, u.status, tenantId, tenantId);
-            if (!roleUpd || !roleUpd.meta || Number(roleUpd.meta.changes) !== 1) throw new Error('cannot_demote_last_admin');
-          } else {
-            roleUpd = await run(db, 'UPDATE mt_tenant_users SET role_id=?, user_type=?, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL AND role_id=? AND status=?', role.id, nextType, ts, id, tenantId, u.role_id || '', u.status);
-            if (!roleUpd || !roleUpd.meta || Number(roleUpd.meta.changes) !== 1) throw new Error('user_state_changed');
-          }
-          if (u.role_id && u.role_id !== role.id) await run(db, 'DELETE FROM mt_tenant_user_roles WHERE user_id=? AND role_id=?', id, u.role_id);
-          await run(db, 'INSERT OR IGNORE INTO mt_tenant_user_roles (user_id, role_id, created_at) VALUES (?,?,?)', id, role.id, ts);
+          const roleSql = demoting
+            ? "UPDATE mt_tenant_users SET role_id=?, user_type=?, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL AND role_id=? AND status=? AND (SELECT COUNT(*) FROM mt_tenant_users u JOIN mt_roles r ON r.id=u.role_id WHERE u.tenant_id=? AND u.status='active' AND u.deleted_at IS NULL AND r.scope='tenant' AND r.tenant_id=? AND r.role_key='tenant_admin') > 1"
+            : 'UPDATE mt_tenant_users SET role_id=?, user_type=?, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL AND role_id=? AND status=?';
+          const roleArgs = demoting ? [role.id, nextType, ts, id, tenantId, u.role_id, u.status, tenantId, tenantId] : [role.id, nextType, ts, id, tenantId, u.role_id || '', u.status];
+          const roleResults = await db.batch([
+            db.prepare(roleSql).bind(...roleArgs),
+            db.prepare('DELETE FROM mt_tenant_user_roles WHERE user_id=? AND role_id=? AND EXISTS (SELECT 1 FROM mt_tenant_users WHERE id=? AND tenant_id=? AND role_id=?)').bind(id, u.role_id || '', id, tenantId, role.id),
+            db.prepare('INSERT OR IGNORE INTO mt_tenant_user_roles (user_id, role_id, created_at) SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM mt_tenant_users WHERE id=? AND tenant_id=? AND role_id=?)').bind(id, role.id, ts, id, tenantId, role.id)
+          ]);
+          const roleUpd = roleResults[0];
+          if (!roleUpd || !roleUpd.meta || Number(roleUpd.meta.changes) !== 1) throw new Error(demoting ? 'cannot_demote_last_admin' : 'user_state_changed');
           if (u.role_id !== role.id || nextType !== u.user_type) await revokeSessions(db, 'tenant', id);
         }
         else if (action === 'tag') { const tags = normalizeTags(body.tags); const cur = normalizeTags(safeJson(u.tags_json, [])); const next = normalizeTags(cur.concat(tags)); const tagUpd = await run(db, 'UPDATE mt_tenant_users SET tags_json=?, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL', JSON.stringify(next), ts, id, tenantId); if (!tagUpd || !tagUpd.meta || Number(tagUpd.meta.changes) !== 1) throw new Error('user_state_changed'); await syncUserTags(db, tenantId, id, next); }
@@ -2673,6 +2682,7 @@ function normalizeTwinWorkspace(raw) {
       rowIds.add(rid);
       const row = { id: rid };
       fields.forEach((f) => { row[f.key] = r[f.key] === undefined ? (f.type === 'checkbox' ? false : (f.type === 'number' ? 0 : '')) : twinFieldValue(r[f.key]); });
+      row.id = rid;
       rows.push(row);
     });
     const table = { id, name: str(t.name, 80) || ('数据表 ' + (ti + 1)), icon: str(t.icon, 8) || '▦', description: str(t.description, 200) || '', fields, rows };
@@ -2943,6 +2953,7 @@ async function handleTwinWorkspace(request, env, db, seg, method, url, auth) {
       const table = twinTable(ws, str(body.tableId, 80)); if (!table) fail(404, 'twin_table_not_found');
       const row = twinRow(table, str(body.rowId, 80)); if (!row) fail(404, 'twin_record_not_found');
       const field = twinField(table, str(body.fieldId, 80)) || twinField(table, str(body.fieldId, 60)); if (!field) fail(404, 'twin_field_not_found');
+      if (field.key === 'id') fail(400, 'twin_field_immutable', { fields: ['id'], message: '记录ID为主键，不可修改' });
       const value = twinFieldValue(body.value);
       if (field.type === 'select' && field.options && field.options.length) {
         const allowed = field.options.map((o) => (typeof o === 'string' ? o : o.value));
@@ -3301,7 +3312,14 @@ async function handleOverview(request, env, db, seg, method, url, auth) {
   return respond(request, 'GET', Object.assign({ ok: true }, await buildOverview(db, auth)));
 }
 
+const _notifReadsReady = new WeakMap();
+async function ensureNotificationReads(db) {
+  if (_notifReadsReady.has(db)) return;
+  await run(db, 'CREATE TABLE IF NOT EXISTS mt_notification_reads (scope TEXT NOT NULL, tenant_id TEXT NOT NULL DEFAULT \'\', user_id TEXT NOT NULL, notification_id TEXT NOT NULL, read_at INTEGER NOT NULL, PRIMARY KEY(scope, tenant_id, user_id, notification_id))');
+  _notifReadsReady.set(db, 1);
+}
 async function handleNotifications(request, env, db, seg, method, url, auth) {
+  await ensureNotificationReads(db);
   const isPlatform = auth.effectiveScope === 'platform' && !auth.supportMode;
   const scope = isPlatform ? 'platform' : 'tenant'; const tid = isPlatform ? '' : auth.tenantId;
   if (isPlatform) {
@@ -3314,27 +3332,52 @@ async function handleNotifications(request, env, db, seg, method, url, auth) {
   const email = String((auth.user && auth.user.email) || '').toLowerCase();
   const recipientSql = "(user_id=? OR (recipient_email<>'' AND lower(recipient_email)=?) OR (COALESCE(user_id,'')='' AND COALESCE(recipient_email,'')='' AND channel='in_app'))";
   const recipientArgs = [auth.userId, email];
+  const broadcastSql = "(COALESCE(user_id,'')='' AND COALESCE(recipient_email,'')='' AND channel='in_app')";
   if (!seg.length && method === 'GET') {
     const nPage = Math.max(1, int(url.searchParams.get('npage'), 1));
     const nSize = Math.max(1, Math.min(50, int(url.searchParams.get('npsize'), 10)));
     const whereSql = 'WHERE ' + scopeSql + ' AND ' + recipientSql;
     const total = Number((await first(db, 'SELECT COUNT(*) AS c FROM mt_notifications ' + whereSql, ...scopeArgs, ...recipientArgs))?.c || 0);
-    const unread = Number((await first(db, 'SELECT COUNT(*) AS c FROM mt_notifications ' + whereSql + ' AND status=?', ...scopeArgs, ...recipientArgs, 'unread'))?.c || 0);
+    const directUnread = Number((await first(db, 'SELECT COUNT(*) AS c FROM mt_notifications ' + whereSql + ' AND NOT ' + broadcastSql + ' AND status=?', ...scopeArgs, ...recipientArgs, 'unread'))?.c || 0);
+    const bUnread = Number((await first(db, 'SELECT COUNT(*) AS c FROM mt_notifications n WHERE ' + scopeSql.replace('scope', 'n.scope').replace('tenant_id', 'n.tenant_id') + ' AND ' + broadcastSql.replace(/user_id/g, 'n.user_id').replace(/recipient_email/g, 'n.recipient_email').replace(/channel/g, 'n.channel') + " AND n.status='unread' AND NOT EXISTS (SELECT 1 FROM mt_notification_reads r WHERE r.scope=n.scope AND r.tenant_id=n.tenant_id AND r.user_id=? AND r.notification_id=n.id)", ...scopeArgs, auth.userId))?.c || 0);
     const rows = await all(db, 'SELECT * FROM mt_notifications ' + whereSql + ' ORDER BY created_at DESC LIMIT ? OFFSET ?', ...scopeArgs, ...recipientArgs, nSize, (nPage - 1) * nSize);
-    return respond(request, 'GET', { ok: true, total, unread, page: nPage, pageSize: nSize, pages: Math.max(1, Math.ceil(total / nSize)), notifications: rows.map((n) => {
+    const bIds = rows.filter((n) => !n.user_id && !n.recipient_email && n.channel === 'in_app').map((n) => n.id);
+    const readMap = {};
+    if (bIds.length) {
+      const markers = await all(db, 'SELECT notification_id, read_at FROM mt_notification_reads WHERE scope=? AND tenant_id=? AND user_id=? AND notification_id IN (' + bIds.map(() => '?').join(',') + ')', ...scopeArgs.slice(0, 1), scopeArgs.slice(1).length ? scopeArgs[1] : '', auth.userId, ...bIds);
+      // 注意参数顺序：平台 tenant_id 为空，租户为 tid
+      markers.forEach((m) => { readMap[m.notification_id] = m.read_at; });
+    }
+    return respond(request, 'GET', { ok: true, total, unread: directUnread + bUnread, page: nPage, pageSize: nSize, pages: Math.max(1, Math.ceil(total / nSize)), notifications: rows.map((n) => {
       // 历史数据中可能残留含重置令牌的链接；通知接口永不回传原始令牌。
       const hasResetToken = /(?:admin_invite|admin_reset|public_reset)=/.test(String(n.link || '') + ' ' + String(n.body || ''));
-      return { id: n.id, channel: n.channel, type: n.type, title: n.title, body: hasResetToken ? '重置链接已隐藏' : n.body, link: hasResetToken ? '' : n.link, status: n.status, createdAt: n.created_at, readAt: n.read_at };
+      const isBroadcast = !n.user_id && !n.recipient_email && n.channel === 'in_app';
+      const readAt = isBroadcast ? (readMap[n.id] || (n.status === 'read' ? n.read_at : null)) : n.read_at;
+      const effectiveStatus = isBroadcast ? ((readMap[n.id] || n.status === 'read') ? 'read' : 'unread') : n.status;
+      return { id: n.id, channel: n.channel, type: n.type, title: n.title, body: hasResetToken ? '重置链接已隐藏' : n.body, link: hasResetToken ? '' : n.link, status: effectiveStatus, createdAt: n.created_at, readAt: readAt || null };
     }) });
   }
   if (seg[0] === 'read-all' && method === 'POST') {
-    await run(db, 'UPDATE mt_notifications SET status=?, read_at=? WHERE ' + scopeSql + ' AND ' + recipientSql + ' AND status=?', 'read', now(), ...scopeArgs, ...recipientArgs, 'unread');
+    const ts = now();
+    await run(db, 'UPDATE mt_notifications SET status=?, read_at=? WHERE ' + scopeSql + ' AND ' + recipientSql + ' AND NOT ' + broadcastSql + ' AND status=?', 'read', ts, ...scopeArgs, ...recipientArgs, 'unread');
+    if (isPlatform) {
+      await run(db, 'INSERT OR IGNORE INTO mt_notification_reads (scope, tenant_id, user_id, notification_id, read_at) SELECT scope, tenant_id, ?, id, ? FROM mt_notifications WHERE scope=? AND ' + broadcastSql + " AND status='unread' AND NOT EXISTS (SELECT 1 FROM mt_notification_reads r WHERE r.scope=mt_notifications.scope AND r.tenant_id=mt_notifications.tenant_id AND r.user_id=? AND r.notification_id=mt_notifications.id)", auth.userId, ts, 'platform', auth.userId);
+    } else {
+      await run(db, 'INSERT OR IGNORE INTO mt_notification_reads (scope, tenant_id, user_id, notification_id, read_at) SELECT scope, tenant_id, ?, id, ? FROM mt_notifications WHERE scope=? AND tenant_id=? AND ' + broadcastSql + " AND status='unread' AND NOT EXISTS (SELECT 1 FROM mt_notification_reads r WHERE r.scope=mt_notifications.scope AND r.tenant_id=mt_notifications.tenant_id AND r.user_id=? AND r.notification_id=mt_notifications.id)", auth.userId, ts, 'tenant', tid, auth.userId);
+    }
     return respond(request, 'POST', { ok: true });
   }
   if (seg.length === 1 && method === 'POST') {
     const notifId = str(seg[0], 100);
-    const readUpd = await run(db, 'UPDATE mt_notifications SET status=?, read_at=? WHERE id=? AND ' + scopeSql + ' AND ' + recipientSql, 'read', now(), notifId, ...scopeArgs, ...recipientArgs);
-    if (!readUpd || !readUpd.meta || Number(readUpd.meta.changes) !== 1) fail(404, 'notification_not_found');
+    const nrow = await first(db, 'SELECT * FROM mt_notifications WHERE id=? AND ' + scopeSql, notifId, ...scopeArgs);
+    const isBroadcast = nrow && !nrow.user_id && !nrow.recipient_email && nrow.channel === 'in_app';
+    const isMine = nrow && (nrow.user_id === auth.userId || (nrow.recipient_email && String(nrow.recipient_email).toLowerCase() === email) || isBroadcast);
+    if (!nrow || !isMine) fail(404, 'notification_not_found');
+    if (isBroadcast) {
+      await run(db, 'INSERT INTO mt_notification_reads (scope, tenant_id, user_id, notification_id, read_at) VALUES (?,?,?,?,?) ON CONFLICT(scope, tenant_id, user_id, notification_id) DO UPDATE SET read_at=excluded.read_at', ...scopeArgs, auth.userId, notifId, now());
+    } else {
+      await run(db, 'UPDATE mt_notifications SET status=?, read_at=? WHERE id=? AND ' + scopeSql + ' AND ' + recipientSql, 'read', now(), notifId, ...scopeArgs, ...recipientArgs);
+    }
     return respond(request, 'POST', { ok: true });
   }
   fail(405, 'method_not_allowed');

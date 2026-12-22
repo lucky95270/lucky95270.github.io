@@ -881,6 +881,8 @@ await test('前端静态断言：app.js/admin.js 无浏览器 GitHub Token 存�
   assert(admin.includes("can('tenant.articles.edit') && s !== 'trash'"), 'trashed articles must not expose edit button');
   assert(app.includes('登录尝试过于频繁') && app.includes("e.code === 'github_token_invalid'"), 'studio token login errors must be localized');
   assert(admin.includes('assignableRoleOptions') && admin.includes('recordStatusLabel'), 'role options and record status labels UI policies');
+  assert(admin.includes("'twin.workspace.save'") && admin.includes("'twin.workspace.operate'"), 'twin audit actions must be localized');
+  assert(twinJs.includes('tw-cell-readonly') && twinJs.includes('记录ID为主键'), 'twin grid record id cell must be readonly');
   assert(admin.includes('if (keepId && r.id === keepId) return true;'), 'assignable role options must retain current role even if non-assignable');
   assert(admin.includes('notificationTypeLabel') && admin.includes('NOTIFICATION_TYPE_LABELS'), 'notification types must be localized');
   const mediaFn = await readFile(path.join(ROOT, 'functions/api/media/[[path]].js'), 'utf8');

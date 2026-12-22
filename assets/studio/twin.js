@@ -275,6 +275,7 @@
   /* ---------------- cell edit / rows ---------------- */
   function cellInputHtml(table, row, field) {
     var v = row[field.key] === undefined ? '' : row[field.key];
+    if (field.key === 'id') return '<input class="tw-cell-input tw-cell-readonly" value="' + esc(v) + '" readonly title="记录ID为主键，不可修改" aria-label="记录ID，不可修改">';
     var attrs = ' data-row-id="' + esc(row.id) + '" data-field-key="' + esc(field.key) + '" data-table-id="' + esc(table.id) + '"';
     if (field.type === 'select') return '<select class="tw-cell-select"' + attrs + '>' + selectOptions(optionList(field), v, '—') + '</select>';
     if (field.type === 'checkbox') return '<input type="checkbox" class="tw-cell-check"' + attrs + (v ? ' checked' : '') + '>';

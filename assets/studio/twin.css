@@ -58,6 +58,7 @@
 .tw-cell-area { width: 100%; min-width: 120px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--a-text); padding: 5px 7px; font: inherit; font-size: 12px; resize: vertical; outline: none; }
 .tw-cell-area:focus { border-color: var(--a-accent); background: var(--a-panel); }
 .tw-cell-check { accent-color: var(--a-accent); width: 16px; height: 16px; }
+.tw-cell-readonly { color: var(--a-faint); font-family: ui-monospace,monospace; cursor: not-allowed; background: color-mix(in srgb, var(--a-panel-2) 60%, transparent); }
 .tw-cell-text { display: inline-block; padding: 4px 2px; color: var(--a-text); }
 .tw-empty-cell { text-align: center; color: var(--a-faint); padding: 26px !important; }
 .tw-tip { margin: 0; font-size: 11px; color: var(--a-faint); line-height: 1.6; padding: 0 4px; }

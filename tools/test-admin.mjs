@@ -1957,7 +1957,11 @@ await test('通知接口返回租户与平台广播通知并支持标记已读',
   assert(!(tlist.data.notifications || []).some((n) => n.id === 'nt-other-' + stamp), 'other recipient notification must not be visible');
   const mark = await call('POST', '/notifications/nt-bc-' + stamp, undefined, adminTok);
   assert(mark.status === 200, 'mark broadcast notification read failed');
-  assert(sqlite.prepare('SELECT status FROM mt_notifications WHERE id=?').get('nt-bc-' + stamp).status === 'read', 'broadcast notification should be marked read');
+  const readRow = sqlite.prepare('SELECT user_id, tenant_id, scope FROM mt_notification_reads WHERE notification_id=?').get('nt-bc-' + stamp);
+  assert(readRow && readRow.scope === 'tenant' && readRow.user_id, 'broadcast read must be tracked per user');
+  assert(sqlite.prepare('SELECT status FROM mt_notifications WHERE id=?').get('nt-bc-' + stamp).status === 'unread', 'shared broadcast row must not be globally marked read');
+  const afterRead = await call('GET', '/notifications', undefined, adminTok);
+  assert((afterRead.data.notifications || []).find((n) => n.id === 'nt-bc-' + stamp).status === 'read', 'current user must see broadcast as read');
   const plist = await call('GET', '/notifications', undefined, ownerToken);
   assert(plist.status === 200 && (plist.data.notifications || []).some((n) => n.id === 'nt-pf-' + stamp), 'platform broadcast notification must be visible to platform admin');
 });
@@ -2435,6 +2439,10 @@ await test('多维表格工作区：多字段关系同步、联动操作与版�
   assert(a1 && a1.siteName === '上海临港智算中心', 'seed asset a1 missing');
   const sitesTable = ws.tables.find((t) => t.id === 'sites');
   assert(sitesTable && sitesTable.fields.some((f) => f.key === 'lng') && sitesTable.rows.every((r) => isFinite(Number(r.lng)) && isFinite(Number(r.lat))), 'sites must expose lng/lat for Navara GIS');
+  const idEdit = await call('POST', '/twin/ops', { action: 'updateCell', tableId: 'assets', rowId: 'a1', fieldId: 'id', value: 'hacked-id', reason: '主键不可修改测试' }, adminTok);
+  assert(idEdit.status === 400 && idEdit.data.error === 'twin_field_immutable', 'twin primary record id must be immutable');
+  const afterIdEdit = await call('GET', '/twin', undefined, adminTok);
+  assert(afterIdEdit.data.workspace.tables.find((t) => t.id === 'assets').rows.some((r) => r.id === 'a1'), 'immutable id rejection must not change row id');
   // 多字段关系同步：修改站点名称，应同步到所有 siteId 匹配的设备
   const op1 = await call('POST', '/twin/ops', { action: 'updateCell', tableId: 'sites', rowId: 's1', fieldId: 'name', value: '上海临港智算中心（升级）', reason: '站点改名联动测试' }, adminTok);
   assert(op1.status === 200 && op1.data.workspace, 'twin updateCell name failed ' + JSON.stringify(op1.data));
