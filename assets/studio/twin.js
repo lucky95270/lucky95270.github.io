@@ -55,6 +55,60 @@
     return String(value);
   }
 
+  function formulaTargetTable(table, rel) {
+    if (!table || !rel) return null;
+    if (rel.leftTableId === table.id) return tableOf(rel.rightTableId);
+    if (rel.rightTableId === table.id) return tableOf(rel.leftTableId);
+    return null;
+  }
+  function formulaValue(table, row, field) {
+    if (!field || field.type !== 'formula') return '';
+    var cfg = field.formula || {}; var rel = relationOf(cfg.relationId);
+    if (!rel || ![rel.leftTableId, rel.rightTableId].includes(table.id)) return '—';
+    var target = formulaTargetTable(table, rel); if (!target) return '—';
+    var match = relMatchRows(S.ws, rel, table.id, row).rows;
+    var agg = cfg.aggregate || 'count';
+    if (agg === 'count' || (cfg.type === 'count')) return String(match.length);
+    var targetField = fieldOf(target, cfg.fieldId);
+    if (!targetField) return '—';
+    if (agg === 'lookup' || cfg.type === 'lookup') {
+      var vals = [];
+      match.forEach(function (r) { var v = r[targetField.key]; if (Array.isArray(v)) v.forEach(function (x) { vals.push(String(x)); }); else if (v !== '' && v !== null && v !== undefined) vals.push(String(v)); });
+      var uniq = vals.filter(function (v, i) { return vals.indexOf(v) === i; });
+      return uniq.length ? uniq.slice(0, 8).join('、') + (uniq.length > 8 ? ' 等 ' + uniq.length + ' 项' : '') : '—';
+    }
+    var nums = match.map(function (r) { return Number(r[targetField.key]); }).filter(function (n) { return Number.isFinite(n); });
+    if (!nums.length) return '—';
+    if (agg === 'avg') return String(Math.round(nums.reduce(function (a, b) { return a + b; }, 0) / nums.length * 100) / 100);
+    if (agg === 'min') return String(Math.min.apply(null, nums));
+    if (agg === 'max') return String(Math.max.apply(null, nums));
+    return String(Math.round(nums.reduce(function (a, b) { return a + b; }, 0) * 100) / 100);
+  }
+  function valueOfField(table, row, field) { return field.type === 'formula' ? formulaValue(table, row, field) : row[field.key]; }
+  function formulaConfigHtml(table, cfg) {
+    cfg = cfg || {};
+    var rels = (S.ws.relations || []).filter(function (r) { return r.leftTableId === table.id || r.rightTableId === table.id; });
+    if (!rels.length) return '<p class="a-muted">当前数据表没有表关系；请先创建表关系，再配置公式/汇总字段。</p>';
+    var agg = cfg.aggregate || (cfg.type === 'lookup' ? 'lookup' : (cfg.type === 'count' ? 'count' : 'sum'));
+    var relId = cfg.relationId && rels.some(function (r) { return r.id === cfg.relationId; }) ? cfg.relationId : rels[0].id;
+    var rel = relations(relId); var target = formulaTargetTable(table, rel);
+    var aggs = [['count', '计数（关联记录数）'], ['sum', '求和'], ['avg', '平均值'], ['min', '最小值'], ['max', '最大值'], ['lookup', '查找拼接']];
+    return '<div class="tw-form-grid"><label class="tw-field"><span>汇总方式</span><select class="a-select" data-f-agg>' + selectOptions(aggs, agg) + '</select></label><label class="tw-field"><span>关联关系</span><select class="a-select" data-f-rel>' + selectOptions(rels.map(function (r) { return [r.id, r.name]; }), relId) + '</select></label></div><label class="tw-field"><span>目标字段（计数无需选择）</span><select class="a-select" data-f-field>' + fieldOptions(target, cfg.fieldId || '') + '</select></label>';
+  }
+  function relations(relId) { return (S.ws.relations || []).filter(function (r) { return r.id === relId; })[0] || null; }
+  function wireFormulaConfig(m, table) {
+    var relSel = m.q('[data-f-rel]'), fieldSel = m.q('[data-f-field]');
+    if (!relSel || !fieldSel) return;
+    relSel.addEventListener('change', function () { var target = formulaTargetTable(table, relations(relSel.value)); fieldSel.innerHTML = fieldOptions(target, ''); });
+  }
+  function collectFormulaConfig(m) {
+    var relSel = m.q('[data-f-rel]'); if (!relSel) return null;
+    var agg = (m.q('[data-f-agg]') && m.q('[data-f-agg]').value) || 'count';
+    var relationId = relSel.value; var fieldId = (m.q('[data-f-field]') && m.q('[data-f-field]').value) || '';
+    var type = agg === 'count' ? 'count' : (agg === 'lookup' ? 'lookup' : 'rollup');
+    return { type: type, relationId: relationId, fieldId: fieldId, aggregate: agg };
+  }
+
   /* ---------------- API ---------------- */
   function saveWorkspace(reason, rerender) {
     return C.api('/twin', { method: 'PUT', body: { workspace: S.ws, expectedUpdatedAt: S.updatedAt, reason: reason || '保存数据孪生工作区' } }).then(function (r) {
@@ -140,9 +194,12 @@
   }
   function openAddField(tableId) {
     var table = tableOf(tableId); if (!table) return;
-    var body = '<div class="tw-form-grid">' + fieldInput('label', '字段名称', '', 'text', '例如：负责人') + fieldInput('key', '字段标识（英文）', '', 'text', '例如：owner') + fieldInput('type', '字段类型', 'text', 'select', '', Object.keys(TYPE_LABEL).map(function (k) { return '<option value="' + k + '">' + esc(TYPE_LABEL[k]) + '</option>'; }).join('')) + fieldInput('options', '选项（逗号分隔，单选/多选时填写）', '', 'text', '例如：online,warning,alert') + '</div>';
+    var body = '<div class="tw-form-grid">' + fieldInput('label', '字段名称', '', 'text', '例如：负责人') + fieldInput('key', '字段标识（英文）', '', 'text', '例如：owner') + fieldInput('type', '字段类型', 'text', 'select', '', Object.keys(TYPE_LABEL).map(function (k) { return '<option value="' + k + '">' + esc(TYPE_LABEL[k]) + '</option>'; }).join('')) + fieldInput('options', '选项（逗号分隔，单选/多选时填写）', '', 'text', '例如：online,warning,alert') + '</div><div data-add-formula hidden></div>';
     var footer = '<button type="button" class="a-btn" data-tw-cancel>取消</button><button type="button" class="a-btn a-btn-primary" data-tw-save>添加字段</button>';
     openModal('添加字段 · ' + table.name, body, footer, function (m) {
+      var typeSel = m.q('[data-tw-field="type"]'), fbox = m.q('[data-add-formula]');
+      function syncFormulaBox() { if (typeSel.value === 'formula') { fbox.hidden = false; fbox.innerHTML = formulaConfigHtml(table, {}); wireFormulaConfig(m, table); } else { fbox.hidden = true; fbox.innerHTML = ''; } }
+      typeSel.addEventListener('change', syncFormulaBox); syncFormulaBox();
       m.q('[data-tw-cancel]').addEventListener('click', closeModal);
       m.q('[data-tw-save]').addEventListener('click', function () {
         var label = readField(m.wrap, 'label'); if (!label) { toast('请填写字段名称', 'fail'); return; }
@@ -151,6 +208,7 @@
         var type = readField(m.wrap, 'type') || 'text';
         var f = { id: uid('fld'), key: key, label: label, type: type };
         if (type === 'select' || type === 'multi_select') { var opts = readField(m.wrap, 'options'); f.options = opts ? opts.split(/[,，]/).map(function (s) { return s.trim(); }).filter(Boolean) : []; }
+        if (type === 'formula') { var fc = collectFormulaConfig(m); if (!fc || !fc.relationId) { toast('请先选择关联关系', 'fail'); return; } f.formula = fc; }
         table.fields.push(f);
         (table.rows || []).forEach(function (r) { if (r[key] === undefined) r[key] = type === 'checkbox' ? false : (type === 'number' ? 0 : (type === 'multi_select' ? [] : '')); });
         closeModal(); saveWorkspace('添加字段').then(function () { toast('字段已添加'); }).catch(function (e) { toast(errMsg(e), 'fail'); });
@@ -303,6 +361,7 @@
   function cellInputHtml(table, row, field) {
     var v = row[field.key] === undefined ? '' : row[field.key];
     if (field.key === 'id') return '<input class="tw-cell-input tw-cell-readonly" value="' + esc(v) + '" readonly title="记录ID为主键，不可修改" aria-label="记录ID，不可修改">';
+    if (field.type === 'formula') return '<span class="tw-formula-cell" title="由关联记录自动计算，不可直接修改">' + esc(formulaValue(table, row, field)) + '</span>';
     var attrs = ' data-row-id="' + esc(row.id) + '" data-field-key="' + esc(field.key) + '" data-table-id="' + esc(table.id) + '"';
     if (field.type === 'select') return '<select class="tw-cell-select"' + attrs + '>' + selectOptions(optionList(field), v, '—') + '</select>';
     if (field.type === 'checkbox') return '<input type="checkbox" class="tw-cell-check"' + attrs + (v ? ' checked' : '') + '>';
@@ -413,7 +472,7 @@
     var table = tableOf(view.tableId);
     if (!table) return '<div class="tw-empty"><h2>数据表不存在</h2></div>';
     var toolbar = '<div class="tw-view-head"><div><h2>' + esc(view.name) + ' <span class="tw-view-type">' + esc(VIEW_LABEL[view.type] || view.type) + '</span></h2><p>' + esc(table.name) + ' · ' + (table.rows || []).length + ' 条记录 · ' + (table.fields || []).length + ' 个字段</p></div>' +
-      '<div class="tw-view-actions"><input class="a-input tw-search" data-tw-search type="search" placeholder="搜索当前视图…" value="' + esc(S.search) + '" aria-label="搜索当前视图">' +
+      '<div class="tw-view-actions"><input class="a-input tw-search" data-tw-search type="search" placeholder="搜索当前视图…" value="' + esc(S.search) + '" aria-label="搜索当前视图"><select class="a-select tw-limit-select" data-tw-view-limit aria-label="视图显示行数">' + selectOptions([['20', '20 条'], ['50', '50 条'], ['100', '100 条'], ['200', '200 条'], ['500', '500 条']], String(view.limit || 50)) + '</select>' +
       (canManage ? '<button class="a-btn" type="button" data-tw-op="filters">筛选' + ((view.filters || []).length ? ' (' + (view.filters || []).length + ')' : '') + '</button><button class="a-btn" type="button" data-tw-op="columns">列设置</button><button class="a-btn" type="button" data-tw-op="add-row">＋ 记录</button><button class="a-btn" type="button" data-tw-op="link">⇄ 联动操作</button>' : '') + '</div></div>';
     var content = '';
     if (view.type === 'board') content = renderBoard(view, table, canManage);
@@ -443,6 +502,7 @@
     var q = String(S.search || '').trim().toLowerCase();
     if (q) rows = rows.filter(function (r) { return table.fields.some(function (f) { return String(formatCell(f, r[f.key])).toLowerCase().indexOf(q) >= 0; }); });
     if (S.sortField) rows.sort(function (a, b) { var r = compareVal(a[S.sortField], b[S.sortField]); return S.sortDir === 'desc' ? -r : r; });
+    if (view && view.tableId === table.id && Number(view.limit) > 0) rows = rows.slice(0, Math.min(500, Number(view.limit)));
     return rows;
   }
   function renderGrid(view, table, canManage) {
@@ -486,7 +546,7 @@
       if (!g.rows.length) html += '<div class="tw-board-empty">暂无记录</div>';
       g.rows.forEach(function (r) {
         html += '<article class="tw-card' + (S.selectedRowId === r.id ? ' is-selected' : '') + '" data-tw-card-row="' + esc(r.id) + '"><div class="tw-card-title">' + esc(r.name || r.title || r.id) + '</div><div class="tw-card-meta">';
-        displayFields.slice(0, 4).forEach(function (f) { var val = formatCell(f, r[f.key]); if (val !== '—') html += '<span><small>' + esc(f.label) + '</small>' + esc(val) + '</span>'; });
+        displayFields.slice(0, 4).forEach(function (f) { var val = formatCell(f, valueOfField(table, r, f)); if (val !== '—') html += '<span><small>' + esc(f.label) + '</small>' + esc(val) + '</span>'; });
         html += '</div></article>';
       });
       html += '</div></section>';
@@ -503,7 +563,7 @@
       html += '<article class="tw-gallery-card' + (S.selectedRowId === r.id ? ' is-selected' : '') + '" data-tw-card-row="' + esc(r.id) + '">' +
         '<div class="tw-gallery-cover" style="--tw-status:' + esc(statusColor || 'var(--a-accent)') + '"><span>' + esc(String(r.name || r.title || '◆').slice(0, 2)) + '</span></div>' +
         '<div class="tw-gallery-body"><h3>' + esc(r.name || r.title || r.id) + '</h3>' + (status ? '<span class="tw-badge status-' + esc(status) + '">' + esc(STATUS_LABEL[status] || status) + '</span>' : '') +
-        '<dl>' + displayFields.map(function (f) { var val = formatCell(f, r[f.key]); return val === '—' ? '' : '<div><dt>' + esc(f.label) + '</dt><dd>' + esc(val) + '</dd></div>'; }).join('') + '</dl></div></article>';
+        '<dl>' + displayFields.map(function (f) { var val = formatCell(f, valueOfField(table, r, f)); return val === '—' ? '' : '<div><dt>' + esc(f.label) + '</dt><dd>' + esc(val) + '</dd></div>'; }).join('') + '</dl></div></article>';
     });
     html += '</div>'; if (!rows.length) html = '<div class="tw-empty">暂无记录</div>';
     return html;
@@ -523,7 +583,7 @@
     rows.forEach(function (row) {
       var match = relMatchRows(S.ws, rel, sourceTableId, row);
       html += '<tr data-tw-row="' + esc(row.id) + '" class="' + (S.selectedRowId === row.id ? 'is-selected' : '') + '"><td><button type="button" class="tw-link-btn" data-tw-select-row="' + esc(row.id) + '">' + esc(row.name || row.title || row.id) + '</button></td>';
-      baseFields.slice(1, 5).forEach(function (f) { html += '<td>' + esc(formatCell(f, row[f.key])) + '</td>'; });
+      baseFields.slice(1, 5).forEach(function (f) { html += '<td>' + esc(formatCell(f, valueOfField(srcTable, row, f))) + '</td>'; });
       html += '<td><div class="tw-linked-list">' + (match.rows.length ? match.rows.map(function (lr) { return '<span class="tw-linked-chip"><i></i>' + esc(lr.name || lr.title || lr.id) + '</span>'; }).join('') : '<span class="a-faint">未关联</span>') + '</div></td>';
       html += '<td>' + (canManage ? '<button type="button" class="a-btn a-btn-sm" data-tw-link-row="' + esc(row.id) + '" data-rel-id="' + esc(rel.id) + '" data-table-id="' + esc(sourceTableId) + '">联动操作</button>' : '—') + '</td></tr>';
     });
@@ -548,7 +608,7 @@
       var sf = fieldOf(table, b.statusField || 'status'); var st = sf ? normalizeStatusValue(row[sf.key]) : '';
       if (st) { o.status = st; if (b.colorByStatus !== false && engine && engine.STATUS_COLORS[st]) o.color = engine.STATUS_COLORS[st]; }
       var metrics = {};
-      (b.metricFields || []).forEach(function (key) { var mf = fieldOf(table, key); if (mf && row[mf.key] !== undefined && row[mf.key] !== '') metrics[mf.label || mf.key] = String(row[mf.key]); });
+      (b.metricFields || []).forEach(function (key) { var mf = fieldOf(table, key); if (!mf) return; var mv = valueOfField(table, row, mf); if (mv !== undefined && mv !== '') metrics[mf.label || mf.key] = String(mv); });
       if (Object.keys(metrics).length) o.metrics = metrics;
       if (lf || sf) o.description = (lf ? lf.label + '：' + (label || '—') : '') + (sf ? ' · ' + sf.label + '：' + formatCell(sf, row[sf.key]) : '');
     });
@@ -683,7 +743,7 @@
       if (S.selectedRowId) { var site = siteRecords().filter(function (s) { return s.id === S.selectedRowId; })[0]; if (site) handle.focusSite(site); }
     }).catch(function (e) {
       if (token !== S.navaraToken) return;
-      if (msg) { msg.hidden = false; msg.innerHTML = '<b>Navara GIS 引擎加载失败</b><span>' + esc((e && e.message) || 'CDN 或浏览器不支持') + '</span><button type="button" class="a-btn a-btn-sm" data-tw-op="mode-three">返回本地 3D 孪生</button>'; var rb = msg.querySelector('[data-tw-op="mode-three"]'); if (rb) rb.addEventListener('click', function () { S.gisMode = 'three'; renderAll(); }); }
+      if (msg) { var rawErr = String((e && e.message) || ''); var friendly = /fetch|import|network|module/i.test(rawErr) ? '无法从 CDN 加载 Navara 模块，请检查网络连接后重试' : (/webgl|gpu|context|shader/i.test(rawErr) ? '当前浏览器 WebGL/GPU 初始化失败，无法运行 GIS 地球' : (rawErr || '初始化失败')); msg.hidden = false; msg.innerHTML = '<b>Navara GIS 引擎加载失败</b><span>' + esc(friendly) + '</span><button type="button" class="a-btn a-btn-sm" data-tw-op="mode-three">返回本地 3D 孪生</button>'; var rb = msg.querySelector('[data-tw-op="mode-three"]'); if (rb) rb.addEventListener('click', function () { S.gisMode = 'three'; renderAll(); }); }
     });
   }
   function mountTwin3D(view, canManage) {
@@ -826,9 +886,10 @@
     if (!field) return;
     var optsText = (field.options || []).map(function (o) { return typeof o === 'string' ? o : o.value; }).join(', ');
     var isSelect = field.type === 'select' || field.type === 'multi_select';
-    var body = '<div class="tw-form-grid">' + fieldInput('label', '字段名称', field.label || field.key, 'text') + '</div><div class="tw-form-grid"><label class="tw-field"><span>字段类型</span><input class="a-input" value="' + esc(TYPE_LABEL[field.type] || field.type) + '" disabled></label><div class="tw-field"><span>字段标识</span><code class="tw-code">' + esc(field.key) + '</code></div></div>' + (isSelect ? fieldInput('options', '选项（逗号分隔）', optsText, 'text', '例如：online,warning,alert,offline') : '') + '<label class="tw-field tw-check"><input type="checkbox" data-tw-field="required"' + (field.required ? ' checked' : '') + '> 必填字段</label><p class="a-muted">字段标识与类型创建后不可变更，避免破坏已有记录；名称、选项与必填约束可随时调整。</p>';
+    var body = '<div class="tw-form-grid">' + fieldInput('label', '字段名称', field.label || field.key, 'text') + '</div><div class="tw-form-grid"><label class="tw-field"><span>字段类型</span><input class="a-input" value="' + esc(TYPE_LABEL[field.type] || field.type) + '" disabled></label><div class="tw-field"><span>字段标识</span><code class="tw-code">' + esc(field.key) + '</code></div></div>' + (isSelect ? fieldInput('options', '选项（逗号分隔）', optsText, 'text', '例如：online,warning,alert,offline') : '') + (field.type === 'formula' ? '<div class="tw-map-section"><div class="tw-map-head"><b>公式 / 汇总配置</b></div><div data-edit-formula>' + formulaConfigHtml(table, field.formula || {}) + '</div></div>' : '') + '<label class="tw-field tw-check"><input type="checkbox" data-tw-field="required"' + (field.required ? ' checked' : '') + '> 必填字段</label><p class="a-muted">字段标识与类型创建后不可变更，避免破坏已有记录；名称、选项与必填约束可随时调整。公式字段的值由关联记录实时计算，无法直接编辑。</p>';
     var footer = '<button type="button" class="a-btn" data-tw-cancel>取消</button><button type="button" class="a-btn a-btn-primary" data-tw-save>保存字段</button>';
     openModal('编辑字段 · ' + (field.label || field.key), body, footer, function (m) {
+      if (field.type === 'formula') wireFormulaConfig(m, table);
       m.q('[data-tw-cancel]').addEventListener('click', closeModal);
       m.q('[data-tw-save]').addEventListener('click', function () {
         var label = readField(m.wrap, 'label'); if (!label) { toast('字段名称不能为空', 'fail'); return; }
@@ -837,6 +898,7 @@
           var req = m.q('[data-tw-field="required"]').checked;
           field.required = req;
           if (isSelect) { var raw = readField(m.wrap, 'options'); field.options = raw ? Array.from(new Set(raw.split(/[,，]/).map(function (x) { return x.trim(); }).filter(Boolean))) : []; }
+          if (field.type === 'formula') { var fc = collectFormulaConfig(m); if (fc && fc.relationId) field.formula = fc; }
         }
         closeModal(); saveWorkspace('编辑字段', false).then(function () { toast('字段已更新'); renderAll(); }).catch(function (e) { toast(errMsg(e), 'fail'); });
       });
@@ -991,6 +1053,7 @@
     root.querySelectorAll('[data-tw-link-row]').forEach(function (b) { b.addEventListener('click', function () { S.selectedRowId = b.getAttribute('data-tw-link-row'); S.activeTableId = b.getAttribute('data-table-id'); openLinkOperation({ relationId: b.getAttribute('data-rel-id'), sourceRowId: S.selectedRowId }); }); });
     root.querySelectorAll('[data-tw-bind-pick]').forEach(function (b) { b.addEventListener('click', function () { S.selectedObjectId = b.getAttribute('data-tw-bind-pick'); var sd = sceneOf(S.sceneId); var bind = sd ? (sd.bindings || []).filter(function (x) { return x.objectId === S.selectedObjectId; })[0] : null; if (bind) S.selectedRowId = bind.rowId; renderAll(); }); });
     root.querySelectorAll('[data-tw-search]').forEach(function (inp) { var t = null; inp.addEventListener('input', function () { clearTimeout(t); var val = inp.value; t = setTimeout(function () { S.search = val; var pos = inp.selectionStart; renderAll(); var next = ROOT.querySelector('[data-tw-search]'); if (next) { next.focus(); try { next.setSelectionRange(pos, pos); } catch (e) {} } }, 220); }); });
+    root.querySelectorAll('[data-tw-view-limit]').forEach(function (sel) { sel.addEventListener('change', function () { var v = viewOf(S.activeViewId); if (!v) return; v.limit = Number(sel.value) || 50; saveWorkspace('更新视图显示数量', false).then(function () { renderAll(); }).catch(function (e) { toast(errMsg(e), 'fail'); }); }); });
     bindCellEvents(root);
   }
 

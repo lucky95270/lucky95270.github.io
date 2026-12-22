@@ -71,7 +71,7 @@
     var c = document.createElement('canvas'); c.width = 384; c.height = 104; var ctx = c.getContext('2d');
     var text = String((o.type === 'label' ? (o.text || o.name) : o.name) || '').slice(0, 26);
     var keys = o.metrics && typeof o.metrics === 'object' ? Object.keys(o.metrics) : [];
-    var sub = keys.length ? (keys[0] + ' ' + String(o.metrics[keys[0]])) : (STATUS_LABELS[o.status] || '');
+    var sub = keys.length ? (keys.slice(0, 2).map(function (k) { return k + ' ' + String(o.metrics[k]); }).join(' · ')) : (STATUS_LABELS[o.status] || '');
     ctx.clearRect(0, 0, 384, 104);
     ctx.fillStyle = 'rgba(6,14,28,.86)';
     ctx.strokeStyle = o.id && o.status ? (STATUS_COLORS[o.status] || 'rgba(125,211,252,.8)') : 'rgba(125,211,252,.55)';

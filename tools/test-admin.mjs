@@ -2482,7 +2482,17 @@ await test('多维表格工作区：多字段关系同步、联动操作与版�
   const badRelation = await call('PUT', '/twin', { workspace: badRelationWs, expectedUpdatedAt: put.data.updatedAt, reason: '非法关系导入校验' }, adminTok);
   assert(badRelation.status === 400 && badRelation.data.error === 'twin_relation_invalid', 'strict twin PUT must reject relation pointing to missing table');
   // 恢复默认标题，避免影响后续测试数据外观（可选）
-  wsNow.title = '智算基础设施数字孪生'; await call('PUT', '/twin', { workspace: wsNow, expectedUpdatedAt: put.data.updatedAt, reason: '恢复标题' }, adminTok);
+  wsNow.title = '智算基础设施数字孪生'; const restored = await call('PUT', '/twin', { workspace: wsNow, expectedUpdatedAt: put.data.updatedAt, reason: '恢复标题' }, adminTok);
+  assert(restored.status === 200, 'restore twin title failed');
+  const formulaWs = JSON.parse(JSON.stringify(wsNow));
+  formulaWs.tables.find((t) => t.id === 'assets').fields.push({ id: 'f_taskcount', key: 'taskCount', label: '关联任务数', type: 'formula', formula: { type: 'count', relationId: 'rel_asset_task', fieldId: 'id', aggregate: 'count' } });
+  const formulaPut = await call('PUT', '/twin', { workspace: formulaWs, expectedUpdatedAt: restored.data.updatedAt, reason: '添加公式汇总字段测试' }, adminTok);
+  assert(formulaPut.status === 200 && formulaPut.data.workspace.tables.find((t) => t.id === 'assets').fields.some((f) => f.key === 'taskCount' && f.formula && f.formula.relationId === 'rel_asset_task'), 'formula field config must persist');
+  const formulaEdit = await call('POST', '/twin/ops', { action: 'updateCell', tableId: 'assets', rowId: 'a1', fieldId: 'taskCount', value: '99', reason: '公式字段不可直接改' }, adminTok);
+  assert(formulaEdit.status === 400 && formulaEdit.data.error === 'twin_field_readonly', 'formula field must be readonly');
+  const badBindWs = JSON.parse(JSON.stringify(wsNow)); badBindWs.scenes[0].bindings[0].objectId = 'missing-object';
+  const badBind = await call('PUT', '/twin', { workspace: badBindWs, expectedUpdatedAt: formulaPut.data.updatedAt, reason: '非法 3D 绑定校验' }, adminTok);
+  assert(badBind.status === 400 && badBind.data.error === 'twin_binding_invalid', 'strict twin PUT must reject binding to missing scene object');
 });
 await test('平台管理员空角色拒绝、用户详情主角色兜底', async () => {
   const badRole = await call('PATCH', '/platform/admins/p_owner', { roleId: '', reason: '空角色校验' }, ownerToken);

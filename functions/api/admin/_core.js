@@ -2736,12 +2736,14 @@ function normalizeTwinWorkspace(raw, strict = false) {
     while (sceneIds.has(id)) id = id + '-' + (si + 1);
     sceneIds.add(id);
     const bindings = [];
+    const objectIds = new Set((s.scene && Array.isArray(s.scene.objects) ? s.scene.objects : []).map((o) => str(o && o.id, 80)).filter(Boolean));
     (Array.isArray(s.bindings) ? s.bindings.slice(0, 300) : []).forEach((bRaw) => {
       const b = bRaw && typeof bRaw === 'object' ? bRaw : {};
       const tb = tableById[str(b.tableId, 80)];
-      if (!tb) return;
+      if (!tb) { if (strict) fail(400, 'twin_binding_invalid', { sceneId: id, message: '3D 绑定引用了不存在的数据表' }); return; }
       const rowId = str(b.rowId, 80);
-      if (rowId && !tb.rows.some((row) => row.id === rowId)) return;
+      if (rowId && !tb.rows.some((row) => row.id === rowId)) { if (strict) fail(400, 'twin_binding_invalid', { sceneId: id, message: '3D 绑定引用了不存在的记录' }); return; }
+      if (!objectIds.has(str(b.objectId, 80))) { if (strict) fail(400, 'twin_binding_invalid', { sceneId: id, message: '3D 绑定引用了不存在的场景对象' }); return; }
       bindings.push({ objectId: str(b.objectId, 80), tableId: tb.id, rowId, labelField: str(b.labelField, 60) || 'name', statusField: str(b.statusField, 60) || 'status', metricFields: Array.isArray(b.metricFields) ? b.metricFields.slice(0, 6).map((x) => str(x, 60)) : [], colorByStatus: b.colorByStatus !== false });
     });
     out.scenes.push({ id, name: str(s.name, 100) || ('3D 场景 ' + (si + 1)), title: str(s.title, 120) || (str(s.name, 100) || '3D 数字孪生场景'), scene: s.scene && typeof s.scene === 'object' ? s.scene : {}, bindings });
@@ -3007,6 +3009,7 @@ async function handleTwinWorkspace(request, env, db, seg, method, url, auth) {
       const row = twinRow(table, str(body.rowId, 80)); if (!row) fail(404, 'twin_record_not_found');
       const field = twinField(table, str(body.fieldId, 80)) || twinField(table, str(body.fieldId, 60)); if (!field) fail(404, 'twin_field_not_found');
       if (field.key === 'id') fail(400, 'twin_field_immutable', { fields: ['id'], message: '记录ID为主键，不可修改' });
+      if (field.type === 'formula') fail(400, 'twin_field_readonly', { fields: [field.key], message: '公式/汇总字段由系统自动计算，不可直接修改' });
       const value = twinCoerceFieldValue(field, body.value);
       if (!twinRequiredOk(field, value)) fail(400, 'twin_required_field', { fields: [field.key], message: '必填字段不能为空' });
       row[field.key] = value;
@@ -3027,6 +3030,7 @@ async function handleTwinWorkspace(request, env, db, seg, method, url, auth) {
       const parsedUpdates = allowedKeys.map((k) => {
         const f = twinField(targetTable, k);
         if (k === 'id') fail(400, 'twin_field_immutable', { fields: ['id'], message: '记录ID为主键，不可修改' });
+        if (f.type === 'formula') fail(400, 'twin_field_readonly', { fields: [k], message: '公式/汇总字段由系统自动计算，不可直接修改' });
         const val = twinCoerceFieldValue(f, updates[k]);
         if (!twinRequiredOk(f, val)) fail(400, 'twin_required_field', { fields: [k], message: '必填字段不能为空' });
         return { k: k, f: f, value: val };

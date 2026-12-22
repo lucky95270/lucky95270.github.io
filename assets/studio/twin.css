@@ -76,6 +76,8 @@
 .tw-cell-area { width: 100%; min-width: 120px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--a-text); padding: 5px 7px; font: inherit; font-size: 12px; resize: vertical; outline: none; }
 .tw-cell-area:focus { border-color: var(--a-accent); background: var(--a-panel); }
 .tw-cell-check { accent-color: var(--a-accent); width: 16px; height: 16px; }
+.tw-formula-cell { display: inline-block; min-width: 70px; padding: 3px 6px; font-size: 12px; color: var(--a-accent); background: color-mix(in srgb, var(--a-accent) 9%, transparent); border-radius: 6px; border: 1px dashed color-mix(in srgb, var(--a-accent) 35%, transparent); }
+.tw-limit-select { width: auto; min-width: 88px; flex: none; }
 .tw-cell-readonly { color: var(--a-faint); font-family: ui-monospace,monospace; cursor: not-allowed; background: color-mix(in srgb, var(--a-panel-2) 60%, transparent); }
 .tw-cell-text { display: inline-block; padding: 4px 2px; color: var(--a-text); }
 .tw-empty-cell { text-align: center; color: var(--a-faint); padding: 26px !important; }
