@@ -1218,6 +1218,12 @@ async function handlePlatformPlans(request, env, db, seg, method, url, auth) {
       if (body.id && !/^[a-z0-9][a-z0-9_-]{1,79}$/.test(id)) fail(400, 'invalid_plan_id');
       if (await first(db, 'SELECT id FROM mt_plans WHERE id=?', id)) fail(409, 'plan_exists');
       const ts = now();
+      if (body.features !== undefined && !Array.isArray(body.features)) fail(400, 'invalid_option', { fields: ['features'] });
+      if (body.benefits !== undefined && !Array.isArray(body.benefits)) fail(400, 'invalid_option', { fields: ['benefits'] });
+      if (body.isDefaultTrial !== undefined && typeof body.isDefaultTrial !== 'boolean') fail(400, 'invalid_option', { fields: ['isDefaultTrial'] });
+      for (const nf of ['priceMonthCents', 'priceYearCents', 'trialDays']) {
+        if (body[nf] !== undefined && (body[nf] === null || body[nf] === '' || typeof body[nf] === 'boolean' || !Number.isFinite(Number(body[nf])))) fail(400, 'invalid_number', { fields: [nf] });
+      }
       const planStatus = body.status !== undefined ? str(body.status, 20) : 'active';
       if (!['active', 'inactive'].includes(planStatus)) fail(400, 'status_invalid');
       const trialDays = Math.max(0, Math.min(3650, int(body.trialDays, 3)));
@@ -1281,6 +1287,12 @@ async function handlePlatformPlans(request, env, db, seg, method, url, auth) {
     ensureStringFields(body, ['name', 'versionKey', 'description', 'status', 'reason']);
     const name = body.name !== undefined ? str(body.name, 80) : plan.name; if (!name) fail(400, 'name_required');
     if (body.status !== undefined && !['active', 'inactive'].includes(body.status)) fail(400, 'status_invalid');
+    if (body.features !== undefined && !Array.isArray(body.features)) fail(400, 'invalid_option', { fields: ['features'] });
+    if (body.benefits !== undefined && !Array.isArray(body.benefits)) fail(400, 'invalid_option', { fields: ['benefits'] });
+    if (body.isDefaultTrial !== undefined && typeof body.isDefaultTrial !== 'boolean') fail(400, 'invalid_option', { fields: ['isDefaultTrial'] });
+    for (const nf of ['priceMonthCents', 'priceYearCents', 'trialDays']) {
+      if (body[nf] !== undefined && (body[nf] === null || body[nf] === '' || typeof body[nf] === 'boolean' || !Number.isFinite(Number(body[nf])))) fail(400, 'invalid_number', { fields: [nf] });
+    }
     const isDefault = body.isDefaultTrial !== undefined ? (bool(body.isDefaultTrial) ? 1 : 0) : plan.is_default_trial;
     const nextStatus = body.status !== undefined ? body.status : plan.status;
     if (plan.status === 'active' && nextStatus === 'inactive' && await planHasPendingOrders(db, id)) fail(409, 'pending_orders_exist');
@@ -1309,7 +1321,7 @@ async function handlePlatformPlans(request, env, db, seg, method, url, auth) {
   if (method === 'DELETE') {
     requirePerm(auth, 'platform.plans.edit');
     const planDelBody = await readJson(request).catch(() => ({}));
-    const planDelReason = str(planDelBody.reason !== undefined ? planDelBody.reason : request.headers.get('X-Reason'), 300);
+    const planDelReason = requireReason(planDelBody);
     if (await planHasPendingOrders(db, id)) fail(409, 'pending_orders_exist');
     if (Number(plan.is_default_trial)) {
       const otherDefault = await first(db, "SELECT id FROM mt_plans WHERE id<>? AND is_default_trial=1 AND status='active'", id);
