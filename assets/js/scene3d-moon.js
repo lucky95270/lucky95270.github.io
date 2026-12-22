@@ -1230,9 +1230,11 @@
         var canvas = document.createElement('canvas'); canvas.className = 'moon-2d-canvas'; canvas.width = 960; canvas.height = 540; canvas.setAttribute('aria-label', '月面基地多尺度数字孪生场景'); canvas.tabIndex = 0;
         canvasHost.appendChild(canvas);
         var ctx = canvas.getContext('2d', { willReadFrequently: true });
-        var backingDpr = Math.min(window.devicePixelRatio || 1, 2);
+        var baseBackingDpr = Math.min(window.devicePixelRatio || 1, 2);
         function resizeBacking() {
-          var w = Math.round(960 * backingDpr), h = Math.round(540 * backingDpr);
+          var qScale = Math.max(0.5, Math.min(2, (Number(state.params.quality) || 100) / 100));
+          var effDpr = Math.min(2.5, baseBackingDpr * qScale);
+          var w = Math.round(960 * effDpr), h = Math.round(540 * effDpr);
           if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
         }
         var backingObs = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(function () { resizeBacking(); }) : null;
@@ -1330,8 +1332,11 @@
           if (level === 'interior') {
             // 透视地板上的简化室内物体
             if (o.kind === 'human') {
+              var giNow = Math.max(0.5, Number(state.params.gravity) || 1.62); var ibob = Math.sin(t * 0.0026 * Math.sqrt(giNow / 1.62) + (o.id === 'astronaut_sci' ? 1.7 : 0)) * (2.4 / giNow);
+              ctx.save(); ctx.translate(0, ibob);
               ctx.fillStyle = '#3a7bd5'; ctx.fillRect(-w * 0.12, -h * 0.58, w * 0.24, h * 0.38); ctx.fillStyle = '#e8c4a7'; ctx.beginPath(); ctx.arc(0, -h * 0.68, w * 0.16, 0, Math.PI * 2); ctx.fill();
               ctx.fillStyle = '#d8dee8'; ctx.fillRect(-w * 0.12, -h * 0.42, w * 0.1, h * 0.42); ctx.fillRect(w * 0.02, -h * 0.42, w * 0.1, h * 0.42);
+              ctx.restore();
             } else if (o.kind === 'console') {
               ctx.fillStyle = '#26303d'; ctx.fillRect(-w / 2, -h, w, h * 0.72); ctx.fillStyle = '#1b6eb8'; [-0.3, 0, 0.3].forEach(function (d) { ctx.fillRect(d * w - w * 0.12, -h * 0.92, w * 0.24, h * 0.34); });
             } else if (o.kind === 'rack') { ctx.fillStyle = col; ctx.fillRect(-w / 2, -h, w, h); ctx.fillStyle = '#39d6ff'; for (var r = 0; r < 4; r++) ctx.fillRect(-w * 0.33, -h * 0.9 + r * h * 0.2, w * 0.66, h * 0.09); }
@@ -1372,7 +1377,8 @@
             } else if (o.kind === 'cargo') {
               ctx.fillStyle = col; ctx.fillRect(-w / 2, -h, w, h); ctx.fillStyle = '#8e9cac'; ctx.fillRect(-w / 2, -h * 0.85, w, h * 0.1); ctx.fillStyle = '#3d83c4'; ctx.fillRect(-w * 0.28, -h * 0.78, w * 0.08, h * 0.72); ctx.fillRect(w * 0.2, -h * 0.78, w * 0.08, h * 0.72);
             } else if (o.kind === 'human') {
-              var bob = Math.sin(t * 0.003 + (o.id === 'astronaut_2' ? 2 : 0)) * 2;
+              var gNow = Math.max(0.5, Number(state.params.gravity) || 1.62);
+              var bob = Math.sin(t * 0.003 * Math.sqrt(gNow / 1.62) + (o.id === 'astronaut_2' ? 2 : 0)) * (3.4 / gNow);
               ctx.fillStyle = '#eef3fa'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(-w * 0.28, -h * 0.76 + bob, w * 0.56, h * 0.42, 5) : ctx.rect(-w * 0.28, -h * 0.76 + bob, w * 0.56, h * 0.42); ctx.fill();
               ctx.beginPath(); ctx.arc(0, -h * 0.84 + bob, w * 0.3, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = '#193a59'; ctx.beginPath(); ctx.arc(0, -h * 0.84 + bob, w * 0.2, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = '#6fe2ff'; ctx.fillRect(-w * 0.14, -h * 0.89 + bob, w * 0.28, h * 0.08);
               ctx.fillStyle = '#dfe7f0'; ctx.fillRect(-w * 0.22, -h * 0.36 + bob, w * 0.16, h * 0.36); ctx.fillRect(w * 0.06, -h * 0.36 + bob, w * 0.16, h * 0.36);
@@ -1454,6 +1460,7 @@
             var zoneDef = INTERIOR_ZONES.filter(function (z) { return z.id === state.zone; })[0] || INTERIOR_ZONES[0];
             var ilist = INTERIOR_OBJECTS.map(function (o) { return { o: o, saved: state.objects[o.id] || { x: o.x, z: o.z, rot: 0, scale: 1, status: 'online', efficiency: 88 } }; }).sort(function (a, b) { return a.saved.z - b.saved.z; });
             ilist.forEach(function (it) { var inZone = objectZone(it.o.id) === state.zone; ctx.globalAlpha = inZone ? 1 : 0.36; drawObject2D(it.o, it.saved, 'interior', t); ctx.globalAlpha = 1; });
+            if (light < 0.42) { ctx.fillStyle = 'rgba(3,8,18,' + Math.min(0.55, (0.42 - light) * 0.9) + ')'; ctx.fillRect(0, 0, 960, 540); }
             ctx.fillStyle = 'rgba(230,245,255,' + (0.32 + light * 0.45) + ')'; ctx.font = '600 13px system-ui,sans-serif'; ctx.textAlign = 'left'; ctx.fillText('O₂ ' + Math.round(p.oxygen) + '%   ·   ' + Math.round(p.habitatTemp) + '℃   ·   照明 ' + Math.round(p.interiorLight) + '%', 138, 102);
             ctx.textAlign = 'right'; ctx.fillStyle = '#9fe7ff'; ctx.font = '700 13px system-ui,sans-serif'; ctx.fillText('当前舱室 · ' + zoneDef.name, 822, 102);
             if (Number(p.oxygen) < 60) { ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(255,94,78,' + (0.55 + Math.abs(Math.sin(t * 0.006)) * 0.4) + ')'; ctx.font = '700 14px system-ui,sans-serif'; ctx.fillText('氧浓度告警 · OXYGEN LOW', 480, 512); }
@@ -1505,9 +1512,10 @@
           }
           selectObject(id);
         }
-        function onCancel() { pointerDown = null; dragId = ''; try { canvas.style.cursor = 'grab'; } catch (e) {} }
-        canvas.addEventListener('pointerdown', onDown); canvas.addEventListener('pointermove', onMove); canvas.addEventListener('pointerup', onUp); canvas.addEventListener('pointercancel', onCancel);
-        disposeFns.push(function () { canvas.removeEventListener('pointerdown', onDown); canvas.removeEventListener('pointermove', onMove); canvas.removeEventListener('pointerup', onUp); canvas.removeEventListener('pointercancel', onCancel); });
+        function onCancel() { var pdCancel = pointerDown; var wasDrag = !!(dragId && pdCancel && pdCancel.moved); pointerDown = null; dragId = ''; try { canvas.style.cursor = 'grab'; } catch (e) {} if (wasDrag) { emitState(); renderControls(); } }
+        function onLeave() { if (!pointerDown) { try { canvas.style.cursor = 'grab'; } catch (e) {} } }
+        canvas.addEventListener('pointerdown', onDown); canvas.addEventListener('pointermove', onMove); canvas.addEventListener('pointerup', onUp); canvas.addEventListener('pointercancel', onCancel); canvas.addEventListener('pointerleave', onLeave);
+        disposeFns.push(function () { canvas.removeEventListener('pointerdown', onDown); canvas.removeEventListener('pointermove', onMove); canvas.removeEventListener('pointerup', onUp); canvas.removeEventListener('pointercancel', onCancel); canvas.removeEventListener('pointerleave', onLeave); });
         draw();
         return {
           engine: 'canvas2d', canvas: canvas,
