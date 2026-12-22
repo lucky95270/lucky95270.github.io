@@ -717,16 +717,22 @@ async function handleAuth(request, env, db, seg, method) {
     const p = await first(db, 'SELECT * FROM mt_platform_users WHERE lower(email)=?', email);
     const u = p ? null : await first(db, 'SELECT * FROM mt_tenant_users WHERE lower(email)=? AND deleted_at IS NULL', email);
     const userType = p ? 'platform' : 'tenant'; const userId = p ? p.id : u && u.id;
-    if (userId) {
+    let eligible = false; let queueTenantId = '';
+    if (p && p.status === 'active') eligible = true;
+    else if (u && u.status === 'active') {
+      const t = await first(db, 'SELECT status, expires_at FROM mt_tenants WHERE id=?', u.tenant_id);
+      if (t && !['suspended', 'trashed', 'destroyed', 'expired'].includes(t.status) && (!t.expires_at || Number(t.expires_at) > now())) { eligible = true; queueTenantId = u.tenant_id; }
+    }
+    if (userId && eligible) {
       // 不再把原始重置令牌写入通知表或任何后台可读接口。
       // 管理员密码需由平台管理员在「平台管理员」中重置；邮件投递接入前此处只记录请求。
-      await queueNotification(db, { scope: userType === 'platform' ? 'platform' : 'tenant', tenantId: u ? u.tenant_id : '', userId, email, channel: 'email', type: 'password_reset', title: '密码重置请求', body: '已受理管理员密码重置请求，请联系平台管理员重置密码。', link: '' });
+      await queueNotification(db, { scope: userType === 'platform' ? 'platform' : 'tenant', tenantId: queueTenantId, userId, email, channel: 'email', type: 'password_reset', title: '密码重置请求', body: '已受理管理员密码重置请求，请联系平台管理员重置密码。', link: '' });
     }
     return respond(request, 'POST', { ok: true, message: '如果该邮箱存在，重置请求已受理' });
   }
 
   if (action === 'reset-password' && method === 'POST') {
-    const body = await readJson(request);
+    const body = await readJson(request); ensureStringFields(body, ['token', 'password']);
     const raw = str(body.token, 400); const password = str(body.password, 300);
     if (!raw || password.length < 8) fail(400, 'invalid_reset_request');
     const hash = await sha256Hex('reset:' + raw);
@@ -735,28 +741,32 @@ async function handleAuth(request, env, db, seg, method) {
     const ts = now();
     let targetUserId = row.user_id;
     let pwdContext = {}; let currentHash = '';
+    let resetTargetUpdatedAt = 0;
     if (row.scope === 'platform') {
-      const targetPlatform = await first(db, 'SELECT id, email, name, password_hash FROM mt_platform_users WHERE id=? AND status=?', row.user_id, 'active');
+      const targetPlatform = await first(db, 'SELECT id, email, name, password_hash, updated_at FROM mt_platform_users WHERE id=? AND status=?', row.user_id, 'active');
       if (!targetPlatform) fail(400, 'invalid_or_expired_token');
       currentHash = targetPlatform.password_hash || '';
       pwdContext = { email: targetPlatform.email, nickname: targetPlatform.name || '' };
+      resetTargetUpdatedAt = targetPlatform.updated_at;
     } else if (row.scope === 'tenant') {
-      const targetTenantUser = await first(db, "SELECT u.id, u.tenant_id, u.email, u.nickname, u.login_name, u.password_hash FROM mt_tenant_users u JOIN mt_tenants t ON t.id=u.tenant_id WHERE u.id=? AND u.status='active' AND u.deleted_at IS NULL AND t.status NOT IN ('suspended','trashed','destroyed','expired') AND (t.expires_at IS NULL OR t.expires_at>?)", row.user_id, ts);
+      const targetTenantUser = await first(db, "SELECT u.id, u.tenant_id, u.email, u.nickname, u.login_name, u.password_hash, u.updated_at FROM mt_tenant_users u JOIN mt_tenants t ON t.id=u.tenant_id WHERE u.id=? AND u.status='active' AND u.deleted_at IS NULL AND t.status NOT IN ('suspended','trashed','destroyed','expired') AND (t.expires_at IS NULL OR t.expires_at>?)", row.user_id, ts);
       if (!targetTenantUser) fail(400, 'invalid_or_expired_token');
       targetUserId = targetTenantUser.id;
       currentHash = targetTenantUser.password_hash || '';
       pwdContext = { email: targetTenantUser.email, nickname: targetTenantUser.nickname || '', username: targetTenantUser.login_name || '' };
+      resetTargetUpdatedAt = targetTenantUser.updated_at;
     } else fail(400, 'invalid_or_expired_token');
     assertPasswordPolicy(password, pwdContext);
     if (currentHash && await verifyPassword(password, currentHash)) fail(400, 'password_reuse', { message: '新密码不能与当前密码相同' });
     const newHash = await hashPassword(password);
+    const resetTargetTs = Math.max(ts, Number(resetTargetUpdatedAt || 0) + 1);
     // 令牌消费、改密与撤销会话同批原子完成，保证一次性令牌不可重放。
     const resetStmts = [
       db.prepare('UPDATE mt_password_resets SET used_at=? WHERE id=? AND used_at IS NULL AND expires_at>? AND (EXISTS (SELECT 1 FROM mt_platform_users WHERE id=? AND status=\'active\') OR EXISTS (SELECT 1 FROM mt_tenant_users u JOIN mt_tenants t ON t.id=u.tenant_id WHERE u.id=? AND u.status=\'active\' AND u.deleted_at IS NULL AND t.status NOT IN (\'suspended\',\'trashed\',\'destroyed\',\'expired\') AND (t.expires_at IS NULL OR t.expires_at>?)))').bind(ts, row.id, ts, targetUserId, targetUserId, ts),
       db.prepare("UPDATE mt_password_resets SET used_at=? WHERE scope=? AND user_id=? AND used_at IS NULL AND EXISTS (SELECT 1 FROM mt_password_resets WHERE id=? AND used_at=?)").bind(ts, row.scope, row.user_id, row.id, ts),
       row.scope === 'platform'
-        ? db.prepare("UPDATE mt_platform_users SET password_hash=?, must_change_password=0, updated_at=? WHERE id=? AND status='active' AND EXISTS (SELECT 1 FROM mt_password_resets WHERE id=? AND used_at=? AND scope='platform')").bind(newHash, ts, row.user_id, row.id, ts)
-        : db.prepare("UPDATE mt_tenant_users SET password_hash=?, must_change_password=0, updated_at=? WHERE id=? AND status='active' AND deleted_at IS NULL AND EXISTS (SELECT 1 FROM mt_password_resets WHERE id=? AND used_at=? AND scope='tenant')").bind(newHash, ts, row.user_id, row.id, ts),
+        ? db.prepare("UPDATE mt_platform_users SET password_hash=?, must_change_password=0, updated_at=? WHERE id=? AND status='active' AND EXISTS (SELECT 1 FROM mt_password_resets WHERE id=? AND used_at=? AND scope='platform')").bind(newHash, resetTargetTs, row.user_id, row.id, ts)
+        : db.prepare("UPDATE mt_tenant_users SET password_hash=?, must_change_password=0, updated_at=? WHERE id=? AND status='active' AND deleted_at IS NULL AND EXISTS (SELECT 1 FROM mt_password_resets WHERE id=? AND used_at=? AND scope='tenant')").bind(newHash, resetTargetTs, row.user_id, row.id, ts),
       db.prepare("UPDATE mt_sessions SET revoked_at=? WHERE user_type=? AND user_id=? AND revoked_at IS NULL AND (user_type<>'tenant' OR tenant_id=(SELECT tenant_id FROM mt_tenant_users WHERE id=?)) AND EXISTS (SELECT 1 FROM mt_password_resets WHERE id=? AND used_at=?)").bind(ts, row.scope, row.user_id, row.user_id, row.id, ts)
     ];
     if (row.scope === 'tenant') {
@@ -770,7 +780,7 @@ async function handleAuth(request, env, db, seg, method) {
   }
 
   if (action === 'accept-invite' && method === 'POST') {
-    const body = await readJson(request);
+    const body = await readJson(request); ensureStringFields(body, ['token', 'password', 'nickname']);
     const raw = str(body.token, 400); const password = str(body.password, 300); const nickname = str(body.nickname, 80);
     if (!raw || password.length < 8) fail(400, 'invalid_invite_request');
     const hash = await sha256Hex('invite:' + raw);

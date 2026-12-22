@@ -1121,7 +1121,7 @@ await test('黑白名单列表不返回已过期记录', async () => {
   assert(adminLogin.status === 200 && adminLogin.data.token, 'tenant admin login failed');
   const adminTok = adminLogin.data.token;
   const stamp = Date.now().toString(36);
-  const activeValue = '198.51.100.' + String(100 + (Date.now() % 100));
+  const activeValue = '192.0.2.' + String(10 + (Date.now() % 200));
   const created = await call('POST', '/tenant/blacklists', { kind: 'ip', value: activeValue, reason: '有效黑名单测试', expiresAt: Date.now() + 3600000 }, adminTok);
   assert(created.status === 200 && created.data.id, 'create active blacklist failed ' + JSON.stringify(created.data));
   const expiredValue = '203.0.113.' + String(150 + ((Date.now() + 3) % 100));

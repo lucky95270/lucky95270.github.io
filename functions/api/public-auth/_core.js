@@ -1051,7 +1051,7 @@ async function handleReset(request, env, db) {
 
   const tokenHash = await hashResetToken(rawToken);
   const ts = now();
-  const row = await first(db, `SELECT r.*, u.email, u.nickname, u.password_hash, n.username, u.status AS user_status, u.deleted_at,
+  const row = await first(db, `SELECT r.*, u.email, u.nickname, u.password_hash, u.updated_at AS user_updated_at, n.username, u.status AS user_status, u.deleted_at,
       t.status AS tenant_status, t.expires_at AS tenant_expires_at
     FROM public_password_resets r
     JOIN mt_tenant_users u ON u.id=r.user_id AND u.tenant_id=r.tenant_id
@@ -1067,13 +1067,14 @@ async function handleReset(request, env, db) {
   if (row.password_hash && await verifyPassword(password, row.password_hash)) fail(400, 'password_reuse', { message: '新密码不能与当前密码相同' });
 
   const passwordHash = await hashPassword(password);
+  const resetUserTs = Math.max(ts, Number(row.user_updated_at || 0) + 1);
   // 令牌消费、改密与撤销会话必须同批原子完成：条件更新保证并发重放最多成功一次，
   // 任一步失败时整批回滚，不会出现“令牌已废但密码未改”的中间态。
   const resetResults = await db.batch([
     db.prepare("UPDATE public_password_resets SET used_at=? WHERE id=? AND used_at IS NULL AND expires_at>? AND EXISTS (SELECT 1 FROM mt_tenant_users u JOIN mt_tenants t ON t.id=u.tenant_id WHERE u.id=public_password_resets.user_id AND u.tenant_id=public_password_resets.tenant_id AND u.status='active' AND u.deleted_at IS NULL AND t.status NOT IN ('suspended','trashed','destroyed','expired') AND (t.expires_at IS NULL OR t.expires_at>?))").bind(ts, row.id, ts, ts),
     db.prepare('UPDATE public_password_resets SET used_at=? WHERE tenant_id=? AND user_id=? AND used_at IS NULL AND EXISTS (SELECT 1 FROM public_password_resets r2 WHERE r2.id=? AND r2.used_at=?)').bind(ts, row.tenant_id, row.user_id, row.id, ts),
     db.prepare("UPDATE mt_password_resets SET used_at=? WHERE scope='tenant' AND user_id=? AND used_at IS NULL AND EXISTS (SELECT 1 FROM public_password_resets WHERE id=? AND used_at=?)").bind(ts, row.user_id, row.id, ts),
-    db.prepare('UPDATE mt_tenant_users SET password_hash=?, must_change_password=0, updated_at=? WHERE id=? AND tenant_id=? AND EXISTS (SELECT 1 FROM public_password_resets WHERE id=? AND used_at=?)').bind(passwordHash, ts, row.user_id, row.tenant_id, row.id, ts),
+    db.prepare('UPDATE mt_tenant_users SET password_hash=?, must_change_password=0, updated_at=? WHERE id=? AND tenant_id=? AND EXISTS (SELECT 1 FROM public_password_resets WHERE id=? AND used_at=?)').bind(passwordHash, resetUserTs, row.user_id, row.tenant_id, row.id, ts),
     db.prepare('UPDATE public_sessions SET revoked_at=? WHERE tenant_id=? AND user_id=? AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM public_password_resets WHERE id=? AND used_at=?)').bind(ts, row.tenant_id, row.user_id, row.id, ts),
     db.prepare("UPDATE mt_sessions SET revoked_at=? WHERE user_type='tenant' AND tenant_id=? AND user_id=? AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM public_password_resets WHERE id=? AND used_at=?)").bind(ts, row.tenant_id, row.user_id, row.id, ts)
   ]);
@@ -1171,6 +1172,7 @@ async function handleChangePassword(request, env, db) {
   if (!newPassword) fail(400, 'password_required');
   const user = await first(db, 'SELECT * FROM mt_tenant_users WHERE id=? AND tenant_id=? AND deleted_at IS NULL', row.user_id, row.tenant_id);
   if (!user || user.status !== 'active') fail(401, 'unauthorized');
+  const pwdUserUpdatedAt = user.updated_at;
   await enforceRateLimit(db, env, 'change-password:user', [row.user_id], 'PUBLIC_AUTH_CHANGE_PASSWORD_LIMIT', 10, 'PUBLIC_AUTH_CHANGE_PASSWORD_WINDOW_SEC', 900);
   if (!(await verifyPassword(oldPassword, user.password_hash))) fail(400, 'old_password_invalid');
   if (await verifyPassword(newPassword, user.password_hash)) fail(400, 'password_reuse');
@@ -1179,7 +1181,7 @@ async function handleChangePassword(request, env, db) {
   const policy = validatePassword(newPassword, { email: user.email, nickname: user.nickname, username: row.username });
   if (!policy.ok) throw weakPasswordError(policy);
   const passwordHash = await hashPassword(newPassword);
-  const ts = now();
+  const ts = Math.max(now(), Number(pwdUserUpdatedAt || 0) + 1);
   const results = await db.batch([
     db.prepare('UPDATE mt_tenant_users SET password_hash=?, must_change_password=0, updated_at=? WHERE id=? AND tenant_id=? AND status=?').bind(passwordHash, ts, row.user_id, row.tenant_id, 'active'),
     db.prepare('UPDATE public_sessions SET revoked_at=? WHERE tenant_id=? AND user_id=? AND token_hash<>? AND revoked_at IS NULL').bind(ts, row.tenant_id, row.user_id, session.tokenHash),
