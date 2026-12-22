@@ -104,7 +104,7 @@
         var on = root.classList.toggle('moon-focus-mode'); focusViewBtn.textContent = on ? '退出专注' : '专注视图'; focusViewBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
         pushLog(on ? '进入专注视图' : '退出专注视图');
       });
-      hud.appendChild(focusViewBtn);
+      var hudActions = el('div', 'moon-hud-actions'); hudActions.appendChild(focusViewBtn); hud.appendChild(hudActions);
       var labelsVisible = true;
       var labelsBtn = el('button', 'moon-btn moon-hud-btn', '隐藏标签'); labelsBtn.type = 'button'; labelsBtn.setAttribute('data-moon-labels', '1'); labelsBtn.setAttribute('aria-pressed', 'true');
       labelsBtn.addEventListener('click', function () {
@@ -113,7 +113,7 @@
         if (handle && handle.setLabelsVisible) handle.setLabelsVisible(labelsVisible);
         pushLog(labelsVisible ? '显示对象标签' : '隐藏对象标签');
       });
-      hud.appendChild(labelsBtn);
+      hudActions.appendChild(labelsBtn);
       var tourBtn = el('button', 'moon-btn moon-hud-btn', '自动导览'); tourBtn.type = 'button'; tourBtn.setAttribute('data-moon-tour', '1'); tourBtn.setAttribute('aria-pressed', 'false');
       var tourTimer = null, tourIndex = 0;
       function stopTour(quiet) {
@@ -129,7 +129,7 @@
           setLevel(LEVELS[tourIndex].id);
         }, 4000);
       });
-      hud.appendChild(tourBtn);
+      hudActions.appendChild(tourBtn);
 
       var side = el('aside', 'moon-panel');
       side.appendChild(el('div', 'moon-panel-title', '场景检视与参数'));
@@ -232,7 +232,7 @@
       var exportCfgBtn = el('button', 'moon-btn', '导出配置'); exportCfgBtn.type = 'button'; exportCfgBtn.setAttribute('data-moon-export', '1');
       exportCfgBtn.addEventListener('click', function () {
         try {
-          var payload = { version: 1, exportedAt: new Date().toISOString(), site: 'moonbase-alpha', level: state.level, zone: state.zone, params: clone(state.params), objects: clone(state.objects) };
+          var camPayload = null; if (handle && handle.getCamera) { try { var cc = handle.getCamera(); camPayload = { yaw: cc.yaw, pitch: cc.pitch, dist: cc.dist, target: { x: cc.target.x, y: cc.target.y, z: cc.target.z } }; } catch (e) {} } var payload = { version: 1, exportedAt: new Date().toISOString(), site: 'moonbase-alpha', level: state.level, zone: state.zone, params: clone(state.params), objects: clone(state.objects), camera: camPayload };
           var blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }); var url = URL.createObjectURL(blob);
           var a = document.createElement('a'); a.href = url; a.download = 'moonbase-twin-config-' + Date.now() + '.json'; document.body.appendChild(a); a.click();
           setTimeout(function () { try { URL.revokeObjectURL(url); a.remove(); } catch (e) {} }, 1200); pushLog('导出当前孪生配置 JSON');
@@ -275,6 +275,16 @@
         zb.addEventListener('click', function () { stopTour(); setInteriorZone(z.id); });
         zoneBar.appendChild(zb);
       });
+      var walkPad = el('div', 'moon-walk-pad'); walkPad.setAttribute('aria-label', '漫游方向控制');
+      [['w', '↑', '前进'], ['a', '←', '左移'], ['s', '↓', '后退'], ['d', '→', '右移'], ['shift', '加速', '加速移动']].forEach(function (wd) {
+        var wb = el('button', 'moon-walk-btn', wd[1]); wb.type = 'button'; wb.setAttribute('data-moon-walk-dir', wd[0]); wb.setAttribute('aria-label', wd[2]); wb.title = wd[2];
+        var down = function (ev) { ev.preventDefault(); if (!walkMode) return; try { wb.setPointerCapture(ev.pointerId); } catch (e) {} if (handle && handle.setWalkKey) handle.setWalkKey(wd[0], true); };
+        var up = function () { if (handle && handle.setWalkKey) handle.setWalkKey(wd[0], false); };
+        wb.addEventListener('pointerdown', down);
+        ['pointerup', 'pointercancel', 'pointerleave', 'lostpointercapture'].forEach(function (evn) { wb.addEventListener(evn, up); });
+        walkPad.appendChild(wb);
+      });
+      root.appendChild(walkPad);
       root.appendChild(canvasHost); root.appendChild(hud); root.appendChild(zoneBar); root.appendChild(side); root.appendChild(hint); root.appendChild(logPanel);
       container.innerHTML = ''; container.appendChild(root);
 
@@ -302,6 +312,9 @@
         state.params = next.params; state.objects = next.objects; state.zone = next.zone; state.selectedId = '';
         Object.keys(paramInputs).forEach(function (k) { if (paramInputs[k]) paramInputs[k].value = state.params[k]; });
         if (next.level === 'interior') setInteriorZone(next.zone); else setLevel(next.level);
+        if (raw.camera && typeof raw.camera === 'object' && handle && handle.setCamera) {
+          try { handle.setCamera(raw.camera); } catch (e) {}
+        }
         applyParams(); refreshHud(); renderControls(); applyObjectTransforms(); if (handle && handle.refreshSelection) handle.refreshSelection(); emitState();
       }
       function currentDefs() { return state.level === 'interior' ? INTERIOR_OBJECTS : (state.level === 'surface' ? SURFACE_OBJECTS : []); }
@@ -368,6 +381,13 @@
           });
           objControls.appendChild(row);
         });
+        var quickRow = el('div', 'moon-status-quick');
+        [['online', '运行'], ['standby', '待机'], ['warning', '告警']].forEach(function (qs) {
+          var qb = el('button', 'moon-chip', qs[1]); qb.type = 'button'; qb.setAttribute('data-moon-quick-status', qs[0]);
+          qb.addEventListener('click', function () { var o = selectedDef(); if (!o) return; state.objects[o.id].status = qs[0]; applyObjectTransforms(); refreshHud(); refreshSelection(); emitState(); pushLog('对象状态：' + o.name + ' → ' + qs[1]); });
+          quickRow.appendChild(qb);
+        });
+        objControls.appendChild(quickRow);
         var statRow = el('label', 'moon-obj-row moon-obj-status-row');
         statRow.innerHTML = '<span>运行状态</span><select class="moon-select moon-mini-select" data-moon-obj-status><option value="online">运行中</option><option value="standby">待机</option><option value="warning">告警</option></select>';
         var statSel = statRow.querySelector('select');
@@ -378,6 +398,13 @@
         var effInp = effRow.querySelector('input');
         effInp.addEventListener('input', function () { var o = selectedDef(); if (!o) return; state.objects[o.id].efficiency = Number(effInp.value); applyObjectTransforms(); updateObjOut('efficiency'); refreshHud(); emitState(); });
         objControls.appendChild(effRow);
+        var objResetBtn = el('button', 'moon-btn', '恢复该对象默认'); objResetBtn.type = 'button'; objResetBtn.setAttribute('data-moon-obj-reset', '1');
+        objResetBtn.addEventListener('click', function () {
+          var o = selectedDef(); if (!o) return;
+          state.objects[o.id] = { x: o.x, z: o.z, rot: 0, scale: 1, status: 'online', efficiency: 88 };
+          applyObjectTransforms(); refreshHud(); refreshSelection(); emitState(); pushLog('恢复对象默认：' + o.name);
+        });
+        objControls.appendChild(objResetBtn);
         refreshHud(); refreshSelection();
       }
       function updateObjOut(k) {
@@ -390,12 +417,18 @@
         objSelect.value = sel.id;
         ['x', 'z', 'rot', 'scale', 'efficiency'].forEach(function (k) { var inp = objControls.querySelector('[data-moon-obj="' + k + '"]'); if (inp) inp.value = o[k]; updateObjOut(k); });
         var stSel = objControls.querySelector('[data-moon-obj-status]'); if (stSel) stSel.value = o.status || 'online';
+        Array.prototype.forEach.call(objControls.querySelectorAll('[data-moon-quick-status]'), function (b) { b.classList.toggle('active', b.getAttribute('data-moon-quick-status') === (o.status || 'online')); });
       }
       function selectObject(id) {
+        var prev = state.selectedId;
         if (!id) { state.selectedId = ''; }
         else if (currentDefs().some(function (o) { return o.id === id; })) { state.selectedId = id; }
         refreshHud(); refreshSelection();
         if (handle && handle.refreshSelection) handle.refreshSelection();
+        if (state.selectedId !== prev) {
+          if (state.selectedId) { var sd = selectedDef(); pushLog('选中对象：' + (sd ? sd.name : state.selectedId)); }
+          else if (prev) pushLog('取消选择对象');
+        }
         emitState();
       }
       objSelect.addEventListener('change', function () { selectObject(objSelect.value); });
@@ -1074,6 +1107,17 @@
           resetView: resetView,
           screenshot: screenshot,
           setWalkMode: function (on) { walkEnabled = !!on; walkKeys = {}; if (walkEnabled) { camAnim = null; cam.dist = Math.max(3.8, Math.min(5.2, cam.dist || 4.4)); cam.pitch = Math.max(-0.02, Math.min(0.35, cam.pitch)); cam.target.y = Math.max(0.8, Math.min(2.0, cam.target.y)); } },
+          setWalkKey: function (key, on) { var k = String(key || '').toLowerCase(); if (['w', 'a', 's', 'd', 'shift'].indexOf(k) < 0) return; if (on) walkKeys[k] = true; else delete walkKeys[k]; },
+          setCamera: function (pose) {
+            if (!pose || typeof pose !== 'object') return;
+            var cv = function (v, lo, hi, fb) { var n = Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : fb; };
+            cam.yaw = cv(pose.yaw, -100, 100, cam.yaw);
+            cam.pitch = cv(pose.pitch, state.level === 'interior' ? -0.05 : -0.1, 1.35, cam.pitch);
+            cam.dist = cv(pose.dist, state.level === 'interior' ? 4 : 6.5, 60, cam.dist);
+            var ct = pose.target && typeof pose.target === 'object' ? pose.target : {};
+            cam.target.x = cv(ct.x, -18, 18, cam.target.x); cam.target.y = cv(ct.y, 0.2, 15, cam.target.y); cam.target.z = cv(ct.z, -18, 18, cam.target.z);
+            camAnim = null; updateCamera();
+          },
           setAutoRotate: function (on) { autoRotate = !!on; },
           setLabelsVisible: function (on) { labelsVisible = !!on; Object.keys(labelSprites).forEach(function (k) { if (labelSprites[k]) labelSprites[k].visible = labelsVisible; }); },
           applyParams: applySceneParams,
@@ -1291,7 +1335,7 @@
           setLevel: function () {}, applyParams: function () {}, applyObjectTransforms: function () {}, refreshSelection: function () {},
           focusSelected: function () { refreshSelection(); refreshHud(); },
           resetView: function () {},
-          setWalkMode: function () {}, setAutoRotate: function () {}, setLabelsVisible: function () {},
+          setWalkMode: function () {}, setAutoRotate: function () {}, setLabelsVisible: function () {}, setWalkKey: function () {}, setCamera: function () {},
           screenshot: function () { try { var a2 = document.createElement('a'); a2.href = canvas.toDataURL('image/png'); a2.download = 'moonbase-' + state.level + '-' + Date.now() + '.png'; document.body.appendChild(a2); a2.click(); setTimeout(function () { try { a2.remove(); } catch (e) {} }, 900); } catch (e) {} },
           dispose: function () { cancelAnimationFrame(raf); disposeFns.forEach(function (f) { try { f(); } catch (e) {} }); if (canvas.parentNode) canvas.parentNode.removeChild(canvas); },
           getDebug: function () { return { engine: 'canvas2d', level: state.level, selectedId: state.selectedId, objects: currentDefs().length }; }
