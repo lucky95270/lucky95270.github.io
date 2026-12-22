@@ -1008,7 +1008,8 @@ async function handlePlatformTenants(request, env, db, seg, method, url) {
     if (body.quotas !== undefined) nextQuotas = JSON.stringify(sanitizeQuotas(body.quotas));
     let tenantEditUpd;
     try {
-      tenantEditUpd = await run(db, 'UPDATE mt_tenants SET name=?, contact_name=?, contact_email=?, contact_phone=?, domain=?, quotas_json=?, updated_at=? WHERE id=? AND status=? AND updated_at=?', name, body.contactName !== undefined ? str(body.contactName, 80) : tenant.contact_name, contactEmail, body.contactPhone !== undefined ? str(body.contactPhone, 40) : tenant.contact_phone, domain, nextQuotas, now(), id, tenant.status, tenant.updated_at);
+      const tenantEditTs = Math.max(now(), Number(tenant.updated_at || 0) + 1);
+      tenantEditUpd = await run(db, 'UPDATE mt_tenants SET name=?, contact_name=?, contact_email=?, contact_phone=?, domain=?, quotas_json=?, updated_at=? WHERE id=? AND status=? AND updated_at=?', name, body.contactName !== undefined ? str(body.contactName, 80) : tenant.contact_name, contactEmail, body.contactPhone !== undefined ? str(body.contactPhone, 40) : tenant.contact_phone, domain, nextQuotas, tenantEditTs, id, tenant.status, tenant.updated_at);
     } catch (e) {
       if (/unique|constraint/i.test(String(e && e.message ? e.message : e))) fail(409, 'domain_exists');
       throw e;
@@ -1116,11 +1117,12 @@ async function handlePlatformTenants(request, env, db, seg, method, url) {
     }
     if (action === 'reset_admin_password') {
       requirePerm(auth, 'platform.tenants.reset_password');
-      const admin = await first(db, "SELECT u.* FROM mt_tenant_users u JOIN mt_roles r ON r.id=u.role_id WHERE u.tenant_id=? AND r.tenant_id=? AND r.role_key='tenant_admin' AND u.deleted_at IS NULL ORDER BY CASE WHEN u.status='active' THEN 0 ELSE 1 END, u.created_at ASC LIMIT 1", id, id);
+      const admin = await first(db, "SELECT u.* FROM mt_tenant_users u WHERE u.tenant_id=? AND u.deleted_at IS NULL AND (u.role_id IN (SELECT id FROM mt_roles WHERE scope='tenant' AND tenant_id=u.tenant_id AND role_key='tenant_admin') OR EXISTS (SELECT 1 FROM mt_tenant_user_roles ur JOIN mt_roles rr ON rr.id=ur.role_id AND rr.scope='tenant' AND rr.tenant_id=u.tenant_id WHERE ur.user_id=u.id AND rr.role_key='tenant_admin')) ORDER BY CASE WHEN u.status='active' THEN 0 ELSE 1 END, u.created_at ASC LIMIT 1", id);
       if (!admin || admin.status !== 'active') fail(404, 'tenant_admin_not_found');
       const pwd = strongPassword();
       const adminPwd = await hashPassword(pwd);
-      const adminPwdUpd = await run(db, 'UPDATE mt_tenant_users SET password_hash=?, must_change_password=1, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL AND status=?', adminPwd, now(), admin.id, id, 'active');
+      const adminPwdTs = Math.max(now(), Number(admin.updated_at || 0) + 1);
+      const adminPwdUpd = await run(db, 'UPDATE mt_tenant_users SET password_hash=?, must_change_password=1, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL AND status=?', adminPwd, adminPwdTs, admin.id, id, 'active');
       if (!adminPwdUpd || !adminPwdUpd.meta || Number(adminPwdUpd.meta.changes) !== 1) fail(409, 'tenant_admin_state_changed');
       await revokeSessions(db, 'tenant', admin.id);
       await invalidatePublicPasswordResets(db, id, admin.id);
@@ -1256,15 +1258,15 @@ async function handlePlatformPlans(request, env, db, seg, method, url, auth) {
     const nextQuotas = body.quotas !== undefined ? JSON.stringify(sanitizeQuotas(body.quotas)) : plan.quotas_json;
     const nextBenefits = body.benefits !== undefined ? planListJson(body.benefits, 'benefits') : plan.benefits_json;
     const nextTrialDays = body.trialDays !== undefined ? Math.max(0, Math.min(3650, int(body.trialDays, plan.trial_days))) : plan.trial_days;
-    const planTs = now();
+    const planTs = Math.max(now(), Number(plan.updated_at || 0) + 1);
     const planStmts = [db.prepare('UPDATE mt_plans SET name=?, version_key=?, description=?, price_month_cents=?, price_year_cents=?, features_json=?, quotas_json=?, benefits_json=?, trial_days=?, is_default_trial=?, status=?, updated_at=? WHERE id=? AND updated_at=?').bind(
       name, body.versionKey !== undefined ? str(body.versionKey, 40) : plan.version_key, body.description !== undefined ? str(body.description, 500) : plan.description,
       body.priceMonthCents !== undefined ? Math.max(0, int(body.priceMonthCents, 0)) : plan.price_month_cents, body.priceYearCents !== undefined ? Math.max(0, int(body.priceYearCents, 0)) : plan.price_year_cents,
       nextFeatures, nextQuotas, nextBenefits, nextTrialDays, isDefault, nextStatus, planTs, id, plan.updated_at)];
     if (isDefault) planStmts.push(db.prepare('UPDATE mt_plans SET is_default_trial=0 WHERE id<>? AND EXISTS (SELECT 1 FROM mt_plans WHERE id=? AND updated_at=? AND is_default_trial=1)').bind(id, id, planTs));
-    await db.batch(planStmts);
+    const planBatch = await db.batch(planStmts);
     const planAfter = await first(db, 'SELECT updated_at, is_default_trial FROM mt_plans WHERE id=?', id);
-    if (!planAfter || Number(planAfter.updated_at) !== planTs) fail(409, 'plan_changed');
+    if (!planBatch || !planBatch[0] || !planBatch[0].meta || Number(planBatch[0].meta.changes) !== 1 || !planAfter || Number(planAfter.updated_at) !== planTs) fail(409, 'plan_changed');
     await audit(db, auth, 'plan.edit', 'plan', id, name, str(body.reason, 300), before, serializePlan(await first(db, 'SELECT * FROM mt_plans WHERE id=?', id)), { ipHash: await ipHash(request, env) });
     return respond(request, 'PATCH', { ok: true, plan: serializePlan(await first(db, 'SELECT * FROM mt_plans WHERE id=?', id)) });
   }
@@ -1387,13 +1389,14 @@ async function handlePlatformAdmins(request, env, db, seg, method, url, auth) {
     if (body.email !== undefined && !validAdminEmail(nextEmail)) fail(400, 'invalid_email');
     if (nextEmail !== row.email && await first(db, 'SELECT id FROM mt_platform_users WHERE lower(email)=? AND id<>?', nextEmail, id)) fail(409, 'email_exists');
     const demotingSuper = !!(role && currentRole && currentRole.role_key === 'super_admin' && role.role_key !== 'super_admin');
+    const adminEditTs = Math.max(now(), Number(row.updated_at || 0) + 1);
     let adminEditUpd;
     try {
       if (demotingSuper) {
-        adminEditUpd = await run(db, "UPDATE mt_platform_users SET name=?, email=?, phone=?, role_id=?, updated_at=? WHERE id=? AND role_id=? AND updated_at=? AND (SELECT COUNT(*) FROM mt_platform_users p JOIN mt_roles r ON r.id=p.role_id WHERE r.role_key='super_admin' AND p.status='active') > 1", nextName, nextEmail, nextPhone, role.id, now(), id, row.role_id, row.updated_at);
+        adminEditUpd = await run(db, "UPDATE mt_platform_users SET name=?, email=?, phone=?, role_id=?, updated_at=? WHERE id=? AND role_id=? AND updated_at=? AND (SELECT COUNT(*) FROM mt_platform_users p JOIN mt_roles r ON r.id=p.role_id WHERE r.role_key='super_admin' AND p.status='active') > 1", nextName, nextEmail, nextPhone, role.id, adminEditTs, id, row.role_id, row.updated_at);
         if (!adminEditUpd || !adminEditUpd.meta || Number(adminEditUpd.meta.changes) !== 1) fail(400, 'cannot_demote_last_super_admin');
       } else {
-        adminEditUpd = await run(db, 'UPDATE mt_platform_users SET name=?, email=?, phone=?, role_id=?, updated_at=? WHERE id=? AND role_id=? AND updated_at=?', nextName, nextEmail, nextPhone, role ? role.id : row.role_id, now(), id, row.role_id, row.updated_at);
+        adminEditUpd = await run(db, 'UPDATE mt_platform_users SET name=?, email=?, phone=?, role_id=?, updated_at=? WHERE id=? AND role_id=? AND updated_at=?', nextName, nextEmail, nextPhone, role ? role.id : row.role_id, adminEditTs, id, row.role_id, row.updated_at);
         if (!adminEditUpd || !adminEditUpd.meta || Number(adminEditUpd.meta.changes) !== 1) fail(409, 'admin_role_changed');
       }
     } catch (e) {
@@ -1422,7 +1425,9 @@ async function handlePlatformAdmins(request, env, db, seg, method, url, auth) {
       db.prepare('DELETE FROM mt_platform_users WHERE id=? AND role_id=?').bind(id, row.role_id),
       db.prepare("DELETE FROM mt_password_resets WHERE scope='platform' AND user_id=? AND NOT EXISTS (SELECT 1 FROM mt_platform_users WHERE id=?)").bind(id, id),
       db.prepare("DELETE FROM mt_notification_reads WHERE scope='platform' AND user_id=? AND NOT EXISTS (SELECT 1 FROM mt_platform_users WHERE id=?)").bind(id, id),
-      db.prepare("UPDATE mt_sessions SET revoked_at=? WHERE user_type='platform' AND user_id=? AND revoked_at IS NULL AND NOT EXISTS (SELECT 1 FROM mt_platform_users WHERE id=?)").bind(adminDelTs, id, id)
+      db.prepare("UPDATE mt_sessions SET revoked_at=? WHERE user_type='platform' AND user_id=? AND revoked_at IS NULL AND NOT EXISTS (SELECT 1 FROM mt_platform_users WHERE id=?)").bind(adminDelTs, id, id),
+      db.prepare('DELETE FROM mt_support_grants WHERE platform_user_id=? AND NOT EXISTS (SELECT 1 FROM mt_platform_users WHERE id=?)').bind(id, id),
+      db.prepare("DELETE FROM mt_notifications WHERE scope='platform' AND user_id=? AND NOT EXISTS (SELECT 1 FROM mt_platform_users WHERE id=?)").bind(id, id)
     ]);
     const adminDel = adminDelResults[0];
     if (!adminDel || !adminDel.meta || Number(adminDel.meta.changes) !== 1) fail(409, 'admin_state_changed');
