@@ -15,6 +15,18 @@ export function aiPathAllowed(path) {
   return /^\/private\/repos\/[A-Za-z0-9._~-]+(?:\/[A-Za-z0-9._~-]+)*$/.test(decoded);
 }
 
+export function aiMethodAllowed(path, method) {
+  const p = String(path || ''); const m = String(method || 'GET').toUpperCase();
+  const rules = {
+    '/chat': ['POST'], '/test': ['POST'], '/sync/op': ['POST'], '/sync/state': ['GET'], '/sync/ticket': ['POST'],
+    '/config': ['GET', 'POST'], '/models': ['GET', 'POST'], '/private/repos': ['GET', 'POST']
+  };
+  if (rules[p]) return rules[p].includes(m);
+  if (/^\/private\/repos\/[^/]+$/.test(p)) return ['GET', 'PATCH', 'DELETE'].includes(m);
+  if (/^\/private\/repos\/[^/]+\/sync$/.test(p)) return m === 'POST';
+  if (/^\/private\/repos\/[^/]+\/data$/.test(p)) return ['GET', 'HEAD'].includes(m);
+  return false;
+}
 function configuredOrigins(env) {
   const extra = String((env && env.STUDIO_ALLOWED_ORIGINS) || '').split(',').map((item) => item.trim()).filter(Boolean);
   return [...new Set([...ALLOWED_ORIGINS_DEFAULT, ...extra])];
@@ -99,6 +111,9 @@ export async function onRequest(context) {
   try { canonicalPath = decodeURIComponent(new URL(target).pathname); } catch (e) { canonicalPath = ''; }
   if (!canonicalPath || /(\.\.|%2e|%2f|%5c|\\|\/\/)/i.test(rest) || !aiPathAllowed(canonicalPath)) {
     return jsonError(request, env, 403, 'ai_path_not_allowed');
+  }
+  if (!aiMethodAllowed(canonicalPath, request.method)) {
+    return jsonError(request, env, 403, 'ai_method_not_allowed');
   }
   const declaredLength = Number(request.headers.get('Content-Length') || 0);
   if (Number.isFinite(declaredLength) && declaredLength > 4 * 1024 * 1024) {

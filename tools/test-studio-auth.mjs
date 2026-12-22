@@ -16,7 +16,7 @@ import {
 } from '../functions/api/studio/_core.js';
 import { onRequest as githubProxy, githubPathAllowed } from '../functions/api/github/[[path]].js';
 import { onRequestGet as legacyOAuthCallback } from '../functions/api/callback.js';
-import { onRequest as aiProxy, aiPathAllowed } from '../functions/api/ai/[[path]].js';
+import { onRequest as aiProxy, aiPathAllowed, aiMethodAllowed } from '../functions/api/ai/[[path]].js';
 import { onRequest as mediaProxy, mediaPathAllowed, mediaForwardRequestHeaders, mediaCopyResponseHeaders } from '../functions/api/media/[[path]].js';
 import { handleAdmin } from '../functions/api/admin/_core.js';
 
@@ -687,6 +687,11 @@ await test('AI 代理限制上游路径并拒绝重定向', async () => {
   const { cookie } = await createStudioSession(OWNER_TOKEN);
   assert(aiPathAllowed('/chat') && aiPathAllowed('/private/repos/acme/vault'), 'allowed AI paths');
   assert(!aiPathAllowed('/admin') && !aiPathAllowed('/private/repos/../secret') && !aiPathAllowed('/chat//x'), 'blocked AI paths');
+  assert(aiMethodAllowed('/chat', 'POST') && !aiMethodAllowed('/chat', 'DELETE') && !aiMethodAllowed('/chat', 'GET'), 'chat method allowlist');
+  assert(aiMethodAllowed('/config', 'GET') && aiMethodAllowed('/config', 'POST') && !aiMethodAllowed('/config', 'DELETE'), 'config method allowlist');
+  assert(aiMethodAllowed('/private/repos', 'GET') && aiMethodAllowed('/private/repos', 'POST') && !aiMethodAllowed('/private/repos', 'DELETE'), 'private repos collection methods');
+  assert(aiMethodAllowed('/private/repos/foo', 'PATCH') && aiMethodAllowed('/private/repos/foo', 'DELETE') && !aiMethodAllowed('/private/repos/foo', 'POST'), 'private repo item methods');
+  assert(aiMethodAllowed('/private/repos/foo/sync', 'POST') && !aiMethodAllowed('/private/repos/foo/sync', 'GET') && aiMethodAllowed('/private/repos/foo/data', 'GET') && !aiMethodAllowed('/private/repos/foo/data', 'POST'), 'private repo sync/data methods');
   fetchHandler = async () => new Response(null, { status: 302, headers: { Location: 'https://evil.example/steal' } });
   const redirectRes = await aiProxy({ request: studioRequest('/api/ai/chat', { method: 'POST', cookie, body: {} }), env, params: { path: ['chat'] } });
   assertEqual(redirectRes.status, 502, 'AI redirect status');
@@ -774,6 +779,10 @@ await test('GitHub 代理仓库路径边界：拒绝同前缀其他仓库与父�
   assertEqual(githubPathAllowed('/user'), true, '/user allowed');
   assertEqual(githubPathAllowed('/repos/lucky95270/lucky95270.github.io'), true, 'repo root allowed');
   assertEqual(githubPathAllowed('/repos/lucky95270/lucky95270.github.io/contents/_posts/a.md'), true, 'repo child allowed');
+  assertEqual(githubPathAllowed('/user', 'GET'), true, '/user GET allowed');
+  assertEqual(githubPathAllowed('/user', 'DELETE'), false, '/user DELETE denied');
+  assertEqual(githubPathAllowed('/user', 'PATCH'), false, '/user PATCH denied');
+  assertEqual(githubPathAllowed('/repos/lucky95270/lucky95270.github.io/contents/a.md', 'PUT'), true, 'repo child PUT allowed');
   assertEqual(githubPathAllowed('/repos/lucky95270/lucky95270.github.io-evil/contents'), false, 'same-prefix repo rejected');
   assertEqual(githubPathAllowed('/repos/lucky95270/lucky95270.github.io/../secret'), false, 'parent traversal rejected');
   assertEqual(githubPathAllowed(''), false, 'empty path rejected');

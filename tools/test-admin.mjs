@@ -2734,6 +2734,10 @@ await test('试用天数校验、通用记录删除原因、默认角色停用�
   const stamp = Date.now().toString(36);
   const badMute = await call('POST', '/tenant/users/' + tenantUserId + '/actions', { action: 'mute', durationDays: 3, reason: '非法禁言时长测试' }, adminTok);
   assert(badMute.status === 400 && badMute.data.error === 'invalid_option', 'invalid mute duration must fail');
+  const badBatchMute = await call('POST', '/tenant/users/batch', { ids: [tenantUserId], action: 'mute', durationDays: 9, reason: '批量非法禁言时长测试' }, adminTok);
+  assert(badBatchMute.status === 400 && badBatchMute.data.error === 'invalid_option', 'batch invalid mute duration must fail request-level');
+  const badBatchRole = await call('POST', '/tenant/users/batch', { ids: [tenantUserId], action: 'assign_role', roleId: 'missing-role-id', reason: '批量非法角色测试' }, adminTok);
+  assert(badBatchRole.status === 400 && badBatchRole.data.error === 'role_invalid', 'batch invalid role must fail request-level');
   const trial = await call('POST', '/platform/tenants', { name: '零天试用' + stamp, slug: 'zerotrial-' + stamp, contactEmail: 'zerotrial' + stamp + '@test.example', adminPassword: 'ZeroTrial#98!', trial: true, trialDays: 0, reason: '零天试用校验' }, ownerToken);
   assert(trial.status === 400 && trial.data.error === 'trial_days_required', 'zero-day trial tenant must be rejected ' + JSON.stringify(trial.data));
   const cat = await call('POST', '/records/categories', { name: '删除原因测试分类' + stamp, status: 'active', reason: '创建分类测试' }, adminTok);

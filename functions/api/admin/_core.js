@@ -1927,6 +1927,8 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
   if (seg[0] === 'batch' && method === 'POST') {
     requirePerm(auth, 'tenant.users.batch'); const body = await readJson(request); const ids = Array.isArray(body.ids) ? Array.from(new Set(body.ids.map((x) => str(x, 80)).filter(Boolean))).slice(0, 500) : []; if (!ids.length) fail(400, 'ids_required');
     const action = str(body.action, 30); const reason = requireReason(body); const ts = now(); let changed = 0; const errors = [];
+    if (action === 'assign_role') { const batchRole = await tenantRoleById(db, tenantId, str(body.roleId, 80)); if (!batchRole) fail(400, 'role_invalid'); }
+    const batchMuteDays = action === 'mute' ? parseMuteDurationDays(body.durationDays) : null;
     for (const id of ids) {
       const u = await first(db, 'SELECT * FROM mt_tenant_users WHERE id=? AND tenant_id=? AND deleted_at IS NULL', id, tenantId); if (!u) { errors.push({ id, error: 'not_found' }); continue; }
       try {
@@ -1951,7 +1953,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
           const enUpd = await run(db, 'UPDATE mt_tenant_users SET status=?, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL AND status=?', 'active', ts, id, tenantId, u.status);
           if (!enUpd || !enUpd.meta || Number(enUpd.meta.changes) !== 1) throw new Error('user_state_changed');
         }
-        else if (action === 'mute') { if (id === auth.userId) throw new Error('cannot_mute_self'); const days = parseMuteDurationDays(body.durationDays); const muteUpd = await run(db, 'UPDATE mt_tenant_users SET muted_until=?, mute_reason=?, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL', days === 0 ? null : ts + days * 86400000, reason, ts, id, tenantId); if (!muteUpd || !muteUpd.meta || Number(muteUpd.meta.changes) !== 1) throw new Error('user_state_changed'); await queueNotification(db, { scope: 'tenant', tenantId, userId: id, type: 'muted', title: '您已被禁言', body: '原因：' + reason + (days === 0 ? '（永久）' : '（' + days + ' 天）') }); }
+        else if (action === 'mute') { if (id === auth.userId) throw new Error('cannot_mute_self'); const days = batchMuteDays; const muteUpd = await run(db, 'UPDATE mt_tenant_users SET muted_until=?, mute_reason=?, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL', days === 0 ? null : ts + days * 86400000, reason, ts, id, tenantId); if (!muteUpd || !muteUpd.meta || Number(muteUpd.meta.changes) !== 1) throw new Error('user_state_changed'); await queueNotification(db, { scope: 'tenant', tenantId, userId: id, type: 'muted', title: '您已被禁言', body: '原因：' + reason + (days === 0 ? '（永久）' : '（' + days + ' 天）') }); }
         else if (action === 'assign_role') {
           const role = await tenantRoleById(db, tenantId, body.roleId); if (!role) throw new Error('role_invalid');
           if (id === auth.userId && role.id !== u.role_id) throw new Error('cannot_change_own_role');
