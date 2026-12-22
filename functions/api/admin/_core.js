@@ -181,6 +181,7 @@ function assertCanGrantPermission(auth, key, dataScope) {
   if (!unrestricted && permissionScopeRank(dataScope) > permissionScopeRank(auth.permissions[k])) fail(403, 'permission_scope_denied', { permission: k });
 }
 function requireReason(body, code = 'reason_required') { const r = str(body && body.reason, 500); if (!r) fail(400, code); return r; }
+function ensureStringFields(body, keys) { if (!body || typeof body !== 'object') return; for (const k of keys) { if (body[k] !== undefined && body[k] !== null && typeof body[k] !== 'string') fail(400, 'invalid_value', { fields: [k] }); } }
 const ADMIN_EMAIL_RE = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
 function validAdminEmail(v) {
   const email = str(v, 200).toLowerCase();
@@ -438,6 +439,7 @@ async function createTenantRoles(db, tenantId) {
   return map;
 }
 async function createTenant(db, input, actor, request, env) {
+  ensureStringFields(input, ['name', 'slug', 'domain', 'contactEmail', 'contactName', 'contactPhone', 'adminName', 'adminEmail', 'adminPassword', 'planId', 'reason']);
   const name = str(input.name, 80); if (!name) fail(400, 'name_required');
   let slug = str(input.slug, 60).toLowerCase() || name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || ('tenant-' + randomToken(4).toLowerCase());
   if (!/^[a-z0-9][a-z0-9-]{1,59}$/.test(slug)) fail(400, 'invalid_slug');
@@ -1014,6 +1016,7 @@ async function handlePlatformTenants(request, env, db, seg, method, url) {
     requirePerm(auth, 'platform.tenants.edit');
     if (['trashed', 'destroyed'].includes(tenant.status)) fail(409, 'tenant_trashed');
     const body = await readJson(request); const before = serializeTenant(tenant);
+    ensureStringFields(body, ['name', 'domain', 'contactEmail', 'contactName', 'contactPhone', 'reason']);
     const name = body.name !== undefined ? str(body.name, 80) : tenant.name; if (!name) fail(400, 'name_required');
     const domain = body.domain !== undefined ? str(body.domain, 200).toLowerCase() : tenant.domain;
     if (body.domain !== undefined && domain && !/^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(domain)) fail(400, 'invalid_domain');
@@ -1192,7 +1195,7 @@ async function handlePlatformPlans(request, env, db, seg, method, url, auth) {
     }
     if (method === 'POST') {
       requirePerm(auth, 'platform.plans.create');
-      const body = await readJson(request); const name = str(body.name, 80); if (!name) fail(400, 'name_required');
+      const body = await readJson(request); ensureStringFields(body, ['id', 'name', 'versionKey', 'description', 'reason']); const name = str(body.name, 80); if (!name) fail(400, 'name_required');
       const id = body.id ? str(body.id, 80) : 'plan_' + randomToken(5).toLowerCase();
       if (body.id && !/^[a-z0-9][a-z0-9_-]{1,79}$/.test(id)) fail(400, 'invalid_plan_id');
       if (await first(db, 'SELECT id FROM mt_plans WHERE id=?', id)) fail(409, 'plan_exists');
@@ -1257,6 +1260,7 @@ async function handlePlatformPlans(request, env, db, seg, method, url, auth) {
   if (method === 'PATCH') {
     requirePerm(auth, 'platform.plans.edit');
     const body = await readJson(request); const before = serializePlan(plan);
+    ensureStringFields(body, ['name', 'versionKey', 'description', 'status', 'reason']);
     const name = body.name !== undefined ? str(body.name, 80) : plan.name; if (!name) fail(400, 'name_required');
     if (body.status !== undefined && !['active', 'inactive'].includes(body.status)) fail(400, 'status_invalid');
     const isDefault = body.isDefaultTrial !== undefined ? (bool(body.isDefaultTrial) ? 1 : 0) : plan.is_default_trial;
@@ -1319,7 +1323,7 @@ async function handlePlatformAdmins(request, env, db, seg, method, url, auth) {
     if (method === 'POST') {
       if (!auth.isSuper) fail(403, 'super_admin_required');
       requirePerm(auth, 'platform.admins.create');
-      const body = await readJson(request); const email = str(body.email, 200).toLowerCase(); const name = str(body.name, 80);
+      const body = await readJson(request); ensureStringFields(body, ['email', 'name', 'phone', 'roleId', 'reason', 'password']); const email = str(body.email, 200).toLowerCase(); const name = str(body.name, 80);
       if (!email || !name) fail(400, 'name_email_required');
       if (!validAdminEmail(email)) fail(400, 'invalid_email');
       if (await first(db, 'SELECT id FROM mt_platform_users WHERE lower(email)=?', email)) fail(409, 'email_exists');
@@ -1385,7 +1389,7 @@ async function handlePlatformAdmins(request, env, db, seg, method, url, auth) {
   }
   if (method === 'PATCH') {
     requirePerm(auth, 'platform.admins.edit');
-    const body = await readJson(request); const role = body.roleId !== undefined ? await first(db, 'SELECT * FROM mt_roles WHERE id=? AND scope=? AND status=?', str(body.roleId, 80), 'platform', 'active') : null;
+    const body = await readJson(request); ensureStringFields(body, ['name', 'email', 'phone', 'roleId', 'reason']); const role = body.roleId !== undefined ? await first(db, 'SELECT * FROM mt_roles WHERE id=? AND scope=? AND status=?', str(body.roleId, 80), 'platform', 'active') : null;
     if (body.roleId !== undefined && !role) fail(400, 'role_invalid');
     const currentRole = await first(db, 'SELECT * FROM mt_roles WHERE id=? AND scope=?', row.role_id, 'platform');
     if (currentRole && currentRole.role_key === 'super_admin' && !auth.isSuper) fail(403, 'super_admin_required');
@@ -1469,7 +1473,7 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
       requirePerm(auth, 'tenant.roles.view'); requireTenant(auth); return respond(request, 'GET', { ok: true, scope: 'tenant', roles: await roleList(db, 'tenant', auth.tenantId, auth) });
     }
     if (method === 'POST') {
-      const body = await readJson(request); const scope = str(body.scope, 20) || auth.effectiveScope;
+      const body = await readJson(request); ensureStringFields(body, ['scope', 'name', 'description', 'reason', 'parentId']); const scope = str(body.scope, 20) || auth.effectiveScope;
       if (!['platform', 'tenant'].includes(scope)) fail(400, 'scope_invalid');
       const targetTenant = scope === 'platform' ? '' : requireTenant(auth);
       if (scope === 'platform') { requirePlatform(auth); requirePerm(auth, 'platform.roles.create'); } else requirePerm(auth, 'tenant.roles.create');
@@ -1614,7 +1618,7 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
   if (!seg[1] && method === 'PATCH') {
     requirePerm(auth, role.scope === 'platform' ? 'platform.roles.edit' : 'tenant.roles.edit');
     await assertCanGrantRole(db, auth, role);
-    const body = await readJson(request); if (role.builtin && body.name !== undefined && str(body.name, 80) !== role.name) fail(409, 'builtin_name_locked');
+    const body = await readJson(request); ensureStringFields(body, ['name', 'description', 'reason', 'parentId']); if (role.builtin && body.name !== undefined && str(body.name, 80) !== role.name) fail(409, 'builtin_name_locked');
     const name = body.name !== undefined ? str(body.name, 80) : role.name; if (!name) fail(400, 'name_required');
     if (name !== role.name && await first(db, 'SELECT id FROM mt_roles WHERE scope=? AND tenant_id=? AND name=? AND id<>?', role.scope, role.tenant_id, name, id)) fail(409, 'role_exists');
     let parent = body.parentId !== undefined ? str(body.parentId, 80) : role.parent_id;
@@ -1704,7 +1708,7 @@ async function handleMenus(request, env, db, seg, method, url, auth) {
   if (seg.length === 1 && method === 'PATCH') {
     requirePlatform(auth); requirePerm(auth, 'platform.roles.edit');
     const menu = await first(db, 'SELECT * FROM mt_menus WHERE id=?', seg[0]); if (!menu) fail(404, 'menu_not_found');
-    const body = await readJson(request);
+    const body = await readJson(request); ensureStringFields(body, ['label', 'icon', 'path', 'permission', 'status', 'reason']);
     const menuReason = requireReason(body);
     const nextLabel = body.label !== undefined ? str(body.label, 80) : menu.label; if (!nextLabel) fail(400, 'label_required');
     const nextPath = body.path !== undefined ? str(body.path, 200) : menu.path;
@@ -1791,7 +1795,7 @@ async function handleAnnouncements(request, env, db, seg, method, url, auth, sco
     }
     if (method === 'POST') {
       requirePerm(auth, 'platform.announcements.publish');
-      const body = await readJson(request); const annReason = requireReason(body); const title = str(body.title, 160); if (!title) fail(400, 'title_required');
+      const body = await readJson(request); ensureStringFields(body, ['title', 'content', 'targetType', 'status', 'reason']); const annReason = requireReason(body); const title = str(body.title, 160); if (!title) fail(400, 'title_required');
       const targetType = str(body.targetType, 20) || 'all';
       if (!['all', 'tenant', 'role'].includes(targetType)) fail(400, 'target_type_invalid');
       const startsAtRaw = int(body.startsAt, 0); const endsAtRaw = int(body.endsAt, 0);
@@ -1813,7 +1817,7 @@ async function handleAnnouncements(request, env, db, seg, method, url, auth, sco
   if (seg[1] === 'publish' && method !== 'POST') fail(405, 'method_not_allowed');
   if (seg[1] === 'publish' && method === 'POST') {
     requirePerm(auth, 'platform.announcements.publish');
-    const body = await readJson(request); const reason = requireReason(body);
+    const body = await readJson(request); ensureStringFields(body, ['status', 'reason']); const reason = requireReason(body);
     const status = body.status !== undefined ? str(body.status, 20) : 'active';
     if (!['draft', 'active', 'expired', 'archived'].includes(status)) fail(400, 'status_invalid');
     const pStartsRaw = body.startsAt !== undefined ? int(body.startsAt, 0) : 0; const pEndsRaw = body.endsAt !== undefined ? int(body.endsAt, 0) : 0;
@@ -1829,7 +1833,7 @@ async function handleAnnouncements(request, env, db, seg, method, url, auth, sco
   }
   if (method === 'PATCH') {
     requirePerm(auth, 'platform.announcements.publish');
-    const body = await readJson(request);
+    const body = await readJson(request); ensureStringFields(body, ['title', 'content', 'status', 'targetType', 'reason']);
     const annEditReason = requireReason(body);
     const nextTitle = body.title !== undefined ? str(body.title, 160) : row.title;
     if (!nextTitle) fail(400, 'title_required');
