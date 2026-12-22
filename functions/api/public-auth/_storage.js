@@ -143,7 +143,7 @@ function errorFromResponse(response, payload) {
   if (retryAfter) details.retryAfter = retryAfter;
   if (upstreamMessage) details.upstreamMessage = upstreamMessage;
   if (status === 401) return new UserStorageError('storage_auth_failed', 'GitHub storage token was rejected', 502, details);
-  if (status === 429 || (status === 403 && (response.headers.get('x-ratelimit-remaining') === '0' || /rate limit/i.test(upstreamMessage)))) {
+  if (status === 429 || (status === 403 && (retryAfter || response.headers.get('x-ratelimit-remaining') === '0' || /rate limit/i.test(upstreamMessage)))) {
     return new UserStorageError('storage_rate_limited', 'GitHub storage rate limit exceeded', 429, details);
   }
   if (status === 403) return new UserStorageError('storage_forbidden', 'GitHub storage access was forbidden', 502, details);
@@ -347,9 +347,10 @@ export function createGitHubUserStorage(env = {}, options = {}) {
     if (existingSha) body.sha = existingSha;
     const res = await request('PUT', contentsUrl(path), { body });
     const data = res.data || {};
+    if (!data.content || !data.content.sha) failStorage('storage_invalid_response', 'GitHub storage PUT response is incomplete', 502, { path });
     return {
-      path: (data.content && data.content.path) || path,
-      sha: (data.content && data.content.sha) || '',
+      path: data.content.path || path,
+      sha: data.content.sha,
       commitSha: (data.commit && data.commit.sha) || '',
       size: bytes.length,
       created: !existingSha

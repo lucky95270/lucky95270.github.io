@@ -682,7 +682,11 @@ function sanitizePrefsPatch(base, patch) {
     for (const item of patch.bookmarks) {
       if (typeof item !== 'string') continue;
       const v = item.trim();
-      if (!v || v.length > PREF_MAX_BOOKMARK_LEN || v.charAt(0) !== '/' || v.charAt(1) === '/' || /[\\\s\u0000-\u001f\u007f]/.test(v) || /(^|\/)\.\.(\/|$)/.test(v) || seen.has(v)) continue;
+      if (!v || v.length > PREF_MAX_BOOKMARK_LEN || v.charAt(0) !== '/' || v.charAt(1) === '/' || /[\\\s\u0000-\u001f\u007f]/.test(v) || /(^|\/)\.\.(\/|$)/.test(v)) continue;
+      let decoded = '';
+      try { decoded = decodeURIComponent(v); } catch (e) { continue; }
+      if (!decoded || decoded.charAt(0) !== '/' || decoded.charAt(1) === '/' || /[\\\s\u0000-\u001f\u007f]/.test(decoded) || /(^|\/)\.\.(\/|$)/.test(decoded)) continue;
+      if (seen.has(v)) continue;
       seen.add(v);
       list.push(v);
       if (list.length >= PREF_MAX_BOOKMARKS) break;
@@ -701,6 +705,15 @@ function sanitizePrefsPatch(base, patch) {
   return out;
 }
 
+function fitPrefsSize(prefs) {
+  let json = JSON.stringify(prefs);
+  if (json.length <= MAX_PREFS_BYTES) return { prefs, json };
+  if (Array.isArray(prefs.bookmarks)) {
+    let list = prefs.bookmarks.slice();
+    while (list.length && json.length > MAX_PREFS_BYTES) { list = list.slice(0, -1); prefs.bookmarks = list; json = JSON.stringify(prefs); }
+  }
+  return { prefs, json };
+}
 export async function handlePreferences(request, env) {
   const methods = 'GET, POST, OPTIONS';
   if (request.method === 'OPTIONS') return preflight(request, methods);
@@ -724,8 +737,9 @@ export async function handlePreferences(request, env) {
         try {
           prefs = sanitizePrefsPatch(prefDefaults(), JSON.parse(row.prefs_json));
         } catch (e) {
-          prefs = {};
+          prefs = sanitizePrefsPatch(prefDefaults(), prefDefaults());
         }
+        prefs = fitPrefsSize(prefs).prefs;
       }
       return jsonResponse(request, methods, { ok: true, prefs });
     }
@@ -752,7 +766,9 @@ export async function handlePreferences(request, env) {
         try { base = sanitizePrefsPatch(prefDefaults(), JSON.parse(existingRow.prefs_json)); } catch (e) { base = prefDefaults(); }
       }
       const merged = sanitizePrefsPatch(base, body.data.prefs);
-      const json = JSON.stringify(merged);
+      const fitted = fitPrefsSize(merged);
+      if (fitted.json.length > MAX_PREFS_BYTES) return errorResponse(request, methods, 413, 'payload_too_large');
+      const json = fitted.json;
       if (existingRow) {
         const currentUpdated = Number(existingRow.updated_at) || 0;
         const nextUpdated = Math.max(now, currentUpdated + 1);
