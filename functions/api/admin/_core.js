@@ -1958,7 +1958,9 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
     return textResponse(request, 'GET', '\ufeff' + csv(rows, ['用户ID', '昵称', '邮箱', '手机号', '登录账号', '角色', '等级', '类型', '状态', '标签', '成长值', '禁言至', '禁言原因', '封禁原因', '最近登录', '最近活跃', '备注', '注册时间']), 'text/csv; charset=utf-8', 'tenant-users.csv');
   }
   if (seg[0] === 'batch' && method === 'POST') {
-    requirePerm(auth, 'tenant.users.batch'); const body = await readJson(request); const ids = Array.isArray(body.ids) ? Array.from(new Set(body.ids.map((x) => str(x, 80)).filter(Boolean))).slice(0, 500) : []; if (!ids.length) fail(400, 'ids_required');
+    requirePerm(auth, 'tenant.users.batch'); const body = await readJson(request);
+    if (Array.isArray(body.ids) && body.ids.length > 500) fail(400, 'too_many_items', { field: 'ids', limit: 500 });
+    const ids = Array.isArray(body.ids) ? Array.from(new Set(body.ids.map((x) => str(x, 80)).filter(Boolean))).slice(0, 500) : []; if (!ids.length) fail(400, 'ids_required');
     const action = str(body.action, 30); const reason = requireReason(body); const ts = now(); let changed = 0; const errors = [];
     if (!['disable', 'enable', 'mute', 'assign_role', 'tag'].includes(action)) fail(400, 'unknown_action');
     if (action === 'assign_role') { const batchRole = await tenantRoleById(db, tenantId, str(body.roleId, 80)); if (!batchRole) fail(400, 'role_invalid'); }
@@ -2680,6 +2682,7 @@ async function handleTenantAppeals(request, env, db, seg, method, url, auth) {
     const apStmts = [db.prepare('UPDATE mt_appeals SET status=?, resolution=?, handled_by=?, resolved_at=? WHERE id=? AND tenant_id=? AND status=?').bind(next, reason, auth.userId, resolvedAt, row.id, tenantId, 'pending')];
     if (next === 'approved' && row.kind === 'account') {
       apStmts.push(db.prepare("UPDATE mt_tenant_users SET status='active', ban_reason='', updated_at=? WHERE id=? AND tenant_id=? AND status='banned' AND deleted_at IS NULL AND EXISTS (SELECT 1 FROM mt_appeals WHERE id=? AND status='approved' AND handled_by=? AND resolved_at=?)").bind(resolvedAt, row.user_id, tenantId, row.id, auth.userId, resolvedAt));
+      apStmts.push(db.prepare("DELETE FROM mt_blacklists WHERE tenant_id=? AND kind='user' AND value=? AND EXISTS (SELECT 1 FROM mt_appeals WHERE id=? AND status='approved' AND handled_by=? AND resolved_at=?)").bind(tenantId, row.user_id, row.id, auth.userId, resolvedAt));
     }
     const apBatch = await db.batch(apStmts);
     if (!apBatch || !apBatch[0] || !apBatch[0].meta || Number(apBatch[0].meta.changes) !== 1) fail(409, 'appeal_not_pending');

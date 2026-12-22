@@ -136,6 +136,16 @@ export async function requirePublicStorageSession(db, request) {
   if (row.user_status !== 'active' || row.deleted_at) fail(401, 'unauthorized');
   if (Number(row.must_change_password)) fail(403, 'password_change_required', { message: '首次登录请先修改密码后再使用文章存储。' });
   if (['suspended', 'trashed', 'destroyed', 'expired'].includes(row.tenant_status) || (row.tenant_expires_at && Number(row.tenant_expires_at) <= now())) fail(401, 'unauthorized');
+  try {
+    const blTs = now();
+    const blUser = await first(db, "SELECT id FROM mt_blacklists WHERE tenant_id=? AND kind='user' AND value=? AND (expires_at IS NULL OR expires_at>?) LIMIT 1", row.tenant_id, row.user_id, blTs);
+    if (blUser) fail(403, 'account_blacklisted', { message: '账号已被限制访问，请联系站点管理员。' });
+    const ip = str((request.headers.get('CF-Connecting-IP') || (request.headers.get('X-Forwarded-For') || '').split(',')[0] || request.headers.get('X-Real-IP') || ''), 128);
+    if (ip) {
+      const blIp = await first(db, "SELECT id FROM mt_blacklists WHERE tenant_id=? AND kind='ip' AND lower(value)=lower(?) AND (expires_at IS NULL OR expires_at>?) LIMIT 1", row.tenant_id, ip, blTs);
+      if (blIp) fail(403, 'access_denied', { message: '当前网络已被限制访问，请联系站点管理员。' });
+    }
+  } catch (e) { if (e instanceof HttpError) throw e; }
   if (!row.last_seen_at || now() - Number(row.last_seen_at) > 5 * 60 * 1000) {
     try {
       await run(db, 'UPDATE public_sessions SET last_seen_at=? WHERE token_hash=?', now(), tokenHash);

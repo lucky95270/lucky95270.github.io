@@ -27,6 +27,8 @@
 
   var ERROR_TEXT = {
     invalid_credentials: '邮箱/账号名或密码错误。',
+    access_denied: '当前网络已被限制访问，请联系站点管理员。',
+    account_blacklisted: '账号已被限制访问，请联系站点管理员。',
     invalid_email: '请输入有效的邮箱地址。',
     invalid_username: '账号名需为 3-24 位字母、数字或下划线，且以字母或数字开头。',
     username_reserved: '该账号名为系统保留，请更换。',
@@ -71,6 +73,8 @@
   var STORAGE_ERROR_TEXT = {
     storage_unconfigured: '私有文章存储尚未配置完成（storage_unconfigured），暂时无法读取或保存文章；账号资料与其它功能仍可正常使用。',
     unauthorized: '登录已过期，请重新登录后再管理文章。',
+    access_denied: '当前网络已被限制访问，请联系站点管理员。',
+    account_blacklisted: '账号已被限制访问，请联系站点管理员。',
     csrf_required: '请求校验已失效，请刷新页面后重试。',
     csrf_invalid: '请求校验失败，请刷新页面后重试。',
     forbidden_origin: '当前页面来源不被允许访问文章存储。',

@@ -255,6 +255,20 @@ function authSalt(env) {
 async function ipHash(request, env) {
   return sha256Hex('public-auth:ip:v1:' + authSalt(env) + ':' + clientIp(request));
 }
+async function blacklistMatch(db, tenantId, userId, ip) {
+  try {
+    const ts = now();
+    if (userId) {
+      const u = await first(db, "SELECT id FROM mt_blacklists WHERE tenant_id=? AND kind='user' AND value=? AND (expires_at IS NULL OR expires_at>?) LIMIT 1", tenantId, userId, ts);
+      if (u) return 'user';
+    }
+    if (ip) {
+      const i = await first(db, "SELECT id FROM mt_blacklists WHERE tenant_id=? AND kind='ip' AND lower(value)=lower(?) AND (expires_at IS NULL OR expires_at>?) LIMIT 1", tenantId, ip, ts);
+      if (i) return 'ip';
+    }
+  } catch (e) {}
+  return '';
+}
 async function hashPublicSessionToken(token) { return sha256Hex('public-session:' + String(token)); }
 async function hashResetToken(token) { return sha256Hex('public-reset:' + String(token)); }
 async function csrfTokenForSession(sessionToken, env) {
@@ -820,6 +834,7 @@ async function handleRegister(request, env, db) {
   const verification = await verifyTurnstile(request, env, body, 'public_register');
   const tenant = await resolveDefaultTenant(db, env);
   assertTenantUsable(tenant);
+  if (await blacklistMatch(db, tenant.id, '', clientIp(request))) fail(403, 'access_denied', { message: '当前网络已被限制访问，请联系站点管理员。' });
   const role = await ensureReaderRole(db, tenant.id);
   const passwordHash = await hashPassword(password);
 
@@ -910,6 +925,7 @@ async function handleLogin(request, env, db) {
 
   const tenant = await resolveDefaultTenant(db, env);
   assertTenantUsable(tenant);
+  if (await blacklistMatch(db, tenant.id, '', clientIp(request))) fail(403, 'access_denied', { message: '当前网络已被限制访问，请联系站点管理员。' });
   const user = await findPublicUserByIdentifier(db, tenant.id, identifier);
   let passwordOk = false;
   if (user && user.password_hash) passwordOk = await verifyPassword(password, user.password_hash);
@@ -918,6 +934,7 @@ async function handleLogin(request, env, db) {
   if (!user || !passwordOk || user.status !== 'active') {
     fail(401, 'invalid_credentials', { message: INVALID_CREDENTIALS_MESSAGE });
   }
+  if (await blacklistMatch(db, tenant.id, user.id, '')) fail(403, 'account_blacklisted', { message: '账号已被限制访问，请联系站点管理员。' });
 
   await clearLoginFailures(db, attemptBucket);
   const token = randomToken(32);
@@ -966,6 +983,9 @@ async function handleForgot(request, env, db, runtime) {
 
   const tenant = await resolveDefaultTenant(db, env);
   if (!tenantUsable(tenant)) {
+    return respond(request, env, 'POST', { ok: true, message: FORGOT_MESSAGE }, 200, verificationHeader(verification));
+  }
+  if (await blacklistMatch(db, tenant.id, '', clientIp(request))) {
     return respond(request, env, 'POST', { ok: true, message: FORGOT_MESSAGE }, 200, verificationHeader(verification));
   }
   const user = await first(db, "SELECT * FROM mt_tenant_users WHERE tenant_id=? AND lower(email)=? AND deleted_at IS NULL AND status='active'", tenant.id, email);
@@ -1088,6 +1108,7 @@ async function loadPublicSession(db, request) {
   const session = await findPublicSessionByToken(db, token);
   if (!session) return null;
   const { row, tokenHash } = session;
+  if (await blacklistMatch(db, row.tenant_id, row.user_id, clientIp(request))) return null;
   if (!row.last_seen_at || now() - Number(row.last_seen_at) > 5 * 60 * 1000) {
     try {
       await run(db, 'UPDATE public_sessions SET last_seen_at=? WHERE token_hash=?', now(), tokenHash);
