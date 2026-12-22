@@ -68,6 +68,7 @@
       var state = mergeState(options.state);
       var data = options.data || {};
       var isWebdriver = !!navigator.webdriver && !window.MG_FORCE_WEBGL;
+      var allowSoftwareWebgl = false;
       var handle = null;
       var disposeFns = [];
       function emitState() {
@@ -264,7 +265,7 @@
       retryWebglBtn.addEventListener('click', function () {
         if (retryWebglBtn.disabled) return; retryWebglBtn.disabled = true;
         try {
-          var prev = handle; var three = initThree();
+          var prev = handle; allowSoftwareWebgl = true; var three = initThree();
           if (prev && prev.dispose) prev.dispose();
           handle = three; root.classList.remove('moon-fallback'); retryWebglBtn.hidden = true; if (fitBtn) fitBtn.hidden = true; root.classList.remove('moon-contain'); canvasContainMode = false;
           if (walkBtn) walkBtn.disabled = false; if (orbitBtn) orbitBtn.disabled = false;
@@ -548,6 +549,11 @@
         var glInfoExt = renderer.getContext().getExtension('WEBGL_debug_renderer_info');
         var gpuRenderer = glInfoExt ? String(renderer.getContext().getParameter(glInfoExt.UNMASKED_RENDERER_WEBGL) || '') : '';
         var softwareGpu = /swiftshader|llvmpipe|software/i.test(gpuRenderer);
+        if (softwareGpu && !window.MG_FORCE_WEBGL && !allowSoftwareWebgl) {
+          try { renderer.dispose(); } catch (e) {}
+          try { if (renderer.forceContextLoss) renderer.forceContextLoss(); } catch (e) {}
+          throw new Error('检测到软件 WebGL 渲染器，使用高清 Canvas 2D');
+        }
         renderer.shadowMap.enabled = !softwareGpu; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
         renderer.domElement.className = 'moon-webgl-canvas';
         renderer.domElement.setAttribute('aria-label', '月面基地多尺度三维数字孪生场景');
@@ -1596,10 +1602,13 @@
         container.querySelectorAll('.moon-webgl-canvas').forEach(function (c) { if (c.parentNode) c.parentNode.removeChild(c); });
         handle = initCanvas2D();
         root.classList.add('moon-fallback');
+        var errMsg = err && err.message ? err.message : '';
+        var softFallback = /软件 WebGL/.test(errMsg);
+        try { root.setAttribute('data-moon-fallback-reason', softFallback ? 'software_webgl' : 'webgl_unavailable'); } catch (e) {}
         if (retryWebglBtn) retryWebglBtn.hidden = false;
         if (fitBtn) fitBtn.hidden = false;
         if (walkBtn) walkBtn.disabled = true; if (orbitBtn) orbitBtn.disabled = true;
-        if (err) { console.warn('[MoonTwin] WebGL 不可用，已回退 Canvas2D：', err && err.message ? err.message : err); pushLog('WebGL 不可用，已切换到高清 Canvas 2D 渲染'); }
+        if (err) { console.warn('[MoonTwin] WebGL 不可用，已回退 Canvas2D：', errMsg); pushLog(softFallback ? '检测到软件 WebGL，已使用高清 Canvas 2D 渲染' : 'WebGL 不可用，已切换到高清 Canvas 2D 渲染'); }
         refreshHud(); renderControls();
       }
       try {
