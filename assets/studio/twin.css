@@ -329,3 +329,6 @@
 .moon-log-row { white-space: normal; }
 .moon-log-row span { color: rgba(120, 178, 214, .78); margin-right: 4px; font-variant-numeric: tabular-nums; }
 @media (max-width: 860px) { .moon-log { display: none; } .moon-root.moon-focus-mode .moon-hint { right: 14px; } }
+.moon-presets { display: flex; gap: 4px; flex-wrap: wrap; margin: 2px 0 1px; }
+.moon-preset-btn { flex: 1; min-width: 56px; padding: 4px 5px; font-size: 9px; line-height: 1.2; border-radius: 7px; border: 1px solid rgba(104, 170, 220, .34); background: rgba(17, 38, 63, .62); color: #d7edff; cursor: pointer; transition: background .15s, border-color .15s; }
+.moon-preset-btn:hover { background: rgba(42, 105, 155, .55); border-color: rgba(111, 224, 255, .72); }

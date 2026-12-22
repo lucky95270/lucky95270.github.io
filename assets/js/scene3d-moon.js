@@ -167,6 +167,22 @@
         paramsBox.appendChild(wrap);
       });
       side.appendChild(paramsBox);
+      var presetDefs = [
+        { id: 'nominal', name: '标准运行', params: { gravity: 1.62, power: 86, oxygen: 94, habitatTemp: 22, interiorLight: 78, quality: 100, sunAngle: 35, sunAzimuth: -35 } },
+        { id: 'eco', name: '节能模式', params: { power: 60, oxygen: 88, habitatTemp: 19, interiorLight: 52 } },
+        { id: 'emergency', name: '应急模式', params: { power: 25, oxygen: 50, habitatTemp: 5, interiorLight: 25 } }
+      ];
+      var presetsBox = el('div', 'moon-presets');
+      presetDefs.forEach(function (pd) {
+        var pb = el('button', 'moon-preset-btn', pd.name); pb.type = 'button'; pb.setAttribute('data-moon-preset', pd.id);
+        pb.addEventListener('click', function () {
+          state.params = Object.assign({}, DEFAULT_PARAMS, pd.params);
+          Object.keys(paramInputs).forEach(function (k) { paramInputs[k].value = state.params[k]; });
+          applyParams(); refreshHud(); emitState(); pushLog('应用运行预设：' + pd.name);
+        });
+        presetsBox.appendChild(pb);
+      });
+      side.appendChild(presetsBox);
       var sideActions = el('div', 'moon-panel-actions');
       var resetBtn = el('button', 'moon-btn', '重置移动'); resetBtn.type = 'button';
       resetBtn.addEventListener('click', function () {
@@ -222,7 +238,23 @@
           setTimeout(function () { try { URL.revokeObjectURL(url); a.remove(); } catch (e) {} }, 1200); pushLog('导出当前孪生配置 JSON');
         } catch (e) {}
       });
-      sideActions.appendChild(focusBtn); sideActions.appendChild(shotBtn); sideActions.appendChild(walkBtn); sideActions.appendChild(orbitBtn); sideActions.appendChild(exportCfgBtn); sideActions.appendChild(resetBtn); sideActions.appendChild(resetAllBtn); sideActions.appendChild(fullBtn);
+      var resetViewBtn = el('button', 'moon-btn', '重置视角'); resetViewBtn.type = 'button'; resetViewBtn.setAttribute('data-moon-view-reset', '1');
+      resetViewBtn.addEventListener('click', function () { if (handle && handle.resetView) handle.resetView(); pushLog('重置当前尺度视角'); });
+      var importInput = el('input'); importInput.type = 'file'; importInput.accept = '.json,application/json'; importInput.hidden = true; importInput.style.display = 'none'; importInput.setAttribute('data-moon-import-input', '1');
+      var importBtn = el('button', 'moon-btn', '导入配置'); importBtn.type = 'button'; importBtn.setAttribute('data-moon-import', '1');
+      importBtn.addEventListener('click', function () { importInput.value = ''; importInput.click(); });
+      importInput.addEventListener('change', function () {
+        var file = importInput.files && importInput.files[0]; if (!file) return;
+        file.text().then(function (txt) {
+          var raw; try { raw = JSON.parse(txt); } catch (e) { pushLog('导入配置失败：JSON 格式错误'); importInput.value = ''; return; }
+          if (!raw || typeof raw !== 'object' || Array.isArray(raw)) { pushLog('导入配置失败：配置根节点必须为对象'); importInput.value = ''; return; }
+          try { applyImportedState(raw); pushLog('导入配置成功：' + levelDef(state.level).name + ' / ' + state.zone); }
+          catch (e) { pushLog('导入配置失败：字段内容无效'); }
+          importInput.value = '';
+        }).catch(function () { pushLog('导入配置失败：无法读取文件'); importInput.value = ''; });
+      });
+      sideActions.appendChild(focusBtn); sideActions.appendChild(shotBtn); sideActions.appendChild(walkBtn); sideActions.appendChild(orbitBtn); sideActions.appendChild(exportCfgBtn); sideActions.appendChild(importBtn); sideActions.appendChild(resetViewBtn); sideActions.appendChild(resetBtn); sideActions.appendChild(resetAllBtn); sideActions.appendChild(fullBtn);
+      side.appendChild(importInput);
       side.appendChild(sideActions);
       var hint = el('div', 'moon-hint', '拖动旋转 · 滚轮/双指缩放 · 右键/Shift 拖动平移 · 点击对象选中 · 拖拽移动 · 清晰度≥150% 自动加载 8K 原画质');
       var logPanel = el('div', 'moon-log'); logPanel.setAttribute('aria-live', 'polite');
@@ -258,6 +290,19 @@
       }
       function selectedStatusControls(o) {
         // 在 objControls 内追加运行状态与效率控件（由 renderControls 调用）
+      }
+      function applyImportedState(raw) {
+        var next = mergeState(raw);
+        var ranges = { gravity: [0.5, 5], power: [0, 100], oxygen: [0, 100], habitatTemp: [-40, 50], interiorLight: [0, 100], quality: [50, 200], sunAngle: [-80, 180], sunAzimuth: [-180, 180] };
+        Object.keys(ranges).forEach(function (k) { var v = Number(next.params[k]); next.params[k] = Number.isFinite(v) ? Math.max(ranges[k][0], Math.min(ranges[k][1], v)) : DEFAULT_PARAMS[k]; });
+        [].concat(SURFACE_OBJECTS, INTERIOR_OBJECTS).forEach(function (o) {
+          var ob = next.objects[o.id];
+          ob.x = Math.max(-12, Math.min(12, ob.x)); ob.z = Math.max(-10, Math.min(10, ob.z)); ob.rot = Math.max(-180, Math.min(180, ob.rot));
+        });
+        state.params = next.params; state.objects = next.objects; state.zone = next.zone; state.selectedId = '';
+        Object.keys(paramInputs).forEach(function (k) { if (paramInputs[k]) paramInputs[k].value = state.params[k]; });
+        if (next.level === 'interior') setInteriorZone(next.zone); else setLevel(next.level);
+        applyParams(); refreshHud(); renderControls(); applyObjectTransforms(); if (handle && handle.refreshSelection) handle.refreshSelection(); emitState();
       }
       function currentDefs() { return state.level === 'interior' ? INTERIOR_OBJECTS : (state.level === 'surface' ? SURFACE_OBJECTS : []); }
       function selectedDef() { return [].concat(SURFACE_OBJECTS, INTERIOR_OBJECTS).filter(function (o) { return o.id === state.selectedId; })[0] || null; }
@@ -596,6 +641,19 @@
           var rock = new THREE.Mesh(rockGeo, rockMat); rock.position.set(rx, 0.05 + rndRock() * 0.22, rz);
           var rs = 0.35 + rndRock() * 1.15; rock.scale.set(rs, rs * (0.5 + rndRock() * 0.55), rs); rock.rotation.set(rndRock() * 3, rndRock() * 3, rndRock() * 3); rock.castShadow = true; rock.receiveShadow = true; surfaceGroup.add(rock);
         }
+        var craterDiscGeo = new THREE.CircleGeometry(1, 32); addDisposable(craterDiscGeo);
+        var craterRimGeo = new THREE.RingGeometry(0.84, 1, 32); addDisposable(craterRimGeo);
+        var craterMat2 = mat('#545a65', { roughness: 1, metalness: 0 }); var rimMat2 = mat('#8c919b', { roughness: 1, metalness: 0 });
+        [{ x: -15, z: 9, r: 2.8 }, { x: 16, z: 13, r: 3.4 }, { x: -18, z: -12, r: 2.3 }, { x: 17, z: -15, r: 3.0 }, { x: 3, z: 16, r: 2.0 }, { x: -9, z: 21, r: 3.6 }, { x: 22, z: 2, r: 2.4 }].forEach(function (cd) {
+          var cdDisc = new THREE.Mesh(craterDiscGeo, craterMat2); cdDisc.rotation.x = -Math.PI / 2; cdDisc.position.set(cd.x, 0.032, cd.z); cdDisc.scale.set(cd.r, cd.r, 1); cdDisc.receiveShadow = true; surfaceGroup.add(cdDisc);
+          var cdRim = new THREE.Mesh(craterRimGeo, rimMat2); cdRim.rotation.x = -Math.PI / 2; cdRim.position.set(cd.x, 0.042, cd.z); cdRim.scale.set(cd.r, cd.r, 1); cdRim.receiveShadow = true; surfaceGroup.add(cdRim);
+        });
+        var ridgeGeo2 = new THREE.ConeGeometry(1, 1, 6); addDisposable(ridgeGeo2);
+        var ridgeMat2 = mat('#3f454f', { roughness: 1, metalness: 0 });
+        for (var mi = 0; mi < 26; mi++) {
+          var ma = (mi / 26) * Math.PI * 2 + rndRock() * 0.16; var mr = 27 + rndRock() * 4.5; var mh = 2.2 + rndRock() * 4.6;
+          var mnt = new THREE.Mesh(ridgeGeo2, ridgeMat2); mnt.position.set(Math.cos(ma) * mr, mh * 0.34, Math.sin(ma) * mr); mnt.scale.set(3.4 + rndRock() * 2.4, mh, 3.4 + rndRock() * 2.4); mnt.rotation.y = rndRock() * 3; mnt.receiveShadow = true; surfaceGroup.add(mnt);
+        }
         var dustGeo = new THREE.BufferGeometry(); var dustArr = [];
         for (var di = 0; di < 520; di++) { var da = rndRock() * Math.PI * 2, dr = 2 + rndRock() * 30; dustArr.push(Math.cos(da) * dr, 0.18 + rndRock() * 2.4, Math.sin(da) * dr); }
         dustGeo.setAttribute('position', new THREE.Float32BufferAttribute(dustArr, 3)); addDisposable(dustGeo);
@@ -834,6 +892,11 @@
           var tgt = new THREE.Vector3(saved.x, state.level === 'interior' ? Math.max(0.6, Math.min(2, (o.h || 1) * 0.55)) : Math.max(0.7, Math.min(2.8, (o.h || 1) * 0.45)), saved.z);
           camAnim = { t0: performance.now(), dur: 620, from: { yaw: cam.yaw, pitch: cam.pitch, dist: cam.dist, target: cam.target.clone() }, to: { yaw: cam.yaw, pitch: 0.3, dist: state.level === 'interior' ? Math.max(4.6, Math.min(8.5, (o.w || 2) * 1.8)) : Math.max(5.5, Math.min(10, (o.w || 2) * 2.1)), target: tgt } };
         }
+        function resetView() {
+          var p = cameraPreset(state.level);
+          if (state.level === 'interior') { var zp = zonePreset(state.zone); if (zp) p = zp; }
+          camAnim = { t0: performance.now(), dur: 650, from: { yaw: cam.yaw, pitch: cam.pitch, dist: cam.dist, target: cam.target.clone() }, to: p };
+        }
         function screenshot() {
           try {
             renderer.render(scene, camera);
@@ -1008,6 +1071,7 @@
           setLevel: function (id) { setLevel(id); applySceneParams(); },
           setInteriorZone: setInteriorZone,
           focusSelected: focusSelected,
+          resetView: resetView,
           screenshot: screenshot,
           setWalkMode: function (on) { walkEnabled = !!on; walkKeys = {}; if (walkEnabled) { camAnim = null; cam.dist = Math.max(3.8, Math.min(5.2, cam.dist || 4.4)); cam.pitch = Math.max(-0.02, Math.min(0.35, cam.pitch)); cam.target.y = Math.max(0.8, Math.min(2.0, cam.target.y)); } },
           setAutoRotate: function (on) { autoRotate = !!on; },
@@ -1226,6 +1290,7 @@
           engine: 'canvas2d', canvas: canvas,
           setLevel: function () {}, applyParams: function () {}, applyObjectTransforms: function () {}, refreshSelection: function () {},
           focusSelected: function () { refreshSelection(); refreshHud(); },
+          resetView: function () {},
           setWalkMode: function () {}, setAutoRotate: function () {}, setLabelsVisible: function () {},
           screenshot: function () { try { var a2 = document.createElement('a'); a2.href = canvas.toDataURL('image/png'); a2.download = 'moonbase-' + state.level + '-' + Date.now() + '.png'; document.body.appendChild(a2); a2.click(); setTimeout(function () { try { a2.remove(); } catch (e) {} }, 900); } catch (e) {} },
           dispose: function () { cancelAnimationFrame(raf); disposeFns.forEach(function (f) { try { f(); } catch (e) {} }); if (canvas.parentNode) canvas.parentNode.removeChild(canvas); },
