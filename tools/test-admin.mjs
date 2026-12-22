@@ -423,8 +423,11 @@ await test('登录失败锁定与租户彻底销毁', async () => {
   const tid = t.data.tenantId;
   const badDestroy = await call('POST', '/platform/tenants/' + tid + '/actions', { action: 'destroy', reason: '测试销毁', confirmName: '错误名称' }, ownerToken);
   assert(badDestroy.status === 400, 'wrong confirm should fail');
+  await call('GET', '/notifications', undefined, ownerToken);
+  sqlite.prepare('INSERT OR REPLACE INTO mt_notification_reads (scope, tenant_id, user_id, notification_id, read_at) VALUES (?,?,?,?,?)').run('tenant', tid, 'destroy-marker-user', 'destroy-marker-notif', Date.now());
   const destroy = await call('POST', '/platform/tenants/' + tid + '/actions', { action: 'destroy', reason: '测试销毁', confirmName: '销毁测试' }, ownerToken);
   assert(destroy.status === 200 && destroy.data.destroyed === true, 'destroy ' + JSON.stringify(destroy.data));
+  assert(Number(sqlite.prepare('SELECT COUNT(*) AS c FROM mt_notification_reads WHERE tenant_id=?').get(tid).c) === 0, 'tenant destroy must clean notification read markers');
   const detail = await call('GET', '/platform/tenants/' + tid, undefined, ownerToken);
   assert(detail.status === 404, 'destroyed tenant should be gone');
 });
@@ -619,6 +622,8 @@ await test('并发登录失败计数原子限流', async () => {
   const attempts = await Promise.all(Array.from({ length: 8 }, () => call('POST', '/auth/login', { email: 'concurrent-lock@test.example', password: 'WrongPass123!' })));
   assert(attempts.every((r) => r.status === 401 || r.status === 429), 'concurrent failures must return 401/429, got ' + JSON.stringify(attempts.map((r) => r.status)));
   assert(attempts.some((r) => r.status === 401), 'concurrent failures should include unauthorized attempts');
+  assert(attempts.filter((r) => r.status === 401).length <= 5, 'atomic limiter must allow at most 5 password checks before lock, got ' + JSON.stringify(attempts.map((r) => r.status)));
+  assert(attempts.some((r) => r.status === 429), 'concurrent burst must hit 429 lock immediately after 5 failures');
   const locked = await call('POST', '/auth/login', { email: 'concurrent-lock@test.example', password: 'Concurrent123!' });
   assert(locked.status === 429 && locked.data.error === 'too_many_attempts', 'account must be locked after concurrent failures ' + JSON.stringify(locked.data));
 });
@@ -2569,6 +2574,26 @@ await test('角色停用/删除撤销待处理邀请、黑名单非法类型拒�
   assert(sqlite.prepare('SELECT status FROM mt_invites WHERE id=?').get(inv2.data.invites[0].id).status === 'revoked', 'deleting role must revoke pending invites');
   const badKind = await call('POST', '/tenant/blacklists', { kind: 'domain', value: 'example.test', reason: '非法黑名单类型' }, adminTok);
   assert(badKind.status === 400 && badKind.data.error === 'invalid_option', 'invalid blacklist kind must fail');
+});
+await test('批量标签原子同步与用户删除清理通知已读标记', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  assert(adminLogin.status === 200 && adminLogin.data.token, 'tenant admin login failed');
+  const adminTok = adminLogin.data.token;
+  const stamp = Date.now().toString(36);
+  const created = await call('POST', '/tenant/users', { email: 'batchtag' + stamp + '@test.example', nickname: '批量标签原子用户', roleId: tenantRoleId, password: 'BatchTag#88!' }, adminTok);
+  assert(created.status === 200 && created.data.user, 'create batch tag user failed ' + JSON.stringify(created.data));
+  const uid = created.data.user.id;
+  await call('GET', '/notifications', undefined, adminTok);
+  sqlite.prepare('INSERT OR REPLACE INTO mt_notification_reads (scope, tenant_id, user_id, notification_id, read_at) VALUES (?,?,?,?,?)').run('tenant', tenantId, uid, 'delete-marker-notif', Date.now());
+  const batched = await call('POST', '/tenant/users/batch', { action: 'tag', ids: [uid], tags: ['批量原子标签A' + stamp, '批量原子标签B' + stamp], reason: '批量追加标签原子测试' }, adminTok);
+  assert(batched.status === 200 && batched.data.changed === 1 && batched.data.errors.length === 0, 'batch tag action failed ' + JSON.stringify(batched.data));
+  const links = sqlite.prepare('SELECT t.name FROM mt_user_tag_links l JOIN mt_user_tags t ON t.id=l.tag_id WHERE l.user_id=?').all(uid).map((x) => x.name);
+  assert(links.length === 2 && links.some((n) => n.includes('批量原子标签A')) && links.some((n) => n.includes('批量原子标签B')), 'batch tag action must synchronize tag links');
+  const stored = JSON.parse(sqlite.prepare('SELECT tags_json FROM mt_tenant_users WHERE id=?').get(uid).tags_json || '[]');
+  assert(stored.length === 2, 'batch tag action tags_json mismatch');
+  const deleted = await call('DELETE', '/tenant/users/' + uid, { reason: '删除并清理已读标记' }, adminTok);
+  assert(deleted.status === 200, 'delete user failed ' + JSON.stringify(deleted.data));
+  assert(Number(sqlite.prepare('SELECT COUNT(*) AS c FROM mt_notification_reads WHERE user_id=?').get(uid).c) === 0, 'user delete must clean notification read markers');
 });
 await test('平台重置租户管理员密码同时作废其公开密码重置令牌', async () => {
   const adminRow = sqlite.prepare("SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)='admin@test.example' AND deleted_at IS NULL").get(tenantId);

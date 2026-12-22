@@ -530,6 +530,12 @@ async function loginLimitFail(db, key) {
   await run(db, "INSERT INTO mt_login_attempts (bucket, failures, first_at, locked_until, updated_at) VALUES (?,1,?,NULL,?) ON CONFLICT(bucket) DO UPDATE SET failures=CASE WHEN mt_login_attempts.locked_until IS NOT NULL AND mt_login_attempts.locked_until <= ? THEN 1 ELSE mt_login_attempts.failures + 1 END, first_at=CASE WHEN mt_login_attempts.locked_until IS NOT NULL AND mt_login_attempts.locked_until <= ? THEN ? ELSE mt_login_attempts.first_at END, locked_until=CASE WHEN (CASE WHEN mt_login_attempts.locked_until IS NOT NULL AND mt_login_attempts.locked_until <= ? THEN 1 ELSE mt_login_attempts.failures + 1 END) >= 5 THEN ? ELSE NULL END, updated_at=?",
     key, ts, ts, ts, ts, ts, ts, lockUntil, ts);
 }
+async function loginLimitReserve(db, key) {
+  const ts = now(); const lockUntil = ts + 5 * 60 * 1000;
+  await run(db, 'INSERT OR IGNORE INTO mt_login_attempts (bucket, failures, first_at, locked_until, updated_at) VALUES (?,0,?,NULL,?)', key, ts, ts);
+  const res = await run(db, "UPDATE mt_login_attempts SET failures=CASE WHEN locked_until IS NOT NULL AND locked_until<=? THEN 1 ELSE failures+1 END, first_at=CASE WHEN locked_until IS NOT NULL AND locked_until<=? THEN ? ELSE first_at END, locked_until=CASE WHEN (CASE WHEN locked_until IS NOT NULL AND locked_until<=? THEN 1 ELSE failures+1 END)>=5 THEN ? ELSE NULL END, updated_at=? WHERE bucket=? AND (locked_until IS NULL OR locked_until<=?)", ts, ts, ts, ts, lockUntil, ts, key, ts);
+  if (!res || !res.meta || Number(res.meta.changes) !== 1) fail(429, 'too_many_attempts');
+}
 async function loginLimitClear(db, key) { try { await run(db, 'DELETE FROM mt_login_attempts WHERE bucket=?', key); } catch (e) {} }
 
 /* ============================================================
@@ -543,11 +549,11 @@ async function handleAuth(request, env, db, seg, method) {
     if (!email || !password) fail(400, 'email_password_required');
     const limiterKey = await sha256Hex('login:' + (await ipHash(request, env)) + ':' + email);
     const emailLimiterKey = await sha256Hex('login-email:' + email);
-    await loginLimitCheck(db, limiterKey);
-    await loginLimitCheck(db, emailLimiterKey);
+    await loginLimitReserve(db, limiterKey);
+    await loginLimitReserve(db, emailLimiterKey);
     const p = await first(db, 'SELECT * FROM mt_platform_users WHERE lower(email)=?', email);
     if (p) {
-      if (!(await verifyPassword(password, p.password_hash))) { await loginLimitFail(db, limiterKey); await loginLimitFail(db, emailLimiterKey); fail(401, 'invalid_credentials'); }
+      if (!(await verifyPassword(password, p.password_hash))) fail(401, 'invalid_credentials');
       if (p.status !== 'active') fail(403, 'account_disabled');
       await loginLimitClear(db, limiterKey);
       await loginLimitClear(db, emailLimiterKey);
@@ -569,7 +575,7 @@ async function handleAuth(request, env, db, seg, method) {
     }
     if (!u) {
       if (!verifiedAny) await dummyPasswordWork(password);
-      await loginLimitFail(db, limiterKey); await loginLimitFail(db, emailLimiterKey); fail(401, 'invalid_credentials');
+      fail(401, 'invalid_credentials');
     }
     if (u.status !== 'active') {
       if (u.status === 'banned') fail(403, 'account_banned');
@@ -674,8 +680,8 @@ async function handleAuth(request, env, db, seg, method) {
     if (!email) fail(400, 'email_required');
     const forgotKey = await sha256Hex('forgot:' + (await ipHash(request, env)) + ':' + email);
     const forgotEmailKey = await sha256Hex('forgot-email:' + email);
-    await loginLimitCheck(db, forgotKey);
-    await loginLimitCheck(db, forgotEmailKey);
+    await loginLimitReserve(db, forgotKey);
+    await loginLimitReserve(db, forgotEmailKey);
     const p = await first(db, 'SELECT * FROM mt_platform_users WHERE lower(email)=?', email);
     const u = p ? null : await first(db, 'SELECT * FROM mt_tenant_users WHERE lower(email)=? AND deleted_at IS NULL', email);
     const userType = p ? 'platform' : 'tenant'; const userId = p ? p.id : u && u.id;
@@ -684,8 +690,6 @@ async function handleAuth(request, env, db, seg, method) {
       // 管理员密码需由平台管理员在「平台管理员」中重置；邮件投递接入前此处只记录请求。
       await queueNotification(db, { scope: userType === 'platform' ? 'platform' : 'tenant', tenantId: u ? u.tenant_id : '', userId, email, channel: 'email', type: 'password_reset', title: '密码重置请求', body: '已受理管理员密码重置请求，请联系平台管理员重置密码。', link: '' });
     }
-    await loginLimitFail(db, forgotKey);
-    await loginLimitFail(db, forgotEmailKey);
     return respond(request, 'POST', { ok: true, message: '如果该邮箱存在，重置请求已受理' });
   }
 
@@ -1060,8 +1064,9 @@ async function handlePlatformTenants(request, env, db, seg, method, url) {
       requirePerm(auth, 'platform.tenants.destroy');
       if (str(body.confirmName, 100) !== tenant.name) fail(400, 'confirm_name_mismatch');
       // 所有关联数据在同一个 D1 batch 中清理，避免中途失败留下半销毁租户。
+      await ensureNotificationReads(db);
       const destroyStmts = [db.prepare('DELETE FROM mt_tenant_user_roles WHERE user_id IN (SELECT id FROM mt_tenant_users WHERE tenant_id=?)').bind(id)];
-      for (const table of ['mt_temp_grants', 'mt_invites', 'mt_user_tag_links', 'mt_user_tags', 'mt_levels', 'mt_blacklists', 'mt_realname_requests', 'mt_appeals', 'mt_tenant_menus', 'mt_records', 'mt_notifications', 'mt_support_grants', 'mt_announcements', 'mt_settings', 'public_sessions', 'public_password_resets', 'public_auth_deliveries', 'public_account_names']) {
+      for (const table of ['mt_temp_grants', 'mt_invites', 'mt_user_tag_links', 'mt_user_tags', 'mt_levels', 'mt_blacklists', 'mt_realname_requests', 'mt_appeals', 'mt_tenant_menus', 'mt_records', 'mt_notifications', 'mt_notification_reads', 'mt_support_grants', 'mt_announcements', 'mt_settings', 'public_sessions', 'public_password_resets', 'public_auth_deliveries', 'public_account_names']) {
         destroyStmts.push(db.prepare('DELETE FROM ' + table + ' WHERE tenant_id=?').bind(id));
       }
       destroyStmts.push(db.prepare("DELETE FROM mt_password_resets WHERE scope='tenant' AND user_id IN (SELECT id FROM mt_tenant_users WHERE tenant_id=?)").bind(id));
@@ -1941,7 +1946,22 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
           if (!roleUpd || !roleUpd.meta || Number(roleUpd.meta.changes) !== 1) throw new Error(demoting ? 'cannot_demote_last_admin' : 'user_state_changed');
           if (u.role_id !== role.id || nextType !== u.user_type) await revokeSessions(db, 'tenant', id);
         }
-        else if (action === 'tag') { const tags = normalizeTags(body.tags); const cur = normalizeTags(safeJson(u.tags_json, [])); const next = normalizeTags(cur.concat(tags)); const tagUpd = await run(db, 'UPDATE mt_tenant_users SET tags_json=?, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL', JSON.stringify(next), ts, id, tenantId); if (!tagUpd || !tagUpd.meta || Number(tagUpd.meta.changes) !== 1) throw new Error('user_state_changed'); await syncUserTags(db, tenantId, id, next); }
+        else if (action === 'tag') {
+          const tags = normalizeTags(body.tags); const cur = normalizeTags(safeJson(u.tags_json, [])); const next = normalizeTags(cur.concat(tags));
+          const tagTs = Math.max(now(), Number(u.updated_at || 0) + 1);
+          const tagStmts = [db.prepare('UPDATE mt_tenant_users SET tags_json=?, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL').bind(JSON.stringify(next), tagTs, id, tenantId)];
+          const tagIds = [];
+          for (const name of next) {
+            const existingTag = await first(db, 'SELECT id FROM mt_user_tags WHERE tenant_id=? AND name=?', tenantId, name);
+            const tid = existingTag ? existingTag.id : ('tag_' + (await sha256Hex(tenantId + ':tag:' + name)).slice(0, 24));
+            tagIds.push(tid);
+            tagStmts.push(db.prepare('INSERT OR IGNORE INTO mt_user_tags (id, tenant_id, name, kind, rule_json, status, created_at, updated_at) SELECT ?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM mt_tenant_users WHERE id=? AND tenant_id=? AND deleted_at IS NULL AND updated_at=?)').bind(tid, tenantId, name, 'manual', '{}', 'active', tagTs, tagTs, id, tenantId, tagTs));
+          }
+          tagStmts.push(db.prepare('DELETE FROM mt_user_tag_links WHERE tenant_id=? AND user_id=? AND EXISTS (SELECT 1 FROM mt_tenant_users WHERE id=? AND tenant_id=? AND deleted_at IS NULL AND updated_at=?)').bind(tenantId, id, id, tenantId, tagTs));
+          for (const tid of tagIds) tagStmts.push(db.prepare('INSERT OR IGNORE INTO mt_user_tag_links (tenant_id, user_id, tag_id, created_at) SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM mt_tenant_users WHERE id=? AND tenant_id=? AND deleted_at IS NULL AND updated_at=?)').bind(tenantId, id, tid, tagTs, id, tenantId, tagTs));
+          const tagResults = await db.batch(tagStmts);
+          if (!tagResults[0] || !tagResults[0].meta || Number(tagResults[0].meta.changes) !== 1) throw new Error('user_state_changed');
+        }
         else throw new Error('unknown_action');
         changed++;
       } catch (e) { errors.push({ id, error: e.message }); }
@@ -2233,6 +2253,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
     const cond = 'EXISTS (SELECT 1 FROM mt_tenant_users WHERE id=? AND tenant_id=? AND deleted_at=? AND status=\'deleted\')';
     const cArgs = [id, tenantId, delTs];
     const lowerEmail = String(row.email || '').toLowerCase();
+    await ensureNotificationReads(db);
     const delStmts = [
       db.prepare(delSql).bind(...delArgs),
       db.prepare('UPDATE mt_sessions SET revoked_at=? WHERE user_type=? AND user_id=? AND revoked_at IS NULL AND ' + cond).bind(delTs, 'tenant', id, ...cArgs),
@@ -2244,6 +2265,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
       db.prepare('DELETE FROM public_account_names WHERE tenant_id=? AND user_id=? AND ' + cond).bind(tenantId, id, ...cArgs),
       db.prepare('DELETE FROM public_auth_deliveries WHERE tenant_id=? AND user_id=? AND ' + cond).bind(tenantId, id, ...cArgs),
       db.prepare('DELETE FROM mt_notifications WHERE tenant_id=? AND (user_id=? OR lower(recipient_email)=?) AND ' + cond).bind(tenantId, id, lowerEmail, ...cArgs),
+      db.prepare('DELETE FROM mt_notification_reads WHERE tenant_id=? AND user_id=? AND ' + cond).bind(tenantId, id, ...cArgs),
       db.prepare('DELETE FROM mt_realname_requests WHERE tenant_id=? AND user_id=? AND ' + cond).bind(tenantId, id, ...cArgs),
       db.prepare('DELETE FROM mt_appeals WHERE tenant_id=? AND user_id=? AND ' + cond).bind(tenantId, id, ...cArgs),
       db.prepare('DELETE FROM mt_blacklists WHERE tenant_id=? AND kind=? AND value=? AND ' + cond).bind(tenantId, 'user', id, ...cArgs),
