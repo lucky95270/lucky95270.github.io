@@ -2516,6 +2516,27 @@ await test('用户编辑角色与标签同批原子同步', async () => {
   const storedTags = JSON.parse(sqlite.prepare('SELECT tags_json FROM mt_tenant_users WHERE id=?').get(uid).tags_json || '[]');
   assert(storedTags.length === 2 && !storedTags.some((n) => n.indexOf('旧标签') >= 0), 'tags_json must match atomic links');
 });
+await test('角色停用/删除撤销待处理邀请、黑名单非法类型拒绝', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  assert(adminLogin.status === 200 && adminLogin.data.token, 'tenant admin login failed');
+  const adminTok = adminLogin.data.token;
+  const stamp = Date.now().toString(36);
+  const role1 = await call('POST', '/roles', { scope: 'tenant', name: '邀请撤销角色甲' + stamp, permissions: [], reason: '创建邀请角色甲' }, adminTok);
+  const role2 = await call('POST', '/roles', { scope: 'tenant', name: '邀请撤销角色乙' + stamp, permissions: [], reason: '创建邀请角色乙' }, adminTok);
+  assert(role1.status === 200 && role2.status === 200, 'create invite roles failed');
+  const inv1 = await call('POST', '/tenant/invites', { email: 'invite-disable-' + stamp + '@test.example', roleId: role1.data.role.id, reason: '停用角色撤销邀请测试' }, adminTok);
+  assert(inv1.status === 200 && inv1.data.invites && inv1.data.invites[0].id, 'create invite for disable failed ' + JSON.stringify(inv1.data));
+  const toggle = await call('POST', '/roles/' + role1.data.role.id + '/actions', { reason: '停用并撤销邀请' }, adminTok);
+  assert(toggle.status === 200, 'disable invite role failed');
+  assert(sqlite.prepare('SELECT status FROM mt_invites WHERE id=?').get(inv1.data.invites[0].id).status === 'revoked', 'disabling role must revoke pending invites');
+  const inv2 = await call('POST', '/tenant/invites', { email: 'invite-delete-' + stamp + '@test.example', roleId: role2.data.role.id, reason: '删除角色撤销邀请测试' }, adminTok);
+  assert(inv2.status === 200 && inv2.data.invites && inv2.data.invites[0].id, 'create invite for delete failed ' + JSON.stringify(inv2.data));
+  const delRole = await call('DELETE', '/roles/' + role2.data.role.id, { reason: '删除并撤销邀请' }, adminTok);
+  assert(delRole.status === 200, 'delete invite role failed ' + JSON.stringify(delRole.data));
+  assert(sqlite.prepare('SELECT status FROM mt_invites WHERE id=?').get(inv2.data.invites[0].id).status === 'revoked', 'deleting role must revoke pending invites');
+  const badKind = await call('POST', '/tenant/blacklists', { kind: 'domain', value: 'example.test', reason: '非法黑名单类型' }, adminTok);
+  assert(badKind.status === 400 && badKind.data.error === 'invalid_option', 'invalid blacklist kind must fail');
+});
 await test('平台重置租户管理员密码同时作废其公开密码重置令牌', async () => {
   const adminRow = sqlite.prepare("SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)='admin@test.example' AND deleted_at IS NULL").get(tenantId);
   assert(adminRow && adminRow.id, 'tenant admin row missing');

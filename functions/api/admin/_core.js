@@ -1545,6 +1545,7 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
     const roleUpd = await run(db, 'UPDATE mt_roles SET status=?, updated_at=? WHERE id=? AND status=?', next, now(), id, role.status);
     if (!roleUpd || !roleUpd.meta || Number(roleUpd.meta.changes) !== 1) fail(409, 'role_state_changed');
     if (next === 'disabled') {
+      if (role.scope === 'tenant') await run(db, 'UPDATE mt_invites SET status=? WHERE tenant_id=? AND role_id=? AND status=?', 'revoked', role.tenant_id, id, 'pending');
       if (role.scope === 'platform') {
         await run(db, "UPDATE mt_sessions SET revoked_at=? WHERE user_type='platform' AND revoked_at IS NULL AND user_id IN (SELECT id FROM mt_platform_users WHERE role_id=?)", now(), id);
       } else {
@@ -1609,6 +1610,7 @@ async function handleRoles(request, env, db, seg, method, url, auth) {
     }
     await run(db, 'DELETE FROM mt_role_permissions WHERE role_id=?', id);
     if (role.scope === 'tenant') await run(db, 'DELETE FROM mt_temp_grants WHERE tenant_id=? AND role_id=?', role.tenant_id, id);
+    if (role.scope === 'tenant') await run(db, 'UPDATE mt_invites SET status=? WHERE tenant_id=? AND role_id=? AND status=?', 'revoked', role.tenant_id, id, 'pending');
     await audit(db, auth, 'role.delete', 'role', id, role.name, delReason, null, null, { ipHash: await ipHash(request, env) });
     return respond(request, 'DELETE', { ok: true });
   }
@@ -2440,7 +2442,7 @@ async function handleTenantBlacklists(request, env, db, seg, method, url, auth) 
     return respond(request, 'GET', { ok: true, blacklists: rows.map((r) => ({ id: r.id, kind: r.kind, value: r.value, reason: r.reason, expiresAt: r.expires_at, createdAt: r.created_at, createdBy: r.created_by })), total, page, pageSize, pages: Math.max(1, Math.ceil(total / pageSize)) });
   }
   if (method === 'POST') {
-    requirePerm(auth, 'tenant.blacklists.manage'); const body = await readJson(request); const kind = str(body.kind, 20) === 'user' ? 'user' : 'ip'; const value = str(body.value, 200); if (!value) fail(400, 'value_required'); const reason = requireReason(body);
+    requirePerm(auth, 'tenant.blacklists.manage'); const body = await readJson(request); const rawKind = body.kind === undefined ? 'ip' : str(body.kind, 20); if (!['ip', 'user'].includes(rawKind)) fail(400, 'invalid_option', { fields: ['kind'] }); const kind = rawKind; const value = str(body.value, 200); if (!value) fail(400, 'value_required'); const reason = requireReason(body);
     if (kind === 'user') { const targetUser = await first(db, 'SELECT id FROM mt_tenant_users WHERE id=? AND tenant_id=? AND deleted_at IS NULL', value, tenantId); if (!targetUser) fail(400, 'user_invalid'); }
     else {
       const ipv4 = /^(?:\d{1,3}\.){3}\d{1,3}$/.test(value) && value.split('.').every((n) => Number(n) >= 0 && Number(n) <= 255);

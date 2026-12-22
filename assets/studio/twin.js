@@ -343,14 +343,14 @@
     (ws.tables || []).forEach(function (t) {
       var firstView = (ws.views || []).filter(function (v) { return v.tableId === t.id && v.type !== 'twin3d'; })[0];
       var active = S.activeTableId === t.id && !(viewOf(S.activeViewId) && viewOf(S.activeViewId).type === 'twin3d' && false);
-      html += '<button type="button" class="tw-list-item' + (active ? ' active' : '') + '" data-tw-table="' + esc(t.id) + '" data-tw-open-view="' + esc(firstView ? firstView.id : '') + '"><span class="tw-li-icon">' + esc(t.icon || '▦') + '</span><span class="tw-li-main"><b>' + esc(t.name) + '</b><small>' + (t.fields || []).length + ' 字段 · ' + (t.rows || []).length + ' 条记录</small></span>' + (canManage ? '<span class="tw-li-add" data-tw-add-field="' + esc(t.id) + '" title="添加字段">＋字段</span>' : '') + (canManage && (ws.tables || []).length > 1 ? '<span class="tw-li-del" role="button" tabindex="0" data-tw-table-del="' + esc(t.id) + '" title="删除数据表" aria-label="删除数据表">×</span>' : '') + '</button>';
+      html += '<button type="button" class="tw-list-item' + (active ? ' active' : '') + '" data-tw-table="' + esc(t.id) + '" data-tw-open-view="' + esc(firstView ? firstView.id : '') + '"><span class="tw-li-icon">' + esc(t.icon || '▦') + '</span><span class="tw-li-main"><b>' + esc(t.name) + '</b><small>' + (t.fields || []).length + ' 字段 · ' + (t.rows || []).length + ' 条记录</small></span>' + (canManage ? '<span class="tw-li-add" data-tw-add-field="' + esc(t.id) + '" title="添加字段">＋字段</span>' : '') + (canManage ? '<span class="tw-li-edit" role="button" tabindex="0" data-tw-table-edit="' + esc(t.id) + '" title="编辑数据表" aria-label="编辑数据表">✎</span>' : '') + (canManage && (ws.tables || []).length > 1 ? '<span class="tw-li-del" role="button" tabindex="0" data-tw-table-del="' + esc(t.id) + '" title="删除数据表" aria-label="删除数据表">×</span>' : '') + '</button>';
     });
     html += '</div></div>';
     html += '<div class="tw-side-section"><div class="tw-side-title"><span>多维视图</span>' + (canManage ? '<button type="button" class="tw-mini-btn" data-tw-create="view" title="新建视图">＋</button>' : '') + '</div><div class="tw-list">';
     (ws.views || []).forEach(function (v) {
       var active = S.activeViewId === v.id;
       var icon = ({ grid: '▦', board: '▤', gallery: '▧', relation: '⇄', calendar: '◫', twin3d: '◆' }[v.type] || '▦');
-      html += '<div class="tw-list-item' + (active ? ' active' : '') + '" role="button" tabindex="0" data-tw-view="' + esc(v.id) + '"><span class="tw-li-icon">' + icon + '</span><span class="tw-li-main"><b>' + esc(v.name) + '</b><small>' + esc(VIEW_LABEL[v.type] || v.type) + ' · ' + esc((tableOf(v.tableId) || {}).name || '') + '</small></span>' + (canManage && (ws.views || []).length > 1 ? '<span class="tw-li-del" role="button" tabindex="0" data-tw-view-del="' + esc(v.id) + '" title="删除视图" aria-label="删除视图">×</span>' : '') + '</div>';
+      html += '<div class="tw-list-item' + (active ? ' active' : '') + '" role="button" tabindex="0" data-tw-view="' + esc(v.id) + '"><span class="tw-li-icon">' + icon + '</span><span class="tw-li-main"><b>' + esc(v.name) + '</b><small>' + esc(VIEW_LABEL[v.type] || v.type) + ' · ' + esc((tableOf(v.tableId) || {}).name || '') + '</small></span>' + (canManage ? '<span class="tw-li-edit" role="button" tabindex="0" data-tw-view-edit="' + esc(v.id) + '" title="编辑视图" aria-label="编辑视图">✎</span>' : '') + (canManage && (ws.views || []).length > 1 ? '<span class="tw-li-del" role="button" tabindex="0" data-tw-view-del="' + esc(v.id) + '" title="删除视图" aria-label="删除视图">×</span>' : '') + '</div>';
     });
     html += '</div></div>';
     html += '<div class="tw-side-section"><div class="tw-side-title"><span>表关系</span>' + (canManage ? '<button type="button" class="tw-mini-btn" data-tw-create="relation" title="新建表关系">＋</button>' : '') + '</div>';
@@ -396,7 +396,7 @@
     var html = '<div class="tw-grid-wrap a-card"><table class="tw-grid"><thead><tr><th class="tw-th-idx">#</th>';
     fields.forEach(function (f) {
       var sorted = S.sortField === f.key ? (S.sortDir === 'desc' ? ' ↓' : ' ↑') : '';
-      html += '<th data-tw-sort="' + esc(f.key) + '" title="点击排序"><span class="tw-th-label">' + esc(f.label || f.key) + '</span><span class="tw-th-type">' + esc(TYPE_LABEL[f.type] || f.type) + '</span>' + sorted + (canManage && f.key !== 'id' ? '<span class="tw-th-del" role="button" tabindex="0" data-tw-field-del="' + esc(f.key) + '" data-table-id="' + esc(table.id) + '" title="删除字段" aria-label="删除字段">×</span>' : '') + '</th>';
+      html += '<th data-tw-sort="' + esc(f.key) + '" title="点击排序"><span class="tw-th-label">' + esc(f.label || f.key) + '</span><span class="tw-th-type">' + esc(TYPE_LABEL[f.type] || f.type) + '</span>' + sorted + (canManage ? '<span class="tw-th-edit" role="button" tabindex="0" data-tw-field-edit="' + esc(f.key) + '" data-table-id="' + esc(table.id) + '" title="编辑字段" aria-label="编辑字段">✎</span>' : '') + (canManage && f.key !== 'id' ? '<span class="tw-th-del" role="button" tabindex="0" data-tw-field-del="' + esc(f.key) + '" data-table-id="' + esc(table.id) + '" title="删除字段" aria-label="删除字段">×</span>' : '') + '</th>';
     });
     if (canManage) html += '<th class="tw-th-ops">操作</th>';
     html += '</tr></thead><tbody>';
@@ -724,6 +724,65 @@
     else if (window.confirm('解除绑定 ' + objectId + '？')) run('解除 3D 对象绑定');
   }
 
+  function openEditTable(table) {
+    if (!table) return;
+    var body = '<div class="tw-form-grid">' + fieldInput('name', '数据表名称', table.name, 'text') + fieldInput('icon', '图标', table.icon || '▦', 'text') + fieldInput('description', '说明', table.description || '', 'text') + '</div>';
+    var footer = '<button type="button" class="a-btn" data-tw-cancel>取消</button><button type="button" class="a-btn a-btn-primary" data-tw-save>保存数据表</button>';
+    openModal('编辑数据表 · ' + table.name, body, footer, function (m) {
+      m.q('[data-tw-cancel]').addEventListener('click', closeModal);
+      m.q('[data-tw-save]').addEventListener('click', function () {
+        var name = readField(m.wrap, 'name'); if (!name) { toast('数据表名称不能为空', 'fail'); return; }
+        table.name = name; table.icon = readField(m.wrap, 'icon') || '▦'; table.description = readField(m.wrap, 'description');
+        closeModal(); saveWorkspace('编辑数据表', false).then(function () { toast('数据表已更新'); renderAll(); }).catch(function (e) { toast(errMsg(e), 'fail'); });
+      });
+    });
+  }
+  function openEditField(table, field) {
+    if (!field) return;
+    var optsText = (field.options || []).map(function (o) { return typeof o === 'string' ? o : o.value; }).join(', ');
+    var isSelect = field.type === 'select' || field.type === 'multi_select';
+    var body = '<div class="tw-form-grid">' + fieldInput('label', '字段名称', field.label || field.key, 'text') + '</div><div class="tw-form-grid"><label class="tw-field"><span>字段类型</span><input class="a-input" value="' + esc(TYPE_LABEL[field.type] || field.type) + '" disabled></label><div class="tw-field"><span>字段标识</span><code class="tw-code">' + esc(field.key) + '</code></div></div>' + (isSelect ? fieldInput('options', '选项（逗号分隔）', optsText, 'text', '例如：online,warning,alert,offline') : '') + '<label class="tw-field tw-check"><input type="checkbox" data-tw-field="required"' + (field.required ? ' checked' : '') + '> 必填字段</label><p class="a-muted">字段标识与类型创建后不可变更，避免破坏已有记录；名称、选项与必填约束可随时调整。</p>';
+    var footer = '<button type="button" class="a-btn" data-tw-cancel>取消</button><button type="button" class="a-btn a-btn-primary" data-tw-save>保存字段</button>';
+    openModal('编辑字段 · ' + (field.label || field.key), body, footer, function (m) {
+      m.q('[data-tw-cancel]').addEventListener('click', closeModal);
+      m.q('[data-tw-save]').addEventListener('click', function () {
+        var label = readField(m.wrap, 'label'); if (!label) { toast('字段名称不能为空', 'fail'); return; }
+        field.label = label;
+        if (field.key !== 'id') {
+          var req = m.q('[data-tw-field="required"]').checked;
+          field.required = req;
+          if (isSelect) { var raw = readField(m.wrap, 'options'); field.options = raw ? Array.from(new Set(raw.split(/[,，]/).map(function (x) { return x.trim(); }).filter(Boolean))) : []; }
+        }
+        closeModal(); saveWorkspace('编辑字段', false).then(function () { toast('字段已更新'); renderAll(); }).catch(function (e) { toast(errMsg(e), 'fail'); });
+      });
+    });
+  }
+  function openEditView(view) {
+    if (!view) return;
+    var tables = S.ws.tables || []; var table = tableOf(view.tableId);
+    var body = '<div class="tw-form-grid">' + fieldInput('name', '视图名称', view.name, 'text') + fieldInput('type', '视图类型', view.type, 'select', '', selectOptions(Object.keys(VIEW_LABEL).map(function (k) { return [k, VIEW_LABEL[k]]; }), view.type)) + '</div><div data-edit-view-extra></div>';
+    var footer = '<button type="button" class="a-btn" data-tw-cancel>取消</button><button type="button" class="a-btn a-btn-primary" data-tw-save>保存视图</button>';
+    openModal('编辑视图 · ' + view.name, body, footer, function (m) {
+      var typeSel = m.q('[data-tw-field="type"]'), extra = m.q('[data-edit-view-extra]');
+      function syncExtra() {
+        var t = typeSel.value; var tb = table || tables[0]; var html = '';
+        if (t === 'board' || t === 'gallery' || t === 'calendar') html += fieldInput('groupField', '分组字段', view.groupField || '', 'select', '', fieldOptions(tb, view.groupField || 'status'));
+        if (t === 'relation') html += fieldInput('relationId', '表关系', view.relationId || '', 'select', '', selectOptions((S.ws.relations || []).map(function (r) { return [r.id, r.name]; }), view.relationId || ''));
+        if (t === 'twin3d') { html += fieldInput('sceneId', '3D 场景', view.sceneId || S.sceneId || '', 'select', '', selectOptions((S.ws.scenes || []).map(function (sc) { return [sc.id, sc.name]; }), view.sceneId || '')); html += fieldInput('relationId', '关联关系（可选）', view.relationId || '', 'select', '', selectOptions((S.ws.relations || []).map(function (r) { return [r.id, r.name]; }), view.relationId || '', '无')); }
+        extra.innerHTML = html;
+      }
+      typeSel.addEventListener('change', syncExtra); syncExtra();
+      m.q('[data-tw-cancel]').addEventListener('click', closeModal);
+      m.q('[data-tw-save]').addEventListener('click', function () {
+        var name = readField(m.wrap, 'name'); if (!name) { toast('视图名称不能为空', 'fail'); return; }
+        view.name = name; view.type = typeSel.value;
+        if (['board', 'gallery', 'calendar'].includes(view.type)) view.groupField = readField(m.wrap, 'groupField');
+        if (view.type === 'relation') view.relationId = readField(m.wrap, 'relationId');
+        if (view.type === 'twin3d') { view.sceneId = readField(m.wrap, 'sceneId') || (S.ws.scenes[0] ? S.ws.scenes[0].id : ''); view.relationId = readField(m.wrap, 'relationId'); S.sceneId = view.sceneId || S.sceneId; }
+        closeModal(); saveWorkspace('编辑视图', false).then(function () { toast('视图已更新'); renderAll(); }).catch(function (e) { toast(errMsg(e), 'fail'); });
+      });
+    });
+  }
   function deleteTwinField(tableId, fieldKey) {
     var table = tableOf(tableId); if (!table) return;
     var field = fieldOf(table, fieldKey); if (!field) return;
@@ -785,7 +844,10 @@
   /* ---------------- event binding ---------------- */
   function bindShellEvents(canManage) {
     var root = ROOT;
-    root.querySelectorAll('[data-tw-view]').forEach(function (b) { b.addEventListener('click', function (ev) { if (ev.target.closest('[data-tw-view-del]')) return; var v = viewOf(b.getAttribute('data-tw-view')); if (!v) return; S.activeViewId = v.id; S.activeTableId = v.tableId; S.selectedRowId = ''; S.selectedObjectId = ''; if (v.sceneId) S.sceneId = v.sceneId; S.search = ''; renderAll(); }); b.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); b.click(); } }); });
+    root.querySelectorAll('[data-tw-view]').forEach(function (b) { b.addEventListener('click', function (ev) { if (ev.target.closest('[data-tw-view-del]') || ev.target.closest('[data-tw-view-edit]')) return; var v = viewOf(b.getAttribute('data-tw-view')); if (!v) return; S.activeViewId = v.id; S.activeTableId = v.tableId; S.selectedRowId = ''; S.selectedObjectId = ''; if (v.sceneId) S.sceneId = v.sceneId; S.search = ''; renderAll(); }); b.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); b.click(); } }); });
+    root.querySelectorAll('[data-tw-table-edit]').forEach(function (el) { el.addEventListener('click', function (ev) { ev.stopPropagation(); openEditTable(tableOf(el.getAttribute('data-tw-table-edit'))); }); el.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); ev.stopPropagation(); openEditTable(tableOf(el.getAttribute('data-tw-table-edit'))); } }); });
+    root.querySelectorAll('[data-tw-view-edit]').forEach(function (el) { el.addEventListener('click', function (ev) { ev.stopPropagation(); openEditView(viewOf(el.getAttribute('data-tw-view-edit'))); }); el.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); ev.stopPropagation(); openEditView(viewOf(el.getAttribute('data-tw-view-edit'))); } }); });
+    root.querySelectorAll('[data-tw-field-edit]').forEach(function (el) { el.addEventListener('click', function (ev) { ev.stopPropagation(); var tb = tableOf(el.getAttribute('data-table-id')); if (tb) openEditField(tb, fieldOf(tb, el.getAttribute('data-tw-field-edit'))); }); el.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); ev.stopPropagation(); var tb = tableOf(el.getAttribute('data-table-id')); if (tb) openEditField(tb, fieldOf(tb, el.getAttribute('data-tw-field-edit'))); } }); });
     root.querySelectorAll('[data-tw-view-del]').forEach(function (el) { el.addEventListener('click', function (ev) { ev.stopPropagation(); deleteTwinView(el.getAttribute('data-tw-view-del')); }); el.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); ev.stopPropagation(); deleteTwinView(el.getAttribute('data-tw-view-del')); } }); });
     root.querySelectorAll('[data-tw-rel-del]').forEach(function (el) { el.addEventListener('click', function (ev) { ev.stopPropagation(); deleteTwinRelation(el.getAttribute('data-tw-rel-del')); }); el.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); ev.stopPropagation(); deleteTwinRelation(el.getAttribute('data-tw-rel-del')); } }); });
     root.querySelectorAll('[data-tw-bind-del]').forEach(function (el) { el.addEventListener('click', function (ev) { ev.stopPropagation(); deleteTwinBinding(sceneOf(S.sceneId), el.getAttribute('data-tw-bind-del')); }); el.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); ev.stopPropagation(); deleteTwinBinding(sceneOf(S.sceneId), el.getAttribute('data-tw-bind-del')); } }); });
@@ -794,6 +856,7 @@
       b.addEventListener('click', function (ev) {
         if (ev.target.closest('[data-tw-add-field]')) { ev.stopPropagation(); openAddField(ev.target.closest('[data-tw-add-field]').getAttribute('data-tw-add-field')); return; }
         if (ev.target.closest('[data-tw-table-del]')) return;
+        if (ev.target.closest('[data-tw-table-edit]')) return;
         var t = tableOf(b.getAttribute('data-tw-table')); if (!t) return; var vid = b.getAttribute('data-tw-open-view'); var v = viewOf(vid);
         if (v) { S.activeViewId = v.id; S.activeTableId = t.id; } else { var nv = { id: uid('view'), name: t.name + '视图', tableId: t.id, type: 'grid' }; S.ws.views.push(nv); S.activeViewId = nv.id; S.activeTableId = t.id; }
         S.selectedRowId = ''; S.search = ''; renderAll();
@@ -823,7 +886,7 @@
       });
     });
     var sceneSel = root.querySelector('[data-tw-scene-select]'); if (sceneSel) sceneSel.addEventListener('change', function () { S.sceneId = sceneSel.value; var v = viewOf(S.activeViewId); if (v) { v.sceneId = S.sceneId; saveWorkspace('切换 3D 场景').catch(function (e) { toast(errMsg(e), 'fail'); }); } else renderAll(); });
-    root.querySelectorAll('[data-tw-sort]').forEach(function (th) { th.addEventListener('click', function (ev) { if (ev.target.closest('[data-tw-field-del]')) return; var k = th.getAttribute('data-tw-sort'); if (S.sortField === k) S.sortDir = S.sortDir === 'asc' ? 'desc' : 'asc'; else { S.sortField = k; S.sortDir = 'asc'; } renderAll(); }); });
+    root.querySelectorAll('[data-tw-sort]').forEach(function (th) { th.addEventListener('click', function (ev) { if (ev.target.closest('[data-tw-field-del]') || ev.target.closest('[data-tw-field-edit]')) return; var k = th.getAttribute('data-tw-sort'); if (S.sortField === k) S.sortDir = S.sortDir === 'asc' ? 'desc' : 'asc'; else { S.sortField = k; S.sortDir = 'asc'; } renderAll(); }); });
     root.querySelectorAll('[data-tw-table-del]').forEach(function (el) { el.addEventListener('click', function (ev) { ev.stopPropagation(); deleteTwinTable(el.getAttribute('data-tw-table-del')); }); el.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); ev.stopPropagation(); deleteTwinTable(el.getAttribute('data-tw-table-del')); } }); });
     root.querySelectorAll('[data-tw-field-del]').forEach(function (el) { el.addEventListener('click', function (ev) { ev.stopPropagation(); deleteTwinField(el.getAttribute('data-table-id'), el.getAttribute('data-tw-field-del')); }); el.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); ev.stopPropagation(); deleteTwinField(el.getAttribute('data-table-id'), el.getAttribute('data-tw-field-del')); } }); });
     root.querySelectorAll('[data-tw-select-row]').forEach(function (b) { b.addEventListener('click', function (ev) { ev.stopPropagation(); var rid = b.getAttribute('data-tw-select-row'); S.selectedRowId = rid; var sd = sceneOf(S.sceneId); var bind = sd ? (sd.bindings || []).filter(function (x) { return x.rowId === rid; })[0] : null; S.selectedObjectId = bind ? bind.objectId : '';

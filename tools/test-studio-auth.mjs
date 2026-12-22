@@ -886,6 +886,7 @@ await test('前端静态断言：app.js/admin.js 无浏览器 GitHub Token 存�
   assert(twinJs.includes('exportWorkspace') && twinJs.includes("data-tw-op=\"export\"") && twinJs.includes('importWorkspace'), 'twin workspace import/export UI');
   assert(twinJs.includes('deleteTwinView') && twinJs.includes('deleteTwinRelation') && twinJs.includes('deleteTwinBinding') && twinJs.includes('data-tw-view-del'), 'twin view/relation/binding deletion UI');
   assert(twinJs.includes('deleteTwinField') && twinJs.includes('deleteTwinTable') && twinJs.includes('openColumnSettings') && twinJs.includes('data-tw-field-del'), 'twin field/table deletion and column settings UI');
+  assert(twinJs.includes('openEditTable') && twinJs.includes('openEditField') && twinJs.includes('openEditView') && twinJs.includes('data-tw-field-edit'), 'twin table/field/view editing UI');
   assert(admin.includes("site: '站点设置'") && admin.includes("integrations: '第三方服务'"), 'settings audit labels must be localized');
   assert(twinJs.includes('tw-cell-readonly') && twinJs.includes('记录ID为主键'), 'twin grid record id cell must be readonly');
   assert(admin.includes('if (keepId && r.id === keepId) return true;'), 'assignable role options must retain current role even if non-assignable');

@@ -18,6 +18,10 @@
 .tw-list-item.active { background: color-mix(in srgb, var(--a-accent) 12%, transparent); border-color: color-mix(in srgb, var(--a-accent) 26%, transparent); }
 .tw-list-item { cursor: pointer; }
 .tw-list-item:focus-visible, .tw-rel-item:focus-visible { outline: 2px solid var(--a-accent); outline-offset: -2px; }
+.tw-li-edit { flex: none; width: 20px; height: 20px; display: inline-grid; place-items: center; border-radius: 6px; color: var(--a-faint); font-size: 11px; cursor: pointer; }
+.tw-li-edit:hover, .tw-th-edit:hover { color: var(--a-accent); background: color-mix(in srgb, var(--a-accent) 12%, transparent); }
+.tw-th-edit { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-left: 4px; border-radius: 5px; color: var(--a-faint); font-size: 11px; vertical-align: middle; cursor: pointer; }
+.tw-code { font-family: ui-monospace,monospace; font-size: 11px; padding: 7px 9px; border-radius: 8px; background: var(--a-panel-2); border: 1px solid var(--a-border); color: var(--a-muted); }
 .tw-li-del { flex: none; width: 20px; height: 20px; display: inline-grid; place-items: center; border-radius: 6px; color: var(--a-faint); font-size: 13px; line-height: 1; cursor: pointer; }
 .tw-li-del:hover, .tw-del-x:hover, .tw-bind-del:hover { color: var(--a-danger); background: color-mix(in srgb, var(--a-danger) 12%, transparent); }
 .tw-del-x { position: absolute; right: 4px; top: 4px; width: 20px; height: 20px; display: inline-grid; place-items: center; border-radius: 6px; color: var(--a-faint); font-size: 13px; cursor: pointer; }
