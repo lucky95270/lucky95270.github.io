@@ -2656,6 +2656,11 @@ await test('自助编辑邮箱/角色返回替换会话、禁止强制下线自�
   assert(tPatched.status === 200 && tPatched.data.token, 'tenant self edit must return replacement token ' + JSON.stringify(tPatched.data));
   assert((await call('GET', '/auth/me', undefined, tLogin.data.token)).status === 401, 'tenant old token must be revoked');
   assert((await call('GET', '/auth/me', undefined, tPatched.data.token)).status === 200, 'tenant replacement token must be valid');
+  const tPwdPatched = await call('PATCH', '/tenant/users/' + tUid, { password: 'TenantSelf#96!', reason: '租户管理员自助改密' }, tPatched.data.token);
+  assert(tPwdPatched.status === 200 && tPwdPatched.data.token, 'self PATCH password must return replacement token ' + JSON.stringify(tPwdPatched.data));
+  const tPwdMe = await call('GET', '/auth/me', undefined, tPwdPatched.data.token);
+  assert(tPwdMe.status === 200, 'self changed password replacement token must not require forced password change again');
+  assert((await call('GET', '/auth/me', undefined, tPatched.data.token)).status === 401, 'previous token must be revoked after self password change');
   const tDel = await call('DELETE', '/tenant/users/' + tUid, { reason: '清理租户自助编辑测试账号' }, adminTok);
   assert(tDel.status === 200, 'delete tenant self edit user failed ' + JSON.stringify(tDel.data));
 });
@@ -2722,6 +2727,32 @@ await test('公告负时间戳、申诉类型/证据限幅与套餐数组校验'
   assert(storedEvidence.length === 20 && storedEvidence[0].length <= 500, 'appeal evidence must be capped to 20 items and 500 chars');
   const badPlan = await call('POST', '/platform/plans', { name: '超限套餐' + stamp, features: Array.from({ length: 101 }, (_, i) => 'feature-' + i), reason: '套餐数组超限测试' }, ownerToken);
   assert(badPlan.status === 400 && badPlan.data.error === 'invalid_plan_payload', 'plan feature array over 100 items must fail ' + JSON.stringify(badPlan.data));
+});
+await test('试用天数校验、通用记录删除原因、默认角色停用回退与禁言时长校验', async () => {
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@test.example', password: 'TenantPass456!' });
+  const adminTok = adminLogin.data.token;
+  const stamp = Date.now().toString(36);
+  const badMute = await call('POST', '/tenant/users/' + tenantUserId + '/actions', { action: 'mute', durationDays: 3, reason: '非法禁言时长测试' }, adminTok);
+  assert(badMute.status === 400 && badMute.data.error === 'invalid_option', 'invalid mute duration must fail');
+  const trial = await call('POST', '/platform/tenants', { name: '零天试用' + stamp, slug: 'zerotrial-' + stamp, contactEmail: 'zerotrial' + stamp + '@test.example', adminPassword: 'ZeroTrial#98!', trial: true, trialDays: 0, reason: '零天试用校验' }, ownerToken);
+  assert(trial.status === 400 && trial.data.error === 'trial_days_required', 'zero-day trial tenant must be rejected ' + JSON.stringify(trial.data));
+  const cat = await call('POST', '/records/categories', { name: '删除原因测试分类' + stamp, status: 'active', reason: '创建分类测试' }, adminTok);
+  assert(cat.status === 200 && cat.data.record, 'create category failed ' + JSON.stringify(cat.data));
+  const cid = cat.data.record.id;
+  const delNo = await call('DELETE', '/records/categories/' + cid, {}, adminTok);
+  assert(delNo.status === 400 && delNo.data.error === 'reason_required', 'generic record delete without reason must fail');
+  const delYes = await call('DELETE', '/records/categories/' + cid, { reason: '删除分类原因测试' }, adminTok);
+  assert(delYes.status === 200, 'generic record delete with reason failed');
+  const roles = await call('GET', '/roles?scope=tenant', undefined, adminTok);
+  const reader = (roles.data.roles || []).find((r) => r.roleKey === 'tenant_reader');
+  assert(reader, 'tenant_reader role missing');
+  sqlite.prepare('UPDATE mt_roles SET status=? WHERE id=?').run('disabled', reader.id);
+  const noRole = await call('POST', '/tenant/users', { email: 'norole' + stamp + '@test.example', nickname: '默认角色回退用户', password: 'NoRole#99!' }, adminTok);
+  sqlite.prepare('UPDATE mt_roles SET status=? WHERE id=?').run('active', reader.id);
+  assert(noRole.status === 200 && noRole.data.user && noRole.data.user.roleId !== reader.id, 'default user role must not pick disabled tenant_reader');
+  if (noRole.status === 200 && noRole.data.user) {
+    await call('DELETE', '/tenant/users/' + noRole.data.user.id, { reason: '清理默认角色测试用户' }, adminTok);
+  }
 });
 await test('平台重置租户管理员密码同时作废其公开密码重置令牌', async () => {
   const adminRow = sqlite.prepare("SELECT id FROM mt_tenant_users WHERE tenant_id=? AND lower(email)='admin@test.example' AND deleted_at IS NULL").get(tenantId);

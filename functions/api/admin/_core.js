@@ -453,6 +453,7 @@ async function createTenant(db, input, actor, request, env) {
   const months = Math.max(0, Math.min(120, int(input.months, plan.trial_days ? Math.ceil(plan.trial_days / 30) || 1 : 1)));
   const trialDays = Math.max(0, Math.min(3650, int(input.trialDays, plan.trial_days || 0)));
   const isTrial = bool(input.trial);
+  if (isTrial && trialDays <= 0) fail(400, 'trial_days_required');
   const trialEnds = trialDays > 0 ? ts + trialDays * 86400000 : null;
   const expiresAt = isTrial ? trialEnds : ts + Math.max(1, months) * 30 * 86400000;
   const quotas = Object.assign({}, sanitizeQuotas(safeJson(plan.quotas_json, {})) || {}, input.quotas !== undefined ? sanitizeQuotas(input.quotas) : {});
@@ -1835,6 +1836,11 @@ function serializeTenantUser(u) {
   return { id: u.id, tenantId: u.tenant_id, nickname: u.nickname, email: u.email, phone: u.phone || '', loginName: u.login_name || '', roleId: u.role_id, roleName: u.role_name || '', userType: u.user_type, status: u.status, mustChangePassword: !!u.must_change_password, mutedUntil: u.muted_until, muteReason: u.mute_reason, banReason: u.ban_reason, tags: safeJson(u.tags_json, []), levelId: u.level_id, growthValue: u.growth_value, remark: u.remark, lastLoginAt: u.last_login_at, lastActiveAt: u.last_active_at, createdAt: u.created_at, updatedAt: u.updated_at, deletedAt: u.deleted_at };
 }
 async function tenantRoleById(db, tenantId, roleId) { return first(db, "SELECT * FROM mt_roles WHERE id=? AND scope='tenant' AND tenant_id=? AND status='active'", roleId, tenantId); }
+function parseMuteDurationDays(v) {
+  const n = int(v, 7);
+  if (![1, 7, 30, 0].includes(n)) fail(400, 'invalid_option', { fields: ['durationDays'] });
+  return n;
+}
 function userTypeForRoleKey(roleKey) {
   const rk = String(roleKey || '');
   if (rk === 'tenant_reader') return 'reader';
@@ -1864,7 +1870,7 @@ async function assertCanGrantUserRoles(db, auth, tenantId, userId, primaryRoleId
   }
 }
 async function defaultReaderRole(db, tenantId) {
-  return (await first(db, "SELECT * FROM mt_roles WHERE scope='tenant' AND tenant_id=? AND role_key='tenant_reader' LIMIT 1", tenantId)) || (await first(db, "SELECT * FROM mt_roles WHERE scope='tenant' AND tenant_id=? AND role_key='tenant_ops' LIMIT 1", tenantId)) || (await first(db, "SELECT * FROM mt_roles WHERE scope='tenant' AND tenant_id=? ORDER BY builtin DESC LIMIT 1", tenantId));
+  return (await first(db, "SELECT * FROM mt_roles WHERE scope='tenant' AND tenant_id=? AND role_key='tenant_reader' AND status='active' LIMIT 1", tenantId)) || (await first(db, "SELECT * FROM mt_roles WHERE scope='tenant' AND tenant_id=? AND role_key='tenant_ops' AND status='active' LIMIT 1", tenantId)) || (await first(db, "SELECT * FROM mt_roles WHERE scope='tenant' AND tenant_id=? AND status='active' ORDER BY builtin DESC LIMIT 1", tenantId));
 }
 async function syncUserTags(db, tenantId, userId, tags) {
   const list = Array.isArray(tags) ? Array.from(new Set(tags.map((x) => str(x, 60)).filter(Boolean))).slice(0, 100) : [];
@@ -1945,7 +1951,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
           const enUpd = await run(db, 'UPDATE mt_tenant_users SET status=?, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL AND status=?', 'active', ts, id, tenantId, u.status);
           if (!enUpd || !enUpd.meta || Number(enUpd.meta.changes) !== 1) throw new Error('user_state_changed');
         }
-        else if (action === 'mute') { if (id === auth.userId) throw new Error('cannot_mute_self'); const days = [1, 7, 30, 0].includes(int(body.durationDays, 7)) ? int(body.durationDays, 7) : 7; const muteUpd = await run(db, 'UPDATE mt_tenant_users SET muted_until=?, mute_reason=?, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL', days === 0 ? null : ts + days * 86400000, reason, ts, id, tenantId); if (!muteUpd || !muteUpd.meta || Number(muteUpd.meta.changes) !== 1) throw new Error('user_state_changed'); await queueNotification(db, { scope: 'tenant', tenantId, userId: id, type: 'muted', title: '您已被禁言', body: '原因：' + reason + (days === 0 ? '（永久）' : '（' + days + ' 天）') }); }
+        else if (action === 'mute') { if (id === auth.userId) throw new Error('cannot_mute_self'); const days = parseMuteDurationDays(body.durationDays); const muteUpd = await run(db, 'UPDATE mt_tenant_users SET muted_until=?, mute_reason=?, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL', days === 0 ? null : ts + days * 86400000, reason, ts, id, tenantId); if (!muteUpd || !muteUpd.meta || Number(muteUpd.meta.changes) !== 1) throw new Error('user_state_changed'); await queueNotification(db, { scope: 'tenant', tenantId, userId: id, type: 'muted', title: '您已被禁言', body: '原因：' + reason + (days === 0 ? '（永久）' : '（' + days + ' 天）') }); }
         else if (action === 'assign_role') {
           const role = await tenantRoleById(db, tenantId, body.roleId); if (!role) throw new Error('role_invalid');
           if (id === auth.userId && role.id !== u.role_id) throw new Error('cannot_change_own_role');
@@ -2126,7 +2132,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
         await audit(db, auth, 'user.unmute', 'tenant_user', id, row.nickname, reason, before, { mutedUntil: null }, { ipHash: ip });
         return respond(request, 'POST', { ok: true });
       }
-      const days = [1, 7, 30, 0].includes(int(body.durationDays, 7)) ? int(body.durationDays, 7) : 7;
+      const days = parseMuteDurationDays(body.durationDays);
       const until = days === 0 ? null : ts + days * 86400000;
       const muteUpd = await run(db, 'UPDATE mt_tenant_users SET muted_until=?, mute_reason=?, updated_at=? WHERE id=? AND tenant_id=? AND deleted_at IS NULL', until, reason, ts, id, tenantId);
       if (!muteUpd || !muteUpd.meta || Number(muteUpd.meta.changes) !== 1) fail(404, 'user_not_found');
@@ -2202,7 +2208,7 @@ async function handleTenantUsers(request, env, db, seg, method, url, auth) {
     const nextPhone = body.phone !== undefined ? str(body.phone, 40) : (row.phone || '');
     if (nextLoginName && await first(db, 'SELECT id FROM mt_tenant_users WHERE tenant_id=? AND id<>? AND lower(COALESCE(login_name,\'\'))=lower(?) AND deleted_at IS NULL', tenantId, id, nextLoginName)) fail(409, 'login_name_exists');
     const patchTs = Math.max(now(), Number(row.updated_at || 0) + 1);
-    let patchSql = 'UPDATE mt_tenant_users SET nickname=?, email=?, phone=?, login_name=?, role_id=?, user_type=?, level_id=?, growth_value=?, remark=?, tags_json=?, updated_at=?' + (nextPasswordHash ? ', password_hash=?, must_change_password=1' : '') + ' WHERE id=? AND COALESCE(role_id,\'\')=? AND status=? AND tenant_id=? AND deleted_at IS NULL AND updated_at=?';
+    let patchSql = 'UPDATE mt_tenant_users SET nickname=?, email=?, phone=?, login_name=?, role_id=?, user_type=?, level_id=?, growth_value=?, remark=?, tags_json=?, updated_at=?' + (nextPasswordHash ? ', password_hash=?, must_change_password=' + (id === auth.userId ? '0' : '1') : '') + ' WHERE id=? AND COALESCE(role_id,\'\')=? AND status=? AND tenant_id=? AND deleted_at IS NULL AND updated_at=?';
     const patchArgs = [body.nickname !== undefined ? str(body.nickname, 80) : row.nickname, email, nextPhone, nextLoginName, roleId, nextUserType, nextLevelId, body.growthValue !== undefined ? Math.max(0, int(body.growthValue, row.growth_value)) : row.growth_value, body.remark !== undefined ? str(body.remark, 500) : row.remark, JSON.stringify(tags), patchTs];
     if (nextPasswordHash) patchArgs.push(nextPasswordHash);
     patchArgs.push(id, row.role_id || '', row.status, tenantId, row.updated_at);
@@ -3334,6 +3340,7 @@ async function handleRecords(request, env, db, seg, method, url, auth, resource)
     if (resource === 'articles') fail(409, 'article_delete_requires_trash_and_action');
     requirePerm(auth, cfg.permDelete || cfg.permManage);
     const body = await readJson(request).catch(() => ({}));
+    const delReason = requireReason(body);
     const recordDel = await run(db, 'UPDATE mt_records SET deleted_at=?, updated_by=?, updated_at=? WHERE id=? AND scope=? AND tenant_id=? AND resource=? AND deleted_at IS NULL AND updated_at=?', now(), auth.userId, now(), id, cfg.scope, tenantId, resource, row.updated_at);
     if (!recordDel || !recordDel.meta || Number(recordDel.meta.changes) !== 1) fail(409, 'record_changed');
     await audit(db, auth, 'record.delete.' + resource, resource, id, row.name, str(body.reason, 300), { name: row.name }, null, { ipHash: await ipHash(request, env) });
