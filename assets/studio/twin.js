@@ -783,7 +783,9 @@
         state: sceneDef.scene.moonState || null,
         data: { assets: tableRowsOrEmpty('assets'), sites: tableRowsOrEmpty('sites'), tasks: tableRowsOrEmpty('tasks') },
         onStateChange: function (st) {
-          sceneDef.scene.moonState = st;
+          var liveScene = sceneOf(S.sceneId) || sceneDef;
+          liveScene.scene = liveScene.scene || {};
+          liveScene.scene.moonState = st;
           if (S.moonSaveTimer) clearTimeout(S.moonSaveTimer);
           S.moonSaveTimer = setTimeout(function () {
             S.moonSaveTimer = 0;

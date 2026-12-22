@@ -2777,7 +2777,8 @@ function sanitizeMcMoonState(raw) {
     oxygen: Math.round(twinClampNumber(p.oxygen, 0, 100, 94)),
     habitatTemp: Math.round(twinClampNumber(p.habitatTemp, -40, 50, 22)),
     interiorLight: Math.round(twinClampNumber(p.interiorLight, 0, 100, 78)),
-    quality: Math.round(twinClampNumber(p.quality, 50, 200, 100))
+    quality: Math.round(twinClampNumber(p.quality, 50, 200, 100)),
+    sunAngle: Math.round(twinClampNumber(p.sunAngle, -80, 180, 35))
   };
   const objects = {}; const src = raw.objects && typeof raw.objects === 'object' && !Array.isArray(raw.objects) ? raw.objects : {};
   Object.keys(src).slice(0, 100).forEach((id) => {

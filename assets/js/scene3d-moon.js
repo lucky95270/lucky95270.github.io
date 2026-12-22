@@ -38,7 +38,7 @@
     { id: 'living', name: '乘员生活舱', desc: '餐饮 / 睡眠 / 科研乘员', x: 3.2, z: 2.2, color: 0xffc76b, objects: ['crew_table', 'bed_crew', 'astronaut_sci'] }
   ];
   function objectZone(id) { var z = INTERIOR_ZONES.filter(function (zz) { return zz.objects.indexOf(id) >= 0; })[0]; return z ? z.id : 'control'; }
-  var DEFAULT_PARAMS = { gravity: 1.62, power: 86, oxygen: 94, habitatTemp: 22, interiorLight: 78, quality: 100 };
+  var DEFAULT_PARAMS = { gravity: 1.62, power: 86, oxygen: 94, habitatTemp: 22, interiorLight: 78, quality: 100, sunAngle: 35 };
   function clone(v) { return JSON.parse(JSON.stringify(v)); }
   function mergeState(raw) {
     raw = raw && typeof raw === 'object' ? raw : {};
@@ -116,7 +116,8 @@
         ['oxygen', '舱内氧浓度', 0, 100, 1, '%'],
         ['habitatTemp', '舱内温度', -40, 50, 1, '℃'],
         ['interiorLight', '内部照明', 0, 100, 1, '%'],
-        ['quality', '渲染清晰度', 50, 200, 5, '%']
+        ['quality', '渲染清晰度', 50, 200, 5, '%'],
+        ['sunAngle', '太阳高度角', -80, 180, 1, '°']
       ];
       var paramInputs = {};
       paramDefs.forEach(function (pd) {
@@ -148,7 +149,14 @@
         if (document.fullscreenElement) document.exitFullscreen && document.exitFullscreen();
         else if (root.requestFullscreen) root.requestFullscreen().catch(function () {});
       });
-      sideActions.appendChild(resetBtn); sideActions.appendChild(resetAllBtn); sideActions.appendChild(fullBtn);
+      var focusBtn = el('button', 'moon-btn', '对焦所选'); focusBtn.type = 'button'; focusBtn.setAttribute('data-moon-focus', '1');
+      focusBtn.addEventListener('click', function () {
+        if (handle && handle.focusSelected) handle.focusSelected();
+        else if (state.selectedId) { refreshSelection(); }
+      });
+      var shotBtn = el('button', 'moon-btn', '保存截图'); shotBtn.type = 'button'; shotBtn.setAttribute('data-moon-shot', '1');
+      shotBtn.addEventListener('click', function () { try { if (handle && handle.screenshot) handle.screenshot(); else if (window.console) console.warn('截图功能未就绪'); } catch (e) {} });
+      sideActions.appendChild(focusBtn); sideActions.appendChild(shotBtn); sideActions.appendChild(resetBtn); sideActions.appendChild(resetAllBtn); sideActions.appendChild(fullBtn);
       side.appendChild(sideActions);
       var hint = el('div', 'moon-hint', '拖动旋转 · 滚轮缩放 · 点击对象选中 · 拖拽选中对象移动 · 方向键微调 · 双击居住舱进入内部');
       var zoneBar = el('div', 'moon-zones');
@@ -198,7 +206,7 @@
         metrics.innerHTML = '<div><b>' + Number(p.gravity).toFixed(2) + '</b><span>重力 m/s²</span></div><div><b>' + Math.round(p.power) + '%</b><span>能源</span></div><div><b>' + Math.round(p.oxygen) + '%</b><span>氧浓度</span></div><div><b>' + Math.round(p.habitatTemp) + '℃</b><span>舱温</span></div><div><b>' + Math.round(p.interiorLight) + '%</b><span>照明</span></div><div><b>' + devCount + '</b><span>联动设备</span></div>';
         Object.keys(paramInputs).forEach(function (k) {
           if (document.activeElement !== paramInputs[k]) paramInputs[k].value = p[k];
-          var out = root.querySelector('[data-moon-out="' + k + '"]'); if (out) out.textContent = Number(p[k]).toFixed(k === 'gravity' ? 2 : 0) + (k === 'gravity' ? ' m/s²' : (k === 'habitatTemp' ? ' ℃' : '%'));
+          var out = root.querySelector('[data-moon-out="' + k + '"]'); if (out) out.textContent = Number(p[k]).toFixed(k === 'gravity' ? 2 : 0) + (k === 'gravity' ? ' m/s²' : (k === 'habitatTemp' ? ' ℃' : (k === 'sunAngle' ? '°' : '%')));
         });
         enterBtn.textContent = state.level === 'interior' ? '← 返回月面基地' : (state.level === 'surface' ? '进入基地内部 →' : '前往月面基地 →');
         enterBtn.style.display = 'inline-flex';
@@ -422,6 +430,7 @@
         var interactive = [];
         var objectNodes = {};
         var statusLights = {};
+        var solarPanels = [];
         var labelSprites = {};
         function mat(color, opts) { opts = opts || {}; var m = new THREE.MeshStandardMaterial({ color: hex(color), roughness: opts.roughness != null ? opts.roughness : 0.52, metalness: opts.metalness != null ? opts.metalness : 0.45, emissive: opts.emissive || 0x000000, emissiveIntensity: opts.emissiveIntensity || 0 }); addDisposable(m); return m; }
         function addPart(group, geo, material, x, y, z, rx, ry, rz) { var m = new THREE.Mesh(geo, material); m.position.set(x || 0, y || 0, z || 0); if (rx) m.rotation.x = rx; if (ry) m.rotation.y = ry; if (rz) m.rotation.z = rz; m.castShadow = true; m.receiveShadow = true; group.add(m); return m; }
@@ -446,7 +455,7 @@
           } else if (o.kind === 'solar') {
             addPart(g, new THREE.CylinderGeometry(0.12, 0.16, 1.1, 12), darkMat, 0, 0.55, 0);
             var panelMat = new THREE.MeshStandardMaterial({ map: makeSolarTexture(), roughness: 0.3, metalness: 0.55 }); addDisposable(panelMat);
-            addPart(g, new THREE.BoxGeometry(3.4, 0.08, 1.8), panelMat, 0, 1.15, 0, -0.28);
+            var solarPanelMesh = addPart(g, new THREE.BoxGeometry(3.4, 0.08, 1.8), panelMat, 0, 1.15, 0, -0.28); solarPanels.push(solarPanelMesh);
             addPart(g, new THREE.BoxGeometry(3.4, 0.05, 1.8), darkMat, 0, 1.05, 0, -0.28);
             addPart(g, new THREE.BoxGeometry(0.16, 0.5, 0.16), darkMat, 0, 0.35, 0);
           } else if (o.kind === 'comm') {
@@ -497,6 +506,26 @@
         // 月面背景远山与地球
         surfaceGroup.add(spaceGroupSurfaceEarth);
         var horizonRing = new THREE.Mesh(new THREE.CylinderGeometry(64, 64, 3, 96, 1, true), new THREE.MeshBasicMaterial({ color: 0x151a24, side: THREE.BackSide })); horizonRing.position.y = 1.2; surfaceGroup.add(horizonRing);
+
+        // 地表岩石、尘埃粒子与航标灯，提高月面近景层次
+        var rockMat = mat('#6b707a', { roughness: 1, metalness: 0 }); var rockGeo = new THREE.DodecahedronGeometry(0.35, 0); addDisposable(rockGeo);
+        var rockSeed = 551; function rndRock() { rockSeed = (rockSeed * 16807) % 2147483647; return (rockSeed - 1) / 2147483646; }
+        for (var ri = 0; ri < 54; ri++) {
+          var ra = rndRock() * Math.PI * 2, rr = 4 + rndRock() * 22; var rx = Math.cos(ra) * rr, rz = Math.sin(ra) * rr;
+          if (Math.abs(rx) < 8 && Math.abs(rz) < 7) rx += (rx >= 0 ? 1 : -1) * 8;
+          var rock = new THREE.Mesh(rockGeo, rockMat); rock.position.set(rx, 0.05 + rndRock() * 0.22, rz);
+          var rs = 0.35 + rndRock() * 1.15; rock.scale.set(rs, rs * (0.5 + rndRock() * 0.55), rs); rock.rotation.set(rndRock() * 3, rndRock() * 3, rndRock() * 3); rock.castShadow = true; rock.receiveShadow = true; surfaceGroup.add(rock);
+        }
+        var dustGeo = new THREE.BufferGeometry(); var dustArr = [];
+        for (var di = 0; di < 520; di++) { var da = rndRock() * Math.PI * 2, dr = 2 + rndRock() * 30; dustArr.push(Math.cos(da) * dr, 0.18 + rndRock() * 2.4, Math.sin(da) * dr); }
+        dustGeo.setAttribute('position', new THREE.Float32BufferAttribute(dustArr, 3)); addDisposable(dustGeo);
+        var dustMat = new THREE.PointsMaterial({ color: 0xbac6d6, size: 0.075, transparent: true, opacity: 0.42, depthWrite: false }); addDisposable(dustMat);
+        var dustPoints = new THREE.Points(dustGeo, dustMat); surfaceGroup.add(dustPoints);
+        var beaconMat = new THREE.MeshBasicMaterial({ color: 0xff5a4a }); addDisposable(beaconMat);
+        var beacon = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 10), beaconMat); beacon.position.set(0, 6.35, 0); if (objectNodes['comm_tower']) objectNodes['comm_tower'].add(beacon);
+        var beaconLight = new THREE.PointLight(0xff5a4a, 0.9, 9); beaconLight.position.set(0, 6.35, 0); if (objectNodes['comm_tower']) objectNodes['comm_tower'].add(beaconLight);
+        var padLightMat = new THREE.MeshBasicMaterial({ color: 0x5ae2ff }); addDisposable(padLightMat);
+        [[8.7, 4.8, 1.6, 0], [8.7, 4.8, -1.6, 0], [8.7, 4.8, 0, 1.6], [8.7, 4.8, 0, -1.6]].forEach(function (q) { var pl = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 8), padLightMat); pl.position.set(q[0] + q[2], 0.18, q[1] + q[3]); surfaceGroup.add(pl); });
 
         // ---- 基地内部组 ----
         var interiorGroup = new THREE.Group(); scene.add(interiorGroup); interiorGroup.visible = false;
@@ -650,16 +679,33 @@
           interiorPoint.intensity = 0.3 + (p.interiorLight / 100) * 2.2;
           interiorAmbient.intensity = 0.15 + (p.interiorLight / 100) * 0.9;
           ceilingLights.forEach(function (lp) { lp.material.emissiveIntensity = 0.2 + (p.interiorLight / 100) * 1.6; });
-          sun.intensity = 1.4 + (p.power / 100) * 1.6;
-          surfaceGroup.traverse(function (ch) { if (ch.isMesh && ch.material && ch.material.emissive && ch.userData && ch.userData.moonId) { /* keep material emissive */ } });
+          var sunDeg = Number.isFinite(Number(p.sunAngle)) ? Number(p.sunAngle) : 35; var sunRad = sunDeg * Math.PI / 180; var sunH = Math.sin(sunRad), sunX = Math.cos(sunRad);
+          sun.position.set(-sunX * 26 * 0.82, Math.max(2, Math.abs(sunH) * 26 + 2), sunX * 26 * 0.55);
+          sun.intensity = Math.max(0.16, Math.abs(sunH)) * (1.2 + (p.power / 100) * 1.7);
+          fill.intensity = 0.25 + Math.max(0, 0.32 - sunH * 0.12);
+          solarPanels.forEach(function (panel) { panel.rotation.x = -0.28 + Math.max(-0.6, Math.min(0.65, sunDeg * 0.004)); });
           // 月面基地状态灯颜色随能源/氧浓度变化（可视化参数影响）
           var ok = p.power >= 25 && p.oxygen >= 60;
           padRing.material.color.setHex(ok ? 0x63d8ff : 0xff8a4c);
           baseMarker.material.color.setHex(ok ? 0x4be0ff : 0xff8a4c);
         }
+        function focusSelected() {
+          var o = selectedDef(); if (!o) return;
+          if (state.level !== 'surface' && state.level !== 'interior') return;
+          var saved = state.objects[o.id]; if (!saved) return;
+          var tgt = new THREE.Vector3(saved.x, state.level === 'interior' ? Math.max(0.6, Math.min(2, (o.h || 1) * 0.55)) : Math.max(0.7, Math.min(2.8, (o.h || 1) * 0.45)), saved.z);
+          camAnim = { t0: performance.now(), dur: 620, from: { yaw: cam.yaw, pitch: cam.pitch, dist: cam.dist, target: cam.target.clone() }, to: { yaw: cam.yaw, pitch: 0.3, dist: state.level === 'interior' ? Math.max(4.6, Math.min(8.5, (o.w || 2) * 1.8)) : Math.max(5.5, Math.min(10, (o.w || 2) * 2.1)), target: tgt } };
+        }
+        function screenshot() {
+          try {
+            renderer.render(scene, camera);
+            var url = renderer.domElement.toDataURL('image/png');
+            var a = document.createElement('a'); a.href = url; a.download = 'moonbase-' + state.level + '-' + Date.now() + '.png'; document.body.appendChild(a); a.click(); setTimeout(function () { try { a.remove(); } catch (e) {} }, 900);
+          } catch (e) {}
+        }
         // ---- 拾取与拖拽 ----
         var raycaster = new THREE.Raycaster(); var ndc = new THREE.Vector2(); var dragPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-        var pointer = { down: false, moved: false, x: 0, y: 0, hitId: '', dragId: '', orbitStart: null, dragStart: null, lastClick: 0 };
+        var pointer = { down: false, moved: false, x: 0, y: 0, hitId: '', dragId: '', orbitStart: null, dragStart: null, lastClick: 0, pointers: new Map(), pinch: null };
         function pointerNdc(ev) { var r = renderer.domElement.getBoundingClientRect(); ndc.x = ((ev.clientX - r.left) / r.width) * 2 - 1; ndc.y = -((ev.clientY - r.top) / r.height) * 2 + 1; return ndc; }
         function pickAt(ev) {
           if (!interactive.length) return '';
@@ -675,13 +721,31 @@
           return '';
         }
         function onPointerDown(ev) {
-          if (ev.button !== 0) return;
+          if (ev.button !== 0 && ev.pointerType !== 'touch') return;
+          pointer.pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+          try { renderer.domElement.setPointerCapture(ev.pointerId); } catch (e) {}
+          if (pointer.pointers.size >= 2) {
+            var pts = Array.from(pointer.pointers.values());
+            pointer.pinch = { dist: Math.max(1, Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y)), camDist: cam.dist, yaw: cam.yaw, pitch: cam.pitch, midX: (pts[0].x + pts[1].x) / 2, midY: (pts[0].y + pts[1].y) / 2 };
+            pointer.down = false; pointer.dragId = ''; pointer.orbitStart = null; pointer.moved = true;
+            return;
+          }
           pointer.down = true; pointer.moved = false; pointer.x = ev.clientX; pointer.y = ev.clientY;
           var hit = pickAt(ev);
-          if (hit && hit === state.selectedId) { pointer.dragId = hit; pointer.dragStart = { el: ev.currentTarget, pointerId: ev.pointerId }; try { ev.currentTarget.setPointerCapture(ev.pointerId); } catch (e) {} }
+          if (hit && hit === state.selectedId) { pointer.dragId = hit; pointer.dragStart = { el: ev.currentTarget, pointerId: ev.pointerId }; }
           else { pointer.dragId = ''; pointer.orbitStart = { yaw: cam.yaw, pitch: cam.pitch }; }
         }
         function onPointerMove(ev) {
+          if (pointer.pointers.has(ev.pointerId)) pointer.pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+          if (pointer.pointers.size >= 2 && pointer.pinch) {
+            var pts2 = Array.from(pointer.pointers.values());
+            var d2 = Math.max(1, Math.hypot(pts2[0].x - pts2[1].x, pts2[0].y - pts2[1].y));
+            var midX2 = (pts2[0].x + pts2[1].x) / 2, midY2 = (pts2[0].y + pts2[1].y) / 2;
+            cam.dist = Math.max(state.level === 'interior' ? 4 : 6.5, Math.min(60, pointer.pinch.camDist * (pointer.pinch.dist / d2)));
+            cam.yaw = pointer.pinch.yaw - (midX2 - pointer.pinch.midX) * 0.005;
+            cam.pitch = Math.max(state.level === 'interior' ? -0.05 : -0.1, Math.min(1.35, pointer.pinch.pitch + (midY2 - pointer.pinch.midY) * 0.003));
+            return;
+          }
           if (!pointer.down) return;
           var dx = ev.clientX - pointer.x, dy = ev.clientY - pointer.y;
           if (Math.abs(dx) + Math.abs(dy) > 3) pointer.moved = true;
@@ -699,6 +763,13 @@
           }
         }
         function onPointerUp(ev) {
+          pointer.pointers.delete(ev.pointerId);
+          if (pointer.pinch) {
+            if (pointer.pointers.size < 2) pointer.pinch = null;
+            pointer.down = false; pointer.dragId = ''; pointer.orbitStart = null; pointer.moved = true;
+            try { renderer.domElement.releasePointerCapture(ev.pointerId); } catch (e) {}
+            return;
+          }
           if (!pointer.down) return;
           var wasDrag = !!pointer.dragId;
           pointer.down = false;
@@ -722,7 +793,8 @@
         }
         function onDblClick(ev) {
           var hit = pickAt(ev); var def = [].concat(SURFACE_OBJECTS, INTERIOR_OBJECTS).filter(function (o) { return o.id === hit; })[0];
-          if (def && def.interior && state.level === 'surface') selectObject(hit), setLevel('interior');
+          if (def && def.interior && state.level === 'surface') { selectObject(hit); setLevel('interior'); return; }
+          if (def) { selectObject(hit); focusSelected(); }
         }
         renderer.domElement.addEventListener('pointerdown', onPointerDown);
         renderer.domElement.addEventListener('pointermove', onPointerMove);
@@ -742,7 +814,7 @@
           }
           updateCamera();
           earthMesh.rotation.y += dt * 0.06; moonLarge.rotation.y += dt * 0.025; spaceMoon.rotation.y += dt * 0.03; spaceGroupSurfaceEarth.rotation.y += dt * 0.04; moonEarth.rotation.y += dt * 0.05;
-          if (earthCloudsMesh) earthCloudsMesh.rotation.y += dt * 0.075; skyDome.rotation.y += dt * 0.004;
+          if (earthCloudsMesh) earthCloudsMesh.rotation.y += dt * 0.075; skyDome.rotation.y += dt * 0.004; dustPoints.rotation.y += dt * 0.012; if (beacon) { beacon.scale.setScalar(1 + Math.sin(now * 0.006) * 0.35); beaconLight.intensity = 0.55 + Math.max(0, Math.sin(now * 0.006)) * 0.85; }
           pin.scale.setScalar(1 + Math.sin(now * 0.003) * 0.12); selectionRing.material.opacity = 0.65 + Math.sin(now * 0.005) * 0.25;
           var rover = objectNodes['rover_1']; if (rover && state.level === 'surface' && state.selectedId !== 'rover_1') { var rv = state.objects['rover_1']; rover.position.x = rv.x + Math.sin(now * 0.00055) * 0.35; rover.rotation.y = (rv.rot || 0) * Math.PI / 180 + Math.sin(now * 0.00055) * 0.18; }
           var dish = objectNodes['comm_tower']; if (dish) dish.rotation.y = Math.sin(now * 0.0004) * 0.16;
@@ -759,6 +831,8 @@
           engine: 'three-webgl', scene: scene, camera: camera, renderer: renderer,
           setLevel: function (id) { setLevel(id); applySceneParams(); },
           setInteriorZone: setInteriorZone,
+          focusSelected: focusSelected,
+          screenshot: screenshot,
           applyParams: applySceneParams,
           applyObjectTransforms: function () { applyObjectTransforms(); },
           refreshSelection: function () { applyObjectTransforms(); },
@@ -967,6 +1041,8 @@
         return {
           engine: 'canvas2d', canvas: canvas,
           setLevel: function () {}, applyParams: function () {}, applyObjectTransforms: function () {}, refreshSelection: function () {},
+          focusSelected: function () { refreshSelection(); refreshHud(); },
+          screenshot: function () { try { var a2 = document.createElement('a'); a2.href = canvas.toDataURL('image/png'); a2.download = 'moonbase-' + state.level + '-' + Date.now() + '.png'; document.body.appendChild(a2); a2.click(); setTimeout(function () { try { a2.remove(); } catch (e) {} }, 900); } catch (e) {} },
           dispose: function () { cancelAnimationFrame(raf); disposeFns.forEach(function (f) { try { f(); } catch (e) {} }); if (canvas.parentNode) canvas.parentNode.removeChild(canvas); },
           getDebug: function () { return { engine: 'canvas2d', level: state.level, selectedId: state.selectedId, objects: currentDefs().length }; }
         };
@@ -997,6 +1073,9 @@
       };
       // 3D 自定义事件钩子：把 canvas 区域拖拽回写已经由模块处理
       var keyHandler = function (ev) {
+        if (ev.target && /INPUT|SELECT|TEXTAREA/.test(ev.target.tagName || '')) return;
+        var keyLevelMap = { '1': 'space', '2': 'moon', '3': 'surface', '4': 'interior' };
+        if (keyLevelMap[ev.key]) { ev.preventDefault(); setLevel(keyLevelMap[ev.key]); return; }
         if (!state.selectedId) return;
         var o = selectedDef(); if (!o) return;
         if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'q', 'e', 'Q', 'E'].indexOf(ev.key) < 0) return;
