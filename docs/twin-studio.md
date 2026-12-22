@@ -89,3 +89,16 @@ POST /api/admin/twin/ops
 1. 加载本地 `assets/js/vendor/three.min.js`。
 2. `assets/js/scene3d-three.js` 优先启用 WebGL 2 PBR 渲染；上下文丢失或首帧/着色器异常立即切回 `assets/js/scene3d.js` 的 Canvas2D 实现。
 3. `navigator.webdriver` 自动化环境默认直接使用 Canvas2D，避免无头 GPU 进程崩溃导致画布空白；设置 `window.MG_FORCE_WEBGL = true` 可强制测试 WebGL 路径。
+
+## 真机 GPU 验收记录（2026-12-22）
+
+- 设备 GPU：Adreno (TM) 830（Android 真机浏览器，非 Webdriver）。
+- 测试方式：本地无登录月面 WebGL 自检页，加载与生产提交 `bd67f74` 一致的 `three.min.js`、`scene3d-moon.js` 与 `twin.css`（`MG_FORCE_WEBGL=1`）。
+- 验收结果：
+  - 渲染引擎 `engine=three-webgl`，`fallback=false`，`fatal=false`，`softwareGpu=false`，`contextLost=false`，`lostReason=null`；
+  - 交互对象 179 个；画布 768×1426（CSS 384×713，随竖屏容器自适应）；
+  - 连续运行 10.6 秒以上稳定，帧率 60–120 FPS，徽标 `WebGL · 60~120 FPS · 8K 按需`；
+  - 四级尺度 `space > moon > surface > interior` 全部切换并校验通过；
+  - 选择主居住舱点击「进入基地内部」成功；将能源输出调整为 77% 后 HUD 与面板数值同步为 77%；
+  - 直接截取 WebGL 渲染帧：768×1426，dataURL 457,774 字节，采样 5,184/5,184 像素非空（100%）。
+- 局限：上述为真实 GPU 引擎/性能/像素/交互客观验证，未包含人工视觉美学评分；软件 WebGL 环境仍自动使用高清 Canvas2D 回退。
