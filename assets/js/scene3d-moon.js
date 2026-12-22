@@ -99,6 +99,12 @@
       hud.appendChild(levelTitle); hud.appendChild(levelSub); hud.appendChild(levelDesc); hud.appendChild(metrics);
       hud.appendChild(el('div', 'moon-credits', '纹理：Solar System Scope · CC BY 4.0'));
       var perfBadge = el('div', 'moon-perf', '初始化渲染…'); hud.appendChild(perfBadge);
+      var focusViewBtn = el('button', 'moon-btn moon-hud-btn', '专注视图'); focusViewBtn.type = 'button'; focusViewBtn.setAttribute('data-moon-focus-view', '1'); focusViewBtn.setAttribute('aria-pressed', 'false');
+      focusViewBtn.addEventListener('click', function () {
+        var on = root.classList.toggle('moon-focus-mode'); focusViewBtn.textContent = on ? '退出专注' : '专注视图'; focusViewBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+        pushLog(on ? '进入专注视图' : '退出专注视图');
+      });
+      hud.appendChild(focusViewBtn);
 
       var side = el('aside', 'moon-panel');
       side.appendChild(el('div', 'moon-panel-title', '场景检视与参数'));
@@ -129,6 +135,9 @@
           state.params[pd[0]] = Number(inp.value);
           applyParams(); refreshHud(); emitState();
         });
+        inp.addEventListener('change', function () {
+          var out = wrap.querySelector('output'); pushLog('调整参数：' + pd[1] + ' = ' + (out ? out.textContent : inp.value));
+        });
         paramsBox.appendChild(wrap);
       });
       side.appendChild(paramsBox);
@@ -137,13 +146,13 @@
       resetBtn.addEventListener('click', function () {
         var defs = state.level === 'interior' ? INTERIOR_OBJECTS : SURFACE_OBJECTS;
         defs.forEach(function (o) { state.objects[o.id] = { x: o.x, z: o.z, rot: 0, scale: 1 }; });
-        applyObjectTransforms(); renderControls(); emitState();
+        applyObjectTransforms(); renderControls(); emitState(); pushLog('重置当前尺度对象位置');
       });
       var resetAllBtn = el('button', 'moon-btn', '恢复默认参数'); resetAllBtn.type = 'button';
       resetAllBtn.addEventListener('click', function () {
         state.params = clone(DEFAULT_PARAMS);
         Object.keys(paramInputs).forEach(function (k) { paramInputs[k].value = state.params[k]; });
-        applyParams(); refreshHud(); emitState();
+        applyParams(); refreshHud(); emitState(); pushLog('恢复全部默认参数');
       });
       var fullBtn = el('button', 'moon-btn', '全屏'); fullBtn.type = 'button';
       fullBtn.addEventListener('click', function () {
@@ -154,12 +163,42 @@
       focusBtn.addEventListener('click', function () {
         if (handle && handle.focusSelected) handle.focusSelected();
         else if (state.selectedId) { refreshSelection(); }
+        pushLog('对焦所选对象');
       });
       var shotBtn = el('button', 'moon-btn', '保存截图'); shotBtn.type = 'button'; shotBtn.setAttribute('data-moon-shot', '1');
-      shotBtn.addEventListener('click', function () { try { if (handle && handle.screenshot) handle.screenshot(); else if (window.console) console.warn('截图功能未就绪'); } catch (e) {} });
-      sideActions.appendChild(focusBtn); sideActions.appendChild(shotBtn); sideActions.appendChild(resetBtn); sideActions.appendChild(resetAllBtn); sideActions.appendChild(fullBtn);
+      shotBtn.addEventListener('click', function () { try { if (handle && handle.screenshot) handle.screenshot(); pushLog('保存场景截图'); } catch (e) {} });
+      var walkBtn = el('button', 'moon-btn', '舱内漫游'); walkBtn.type = 'button'; walkBtn.setAttribute('data-moon-walk', '1'); walkBtn.title = 'WebGL 模式下在基地内部使用 WASD 移动，Shift 加速';
+      var orbitBtn = el('button', 'moon-btn', '自动环绕'); orbitBtn.type = 'button'; orbitBtn.setAttribute('data-moon-orbit', '1'); orbitBtn.title = 'WebGL 模式下自动缓慢环绕当前场景';
+      var walkMode = false, autoOrbit = false;
+      function setWalkUi(on) {
+        walkMode = !!on; root.classList.toggle('moon-walking', walkMode);
+        walkBtn.textContent = walkMode ? '退出漫游' : '舱内漫游'; walkBtn.classList.toggle('is-on', walkMode);
+        if (handle && handle.setWalkMode) handle.setWalkMode(walkMode);
+        hint.textContent = walkMode ? '漫游中：W/A/S/D 移动 · Shift 加速 · 拖动转向 · 再次点击「退出漫游」' : '拖动旋转 · 滚轮/双指缩放 · 右键/Shift 拖动平移 · 点击对象选中 · 拖拽移动 · 清晰度≥150% 自动加载 8K 原画质';
+      }
+      walkBtn.addEventListener('click', function () {
+        if (!handle || handle.engine !== 'three-webgl') { pushLog('舱内漫游仅在 WebGL 模式可用'); return; }
+        if (state.level !== 'interior') setLevel('interior');
+        setWalkUi(!walkMode); pushLog(walkMode ? '开启舱内漫游（W/A/S/D 移动，Shift 加速）' : '退出舱内漫游');
+      });
+      orbitBtn.addEventListener('click', function () {
+        if (!handle || handle.engine !== 'three-webgl') { pushLog('自动环绕仅在 WebGL 模式可用'); return; }
+        autoOrbit = !autoOrbit; if (handle.setAutoRotate) handle.setAutoRotate(autoOrbit);
+        orbitBtn.textContent = autoOrbit ? '停止环绕' : '自动环绕'; orbitBtn.classList.toggle('is-on', autoOrbit); pushLog(autoOrbit ? '开启自动环绕' : '停止自动环绕');
+      });
+      sideActions.appendChild(focusBtn); sideActions.appendChild(shotBtn); sideActions.appendChild(walkBtn); sideActions.appendChild(orbitBtn); sideActions.appendChild(resetBtn); sideActions.appendChild(resetAllBtn); sideActions.appendChild(fullBtn);
       side.appendChild(sideActions);
       var hint = el('div', 'moon-hint', '拖动旋转 · 滚轮/双指缩放 · 右键/Shift 拖动平移 · 点击对象选中 · 拖拽移动 · 清晰度≥150% 自动加载 8K 原画质');
+      var logPanel = el('div', 'moon-log'); logPanel.setAttribute('aria-live', 'polite');
+      logPanel.appendChild(el('div', 'moon-log-title', '操作记录'));
+      var logList = el('div', 'moon-log-list'); logPanel.appendChild(logList);
+      function pushLog(text) {
+        try {
+          var d = new Date(); var t = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') + ':' + String(d.getSeconds()).padStart(2, '0');
+          var row = el('div', 'moon-log-row', '<span>' + t + '</span> ' + String(text)); logList.insertBefore(row, logList.firstChild);
+          while (logList.children.length > 6) logList.removeChild(logList.lastChild);
+        } catch (e) {}
+      }
       var zoneBar = el('div', 'moon-zones');
       zoneBar.setAttribute('role', 'tablist'); zoneBar.setAttribute('aria-label', '基地内部舱室分区'); zoneBar.hidden = true;
       INTERIOR_ZONES.forEach(function (z) {
@@ -168,7 +207,7 @@
         zb.addEventListener('click', function () { setInteriorZone(z.id); });
         zoneBar.appendChild(zb);
       });
-      root.appendChild(canvasHost); root.appendChild(hud); root.appendChild(zoneBar); root.appendChild(side); root.appendChild(hint);
+      root.appendChild(canvasHost); root.appendChild(hud); root.appendChild(zoneBar); root.appendChild(side); root.appendChild(hint); root.appendChild(logPanel);
       container.innerHTML = ''; container.appendChild(root);
 
       function levelDef(id) { return LEVELS.filter(function (l) { return l.id === id; })[0] || LEVELS[2]; }
@@ -177,6 +216,8 @@
         state.zone = id;
         if (state.level !== 'interior') { state.level = 'interior'; state.selectedId = ''; }
         if (handle) { if (handle.setLevel) handle.setLevel('interior'); if (handle.setInteriorZone) handle.setInteriorZone(id); }
+        var zdef = INTERIOR_ZONES.filter(function (z) { return z.id === id; })[0];
+        pushLog('进入舱室：' + (zdef ? zdef.name : id));
         refreshHud(); renderControls(); emitState();
       }
       function selectedStatusControls(o) {
@@ -191,7 +232,9 @@
         if (['space', 'moon', 'surface', 'interior'].indexOf(id) < 0) return;
         state.level = id;
         if (!currentDefs().some(function (o) { return o.id === state.selectedId; })) state.selectedId = '';
+        if (id !== 'interior' && walkMode) setWalkUi(false);
         if (handle && handle.setLevel) handle.setLevel(id);
+        pushLog('切换尺度：' + levelDef(id).name);
         refreshHud(); renderControls(); emitState();
       }
       function refreshHud() {
@@ -563,20 +606,37 @@
             addPart(g, new THREE.BoxGeometry(4.3, 0.1, 1.2), baseMat, 0, 0.98, 0);
             [-1.35, 0, 1.35].forEach(function (cx) { addPart(g, new THREE.BoxGeometry(1.1, 0.68, 0.08), screenMat, cx, 1.42, -0.15, -0.25); });
             addPart(g, new THREE.BoxGeometry(1.2, 0.08, 0.55), baseMat, 0, 1.07, 0.25);
+            addPart(g, new THREE.BoxGeometry(1.18, 0.04, 0.32), mat('#263341', { roughness: 0.7, metalness: 0.3 }), 0, 1.05, 0.25);
+            [-1.35, 0, 1.35].forEach(function (cx) { addPart(g, new THREE.BoxGeometry(1.2, 0.05, 0.06), baseMat, cx, 1.8, -0.12, -0.25); });
+            for (var ci = 0; ci < 4; ci++) addPart(g, new THREE.BoxGeometry(0.09, 0.06, 0.06), mat(ci % 2 ? '#3ec9ff' : '#3cff9a', { emissive: ci % 2 ? 0x3ec9ff : 0x36ff9a, emissiveIntensity: 1.1, roughness: 0.3, metalness: 0.1 }), -0.45 + ci * 0.3, 1.02, -0.42);
           } else if (o.kind === 'rack') {
             addPart(g, new THREE.BoxGeometry(1.5, 2.8, 0.9), baseMat, 0, 1.4, 0);
-            for (var r = 0; r < 5; r++) addPart(g, new THREE.BoxGeometry(1.15, 0.26, 0.04), r % 2 ? greenMat : screenMat, 0, 0.55 + r * 0.46, 0.47);
+            for (var r = 0; r < 5; r++) {
+              addPart(g, new THREE.BoxGeometry(1.15, 0.26, 0.04), r % 2 ? greenMat : screenMat, 0, 0.55 + r * 0.46, 0.47);
+              addPart(g, new THREE.BoxGeometry(0.07, 0.07, 0.06), mat(r % 2 ? '#3cff9a' : '#ffb347', { emissive: r % 2 ? 0x36ff9a : 0xffa23a, emissiveIntensity: 1.3, roughness: 0.3, metalness: 0.1 }), 0.58, 0.55 + r * 0.46, 0.49);
+              addPart(g, new THREE.BoxGeometry(0.05, 0.18, 0.02), darkMat, -0.63, 0.55 + r * 0.46, 0.49);
+            }
           } else if (o.kind === 'hydro') {
             addPart(g, new THREE.BoxGeometry(2.5, 0.72, 1.2), darkMat, 0, 0.38, 0);
             addPart(g, new THREE.BoxGeometry(2.35, 0.12, 1.08), greenMat, 0, 0.78, 0);
-            for (var h = 0; h < 5; h++) addPart(g, new THREE.SphereGeometry(0.16, 10, 8), greenMat, -0.9 + h * 0.45, 0.94, 0);
+            addPart(g, new THREE.BoxGeometry(2.2, 0.055, 0.16), mat('#d7f3ff', { emissive: 0x86e4ff, emissiveIntensity: 1.1, roughness: 0.25, metalness: 0.1 }), 0, 1.42, -0.3);
+            for (var h = 0; h < 5; h++) {
+              addPart(g, new THREE.SphereGeometry(0.16, 10, 8), greenMat, -0.9 + h * 0.45, 0.94, 0);
+              addPart(g, new THREE.CylinderGeometry(0.035, 0.04, 0.3, 8), mat('#2b7a48', { roughness: 0.7, metalness: 0.05 }), -0.9 + h * 0.45, 0.9, 0);
+              addPart(g, new THREE.SphereGeometry(0.085, 8, 6), mat('#2f9c5d', { roughness: 0.7, metalness: 0.05 }), -0.9 + h * 0.45 - 0.12, 0.99, 0.08);
+              addPart(g, new THREE.SphereGeometry(0.07, 8, 6), mat('#3cb86d', { roughness: 0.7, metalness: 0.05 }), -0.9 + h * 0.45 + 0.11, 0.95, -0.06);
+            }
           } else if (o.kind === 'table') {
             addPart(g, new THREE.CylinderGeometry(1.0, 1.0, 0.1, 28), baseMat, 0, 1.0, 0);
             addPart(g, new THREE.CylinderGeometry(0.12, 0.18, 0.95, 14), darkMat, 0, 0.5, 0);
+            for (var ti = 0; ti < 4; ti++) { var ta = ti * Math.PI / 2 + 0.4; addPart(g, new THREE.CylinderGeometry(0.25, 0.28, 0.1, 14), baseMat, Math.cos(ta) * 1.35, 0.6, Math.sin(ta) * 1.35); addPart(g, new THREE.CylinderGeometry(0.04, 0.06, 0.55, 8), darkMat, Math.cos(ta) * 1.35, 0.28, Math.sin(ta) * 1.35); }
+            addPart(g, new THREE.BoxGeometry(0.5, 0.04, 0.34), mat('#13283d', { emissive: 0x3ec9ff, emissiveIntensity: 0.5, roughness: 0.3, metalness: 0.2 }), 0, 1.07, 0);
           } else if (o.kind === 'bed') {
             addPart(g, new THREE.BoxGeometry(1.25, 0.35, 2.0), baseMat, 0, 0.45, 0);
             addPart(g, new THREE.BoxGeometry(1.1, 0.18, 1.85), darkMat, 0, 0.68, 0);
             addPart(g, new THREE.BoxGeometry(1.1, 0.16, 0.45), mat('#b7c8df', { roughness: 0.8, metalness: 0.1 }), 0, 0.78, -0.65);
+            addPart(g, new THREE.BoxGeometry(0.38, 0.72, 0.7), baseMat, 0.95, 0.4, 0.35);
+            addPart(g, new THREE.BoxGeometry(0.26, 0.05, 0.08), mat('#3ec9ff', { emissive: 0x3ec9ff, emissiveIntensity: 0.7, roughness: 0.3, metalness: 0.1 }), 0.95, 0.7, 0.71);
           } else if (o.kind === 'human') {
             var suit = mat('#eef2f8', { roughness: 0.6, metalness: 0.15 });
             var tshirt = mat('#3a7bd5', { roughness: 0.7, metalness: 0.05 });
@@ -853,6 +913,16 @@
         disposeFns.push(function () { renderer.domElement.removeEventListener('pointerdown', onPointerDown); renderer.domElement.removeEventListener('pointermove', onPointerMove); renderer.domElement.removeEventListener('pointerup', onPointerUp); renderer.domElement.removeEventListener('pointercancel', onPointerUp); renderer.domElement.removeEventListener('wheel', onWheel); renderer.domElement.removeEventListener('dblclick', onDblClick); renderer.domElement.removeEventListener('contextmenu', onContextMenu); });
         var resizeObs = new ResizeObserver(function () { var w = canvasHost.clientWidth || 960, h = canvasHost.clientHeight || 540; camera.aspect = w / h; camera.updateProjectionMatrix(); renderer.setSize(w, h, false); });
         resizeObs.observe(canvasHost); disposeFns.push(function () { resizeObs.disconnect(); });
+        var walkEnabled = false, autoRotate = false; var walkKeys = {};
+        var walkKeyDown = function (ev) {
+          if (!walkEnabled) return; if (ev.target && /INPUT|SELECT|TEXTAREA/.test(ev.target.tagName || '')) return;
+          var k = String(ev.key || '').toLowerCase(); if (['w', 'a', 's', 'd', 'shift'].indexOf(k) < 0) return;
+          ev.preventDefault(); walkKeys[k] = true;
+        };
+        var walkKeyUp = function (ev) { var k = String(ev.key || '').toLowerCase(); if (k === 'shift') walkKeys = {}; else delete walkKeys[k]; };
+        var walkBlur = function () { walkKeys = {}; };
+        window.addEventListener('keydown', walkKeyDown); window.addEventListener('keyup', walkKeyUp); window.addEventListener('blur', walkBlur);
+        disposeFns.push(function () { window.removeEventListener('keydown', walkKeyDown); window.removeEventListener('keyup', walkKeyUp); window.removeEventListener('blur', walkBlur); });
         var ro = 0; var lastT = performance.now(); var fpsFrames = 0, fpsT0 = performance.now();
         var anim = function (now) { ro = requestAnimationFrame(anim); if (!renderer.domElement.isConnected) return; var dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
           fpsFrames++; if (now - fpsT0 >= 600) { var fps = Math.round(fpsFrames * 1000 / (now - fpsT0)); perfBadge.textContent = 'WebGL · ' + fps + ' FPS · 8K ' + (highResLoaded ? '就绪' : (highResLoading ? '加载中' : '按需')); fpsFrames = 0; fpsT0 = now; }
@@ -861,6 +931,16 @@
             cam.yaw = camAnim.from.yaw + (camAnim.to.yaw - camAnim.from.yaw) * e; cam.pitch = camAnim.from.pitch + (camAnim.to.pitch - camAnim.from.pitch) * e; cam.dist = camAnim.from.dist + (camAnim.to.dist - camAnim.from.dist) * e; cam.target.lerpVectors(camAnim.from.target, camAnim.to.target, e);
             if (k >= 1) camAnim = null;
           }
+          if (walkEnabled) {
+            var wf = (walkKeys.w ? 1 : 0) - (walkKeys.s ? 1 : 0), ws = (walkKeys.d ? 1 : 0) - (walkKeys.a ? 1 : 0);
+            if (wf || ws) {
+              var wspd = (walkKeys.shift ? 4.2 : 2.4) * dt; var wfx = -Math.sin(cam.yaw), wfz = -Math.cos(cam.yaw); var wrx = Math.cos(cam.yaw), wrz = -Math.sin(cam.yaw);
+              cam.target.x = Math.max(-5.4, Math.min(5.4, cam.target.x + (wfx * wf + wrx * ws) * wspd));
+              cam.target.z = Math.max(-4.9, Math.min(4.9, cam.target.z + (wfz * wf + wrz * ws) * wspd));
+              cam.target.y = Math.max(0.45, Math.min(2.6, cam.target.y));
+            }
+          }
+          if (autoRotate && !pointer.down && (!pointer.pointers || pointer.pointers.size === 0) && !camAnim) cam.yaw += dt * 0.14;
           updateCamera();
           earthMesh.rotation.y += dt * 0.06; moonLarge.rotation.y += dt * 0.025; spaceMoon.rotation.y += dt * 0.03; spaceGroupSurfaceEarth.rotation.y += dt * 0.04; moonEarth.rotation.y += dt * 0.05;
           if (earthCloudsMesh) earthCloudsMesh.rotation.y += dt * 0.075; earthNightMesh.rotation.y = earthMesh.rotation.y; skyDome.rotation.y += dt * 0.004; dustPoints.rotation.y += dt * 0.012; if (beacon) { beacon.scale.setScalar(1 + Math.sin(now * 0.006) * 0.35); beaconLight.intensity = 0.55 + Math.max(0, Math.sin(now * 0.006)) * 0.85; }
@@ -882,6 +962,8 @@
           setInteriorZone: setInteriorZone,
           focusSelected: focusSelected,
           screenshot: screenshot,
+          setWalkMode: function (on) { walkEnabled = !!on; walkKeys = {}; if (walkEnabled) { camAnim = null; cam.dist = Math.max(3.8, Math.min(5.2, cam.dist || 4.4)); cam.pitch = Math.max(-0.02, Math.min(0.35, cam.pitch)); cam.target.y = Math.max(0.8, Math.min(2.0, cam.target.y)); } },
+          setAutoRotate: function (on) { autoRotate = !!on; },
           applyParams: applySceneParams,
           applyObjectTransforms: function () { applyObjectTransforms(); },
           refreshSelection: function () { applyObjectTransforms(); },
@@ -1092,6 +1174,7 @@
           engine: 'canvas2d', canvas: canvas,
           setLevel: function () {}, applyParams: function () {}, applyObjectTransforms: function () {}, refreshSelection: function () {},
           focusSelected: function () { refreshSelection(); refreshHud(); },
+          setWalkMode: function () {}, setAutoRotate: function () {},
           screenshot: function () { try { var a2 = document.createElement('a'); a2.href = canvas.toDataURL('image/png'); a2.download = 'moonbase-' + state.level + '-' + Date.now() + '.png'; document.body.appendChild(a2); a2.click(); setTimeout(function () { try { a2.remove(); } catch (e) {} }, 900); } catch (e) {} },
           dispose: function () { cancelAnimationFrame(raf); disposeFns.forEach(function (f) { try { f(); } catch (e) {} }); if (canvas.parentNode) canvas.parentNode.removeChild(canvas); },
           getDebug: function () { return { engine: 'canvas2d', level: state.level, selectedId: state.selectedId, objects: currentDefs().length }; }
@@ -1137,6 +1220,7 @@
         applyObjectTransforms(); refreshSelection(); emitState();
       };
       window.addEventListener('keydown', keyHandler); disposeFns.push(function () { window.removeEventListener('keydown', keyHandler); });
+      if (handle && handle.engine !== 'three-webgl') { walkBtn.disabled = true; orbitBtn.disabled = true; }
       root.addEventListener('pointerdown', function () { root.focus && root.focus(); });
       refreshHud(); renderControls();
       handle.fallback = startFallback;

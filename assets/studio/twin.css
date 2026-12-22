@@ -316,3 +316,16 @@
   .moon-credits { display: none; }
 }
 .moon-perf { font-size: 9px; color: rgba(143, 226, 255, .72); letter-spacing: .02em; }
+.moon-hud-btn { align-self: flex-start; pointer-events: auto; padding: 4px 10px; font-size: 10px; }
+.moon-btn.is-on { background: rgba(67, 207, 255, .22); border-color: rgba(94, 225, 255, .8); color: #eaffff; box-shadow: 0 0 14px rgba(68, 210, 255, .22); }
+.moon-btn:disabled { opacity: .42; cursor: not-allowed; }
+.moon-btn:disabled:hover { transform: none; border-color: rgba(110, 173, 225, .35); background: rgba(22, 44, 73, .55); }
+.moon-root.moon-focus-mode .moon-panel { display: none; }
+.moon-root.moon-focus-mode .moon-hint { right: 14px; }
+.moon-root.moon-focus-mode .moon-log { right: 14px; }
+.moon-walking .moon-webgl-canvas { cursor: crosshair; }
+.moon-log { position: absolute; left: 14px; bottom: 34px; z-index: 5; width: 230px; max-height: 120px; overflow: auto; pointer-events: none; padding: 7px 9px; border-radius: 9px; background: rgba(4, 12, 25, .68); border: 1px solid rgba(91, 155, 205, .22); backdrop-filter: blur(8px); font-size: 9.5px; line-height: 1.45; color: rgba(196, 221, 242, .82); scrollbar-width: none; }
+.moon-log-title { font-size: 9.5px; font-weight: 700; letter-spacing: .08em; color: #8fe2ff; margin-bottom: 3px; }
+.moon-log-row { white-space: normal; }
+.moon-log-row span { color: rgba(120, 178, 214, .78); margin-right: 4px; font-variant-numeric: tabular-nums; }
+@media (max-width: 860px) { .moon-log { display: none; } .moon-root.moon-focus-mode .moon-hint { right: 14px; } }
