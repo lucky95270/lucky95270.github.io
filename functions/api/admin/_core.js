@@ -415,11 +415,12 @@ async function issueSession(db, { userType, userId, tenantId = '', supportMode =
     tokenHash, userType, userId, tenantId, ts + SESSION_TTL_MS, ts, ts, ip, str(request.headers.get('User-Agent'), 300), supportMode ? 1 : 0, supportTenantId, supportLimited ? 1 : 0);
   return token;
 }
-async function revokeSessions(db, userType, userId) {
-  await run(db, 'UPDATE mt_sessions SET revoked_at=? WHERE user_type=? AND user_id=? AND revoked_at IS NULL', now(), userType, userId);
+async function revokeSessions(db, userType, userId, revokeTs) {
+  const ts = Number.isFinite(Number(revokeTs)) && Number(revokeTs) > 0 ? Number(revokeTs) : now();
+  await run(db, 'UPDATE mt_sessions SET revoked_at=? WHERE user_type=? AND user_id=? AND revoked_at IS NULL', ts, userType, userId);
   if (userType === 'tenant') {
     // 同一租户用户也可能拥有公开账号会话；封禁/停用/改密/角色变更时必须一并吊销，避免恢复后旧会话复活。
-    await run(db, 'UPDATE public_sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL', now(), userId);
+    await run(db, 'UPDATE public_sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL', ts, userId);
   }
 }
 async function invalidatePublicPasswordResets(db, tenantId, userId) {
@@ -1369,10 +1370,10 @@ async function handlePlatformAdmins(request, env, db, seg, method, url, auth) {
       requirePerm(auth, 'platform.admins.reset_password');
       if (targetRole) await assertCanGrantRole(db, auth, targetRole);
       if (id === auth.userId) fail(400, 'cannot_reset_own_password', { message: '请使用修改密码，避免重置自己后当前会话立即失效' });
-      const pwd = strongPassword();
-      const pwdUpd = await run(db, 'UPDATE mt_platform_users SET password_hash=?, must_change_password=1, updated_at=? WHERE id=? AND status=?', await hashPassword(pwd), now(), id, 'active');
+      const pwd = strongPassword(); const resetTs = Math.max(now(), Number(row.updated_at || 0) + 1);
+      const pwdUpd = await run(db, 'UPDATE mt_platform_users SET password_hash=?, must_change_password=1, updated_at=? WHERE id=? AND status=?', await hashPassword(pwd), resetTs, id, 'active');
       if (!pwdUpd || !pwdUpd.meta || Number(pwdUpd.meta.changes) !== 1) fail(409, 'admin_not_active');
-      await revokeSessions(db, 'platform', id);
+      await revokeSessions(db, 'platform', id, resetTs);
       await invalidatePlatformPasswordResets(db, id);
       await audit(db, auth, 'platform_admin.reset_password', 'platform_user', id, row.name, reason, null, { id }, { ipHash: await ipHash(request, env) });
       return respond(request, 'POST', { ok: true, temporaryPassword: pwd });
@@ -1384,12 +1385,12 @@ async function handlePlatformAdmins(request, env, db, seg, method, url, auth) {
       const disabling = row.status === 'active';
       if (disabling && id === auth.userId) fail(400, 'cannot_disable_self');
       if (disabling && role && role.role_key === 'super_admin' && superCount <= 1) fail(400, 'cannot_disable_last_super_admin');
-      const next = disabling ? 'disabled' : 'active';
+      const next = disabling ? 'disabled' : 'active'; const toggleTs = Math.max(now(), Number(row.updated_at || 0) + 1);
       const toggleUpd = (disabling && role && role.role_key === 'super_admin')
-        ? await run(db, "UPDATE mt_platform_users SET status=?, updated_at=? WHERE id=? AND status=? AND (SELECT COUNT(*) FROM mt_platform_users p JOIN mt_roles r ON r.id=p.role_id WHERE r.role_key='super_admin' AND p.status='active') > 1", next, now(), id, row.status)
-        : await run(db, 'UPDATE mt_platform_users SET status=?, updated_at=? WHERE id=? AND status=?', next, now(), id, row.status);
+        ? await run(db, "UPDATE mt_platform_users SET status=?, updated_at=? WHERE id=? AND status=? AND (SELECT COUNT(*) FROM mt_platform_users p JOIN mt_roles r ON r.id=p.role_id WHERE r.role_key='super_admin' AND p.status='active') > 1", next, toggleTs, id, row.status)
+        : await run(db, 'UPDATE mt_platform_users SET status=?, updated_at=? WHERE id=? AND status=?', next, toggleTs, id, row.status);
       if (!toggleUpd || !toggleUpd.meta || Number(toggleUpd.meta.changes) !== 1) fail(409, disabling && role && role.role_key === 'super_admin' ? 'cannot_disable_last_super_admin' : 'admin_state_changed');
-      await revokeSessions(db, 'platform', id);
+      await revokeSessions(db, 'platform', id, toggleTs);
       if (disabling) await invalidatePlatformPasswordResets(db, id);
       await audit(db, auth, 'platform_admin.toggle', 'platform_user', id, row.name, reason, { status: row.status }, { status: next }, { ipHash: await ipHash(request, env) });
       return respond(request, 'POST', { ok: true, status: next });
@@ -1454,6 +1455,7 @@ async function handlePlatformAdmins(request, env, db, seg, method, url, auth) {
     const role = await first(db, 'SELECT role_key FROM mt_roles WHERE id=?', row.role_id);
     if (role && role.role_key === 'super_admin') fail(400, 'cannot_delete_super_admin');
     if (id === auth.userId) fail(400, 'cannot_delete_self');
+    const adminDelReason = requireReason(adminDelBody);
     await ensureNotificationReads(db);
     const adminDelTs = now();
     const adminDelResults = await db.batch([
@@ -1466,7 +1468,7 @@ async function handlePlatformAdmins(request, env, db, seg, method, url, auth) {
     ]);
     const adminDel = adminDelResults[0];
     if (!adminDel || !adminDel.meta || Number(adminDel.meta.changes) !== 1) fail(409, 'admin_state_changed');
-    await audit(db, auth, 'platform_admin.delete', 'platform_user', id, row.name, str(adminDelBody.reason, 300), { email: row.email }, null, { ipHash: await ipHash(request, env) });
+    await audit(db, auth, 'platform_admin.delete', 'platform_user', id, row.name, adminDelReason, { email: row.email }, null, { ipHash: await ipHash(request, env) });
     return respond(request, 'DELETE', { ok: true });
   }
   fail(405, 'method_not_allowed');
@@ -1782,6 +1784,13 @@ async function handleTenantMenus(request, env, db, method, url, auth) {
   fail(405, 'method_not_allowed');
 }
 
+function parseAnnouncementTime(value) {
+  if (value === undefined || value === null || value === '') return 0;
+  if (typeof value === 'object' || typeof value === 'boolean') fail(400, 'invalid_time_range');
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < 0) fail(400, 'invalid_time_range');
+  return Math.floor(n);
+}
 function normalizeAnnouncementTargetIds(value) {
   var arr = Array.isArray(value) ? value : [];
   var seen = Object.create(null), out = [];
@@ -1823,8 +1832,8 @@ async function handleAnnouncements(request, env, db, seg, method, url, auth, sco
       const body = await readJson(request); ensureStringFields(body, ['title', 'content', 'targetType', 'status', 'reason']); const annReason = requireReason(body); const title = str(body.title, 160); if (!title) fail(400, 'title_required');
       const targetType = str(body.targetType, 20) || 'all';
       if (!['all', 'tenant', 'role'].includes(targetType)) fail(400, 'target_type_invalid');
-      const startsAtRaw = int(body.startsAt, 0); const endsAtRaw = int(body.endsAt, 0);
-      if (startsAtRaw < 0 || endsAtRaw < 0) fail(400, 'invalid_time_range');
+      if (body.targetIds !== undefined && body.targetIds !== null && !Array.isArray(body.targetIds)) fail(400, 'invalid_option', { fields: ['targetIds'] });
+      const startsAtRaw = parseAnnouncementTime(body.startsAt); const endsAtRaw = parseAnnouncementTime(body.endsAt);
       const startsAt = startsAtRaw || null; const endsAt = endsAtRaw || null;
       if (startsAt && endsAt && endsAt <= startsAt) fail(400, 'invalid_time_range');
       const annStatus = body.status !== undefined ? str(body.status, 20) : 'draft';
@@ -1845,8 +1854,7 @@ async function handleAnnouncements(request, env, db, seg, method, url, auth, sco
     const body = await readJson(request); ensureStringFields(body, ['status', 'reason']); const reason = requireReason(body);
     const status = body.status !== undefined ? str(body.status, 20) : 'active';
     if (!['draft', 'active', 'expired', 'archived'].includes(status)) fail(400, 'status_invalid');
-    const pStartsRaw = body.startsAt !== undefined ? int(body.startsAt, 0) : 0; const pEndsRaw = body.endsAt !== undefined ? int(body.endsAt, 0) : 0;
-    if ((body.startsAt !== undefined && pStartsRaw < 0) || (body.endsAt !== undefined && pEndsRaw < 0)) fail(400, 'invalid_time_range');
+    const pStartsRaw = body.startsAt !== undefined ? parseAnnouncementTime(body.startsAt) : 0; const pEndsRaw = body.endsAt !== undefined ? parseAnnouncementTime(body.endsAt) : 0;
     const startsAt = body.startsAt !== undefined ? (pStartsRaw || null) : row.starts_at;
     const endsAt = body.endsAt !== undefined ? (pEndsRaw || null) : row.ends_at;
     if (startsAt && endsAt && endsAt <= startsAt) fail(400, 'invalid_time_range');
@@ -1869,8 +1877,8 @@ async function handleAnnouncements(request, env, db, seg, method, url, auth, sco
     }
     const nextTargetType = body.targetType !== undefined ? str(body.targetType, 20) : row.target_type;
     if (!['all', 'tenant', 'role'].includes(nextTargetType)) fail(400, 'target_type_invalid');
-    const nextStartsRaw = body.startsAt !== undefined ? int(body.startsAt, 0) : 0; const nextEndsRaw = body.endsAt !== undefined ? int(body.endsAt, 0) : 0;
-    if ((body.startsAt !== undefined && nextStartsRaw < 0) || (body.endsAt !== undefined && nextEndsRaw < 0)) fail(400, 'invalid_time_range');
+    if (body.targetIds !== undefined && body.targetIds !== null && !Array.isArray(body.targetIds)) fail(400, 'invalid_option', { fields: ['targetIds'] });
+    const nextStartsRaw = body.startsAt !== undefined ? parseAnnouncementTime(body.startsAt) : 0; const nextEndsRaw = body.endsAt !== undefined ? parseAnnouncementTime(body.endsAt) : 0;
     const nextStarts = body.startsAt !== undefined ? (nextStartsRaw || null) : row.starts_at;
     const nextEnds = body.endsAt !== undefined ? (nextEndsRaw || null) : row.ends_at;
     if (nextStarts && nextEnds && nextEnds <= nextStarts) fail(400, 'invalid_time_range');
